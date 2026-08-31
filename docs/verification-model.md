@@ -1,0 +1,76 @@
+# Verification Model — Recovery Score
+
+This is the second differentiator. Nothing at this price point does verified restore + a legible score — CloudCasa proves people pay for the concept, at Kubernetes/enterprise pricing, not the Docker/VPS tier.
+
+## 1. Two distinct checks, not one
+
+Keep these separate internally even though they roll into one score — a backup that checksums clean but has never been booted is not the same risk profile as one that's actually been restored and health-checked:
+
+- **Integrity check** — does the backup data survive a checksum/hash pass (cheap, can run often).
+- **Verified restore test** — spin up a scratch container from the backup, restore volumes + db into it, start it, wait for health check, tear down (expensive, runs on a schedule or on-demand):
+
+```
+1. Spin up scratch container from the backed-up image
+2. Restore volumes + db into it
+3. Start container, wait for health check
+4. Tear down
+5. Report: ✓ verified, RTO 4m12s
+```
+
+## 2. Recovery Score components
+
+| Component | Weight | Pass condition | Applies to |
+|---|---|---|---|
+| Backup completed | 20 | Latest scheduled restic snapshot succeeded | all |
+| DB dump integrity | 20 | `pg_dump`/`mysqldump` ran and restic checksum verified | hosts with a detected DB |
+| Persistent volumes backed up | 20 | All CONFIDENT + confirmed-LIKELY persistent paths present in snapshot | all |
+| Cache correctly excluded | 10 | No CACHE-classified bytes present in the snapshot | all |
+| Restore-safety procedure verified | 10 | See §3 | Proxmox guests with a CACHE path escalated to the Disk Layout Advisor |
+| Verified restore test passed | 20 | Scratch-container boot + health check passed within the test-schedule window | all |
+
+Sums to 100 before the modifiers in §4. For hosts where the restore-safety row doesn't apply (no Proxmox, no escalated cache path), its 10 points fold back into "verified restore test passed" so the denominator stays 100 without a separate scoring path.
+
+## 3. Restore-safety procedure check (Proxmox-specific)
+
+This exists because the roadmap is explicit that the restore-safety documentation matters more than the migration script itself: an excluded disk is not recreated from an empty state automatically or consistently across VM vs. LXC, and LXC mount points can be wiped on restore. A user should never rediscover this the hard way through your product.
+
+Pass condition, branching on `host.proxmox_guest_type` (from `architecture.md`):
+
+```
+IF host.proxmox_guest_type == vm:
+    excluded disk recreated empty, remounted, app regenerated cache without manual intervention
+IF host.proxmox_guest_type == lxc:
+    mount point survived restore OR was correctly recreated per documented procedure,
+    with explicit confirmation the data that should have been excluded was NOT
+    silently wiped along with data that shouldn't have been
+```
+
+This check only runs as part of a verified restore test on a host that has an escalated cache path — it isn't a standing daily check, since it exercises the same expensive scratch-restore machinery as the main verified restore test.
+
+## 4. Modifiers (applied after the weighted sum)
+
+- **Staleness cap:** if the verified restore test hasn't passed within 2× the scheduled test interval (or has never run), cap the total score at 50 regardless of every other component. A green checksum with no boot test should never read as "safe."
+- **Unknown-data penalty:** subtract 1 point per 5% of total host storage still classified UNKNOWN, capped at −15. This keeps the classification engine and the Recovery Score honestly coupled — a host with a large UNKNOWN pile shouldn't score as if everything's accounted for.
+
+## 5. Worked examples (sanity check against the two illustrative cards in the roadmap)
+
+```
+RECOVERY SCORE            RECOVERY SCORE
+     94/100                    41/100
+Backup          ✓        Backup          ✓
+Database        ✓        Database        ✗
+Persistent data ✓        Persistent data ✓
+Cache excluded  ✓        Restore tested  Never
+Last test       ✓        Unknown data    62 GB
+RTO  4m32s
+```
+
+Left: all five applicable components pass (100), minor deduction (e.g. small residual UNKNOWN or a slightly-over-target RTO) → ~94.
+
+Right: Backup passes (20), DB fails (0), persistent data passes (20), cache/restore-safety not confirmed (0), restore never tested → staleness cap applies (min(components, 50)), then unknown-data penalty (62 GB worth, roughly −2 to −3 at the capped rate) → lands close to 41.
+
+These weights are a starting point, not a locked spec — refine against real beta data (Phase 14) once "classification accuracy" and "verified-restore pass rate" numbers exist to tune against.
+
+## 6. Cadence
+
+Runs on-demand or weekly on schedule (integrity check can run more often than the full verified restore, per §1).
