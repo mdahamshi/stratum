@@ -11,6 +11,14 @@ points you to for this task."* Then name the specific item below.
 
 ## -1 — Repo analysis (do this first, every fresh build, read-only)
 
+**Completed 2026-09-01.** Findings: zero domain code exists (stock Laravel Livewire
+starter kit), Livewire 4 installed vs. docs saying v3 (resolved — keeping v4, docs
+updated), PHP composer constraint (`^8.3`) and `composer.json` name/description stale,
+sqlite vs. spec'd Postgres undecided. Full report is in the conversation history; action
+items are folded into Phase 0 below. Re-run this phase (or at least its enum/grep checks)
+after Phase 0 scaffolding lands, and again any time a long gap passes between sessions or
+the skeleton changes significantly outside of following this checklist.
+
 Before any implementation session. Output is a written report, not code changes — if the
 agent starts fixing things mid-analysis, stop it and make fixing a separate session so the
 report stays a clean, reviewable snapshot of *actual* state vs. spec.
@@ -45,23 +53,66 @@ the existing four gap fixes) — don't let this session quietly patch things its
 
 ---
 
-## 0 — Domain model gap fixes
+## 0 — Domain skeleton scaffold
 
-**Already resolved in the docs** (`classification-model.md` §3.1, `architecture.md`
-`DiskLayoutAdvisory` fields, `backup-model.md` §1.2, `UNRESOLVED` rename — verified current
-as of the latest `docs/` sync). What's left is making sure the *code* skeleton matches
-before Phase 4 work goes deep — these are verification tasks, not spec work.
+**Phase -1 analysis (2026-09-01) found no domain code exists at all** — this repo is the
+stock Laravel Livewire starter kit. The four "gap fixes" aren't verification tasks; they're
+part of the very first domain code written, so build them in from the start rather than as
+follow-up migrations. Don't skip to Phase 1 — host connection has nothing to attach to yet.
 
-- [ ] `UserClassificationCorrection` — migration + model + resolution-order wiring exist
-      and match `classification-model.md` §3.1 exactly (path_signature normalization,
-      EXPLICIT-tier placement in resolution order)
-- [ ] `DiskLayoutAdvisory` — migration includes `status`, `confirmed_run_at`,
-      `last_restore_safety_result_id` per `architecture.md`
-- [ ] `BackupPlanItem` — unique constraint on `(plan_id, storage_item_id)` exists;
-      `BackupPlan` has `previous_plan_id` per `backup-model.md` §1.2
-- [ ] `DataNature::UNKNOWN` → `UNRESOLVED` — **grep the codebase for any remaining
-      `UNKNOWN` used as a `data_nature` value** (not `Tier::UNKNOWN`, which is correct and
-      should stay) and fix any stragglers before Phase 2 work touches the enum
+### 0.1 — Resolve version drift first (blocks everything below)
+
+- [x] Livewire: keep v4 (installed 4.4.2) — **decided 2026-09-01**, `AGENTS.md` and
+      `architecture.md` updated accordingly. New components use Livewire 4's single-file
+      form by default.
+- [ ] `composer.json` — widen `php` constraint from `^8.3` to match the actual stack
+      (`^8.5` or `^8.4|^8.5` depending on how strict you want to be)
+- [ ] `composer.json` — fix `name`/`description`, still say `laravel/livewire-starter-kit`
+      instead of the actual project name
+- [ ] Decide sqlite (current default) vs. PostgreSQL (spec'd stack) for local dev — set
+      `.env`/`config/database.php` accordingly before migrations are written against
+      Postgres-specific features, if any are planned
+
+### 0.2 — Enums
+
+- [ ] `DataNature`: `PERSISTENT` / `REGENERATABLE` / `DERIVED` / `UNRESOLVED`
+- [ ] `Tier`: `EXPLICIT` / `CONFIDENT` / `LIKELY` / `UNKNOWN`
+- [ ] `Policy`: `REQUIRED` / `EXCLUDE` / `REVIEW` / `ASK`
+- [ ] `DiskLayoutAdvisory::status`: `DETECTED` / `SCRIPT_GENERATED` / `USER_CONFIRMED_RUN`
+      / `RESTORE_VERIFIED` / `STALE`
+- [ ] `ProxmoxGuestType`: `vm` / `lxc`
+- [ ] Reconcile `config/classification_rules.php` — currently stores `data_nature`/`tier`
+      as lowercase strings (`'derived'`, `'confident'`, `'persistent'`) with no enum
+      behind them; wire it to reference the new enums once they exist, per
+      `classification-model.md` §6
+
+### 0.3 — Migrations & models (12–15 models per `architecture.md`'s frozen list)
+
+- [ ] `Server`, `HostFact`, `Application`, `StorageItem` (CORE, minus `User` which
+      already exists from the starter kit)
+- [ ] `ClassificationRule`, `Classification` (INTELLIGENCE)
+- [ ] `BackupPlan` (with `previous_plan_id`), `BackupPlanItem` (with unique constraint on
+      `(plan_id, storage_item_id)`), `BackupDestination`, `Backup` (BACKUP)
+- [ ] `Restore`, `VerificationRun`, `RecoveryScore` (RECOVERY)
+- [ ] `DiskLayoutAdvisory` (with `status`, `confirmed_run_at`,
+      `last_restore_safety_result_id`) (OPTIMIZATION)
+- [ ] `UserClassificationCorrection` (per `classification-model.md` §3.1 — not an
+      extension of `ClassificationRule`)
+- [ ] Factories + seeders for every model above, so classification/backup scenarios are
+      testable without a live SSH connection (per `AGENTS.md`)
+
+### 0.4 — Execution & policy scaffolds
+
+- [ ] `ServerExecutor` interface + `CommandResult` value object, per `architecture.md`
+- [ ] `SshServerExecutor` stub (can throw "not implemented" — Phase 1 fills this in; the
+      point here is the contract existing and being the only path host code can take)
+- [ ] `BackupPolicyResolver` stub covering the full `(data_nature, tier)` → policy table
+      in `backup-model.md` §1 (even if the match logic is a simple `match` expression to
+      start — Phase 3 is where this gets real tests)
+
+Once 0.1–0.4 are done, re-run a short version of the Phase -1 analysis (just the
+"grep for stray `UNKNOWN`-as-`data_nature`" and "enum audit" checks) before starting
+Phase 1, since this is the first time those enums will actually exist in code.
 
 ## 1 — Host connection & discovery
 
