@@ -1,0 +1,65 @@
+<?php
+
+/**
+ * The curated ~25-app rule table. Versioned config, shipped inside the
+ * Laravel app — deliberately NOT an external repo/YAML/PR pipeline.
+ * See classification-model.md §6.
+ *
+ * Each rule: application name (matches Application::$name), a list of
+ * path matchers, and the data_nature/tier/confidence/reason to assign
+ * when a matcher fires. data_nature is assigned explicitly per path,
+ * never inferred (classification-model.md §2.2).
+ */
+
+return [
+
+    'jellyfin' => [
+        [
+            'match'       => '/cache*',
+            'data_nature' => 'derived',
+            'tier'        => 'confident',
+            'confidence'  => 98,
+            'reason'      => 'Known Jellyfin transcode/cache path',
+        ],
+        [
+            'match'       => '/config',
+            'data_nature' => 'persistent',
+            'tier'        => 'confident',
+            'confidence'  => 99,
+            'reason'      => 'Jellyfin config and library metadata',
+        ],
+    ],
+
+    'immich' => [
+        [
+            'match'       => '/data/thumbs*',
+            'data_nature' => 'regeneratable',
+            'tier'        => 'confident',
+            'confidence'  => 92,
+            'reason'      => 'Generated thumbnails — costly to rebuild on a large library',
+        ],
+        [
+            'match'       => '/data/library*',
+            'data_nature' => 'persistent',
+            'tier'        => 'confident',
+            'confidence'  => 99,
+            'reason'      => 'Original user media',
+        ],
+    ],
+
+    'postgres' => [
+        [
+            'match'       => '/var/lib/postgresql/data',
+            'data_nature' => 'persistent',
+            'tier'        => 'confident',
+            'confidence'  => 99,
+            'reason'      => 'Primary database data directory',
+        ],
+    ],
+
+    // TODO: remaining ~22 curated apps per roadmap.md Phase 4 list
+    // (MySQL/MariaDB, MongoDB, Redis, Plex, Nextcloud, Vaultwarden,
+    //  Ghost, WordPress, n8n, Gitea, Sonarr, Radarr, Prowlarr,
+    //  qBittorrent, node_modules/.cache, .next/cache, build caches...)
+
+];
