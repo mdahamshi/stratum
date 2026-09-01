@@ -65,26 +65,29 @@ follow-up migrations. Don't skip to Phase 1 — host connection has nothing to a
 - [x] Livewire: keep v4 (installed 4.4.2) — **decided 2026-09-01**, `AGENTS.md` and
       `architecture.md` updated accordingly. New components use Livewire 4's single-file
       form by default.
-- [ ] `composer.json` — widen `php` constraint from `^8.3` to match the actual stack
-      (`^8.5` or `^8.4|^8.5` depending on how strict you want to be)
-- [ ] `composer.json` — fix `name`/`description`, still say `laravel/livewire-starter-kit`
-      instead of the actual project name
-- [ ] Decide sqlite (current default) vs. PostgreSQL (spec'd stack) for local dev — set
+- [x] `composer.json` — widen `php` constraint from `^8.3` to match the actual stack
+      (`^8.5`) — **done 2026-09-01**
+- [x] `composer.json` — fix `name`/`description`, still say `laravel/livewire-starter-kit`
+      instead of the actual project name — **done 2026-09-01**
+- [x] Decide sqlite (current default) vs. PostgreSQL (spec'd stack) for local dev — set
       `.env`/`config/database.php` accordingly before migrations are written against
-      Postgres-specific features, if any are planned
+      Postgres-specific features, if any are planned — **done 2026-09-01** (kept sqlite
+      as dev default; TODO comment added in `config/database.php` noting Postgres is the
+      target prod stack)
 
 ### 0.2 — Enums
 
-- [ ] `DataNature`: `PERSISTENT` / `REGENERATABLE` / `DERIVED` / `UNRESOLVED`
-- [ ] `Tier`: `EXPLICIT` / `CONFIDENT` / `LIKELY` / `UNKNOWN`
-- [ ] `Policy`: `REQUIRED` / `EXCLUDE` / `REVIEW` / `ASK`
-- [ ] `DiskLayoutAdvisory::status`: `DETECTED` / `SCRIPT_GENERATED` / `USER_CONFIRMED_RUN`
-      / `RESTORE_VERIFIED` / `STALE`
-- [ ] `ProxmoxGuestType`: `vm` / `lxc`
-- [ ] Reconcile `config/classification_rules.php` — currently stores `data_nature`/`tier`
+- [x] `DataNature`: `PERSISTENT` / `REGENERATABLE` / `DERIVED` / `UNRESOLVED` — **done
+      2026-09-01**
+- [x] `Tier`: `EXPLICIT` / `CONFIDENT` / `LIKELY` / `UNKNOWN` — **done 2026-09-01**
+- [x] `Policy`: `REQUIRED` / `EXCLUDE` / `REVIEW` / `ASK` — **done 2026-09-01**
+- [x] `DiskLayoutAdvisory::status`: `DETECTED` / `SCRIPT_GENERATED` / `USER_CONFIRMED_RUN`
+      / `RESTORE_VERIFIED` / `STALE` — **done 2026-09-01** (as `DiskLayoutAdvisoryStatus`)
+- [x] `ProxmoxGuestType`: `vm` / `lxc` — **done 2026-09-01**
+- [x] Reconcile `config/classification_rules.php` — currently stores `data_nature`/`tier`
       as lowercase strings (`'derived'`, `'confident'`, `'persistent'`) with no enum
       behind them; wire it to reference the new enums once they exist, per
-      `classification-model.md` §6
+      `classification-model.md` §6 — **done 2026-09-01**
 
 ### 0.3 — Migrations & models (12–15 models per `architecture.md`'s frozen list)
 

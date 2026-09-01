@@ -1,5 +1,8 @@
 <?php
 
+use App\Enums\DataNature;
+use App\Enums\Tier;
+
 /**
  * The curated ~25-app rule table. Versioned config, shipped inside the
  * Laravel app — deliberately NOT an external repo/YAML/PR pipeline.
@@ -15,45 +18,45 @@ return [
 
     'jellyfin' => [
         [
-            'match'       => '/cache*',
-            'data_nature' => 'derived',
-            'tier'        => 'confident',
-            'confidence'  => 98,
-            'reason'      => 'Known Jellyfin transcode/cache path',
+            'match' => '/cache*',
+            'data_nature' => DataNature::DERIVED,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 98,
+            'reason' => 'Known Jellyfin transcode/cache path',
         ],
         [
-            'match'       => '/config',
-            'data_nature' => 'persistent',
-            'tier'        => 'confident',
-            'confidence'  => 99,
-            'reason'      => 'Jellyfin config and library metadata',
+            'match' => '/config',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 99,
+            'reason' => 'Jellyfin config and library metadata',
         ],
     ],
 
     'immich' => [
         [
-            'match'       => '/data/thumbs*',
-            'data_nature' => 'regeneratable',
-            'tier'        => 'confident',
-            'confidence'  => 92,
-            'reason'      => 'Generated thumbnails — costly to rebuild on a large library',
+            'match' => '/data/thumbs*',
+            'data_nature' => DataNature::REGENERATABLE,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 92,
+            'reason' => 'Generated thumbnails — costly to rebuild on a large library',
         ],
         [
-            'match'       => '/data/library*',
-            'data_nature' => 'persistent',
-            'tier'        => 'confident',
-            'confidence'  => 99,
-            'reason'      => 'Original user media',
+            'match' => '/data/library*',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 99,
+            'reason' => 'Original user media',
         ],
     ],
 
     'postgres' => [
         [
-            'match'       => '/var/lib/postgresql/data',
-            'data_nature' => 'persistent',
-            'tier'        => 'confident',
-            'confidence'  => 99,
-            'reason'      => 'Primary database data directory',
+            'match' => '/var/lib/postgresql/data',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 99,
+            'reason' => 'Primary database data directory',
         ],
     ],
 

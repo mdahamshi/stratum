@@ -17,6 +17,7 @@ return [
     |
     */
 
+    // TODO: PostgreSQL is the target production stack per architecture.md — switch this default once migrations are written against Postgres-specific features.
     'default' => env('DB_CONNECTION', 'sqlite'),
 
     /*
