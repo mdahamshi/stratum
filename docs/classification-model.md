@@ -1,36 +1,33 @@
 # Classification Model
 
-This is the core IP. Deterministic rules only — no ML in v1. Every classification carries a **classification value**, a **tier**, a **confidence score**, and a **reason string**. Never silently guess on data that matters.
+This is the core IP. Deterministic rules only — no ML in v1. Every classification carries a **data nature**, a **tier**, a **confidence score**, and a **reason string**. Never silently guess on data that matters.
 
-## 0. Two separate concepts: classification vs. tier
+## 0. Two separate questions
 
-These answer different questions and must not be collapsed into one field:
-
-```
-classification  →  WHAT the data is        (PERSISTENT / CACHE / UNKNOWN)
-tier            →  HOW SURE we are,
-                    and how we got there    (EXPLICIT / CONFIDENT / LIKELY / UNKNOWN)
-```
-
-A path is always both. For example:
+`data_nature` and `tier` answer different questions and neither one promotes or demotes the other:
 
 ```
-classification: CACHE
-tier: CONFIDENT
-confidence: 98
-reason: Known Jellyfin cache path
+data_nature  →  WHAT is this data?          (persistent / regeneratable / derived / unknown)
+tier         →  HOW did we determine it,
+                and how sure are we?         (explicit / confident / likely / unknown)
 ```
 
-or:
+A path can be `DERIVED` + `CONFIDENT` (a Jellyfin transcode cache, matched by a curated rule) or `DERIVED` + `LIKELY` (something that merely looks cache-shaped). Same nature, different tier — and the tier alone still governs whether the user gets asked. `data_nature` is what the backup-policy step (see `backup-model.md`) reads to decide *how* to treat a match, not just *whether* to trust it.
 
-```
-classification: CACHE
-tier: LIKELY
-confidence: 72
-reason: Generic cache directory pattern
-```
+### 0.1 Data nature values
 
-Both enums happen to include a value literally named `UNKNOWN` — `classification: UNKNOWN` ("we don't know what this data is") and `tier: UNKNOWN` ("no rule fired"). In practice a path with `tier: UNKNOWN` will also have `classification: UNKNOWN`, since there's no rule to have determined anything else — but they are still two distinct fields, not one collapsed value, and implementation should use two separate enums (e.g. `ClassificationValue::UNKNOWN` and `ClassificationTier::UNKNOWN`) so the two can never be silently confused in code.
+| Value | Meaning | Default policy leaning |
+|---|---|---|
+| **PERSISTENT** | Original user data. Cannot be regenerated. | Always backed up, regardless of tier. |
+| **REGENERATABLE** | Derived data that's genuinely costly to rebuild (CPU-hours, re-scan time, re-encoding). | Excludable, but the recommendation step should surface the rebuild cost rather than silently dropping it. |
+| **DERIVED** | Derived data that's cheap and fast to rebuild. | Safe to exclude by default once tier allows it. |
+| **UNRESOLVED** | No signal on what the data actually is. | Never defaults to any policy — always REVIEW. |
+
+This replaces treating everything disposable as a single undifferentiated "CACHE" bucket. A Jellyfin `/cache/transcodes` directory and an Immich thumbnail cache both *look* like cache, but one regenerates in seconds and the other can cost real time on a large library — collapsing them into one category loses that distinction right when it matters for the backup decision. `data_nature` is deliberately not called a fifth tier, and not merged into the tier enum — see §4 for why keeping escalation-style distinctions as separate fields rather than new tiers matters architecturally.
+
+> **Naming note:** `DataNature::UNRESOLVED` is deliberately not named `UNKNOWN`, even though `Tier::UNKNOWN` exists. The two answer different questions — tier-`UNKNOWN` means "we don't know how confident to be," `data_nature`-`UNRESOLVED` means "we don't know what this is" — and giving them different names removes a bug surface (string comparisons, JSON payloads, log greps, enum casts) before any code is written against either one.
+
+Note that `data_nature`'s value is unaffected by whether a host is a Proxmox guest or anything else host-specific — see §4.
 
 ## 1. Tiers
 
@@ -41,7 +38,7 @@ Both enums happen to include a value literally named `UNKNOWN` — `classificati
 | **LIKELY** | Heuristic pattern match, no specific app rule | Ask for confirmation on first backup; remember the answer per exact path afterward. |
 | **UNKNOWN** | No rule fires | Always ask. Never auto-exclude. Logged — this is the growth mechanism for the rule table (Phase 13). |
 
-A confidence *number* is only ever a display detail within a tier — it never changes what the tier does, and it never changes the classification value either. An adjustment can move a path from 85% to 95% LIKELY; it can't promote LIKELY to CONFIDENT, and it can't flip CACHE to PERSISTENT. Only an actual rule match does either of those.
+A confidence *number* is only ever a display detail within a tier — it never changes what the tier does. An adjustment can move a path from 85% to 95% LIKELY; it can't promote LIKELY to CONFIDENT. Only an actual rule match does that.
 
 ## 2. Signal sources, in priority order
 
@@ -52,7 +49,7 @@ Checked first, before any rule table lookup:
 - Docker Compose volume label convention: `labels: { backup: "none" | "daily" | "hourly" | "weekly" }`
 - A `.backup-policy` file at the volume root (`persistent` / `cache`)
 
-If either is present, `tier` is settled at EXPLICIT with 100% confidence, and `classification` is set directly from the declared value. This also doubles as a self-service escape hatch for users whose stack isn't in the curated app table.
+If either is present, classification is settled at 100% confidence. This also doubles as a self-service escape hatch for users whose stack isn't in the curated app table.
 
 ### 2.2 CONFIDENT — curated app table
 
@@ -74,11 +71,13 @@ Confidence within this tier scales with match specificity:
 Example:
 ```
 /cache
-Classification: CACHE
+Data nature: DERIVED
 Tier: CONFIDENT
 Confidence: 98%
 Reason: Known Jellyfin cache path
 ```
+
+Curated rules should assign `data_nature` explicitly per path, not infer it — e.g. the Jellyfin curated rule set marks `/cache/transcodes` as `DERIVED` (cheap to rebuild), while an app whose derived data is expensive to regenerate (large-library thumbnail or ML-embedding caches, for instance) should be curated as `REGENERATABLE` instead. This is a per-rule authoring decision, same curate-don't-crowdsource discipline as the rules themselves.
 
 ### 2.3 LIKELY — generic heuristic patterns
 
@@ -90,43 +89,76 @@ cache, tmp, .cache, node_modules, __pycache__, build, .next/cache
 
 or the mount type itself is `tmpfs` (ephemeral by construction — Docker never persists it across container removal, so it's a strong independent signal).
 
-A LIKELY-tier match always produces `classification: CACHE` in v1 — the heuristic patterns above only exist to detect disposable data, not persistent data. Base confidence 50–75%, always surfaced for one-time confirmation.
+Base confidence 50–75%, always surfaced for one-time confirmation.
 
 ### 2.4 UNKNOWN — no signal
 
 ```
 /data/foo
-Classification: UNKNOWN
+Data nature: UNRESOLVED
 Tier: UNKNOWN
 Confidence: 42%
-[Mark as persistent] [Mark as cache]
+[Mark as persistent] [Mark as regeneratable] [Mark as derived]
 ```
 
-Confidence here is informational only (how close it came to tripping a heuristic) — it never gates behavior. `tier: UNKNOWN` always asks, and the user's answer sets `classification` directly (PERSISTENT or CACHE), which in turn settles `tier` at EXPLICIT for that exact path going forward.
+Confidence here is informational only (how close it came to tripping a heuristic) — it never gates behavior. UNKNOWN always asks, and a user resolving an UNKNOWN now picks a `data_nature`, not just a binary persistent/cache split — see §5 for how that answer gets logged.
 
 ## 3. Corroborating and conflicting signals (adjustments within a tier)
 
-These nudge confidence up or down inside the assigned tier — they never promote or demote a tier, and never change the classification value:
+These nudge confidence up or down inside the assigned tier — they never promote or demote a tier:
 
 - **Corroborating:** many small, frequently-modified files under a path matching a cache-like pattern → confidence up within LIKELY.
 - **Conflicting / anomaly flag:** a path matched by a CONFIDENT rule (e.g. expected to be a "hot" cache) shows zero growth over 30 days → don't silently override the rule, but surface a warning on the classification review screen. This is a flag, not a reclassification.
-- **User correction, personal scope:** if a user has already answered an UNKNOWN the same way for an identical path signature on a different host they manage, treat it as an EXPLICIT-tier rule *for that user's account only*. This is still deterministic and curated, not crowdsourced (crowdsourcing across users is explicitly deferred — see roadmap backlog). See `domain-model.md` §8 for how this is represented as a `ClassificationRule` scoped to a `user_id`, distinct from the global curated table.
+- **User correction, personal scope:** if a user has already answered an UNKNOWN the same way for an identical path signature on a different host they manage, treat it as an EXPLICIT-tier rule *for that user's account only*. This is still deterministic and curated, not crowdsourced (crowdsourcing across users is explicitly deferred — see roadmap backlog). See §3.1 for where this lives and how it's looked up.
+
+### 3.1 Where personal corrections live — `UserClassificationCorrection`, not `ClassificationRule`
+
+`ClassificationRule` (§6) is deploy-time, developer-authored, version-controlled config — it ships with the app and is effectively read-only at runtime. User corrections are the opposite: runtime data, written by users during normal use, queried on every classification run, and scoped per-account. Extending `ClassificationRule` with a `user_id` would blur a config table and a user-data table together; instead this is its own model:
+
+```
+UserClassificationCorrection
+├── user_id
+├── path_signature                        (app_slug + normalized relative path — not a raw
+│                                           absolute path, since those won't match across hosts)
+├── data_nature
+├── source_classification_resolution_id   (FK → the ClassificationResolution that logged
+                                            the original UNKNOWN answer, per §5)
+```
+
+`path_signature` needs real normalization to be useful — matching on raw absolute path only works if the same host reappears, which defeats the point. The signature should be built from the detected app slug (when one exists) plus a normalized relative path (e.g. strip container-instance-specific prefixes), so a correction made on one Jellyfin host applies to the next Jellyfin host the same user connects, not just the same literal path string.
+
+Resolution order becomes:
+
+```
+1. EXPLICIT   — app-declared metadata (docker label / .backup-policy file)   §2.1
+2. EXPLICIT   — this user's own UserClassificationCorrection, scoped         §3.1
+                to their account, matched on path_signature
+3. CONFIDENT  — curated config rule table (config/classification_rules.php) §2.2
+4. LIKELY     — generic heuristic pattern                                    §2.3
+5. UNKNOWN    — no signal, always ask                                        §2.4
+```
+
+A personal correction sits at EXPLICIT tier once matched — the user already resolved this exact shape of path once, so it isn't re-asked — but it is never merged into, or promoted toward, the shared curated table automatically. Promotion from logged corrections into `config/classification_rules.php` (§6) stays a manual, reviewed step you take across accounts, not something the app does on its own; if that stopped being true, personal corrections would function as backdoor crowdsourcing, which is explicitly deferred (see roadmap backlog).
 
 ## 4. Host-context escalation (Phase 4.5 dependency)
 
 Section 4.3 specifically, since this is where classification hands off to the Disk Layout Advisor.
 
-`classification: CACHE` is necessary but not sufficient to trigger the Proxmox advisory — that also depends on a host-level fact gathered once during connection (see `architecture.md`):
+Classifying a path as CACHE is necessary but not sufficient to trigger the Proxmox advisory — that also depends on a host-level fact gathered once during connection (see `architecture.md`):
 
 ```
-IF storageItem.classification == CACHE
+IF path.data_nature IN (DERIVED, REGENERATABLE)
    AND host.is_proxmox_guest == true
-   AND storageItem.disk == vzdump_included_disk
-THEN generate a DiskLayoutAdvisory for this path
+   AND path.disk == vzdump_included_disk
+THEN flag path for Disk Layout Advisor
 ```
 
-Important distinction: neither `classification` nor `tier`/confidence is affected by whether the host happens to be a Proxmox guest — a CACHE path is exactly as confidently CACHE either way. What changes is only whether the classification *triggers a downstream advisory record* (see `domain-model.md` §17 for the `DiskLayoutAdvisory` entity this produces). Keep this as a separate escalation check, not a new tier and not a new classification value — conflating either would make the classification model harder to reason about and harder for a competitor... and for you, six months from now... to audit.
+Important distinction: neither a path's `data_nature` nor its tier/confidence is affected by whether the host happens to be a Proxmox guest — a `DERIVED` path is exactly as confidently `DERIVED` either way. What changes is only whether the classification *triggers a downstream advisory*. Keep this as a separate escalation check, not a new confidence tier and not a new `data_nature` value — conflating either would make the classification model harder to reason about and harder for a competitor... and for you, six months from now... to audit. The escalation condition in v1 reads on `data_nature IN (DERIVED, REGENERATABLE)`, not on a single collapsed CACHE value.
 
 ## 5. What gets logged
 
-Every UNKNOWN resolution (user picks persistent/cache) is logged with: path, size, mount type, host OS/app context, the classification the user chose, and the tier the engine assigned before the user corrected it. This log is the raw material for expanding the curated rule table over time — not a v1 dependency, but the schema should support it from day one so nothing is lost during beta. See `domain-model.md` §9 for the `ClassificationResolution` entity that persists this.
+Every UNKNOWN resolution (user picks persistent / regeneratable / derived) is logged with: path, size, mount type, host OS/app context, the `data_nature` the user chose, and the tier the engine assigned before the user corrected it. This log is the raw material for expanding the curated rule table over time — not a v1 dependency, but the schema should support it from day one so nothing is lost during beta.
+
+## 6. Where the rule table lives (v1)
+
+The curated ~25-app rule table is a versioned config/seeder shipped inside the Laravel app (e.g. `config/classification_rules.php`), not an externally-published knowledge base with its own schema and contribution pipeline. Externalizing it — separate repo, YAML schema, community PR flow — is exactly the kind of infrastructure the roadmap says to defer until a concrete need forces it (same standard applied to the Go agent in `architecture.md`). Revisit only once community contribution is a real, active need, not before.

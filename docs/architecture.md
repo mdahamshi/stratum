@@ -66,3 +66,51 @@ Backup Engine → Restore (selective, into fresh location) → Verified Restore 
 - No agent.
 - No live Proxmox API integration — Disk Layout Advisor outputs a reviewable script, not an automated action.
 - No ML in classification — deterministic rules only.
+- No externalized knowledge base (separate repo, YAML schema, community PR pipeline) — the curated rule table ships as versioned config inside the Laravel app. Same "defer until forced" standard as the agent decision above; see `classification-model.md` §6.
+- No standalone `BackupRecommendation` entity — the recommendation is a pure function of `(data_nature, tier)` computed at plan-build time and stored only as the `reason`/`policy` fields on `BackupPlanItem`. Promote it to a real model only if recommendation history needs to be tracked independent of a plan run.
+
+## Domain model (frozen for Phase 0)
+
+```
+CORE           User, Server, HostFact, Application, StorageItem
+INTELLIGENCE   ClassificationRule, Classification (data_nature + tier fields)
+BACKUP         BackupPlan, BackupPlanItem, BackupDestination, Backup
+RECOVERY       Restore, VerificationRun, RecoveryScore
+OPTIMIZATION   DiskLayoutAdvisory (carries proxmox_guest_type — see below)
+```
+
+Three hard boundaries, each with its own model layer and its own question — no layer answers a question that belongs to another:
+
+```
+StorageItem            "What actually exists on this server?"        (discovery — never judges)
+     │
+     ▼
+Classification         "What kind of data is this, and how sure       (data_nature + tier —
+                        are we?"                                       the core IP)
+     │
+     ▼
+BackupPlanItem          "What should we actually do with it, and       (policy + reason —
+                        why?"                                          computed, not a separate model)
+```
+
+`Classification.data_nature` (`PERSISTENT` / `REGENERATABLE` / `DERIVED` / `UNRESOLVED`) is orthogonal to `Classification.tier` (`EXPLICIT` / `CONFIDENT` / `LIKELY` / `UNKNOWN`) — see `classification-model.md` §0 for why both fields are needed, why neither collapses into the other, and why the two enums intentionally don't share a name for their "no signal" value. `DiskLayoutAdvisory` keeps `proxmox_guest_type` (`vm` | `lxc`) as its own field rather than folding Proxmox specifics into a generic `type`/`severity` shape, because `verification-model.md` §3's restore-safety check branches on exactly that field.
+
+### `DiskLayoutAdvisory` fields
+
+The Recovery Score's restore-safety component (`verification-model.md` §3) needs two things from this model at scoring time: whether an escalated advisory exists for the host at all (gates whether that scoring row applies), and the pass/fail of the most recent restore-safety check run against it. Both need persisted state, not just the generated script:
+
+```
+DiskLayoutAdvisory
+├── storage_item_id
+├── proxmox_guest_type                    (vm | lxc — mirrors the host fact, kept on the
+│                                           advisory itself so historical advisories remain
+│                                           correct even if a host's guest type is ever re-scanned)
+├── status                                 (DETECTED | SCRIPT_GENERATED | USER_CONFIRMED_RUN
+│                                           | RESTORE_VERIFIED | STALE)
+├── script_path / script_content
+├── generated_at
+├── confirmed_run_at
+└── last_restore_safety_result_id          (FK → VerificationRun outcome)
+```
+
+`status` tracks the advisory through its lifecycle: flagged by the classification escalation check (§4 in `classification-model.md`) → script generated → user has told the product they ran it → a subsequent verified restore has actually exercised and confirmed the restore-safety procedure against it. `STALE` covers the case where the underlying classification or disk layout has since changed and the advisory needs re-review before it can be trusted again. `last_restore_safety_result_id` is what `verification-model.md` §3 reads directly rather than re-deriving pass/fail from a raw verification log.

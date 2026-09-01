@@ -24,8 +24,8 @@ Keep these separate internally even though they roll into one score — a backup
 | Backup completed | 20 | Latest scheduled restic snapshot succeeded | all |
 | DB dump integrity | 20 | `pg_dump`/`mysqldump` ran and restic checksum verified | hosts with a detected DB |
 | Persistent volumes backed up | 20 | All CONFIDENT + confirmed-LIKELY persistent paths present in snapshot | all |
-| Cache correctly excluded | 10 | No CACHE-classified bytes present in the snapshot | all |
-| Restore-safety procedure verified | 10 | See §3 | Proxmox guests with a CACHE path escalated to the Disk Layout Advisor |
+| Derived data correctly excluded | 10 | No `DERIVED`-classified bytes present in the snapshot (`REGENERATABLE` bytes are allowed to be present — they default to included, see `backup-model.md` §1) | all |
+| Restore-safety procedure verified | 10 | See §3 | Proxmox guests with a DERIVED/REGENERATABLE path escalated to the Disk Layout Advisor |
 | Verified restore test passed | 20 | Scratch-container boot + health check passed within the test-schedule window | all |
 
 Sums to 100 before the modifiers in §4. For hosts where the restore-safety row doesn't apply (no Proxmox, no escalated cache path), its 10 points fold back into "verified restore test passed" so the denominator stays 100 without a separate scoring path.
@@ -60,7 +60,7 @@ RECOVERY SCORE            RECOVERY SCORE
 Backup          ✓        Backup          ✓
 Database        ✓        Database        ✗
 Persistent data ✓        Persistent data ✓
-Cache excluded  ✓        Restore tested  Never
+Derived excluded ✓       Restore tested  Never
 Last test       ✓        Unknown data    62 GB
 RTO  4m32s
 ```
