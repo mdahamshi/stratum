@@ -2,7 +2,7 @@
 
 ## Stack
 
-PHP 8.4 / Laravel 13 / Livewire 3 / Tailwind / PostgreSQL / Redis / Horizon / Pest / Larastan / Pint.
+PHP 8.5 / Laravel 13 / Livewire 3 / Tailwind / PostgreSQL / Redis / Horizon / Pest / Larastan / Pint.
 
 ## Execution abstraction
 

@@ -37,7 +37,7 @@ interface ServerExecutor {
 
 v1 implementation: `SshServerExecutor`. Add `AgentServerExecutor` only when a real need forces it (see Phase 13).
 
-Stack: PHP 8.4 / Laravel 13 / Livewire 3 / Tailwind / PostgreSQL / Redis / Horizon / Pest / Larastan / Pint — same as before, this part doesn't need to change.
+Stack: PHP 8.5 / Laravel 13 / Livewire 3 / Tailwind / PostgreSQL / Redis / Horizon / Pest / Larastan / Pint — same as before, this part doesn't need to change.
 
 ---
 
