@@ -91,18 +91,51 @@ follow-up migrations. Don't skip to Phase 1 — host connection has nothing to a
 
 ### 0.3 — Migrations & models (12–15 models per `architecture.md`'s frozen list)
 
-- [ ] `Server`, `HostFact`, `Application`, `StorageItem` (CORE, minus `User` which
+- [x] `Server`, `HostFact`, `Application`, `StorageItem` (CORE, minus `User` which
       already exists from the starter kit)
-- [ ] `ClassificationRule`, `Classification` (INTELLIGENCE)
-- [ ] `BackupPlan` (with `previous_plan_id`), `BackupPlanItem` (with unique constraint on
+- [x] `ClassificationRule`, `Classification` (INTELLIGENCE)
+- [x] `BackupPlan` (with `previous_plan_id`), `BackupPlanItem` (with unique constraint on
       `(plan_id, storage_item_id)`), `BackupDestination`, `Backup` (BACKUP)
-- [ ] `Restore`, `VerificationRun`, `RecoveryScore` (RECOVERY)
-- [ ] `DiskLayoutAdvisory` (with `status`, `confirmed_run_at`,
+- [x] `Restore`, `VerificationRun`, `RecoveryScore` (RECOVERY)
+- [x] `DiskLayoutAdvisory` (with `status`, `confirmed_run_at`,
       `last_restore_safety_result_id`) (OPTIMIZATION)
-- [ ] `UserClassificationCorrection` (per `classification-model.md` §3.1 — not an
+- [x] `UserClassificationCorrection` (per `classification-model.md` §3.1 — not an
       extension of `ClassificationRule`)
-- [ ] Factories + seeders for every model above, so classification/backup scenarios are
+- [x] Factories + seeders for every model above, so classification/backup scenarios are
       testable without a live SSH connection (per `AGENTS.md`)
+
+  Design judgment calls recorded while building (all flagged, none silent):
+  - `source_classification_resolution_id` on `UserClassificationCorrection` FKs
+    `classifications.id` — the model list has no separate "resolution" model, so the
+    `Classification` row is the resolution (`classification-model.md` §3.1/§5).
+  - Proxmox guest facts (`is_proxmox_guest`, `proxmox_guest_type`) live on `host_facts`,
+    not `servers` (matches the "same fact table as OS/kernel" framing).
+  - `Server` has no `user_id`: no doc scopes servers per user; the only User link added is
+    `userClassificationCorrections()`.
+  - `verification_runs.kind` is a plain string (`integrity` / `restore_test` /
+    `restore_safety`); per-run `RTO` stays a column, RPO derivation is out of scope.
+  - `StorageItem` ↔ `Application` linkage deferred (no pivot in the frozen list; connected
+    via `mounted_by` string for now).
+  - Toolchain fix: `phpstan.neon` sets `resultCacheSkipIfOlderThanDays: 0` — PHPStan 2.2's
+    `ResultCacheManager::restore()` resolves exported-node PHPDocs before Larastan's
+    bootstrap defines `LARAVEL_VERSION`, crashing cold-cache runs. Unfixable upstream
+    through phpstan 2.2.12 / larastan 3.10.0 (latest); the flag short-circuits the cache.
+
+  **Patched 2026-09-02** (four review items, after the 0.3 build):
+  - `UserClassificationCorrection` gained a denormalized `original_tier` (Tier enum cast),
+    so the engine-assigned tier survives later classification runs overwriting the
+    prompt; `source_classification_resolution_id` kept as a pointer to the prompting
+    Classification (`classification-model.md` §5).
+  - `Server` gained a required `user_id` FK (cascadeOnDelete) + `belongsTo(User)`;
+    `User::servers()` added — multi-tenancy scoping was the missing link, not a
+    deliberate spec choice (no auth in scope then).
+  - `verification_runs.kind` is now an app-level `VerificationRunKind` enum
+    (`INTEGRITY` / `RESTORE_TEST` / `RESTORE_SAFETY`, `verification-model.md` §1/§3);
+    column stays a plain string, cast in the model — no native DB enum.
+  - `StorageItem.mounted_by` (string) replaced with nullable `application_id` FK +
+    `belongsTo(Application)`; `Application::storageItems()` added. One StorageItem is
+    mounted by one Application at a time, so an FK beats the string; a pivot was
+    considered and rejected (no multi-mount case in the frozen model).
 
 ### 0.4 — Execution & policy scaffolds
 

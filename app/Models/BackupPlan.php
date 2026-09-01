@@ -1,0 +1,83 @@
+<?php
+
+namespace App\Models;
+
+use Database\Factories\BackupPlanFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
+
+/**
+ * @property int $id
+ * @property int $server_id
+ * @property int|null $previous_plan_id
+ * @property string|null $name
+ * @property int|null $total_size_bytes
+ * @property int|null $required_size_bytes
+ * @property int|null $excluded_size_bytes
+ * @property int|null $review_size_bytes
+ * @property int|null $unknown_size_bytes
+ * @property Carbon|null $generated_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ */
+#[Fillable([
+    'server_id',
+    'previous_plan_id',
+    'name',
+    'total_size_bytes',
+    'required_size_bytes',
+    'excluded_size_bytes',
+    'review_size_bytes',
+    'unknown_size_bytes',
+    'generated_at',
+])]
+class BackupPlan extends Model
+{
+    /** @use HasFactory<BackupPlanFactory> */
+    use HasFactory;
+
+    /** @return BelongsTo<Server, $this> */
+    public function server(): BelongsTo
+    {
+        return $this->belongsTo(Server::class);
+    }
+
+    /** @return BelongsTo<BackupPlan, $this> */
+    public function previousPlan(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'previous_plan_id');
+    }
+
+    /** @return HasMany<BackupPlan, $this> */
+    public function nextPlans(): HasMany
+    {
+        return $this->hasMany(self::class, 'previous_plan_id');
+    }
+
+    /** @return HasMany<BackupPlanItem, $this> */
+    public function items(): HasMany
+    {
+        return $this->hasMany(BackupPlanItem::class, 'plan_id');
+    }
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'total_size_bytes' => 'integer',
+            'required_size_bytes' => 'integer',
+            'excluded_size_bytes' => 'integer',
+            'review_size_bytes' => 'integer',
+            'unknown_size_bytes' => 'integer',
+            'generated_at' => 'datetime',
+        ];
+    }
+}

@@ -11,3 +11,16 @@ parameters:
         - routes/
 
     level: 7
+
+    # PHPStan 2.2's ResultCacheManager::restore() re-fetches exported nodes and
+    # resolves their PHPDocs before any bootstrapFiles have run. Larastan's
+    # LarastanStubFilesExtension reads LARAVEL_VERSION during that resolution,
+    # which is only defined once its bootstrap file boots Laravel - so every
+    # result-cache invalidation spuriously crashes with "Undefined constant
+    # Larastan\Larastan\LARAVEL_VERSION". Root cause is unchanged through
+    # phpstan 2.2.12 / larastan 3.10.0 (latest releases), so it cannot be fixed
+    # by upgrading. Forcing every run to be a full analysis (`...: 0`) makes
+    # restore() short-circuit before the exported-node fetch, dropping the only
+    # pre-bootstrap getFiles() caller and making runs deterministic. Cost: every
+    # run is a full analysis (~15-25 s here).
+    resultCacheSkipIfOlderThanDays: 0

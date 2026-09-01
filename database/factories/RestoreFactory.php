@@ -1,0 +1,32 @@
+<?php
+
+namespace Database\Factories;
+
+use App\Enums\RestoreStatus;
+use App\Models\Backup;
+use App\Models\Restore;
+use App\Models\Server;
+use Illuminate\Database\Eloquent\Factories\Factory;
+
+/**
+ * @extends Factory<Restore>
+ */
+class RestoreFactory extends Factory
+{
+    /**
+     * Define the model's default state.
+     *
+     * @return array<string, mixed>
+     */
+    public function definition(): array
+    {
+        return [
+            'server_id' => Server::factory(),
+            'backup_id' => Backup::factory(),
+            'status' => RestoreStatus::COMPLETED,
+            'target_path' => '/mnt/restored-app-'.fake()->unique()->numerify('#####'),
+            'started_at' => now()->subMinutes(20),
+            'completed_at' => now(),
+        ];
+    }
+}
