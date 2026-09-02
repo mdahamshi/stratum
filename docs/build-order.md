@@ -28,22 +28,22 @@ existing skeleton (models, enums, service class signatures, config) and produce 
 what exists, what matches spec, what's missing, what contradicts spec, and what looks
 implemented but untested. Do not modify any files."*
 
-- [ ] Enum audit — do `DataNature`, `Tier`, `Policy`, `DiskLayoutAdvisory::status` etc.
+- [x] Enum audit — do `DataNature`, `Tier`, `Policy`, `DiskLayoutAdvisory::status` etc.
       match the doc-defined value sets exactly (names and casing)?
-- [ ] Migration audit — do existing migrations already have the four gap-fix fields
+- [x] Migration audit — do existing migrations already have the four gap-fix fields
       (`UserClassificationCorrection` table, `DiskLayoutAdvisory` status columns,
       `BackupPlanItem` unique constraint, `BackupPlan.previous_plan_id`), partially, or
       not at all?
-- [ ] `ServerExecutor` contract — does the interface signature in the skeleton match
+- [x] `ServerExecutor` contract — does the interface signature in the skeleton match
       `architecture.md` exactly? Any code that bypasses it and shells out directly?
-- [ ] `BackupPolicyResolver` — does the "implemented match logic" mentioned in project
+- [x] `BackupPolicyResolver` — does the "implemented match logic" mentioned in project
       state actually cover the full `(data_nature, tier)` table in `backup-model.md` §1,
       or a subset?
-- [ ] Stray `UNKNOWN`-as-`data_nature` usage — grep for it explicitly, list every hit with
+- [x] Stray `UNKNOWN`-as-`data_nature` usage — grep for it explicitly, list every hit with
       file/line, don't just report a yes/no
-- [ ] Anything in the skeleton that isn't in the frozen domain model at all (naming drift,
+- [x] Anything in the skeleton that isn't in the frozen domain model at all (naming drift,
       extra fields, models not in the 12-model list) — flag, don't silently keep or remove
-- [ ] Dependencies/config — does `composer.json` match the stated stack (PHP 8.4, Laravel
+- [x] Dependencies/config — does `composer.json` match the stated stack (PHP 8.4, Laravel
       12, Livewire 3, Pest, Larastan, Pint)? Flag any version drift before it becomes a
       compatibility surprise mid-build
 
