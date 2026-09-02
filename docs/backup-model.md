@@ -5,12 +5,29 @@
 Consumes classification output directly — the planner has no classification logic of its own. The policy for each path is a pure function of the classification's `data_nature` and `tier` (see `classification-model.md` §0), resolved fresh whenever a plan is built rather than stored as a separate persisted "recommendation" record:
 
 ```
-data_nature=PERSISTENT,    any tier         → REQUIRED  (always BACKUP)
-data_nature=DERIVED,       tier=CONFIDENT   → EXCLUDE
-data_nature=DERIVED,       tier=LIKELY      → ASK once, then remember
-data_nature=REGENERATABLE, tier=CONFIDENT   → REVIEW (surface rebuild cost, default INCLUDE)
-data_nature=UNRESOLVED,    any tier         → ASK
+                        EXPLICIT     CONFIDENT     LIKELY        UNKNOWN
+PERSISTENT              REQUIRED     REQUIRED      REQUIRED      REQUIRED
+DERIVED                 EXCLUDE      EXCLUDE       ASK           ASK
+REGENERATABLE           REVIEW       REVIEW        ASK           ASK
+UNRESOLVED              — *          ASK           ASK           ASK
 ```
+
+\* `UNRESOLVED×EXPLICIT` cannot occur: every path to EXPLICIT tier (docker label §2.1, `.backup-policy` file §2.1, `UserClassificationCorrection` §3.1) also sets a concrete `data_nature`. The resolver throws if this combination is reached.
+
+The originally documented rows and the inferred additions:
+
+| Combination | Policy | Rationale |
+|---|---|---|
+| PERSISTENT + any tier | REQUIRED | Original user data — always backed up (`classification-model.md` §0.1) |
+| DERIVED + CONFIDENT | EXCLUDE | Known cheap-to-rebuild path, matched by curated rule |
+| DERIVED + LIKELY | ASK | Heuristic-only match — confirm before excluding |
+| REGENERATABLE + CONFIDENT | REVIEW | Expensive to rebuild — surface rebuild cost, default INCLUDE (`classification-model.md` §0.1) |
+| REGENERATABLE + LIKELY | ASK | Heuristic match, rebuild cost potentially significant but classification uncertain |
+| UNRESOLVED + any tier (except EXPLICIT) | ASK | No signal on what the data is — always ask |
+| DERIVED + EXPLICIT | EXCLUDE | User declared disposable via label/file — respect intent |
+| DERIVED + UNKNOWN | ASK | No rule, no confirmation |
+| REGENERATABLE + EXPLICIT | REVIEW | EXPLICIT doesn't override the rebuild-cost argument — REVIEW is why REGENERATABLE exists separately from DERIVED |
+| REGENERATABLE + UNKNOWN | ASK | No rule, no confirmation |
 
 `REGENERATABLE` defaulting to include-with-a-warning rather than silent exclude is the point of splitting it out from `DERIVED` in the first place — data that's technically re-creatable but expensive to lose (large-library thumbnails, re-encoded transcodes, ML embeddings) shouldn't be dropped from a backup plan with the same confidence as a `.next/cache` directory. This distinction lives entirely in the classification model; the planner just reads it.
 

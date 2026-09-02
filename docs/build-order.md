@@ -139,16 +139,25 @@ follow-up migrations. Don't skip to Phase 1 — host connection has nothing to a
 
 ### 0.4 — Execution & policy scaffolds
 
-- [ ] `ServerExecutor` interface + `CommandResult` value object, per `architecture.md`
-- [ ] `SshServerExecutor` stub (can throw "not implemented" — Phase 1 fills this in; the
-      point here is the contract existing and being the only path host code can take)
-- [ ] `BackupPolicyResolver` stub covering the full `(data_nature, tier)` → policy table
-      in `backup-model.md` §1 (even if the match logic is a simple `match` expression to
-      start — Phase 3 is where this gets real tests)
+- [x] `ServerExecutor` interface + `CommandResult` value object, per `architecture.md` —
+      **done 2026-09-02** (`app/Contracts/ServerExecutor.php`,
+      `app/Contracts/CommandResult.php`)
+- [x] `SshServerExecutor` stub (throws "not implemented" — Phase 1 fills this in; the
+      contract exists and is the only path host code can take) — **done 2026-09-02**
+      (`app/Services/SshServerExecutor.php`)
+- [x] `BackupPolicyResolver` covering the full `(data_nature, tier)` → policy table in
+      `backup-model.md` §1 — 16 explicit match arms, unit-tested row-by-row — **done
+      2026-09-02** (`app/Services/BackupPolicyResolver.php`,
+      `tests/Unit/BackupPolicyResolverTest.php`, `tests/Unit/CommandResultTest.php`)
 
 Once 0.1–0.4 are done, re-run a short version of the Phase -1 analysis (just the
 "grep for stray `UNKNOWN`-as-`data_nature`" and "enum audit" checks) before starting
 Phase 1, since this is the first time those enums will actually exist in code.
+
+**Phase 0 complete (2026-09-02).** All four sub-phases checked off. Enum audit and stray
+`UNKNOWN`-as-`data_nature` check passed — every enum value in code exactly matches the
+docs, and no `UNKNOWN` references are misused as a `data_nature`. Phase 1 (host connection
+& discovery) is unblocked.
 
 ## 1 — Host connection & discovery
 
