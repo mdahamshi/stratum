@@ -195,17 +195,40 @@ docs, and no `UNKNOWN` references are misused as a `data_nature`. Phase 1 (host 
 
 ### 1.2 — Host fact model + connection probe
 
-- [ ] Connection probe service (or method on an existing service): runs `uname -a`,
-      `docker version --format '{{json .}}'`, `docker info --format '{{json .}}'`,
-      `df -h`, `lsblk -J` (or plain), `findmnt -J` — all in one SSH session, not six
-      separate connections
-- [ ] Parse each command's raw POSIX output into `HostFact` columns (OS, kernel, Docker
-      version, disk layout) — parsing happens in PHP, never on the remote host
-- [ ] Store parsed facts on `HostFact` row (upsert keyed on `server_id`)
-- [ ] Unit tests: fixture each command's raw output (realistic shapes from a real Docker
-      host), assert parsed `HostFact` field values
-- [ ] Feature test: `ServerExecutor` stub returns canned output, probe writes correct
-      `HostFact` — no live SSH needed
+- [x] Connection probe service: runs `uname -a`, `docker version --format '{{json .}}'`,
+      `docker info --format '{{json .}}'`, `df -h`, `lsblk -J`, `findmnt -J` — all in one
+      SSH session, not six separate connections — **done 2026-09-02**
+      (`app/Services/ConnectionProbe.php`). All six dispatch through `ServerExecutor`
+      (the probe type-hints the `ServerExecutor` interface; the connection-cache session
+      still comes from `SshServerExecutor`). End of batch calls
+      `$executor->disconnect($server)` (not `disconnectAll()`) so other servers' cached
+      sessions are untouched. `docker info` is run as a reachability/capability check only
+      — its output is deliberately not persisted (see design notes in
+      `ConnectionProbe::additionalFacts()` docblock). **Follow-up 2026-09-02:** `disconnect()`
+      was promoted from SSH-specific public API to the `ServerExecutor` interface itself so
+      the probe (and any host code) never binds to the concrete class (see `architecture.md`).
+- [x] Parse each command's raw output into `HostFact` columns (OS, kernel, Docker version,
+      disk layout) — parsing happens in PHP, never on the remote host — **done 2026-09-02**
+      (`app/Services/ConnectionProbe/OsParser.php`,
+      `app/Services/ConnectionProbe/DockerVersionParser.php`,
+      `app/Services/ConnectionProbe/DiskLayoutParser.php`). `disk_layout` folds in `lsblk`
+      (blockdevices verbatim) + `findmnt` (filesystems verbatim) + df usage (parsed rows).
+      `uname` → `os`/`kernel`, `docker version` → `docker_version` (Server.Version).
+- [x] Store parsed facts on `HostFact` row (upsert keyed on `server_id`, re-created or
+      updated per probe run, never appended) — **done 2026-09-02**
+      (`HostFact::updateOrCreate(['server_id' => …], …)` with `probed_at = now()`).
+      Proxmox fields are left at their defaults — 1.3 owns them.
+- [x] Unit tests: fixture each command's raw output (realistic shapes from a real Docker
+      host), assert parsed `HostFact` field values — **done 2026-09-02**
+      (`tests/Unit/ConnectionProbe/OsParserTest.php`,
+      `tests/Unit/ConnectionProbe/DockerVersionParserTest.php`,
+      `tests/Unit/ConnectionProbe/DiskLayoutParserTest.php` — real `uname -a` lines,
+      real `docker version`/`lsblk -J`/`findmnt -J` JSON shapes, real `df -h` layout,
+      mount points with spaces, empty/malformed input)
+- [x] Feature test: `ServerExecutor` stub returns canned output for all six commands,
+      probe writes a correct `HostFact`; second probe run updates the same row rather than
+      duplicating; `disconnect()` called exactly once per successful batch — **done
+      2026-09-02** (`tests/Feature/ConnectionProbeTest.php`, no live SSH)
 
 ### 1.3 — Proxmox guest detection (same probe, separate parse)
 

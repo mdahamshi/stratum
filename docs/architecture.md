@@ -11,9 +11,16 @@ All host interaction goes through one interface so SSH can be swapped for an age
 ```php
 interface ServerExecutor {
     public function execute(Server $server, string $command): CommandResult;
+    public function disconnect(Server $server): void;   // added 2026-09-02: hosts manage connection
 }
 ```
 
+- `disconnect(Server $server)` was added to the frozen interface on 2026-09-02 (Phase 1.2 follow-up) so
+  host code can release an individual server's cached connection through the abstraction instead of
+  binding to the concrete `SshServerExecutor`. It closes/evicts that server's session only — other
+  servers' cached connections are untouched. Previously this lifecycle method lived only on the SSH
+  implementation, forcing `ConnectionProbe` to type-hint the concrete class and defeating the swap-for-an-agent
+  purpose of the interface.
 - v1 implementation: `SshServerExecutor`.
 - `AgentServerExecutor` only gets built once continuous monitoring or SSH latency is a proven, not hypothetical, problem (deferred — see roadmap Phase 13 note).
 - Every phase below (discovery, classification signal-gathering, backup, restore, verification) calls `ServerExecutor::execute()` — none of them know or care whether it's SSH or an agent underneath.
