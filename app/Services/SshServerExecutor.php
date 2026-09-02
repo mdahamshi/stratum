@@ -76,6 +76,9 @@ class SshServerExecutor implements ServerExecutor
     /**
      * Close the cached connection for a single server so the next execute()
      * call for it establishes a fresh session.
+     *
+     * Satisfies the ServerExecutor interface contract — hosts manage connection
+     * lifecycle through the abstraction instead of binding to this concrete class.
      */
     public function disconnect(Server $server): void
     {
