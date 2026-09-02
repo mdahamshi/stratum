@@ -163,14 +163,35 @@ docs, and no `UNKNOWN` references are misused as a `data_nature`. Phase 1 (host 
 
 ### 1.1 — SshServerExecutor implementation
 
-- [ ] Implement `SshServerExecutor::execute()` using `ssh2_connect` /
+- [x] Implement `SshServerExecutor::execute()` using `ssh2_connect` /
       `ssh2_auth_pubkey_file` (or Laravel Herd's SSH wrapper if already in use) — returns
-      `CommandResult` with `exit_code`, `stdout`, `stderr`
-- [ ] Unit test: mock `ssh2_*` layer, verify `CommandResult` shape on success and failure
-- [ ] Handle connection-refused, auth-failed, and timeout cases with distinct, catchable
-      exceptions (not just a generic `RuntimeException`)
-- [ ] Confirm no other code path shells out directly — grep for `exec(`, `shell_exec(`,
-      `proc_open(`, `Symfony\Component\Process` outside of `SshServerExecutor`
+      `CommandResult` with `exit_code`, `stdout`, `stderr` — **done 2026-09-02**
+      (`app/Services/SshServerExecutor.php`. **Library choice reconsidered 2026-09-02:**
+      `SshConnection` wraps **phpseclib** (`phpseclib4\Net\SSH2`) instead of ext-ssh2.
+      phpseclib is pure PHP — no compiled C extension to install on every container/CI
+      runner — which fits roadmap.md's single-container shipping model. It also authenticates
+      directly from the in-memory `Server.ssh_key` PEM content via
+      `PublicKeyLoader::loadPrivateKey()`, avoiding the temp-file path that
+      `ssh2_auth_pubkey_file` requires. The `ssh2_*`-declaring `phpstan-stubs/ssh2.php` and
+      its `phpstan.neon` `scanFiles` wiring were removed as unnecessary. `SshServerExecutor`,
+      `CommandResult`, and the exception classes were unchanged.)
+- [x] Unit test: mock the SSH transport seam, verify `CommandResult` shape on success and
+      failure — **done 2026-09-02** (`tests/Unit/SshServerExecutorTest.php` — 8 cases: success,
+      non-zero exit preserved, connection-refused, auth-failed, timeout, stderr,
+      non-domain exception passthrough, empty output; and `tests/Unit/SshConnectionTest.php`
+      — 10 cases covering the phpseclib wrapper: connection/auth/timeout exception
+      translation, CommandResult field assembly, non-zero exit, empty output, unrelated
+      exception passthrough)
+- [x] Handle connection-refused, auth-failed, and timeout cases with distinct, catchable
+      exceptions (not just a generic `RuntimeException`) — **done 2026-09-02**
+      (`app/Exceptions/ConnectionException.php`, `app/Exceptions/AuthenticationException.php`,
+      `app/Exceptions/TimeoutException.php` — all extend `RuntimeException`, each catchable
+      independently; the executor's `execute()` lets each propagate distinctly)
+- [x] Confirm no other code path shells out directly — grep for `exec(`, `shell_exec(`,
+      `proc_open(`, `Symfony\Component\Process` outside of `SshServerExecutor` — **done
+      2026-09-02** — the only matches are `SshServerExecutor`/`SshConnection`'s own
+      `exec()`/`->exec()` transport calls; no production code bypasses `ServerExecutor` for
+      remote command execution
 
 ### 1.2 — Host fact model + connection probe
 

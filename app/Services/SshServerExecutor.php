@@ -4,19 +4,118 @@ namespace App\Services;
 
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
+use App\Exceptions\AuthenticationException;
+use App\Exceptions\ConnectionException;
+use App\Exceptions\TimeoutException;
 use App\Models\Server;
 
 /**
  * SSH-based implementation of ServerExecutor.
  *
- * Phase 1 fills in the real SSH logic (connection pooling, key auth, sudoers
- * escalation). This stub exists so the contract is in place and nothing
- * downstream is tempted to shell out to SSH directly.
+ * All host interaction — discovery, classification, backup, restore, verification —
+ * goes through this class. Callers never know or care whether the backend is SSH
+ * or an agent. See architecture.md "Execution abstraction".
  */
 class SshServerExecutor implements ServerExecutor
 {
+    /** @var array<string, mixed> */
+    protected array $connections = [];
+
+    public function __construct(
+        protected SshConnection $ssh,
+    ) {}
+
+    /**
+     * Execute a shell command on the given server over SSH.
+     *
+     * Reuses an already-authenticated connection for the same server across
+     * calls within the current request/job, so discovery and probe commands
+     * run against a single SSH session rather than one connection per command.
+     *
+     * @throws ConnectionException Host unreachable or connection refused
+     * @throws AuthenticationException Public key authentication failed
+     * @throws TimeoutException SSH operation timed out
+     */
     public function execute(Server $server, string $command): CommandResult
     {
-        throw new \RuntimeException('SSH execution not yet implemented — Phase 1.');
+        $key = $this->identity($server);
+        $connection = $this->connections[$key] ?? null;
+
+        if ($connection === null) {
+            $connection = $this->ssh->connect(
+                $server->hostname,
+                $server->ssh_port,
+            );
+
+            $this->ssh->authPublicKey(
+                $connection,
+                $server->ssh_user,
+                $server->ssh_key,
+            );
+
+            $this->connections[$key] = $connection;
+        }
+
+        try {
+            $stream = $this->ssh->exec($connection, $command);
+            $output = $this->ssh->readStream($stream);
+            $exitCode = $this->ssh->getExitStatus($connection);
+        } catch (ConnectionException $e) {
+            unset($this->connections[$key]);
+
+            throw $e;
+        }
+
+        return new CommandResult(
+            exitCode: $exitCode,
+            stdout: $output['stdout'],
+            stderr: $output['stderr'],
+        );
+    }
+
+    /**
+     * Close the cached connection for a single server so the next execute()
+     * call for it establishes a fresh session.
+     */
+    public function disconnect(Server $server): void
+    {
+        $key = $this->identity($server);
+
+        if (isset($this->connections[$key])) {
+            $this->ssh->disconnect($this->connections[$key]);
+            unset($this->connections[$key]);
+        }
+    }
+
+    /**
+     * Close all cached connections and clear the cache.
+     *
+     * Callers that finish a batch of host interaction (e.g. a Horizon job or
+     * an HTTP request) should invoke this when done so idle SSH sessions don't
+     * pile up in long-lived worker processes.
+     */
+    public function disconnectAll(): void
+    {
+        foreach ($this->connections as $connection) {
+            $this->ssh->disconnect($connection);
+        }
+
+        $this->connections = [];
+    }
+
+    /**
+     * Derive a stable cache key identifying the remote connection for a server.
+     *
+     * Keyed on the Server's own id combined with a hash of its credentials, so
+     * two Server records sharing a hostname:port never collide (different
+     * ssh_user/ssh_key must not reuse the other's authenticated session), and a
+     * credential rotation for an existing Server yields a fresh key that forces
+     * reconnect without an explicit disconnect() call.
+     */
+    protected function identity(Server $server): string
+    {
+        $id = $server->getKey() ?? (string) $server->hostname.':'.$server->ssh_port;
+
+        return $id.':'.md5($server->ssh_user.'|'.$server->ssh_key);
     }
 }
