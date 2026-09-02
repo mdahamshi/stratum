@@ -1,0 +1,207 @@
+<?php
+
+namespace App\Services;
+
+use App\Exceptions\AuthenticationException;
+use App\Exceptions\ConnectionException;
+use App\Exceptions\TimeoutException;
+use phpseclib4\Crypt\PublicKeyLoader;
+use phpseclib4\Exception\ConnectionClosedException;
+use phpseclib4\Exception\NoKeyLoadedException;
+use phpseclib4\Exception\ServiceUnavailableException;
+use phpseclib4\Exception\TimeoutException as SshTimeoutException;
+use phpseclib4\Net\SSH2;
+use RuntimeException;
+
+/**
+ * Thin wrapper around phpseclib's SSH2 implementation.
+ *
+ * Exists as the sole seam between SshServerExecutor and the SSH library, so the
+ * underlying transport can be swapped without touching the executor or tests.
+ * phpseclib is pure PHP (no compiled extension), so it deploys like any other
+ * Composer dependency in the container. It also authenticates directly from the
+ * in-memory key content, avoiding any temp-file round-trip.
+ */
+class SshConnection
+{
+    /** @var array{stdout: string, stderr: string, exitCode: int}|null */
+    protected ?array $lastResult = null;
+
+    protected string $host = '';
+
+    protected int $port = 22;
+
+    public function __construct(
+        protected int $timeout = 30,
+    ) {}
+
+    /**
+     * The SSH timeout (seconds) this connection applies to phpseclib.
+     */
+    public function getTimeout(): int
+    {
+        return $this->timeout;
+    }
+
+    /**
+     * Establish an SSH connection to the given host and port.
+     *
+     * The timeout is passed to phpseclib's SSH2 constructor, which seeds a
+     * single value used for both the initial connection handshake and, reset
+     * per exec(), each remote command's execution.
+     *
+     * phpseclib connects lazily on first auth, so TCP-level failures (host
+     * unreachable, connection refused) surface as ConnectionException from
+     * authPublicKey() when login() attempts the connect.
+     *
+     * @return SSH2 SSH session handle
+     */
+    public function connect(string $host, int $port): mixed
+    {
+        $this->host = $host;
+        $this->port = $port;
+
+        return new SSH2($host, $port, $this->timeout);
+    }
+
+    /**
+     * Close an SSH session and free its socket.
+     *
+     * The handle is intentionally left untyped so the guard handles both real
+     * SSH2 sessions and test doubles.
+     */
+    public function disconnect(mixed $connection): void
+    {
+        if (is_object($connection) && method_exists($connection, 'disconnect')) {
+            $connection->disconnect();
+        }
+    }
+
+    /**
+     * Authenticate using a public/private key pair.
+     *
+     * @param  SSH2  $connection  SSH session handle from connect()
+     */
+    public function authPublicKey(
+        mixed $connection,
+        string $username,
+        string $privateKeyContent,
+    ): bool {
+        $target = "{$this->host}:{$this->port}";
+
+        try {
+            if ($privateKeyContent === '') {
+                throw new AuthenticationException(
+                    "No private key configured for {$username}"
+                );
+            }
+
+            $key = PublicKeyLoader::loadPrivateKey($privateKeyContent);
+
+            $authenticated = $connection->login($username, $key);
+        } catch (ServiceUnavailableException $e) {
+            throw new ConnectionException(
+                "Failed to connect to {$target}",
+                0,
+                $e,
+            );
+        } catch (SshTimeoutException $e) {
+            throw new TimeoutException(
+                "SSH connection to {$target} timed out",
+                0,
+                $e,
+            );
+        } catch (ConnectionClosedException $e) {
+            throw new ConnectionException(
+                "SSH connection to {$target} closed",
+                0,
+                $e,
+            );
+        } catch (NoKeyLoadedException $e) {
+            throw new AuthenticationException(
+                "Unable to parse the private key for {$username}",
+                0,
+                $e,
+            );
+        }
+
+        if (! $authenticated) {
+            throw new AuthenticationException(
+                "Public key authentication failed for {$username}"
+            );
+        }
+
+        return true;
+    }
+
+    /**
+     * Execute a command over the SSH channel.
+     *
+     * @param  SSH2  $connection  SSH session handle from connect()
+     * @return SSH2 Channel handle consumed by readStream()
+     */
+    public function exec(mixed $connection, string $command): mixed
+    {
+        try {
+            $stdout = $connection->exec($command);
+            $stderr = $connection->getStdError();
+            $exitCode = $connection->getExitStatus() ?? 0;
+        } catch (SshTimeoutException $e) {
+            throw new TimeoutException(
+                "SSH command timed out: {$command}",
+                0,
+                $e,
+            );
+        } catch (ConnectionClosedException $e) {
+            throw new ConnectionException(
+                "SSH connection closed during command: {$command}",
+                0,
+                $e,
+            );
+        } catch (ServiceUnavailableException $e) {
+            throw new ConnectionException(
+                "SSH connection unavailable during command: {$command}",
+                0,
+                $e,
+            );
+        } catch (RuntimeException $e) {
+            throw $e;
+        }
+
+        $this->lastResult = [
+            'stdout' => $stdout,
+            'stderr' => $stderr,
+            'exitCode' => $exitCode,
+        ];
+
+        return $connection;
+    }
+
+    /**
+     * Read the output produced by exec().
+     *
+     * @param  SSH2  $stream  Channel handle returned by exec()
+     * @return array{stdout: string, stderr: string}
+     */
+    public function readStream(mixed $stream): array
+    {
+        if ($this->lastResult === null) {
+            return ['stdout' => '', 'stderr' => ''];
+        }
+
+        return [
+            'stdout' => $this->lastResult['stdout'],
+            'stderr' => $this->lastResult['stderr'],
+        ];
+    }
+
+    /**
+     * Get the exit status of the last command executed on a channel.
+     *
+     * @param  SSH2  $connection  SSH session handle
+     */
+    public function getExitStatus(mixed $connection): int
+    {
+        return $this->lastResult['exitCode'] ?? 0;
+    }
+}
