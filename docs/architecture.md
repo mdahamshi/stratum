@@ -45,11 +45,14 @@ Connection probe adds:
   dmidecode -s system-manufacturer  (or /proc/... signature)
   → host.is_proxmox_guest: bool
   → host.proxmox_guest_type: vm | lxc | null
+  → host.proxmox_storage_pools: string[] | null
 ```
 
 This runs once per host (cached, re-checked only on manual re-scan), because it doesn't change between backups. The classification engine reads this fact — it never re-derives it — when deciding whether a CACHE-classified path needs to be escalated to the Disk Layout Advisor (see `classification-model.md` §4.3).
 
 `proxmox_guest_type` is stored separately from the boolean because VM vs. LXC diverge later: the excluded-disk restore procedure is not the same for both (LXC mount points can be wiped on restore in a way plain VM disks aren't), and `verification-model.md`'s restore-safety check branches on this field.
+
+`proxmox_storage_pools` (e.g. `["local-lvm", "local-zfs"]`) is gathered the same way, only for hosts where `is_proxmox_guest` is true. This is what the Disk Layout Advisor's hypervisor-side script (`backup-model.md` §5.2) reads to let the user pick a target pool for the new excluded disk, instead of hardcoding one — pool naming isn't consistent across Proxmox installs. Note this fact describes the *hypervisor's* storage, gathered via a guest-side signal or asked at setup, not queried through a live Proxmox API connection — the platform still has no direct hypervisor access (see Non-goals below).
 
 ## Data flow summary
 

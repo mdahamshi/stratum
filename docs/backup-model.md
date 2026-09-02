@@ -102,9 +102,9 @@ Selective and always into a fresh location alongside the original — never in-p
 "Cache" is greyed out / unavailable by design, not just unchecked — reinforces to the user that excluded data was never a restore option, which matters for the Proxmox restore-safety conversation below.
 
 ## 5. Relationship to the Disk Layout Advisor (Phase 4.5)
-
+ 
 The Disk Layout Advisor is not a separate backup path — it's a **script generator** that acts on classification output to change where cache data physically lives, so restic/vzdump never sees it in the first place:
-
+ 
 ```
 DERIVED/REGENERATABLE path flagged (see classification-model.md §4)
         │
@@ -119,7 +119,35 @@ Disk Layout Advisor generates a reviewable shell script:
         ▼
 User reviews and runs manually — never automatic (Phase 4.5 v1 scope)
 ```
-
+ 
 This changes the *input* to Phase 6 (smaller vzdump backups) but doesn't change the backup engine itself — restic still only ever sees what the planner tells it to see. The migration script is generation-only in v1; live Proxmox API execution is explicitly deferred.
-
+ 
 The restore-side procedure this creates an obligation for (recreating the excluded disk empty, remounting, letting the app regenerate cache) is documented and scored in `verification-model.md`, not here — this file only covers the forward backup path.
+ 
+### 5.1 Two-script split (hypervisor vs. guest)
+ 
+The Disk Layout Advisor's output is **two separate scripts**, not one, because the platform's `ServerExecutor`/SSH connection reaches the Docker guest only — it has no established connection to the Proxmox hypervisor itself (no live Proxmox API integration in v1, per `architecture.md` non-goals). Presenting one combined script implies an access level the platform doesn't have and invites a user to try running hypervisor commands inside the guest shell, where they'll simply fail.
+ 
+```
+HYPERVISOR SCRIPT                          GUEST SCRIPT
+(user runs manually on PVE host,           (user runs manually inside the VM/LXC,
+ platform has no access here)               over the platform's existing SSH connection)
+─────────────────────────────              ─────────────────────────────
+1. Allocate disk on chosen storage         1. mkfs + mount new disk
+   pool, size = classified path size       2. Stop affected containers
+   + headroom, attach as new scsi/         3. rsync cache path to new mount
+   virtio device, backup=0                 4. Rebind mount into containers
+2. Confirm attach                          5. Restart containers
+```
+ 
+**Sequencing:** the UI must gate the guest script behind explicit confirmation that the hypervisor script ran — the guest script's `mkfs` target device won't exist otherwise. This is a hard dependency, not a suggestion order.
+ 
+### 5.2 Inputs the Advisor must source dynamically (not hardcode)
+ 
+Two values in the hypervisor script can't be placeholder constants:
+ 
+- **Disk size** — computed from the flagged path's actual measured size (from `du`, already gathered in discovery, §3) plus headroom (e.g. current size × 1.3–1.5, rounded up), not a fixed guess like `20G`.
+- **Storage pool name** — Proxmox pool naming varies (`local-lvm`, `local-zfs`, custom). This must come from a host fact gathered during Proxmox-guest detection (see `architecture.md`'s `host.proxmox_storage_pools` fact) or be asked of the user at Advisor-generation time — never hardcoded to `local-lvm`.
+### 5.3 Restore-safety warning placement
+ 
+Both scripts should end with an explicit restore-safety reminder, not just the guest script — since a user may run the hypervisor step, get interrupted, and come back later having forgotten the guest step exists. The reminder text should point at the same restore-safety documentation `verification-model.md` §3 scores against.
