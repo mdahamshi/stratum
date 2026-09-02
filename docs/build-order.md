@@ -161,14 +161,70 @@ docs, and no `UNKNOWN` references are misused as a `data_nature`. Phase 1 (host 
 
 ## 1 — Host connection & discovery
 
-- [ ] `SshServerExecutor` implementing the `ServerExecutor` interface (`architecture.md`
-      execution abstraction section)
-- [ ] Connection probe: `uname`, `docker version`, `docker info`, `df`, `lsblk`, `findmnt`
-      → `HostFact`
-- [ ] Proxmox-guest detection as part of the same probe (`is_proxmox_guest`,
-      `proxmox_guest_type`) — cached, not re-derived per run
-- [ ] `StorageDiscoveryService` — `docker inspect` → `du` → `find`/`stat` → `StorageItem`
-      records (no classification logic yet)
+### 1.1 — SshServerExecutor implementation
+
+- [ ] Implement `SshServerExecutor::execute()` using `ssh2_connect` /
+      `ssh2_auth_pubkey_file` (or Laravel Herd's SSH wrapper if already in use) — returns
+      `CommandResult` with `exit_code`, `stdout`, `stderr`
+- [ ] Unit test: mock `ssh2_*` layer, verify `CommandResult` shape on success and failure
+- [ ] Handle connection-refused, auth-failed, and timeout cases with distinct, catchable
+      exceptions (not just a generic `RuntimeException`)
+- [ ] Confirm no other code path shells out directly — grep for `exec(`, `shell_exec(`,
+      `proc_open(`, `Symfony\Component\Process` outside of `SshServerExecutor`
+
+### 1.2 — Host fact model + connection probe
+
+- [ ] Connection probe service (or method on an existing service): runs `uname -a`,
+      `docker version --format '{{json .}}'`, `docker info --format '{{json .}}'`,
+      `df -h`, `lsblk -J` (or plain), `findmnt -J` — all in one SSH session, not six
+      separate connections
+- [ ] Parse each command's raw POSIX output into `HostFact` columns (OS, kernel, Docker
+      version, disk layout) — parsing happens in PHP, never on the remote host
+- [ ] Store parsed facts on `HostFact` row (upsert keyed on `server_id`)
+- [ ] Unit tests: fixture each command's raw output (realistic shapes from a real Docker
+      host), assert parsed `HostFact` field values
+- [ ] Feature test: `ServerExecutor` stub returns canned output, probe writes correct
+      `HostFact` — no live SSH needed
+
+### 1.3 — Proxmox guest detection (same probe, separate parse)
+
+- [ ] Add `dmidecode -s system-manufacturer` (via narrowly scoped sudo) or read
+      `/sys/class/dmi/id/sys_vendor` to the same single probe session as 1.2
+- [ ] Parse output → set `host_facts.is_proxmox_guest` (bool),
+      `host_facts.proxmox_guest_type` (`vm` | `lxc` | `null`)
+- [ ] If `is_proxmox_guest == true`, also gather `proxmox_storage_pools` (string[]) from
+      guest-side signal — `lsblk` pool names or a well-known Proxmox config path;
+      `null` if not a guest
+- [ ] Unit tests: fixture manufacturer strings for VM (`QEMU`, `KVM`), LXC (`LXC`), and
+      bare-metal (`Dell Inc.`) — assert correct `ProxmoxGuestType` and `storage_pools`
+- [ ] Verify facts are cached (not re-derived on every classification run) — upsert
+      keyed on `server_id`, re-checked only on manual re-scan
+
+### 1.4 — Storage discovery service
+
+- [ ] `StorageDiscoveryService` — accepts `Server` + existing `HostFact`, returns
+      `StorageItem` collection; no classification logic inside this service
+- [ ] Step 1: `docker inspect --format '{{json .}}' $(docker ps -q)` → parse mounts,
+      image name, container name into `Application` + `StorageItem` rows
+- [ ] Step 2: for each mount path, run `du -sb <path>` via `ServerExecutor` → populate
+      `StorageItem.size_bytes`
+- [ ] Step 3: `find <path> -maxdepth 2 -type d -name 'cache' -o -name '.cache' -o -name
+      'tmp'` (or similar) → populate `StorageItem` signal fields used later by the
+      classification engine (file-count hints, modification-frequency hints)
+- [ ] Unit tests: fixture `docker inspect` output (2–3 containers: one with volumes,
+      one with only tmpfs, one DB container), assert correct `Application` and
+      `StorageItem` records created
+- [ ] Unit tests: fixture `du` output, assert `size_bytes` populated correctly
+- [ ] No tests that require a live SSH connection — all based on `ServerExecutor` stubs
+      with realistic output fixtures
+
+### 1.5 — Phase 1 quality gate
+
+- [ ] Run `./vendor/bin/pint --dirty --format agent`
+- [ ] Run `./vendor/bin/phpstan analyse` — must pass with no baseline growth
+- [ ] Run `./vendor/bin/pest` — all new and existing tests green
+- [ ] Verify no code outside `SshServerExecutor` calls SSH directly (grep check)
+- [ ] Verify no `ServerExecutor` stubs in production code paths (only in tests)
 
 ## 2 — Classification engine (the core IP)
 
