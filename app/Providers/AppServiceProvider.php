@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use App\Contracts\ServerExecutor;
+use App\Services\SshConnection;
+use App\Services\SshServerExecutor;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +18,16 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Singleton so the executor shares one connection cache per request/job,
+        // letting repeat execute() calls reuse an authenticated SSH session.
+        $this->app->singleton(SshServerExecutor::class);
+
+        $this->app->alias(SshServerExecutor::class, ServerExecutor::class);
+
+        // Feed the configured (env-overridable) SSH timeout into the transport.
+        $this->app->bind(SshConnection::class, fn (): SshConnection => new SshConnection(
+            (int) config('ssh.timeout', 30),
+        ));
     }
 
     /**
@@ -24,6 +36,14 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+
+        // Safety net: close any cached SSH connections when an HTTP request
+        // (or console command) finishes. Queue workers don't fire `terminating`
+        // between jobs, so long-running jobs must call disconnectAll() explicitly
+        // — this listener never serves as their cleanup mechanism.
+        app()->terminating(function (): void {
+            app(SshServerExecutor::class)->disconnectAll();
+        });
     }
 
     /**
