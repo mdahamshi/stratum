@@ -3,20 +3,24 @@
 namespace App\Services;
 
 use App\Contracts\ServerExecutor;
+use App\Enums\ProxmoxGuestType;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Services\ConnectionProbe\DiskLayoutParser;
 use App\Services\ConnectionProbe\DockerVersionParser;
 use App\Services\ConnectionProbe\OsParser;
+use App\Services\ConnectionProbe\ProxmoxGuestDetector;
 
 /**
  * Gathers a host's connection-level facts in a single SSH session.
  *
- * Runs uname, docker version, docker info, df, lsblk and findmnt against the
- * server. All six are dispatched through ServerExecutor (never raw SSH); the
- * executor's existing per-server connection cache keeps them on one underlying
- * SSH connection rather than six. Each command's raw POSIX/JSON output is parsed
- * in PHP and folded into a single HostFact row, upserted keyed on server_id.
+ * Runs uname, docker version, docker info, df, lsblk, findmnt and the two
+ * Proxmox guest-detection signals (see CONTAINER_SIGNAL_COMMAND /
+ * DMI_VENDOR_COMMAND) against the server. All of them are dispatched through
+ * ServerExecutor (never raw SSH); the executor's existing per-server connection
+ * cache keeps them on one underlying SSH connection rather than one per
+ * command. Each command's raw POSIX/JSON output is parsed in PHP and folded
+ * into a single HostFact row, upserted keyed on server_id.
  *
  * When the batch finishes the server's cached connection is disconnected via
  * $executor->disconnect($server) — not disconnectAll(), so other servers' cached
@@ -24,6 +28,18 @@ use App\Services\ConnectionProbe\OsParser;
  */
 class ConnectionProbe
 {
+    /**
+     * systemd's world-readable copy of the $container env var it received as
+     * PID 1 (e.g. "lxc"). Readable without sudo, unlike /proc/1/environ.
+     */
+    public const CONTAINER_SIGNAL_COMMAND = 'cat /run/systemd/container';
+
+    /**
+     * DMI system vendor, world-readable via sysfs. QEMU/KVM guests report
+     * "QEMU" or "KVM"; dmidecode would need root, sysfs does not.
+     */
+    public const DMI_VENDOR_COMMAND = 'cat /sys/class/dmi/id/sys_vendor';
+
     public function __construct(protected ServerExecutor $executor) {}
 
     public function probe(Server $server): HostFact
@@ -34,6 +50,8 @@ class ConnectionProbe
         $df = $this->executor->execute($server, 'df -h');
         $lsblk = $this->executor->execute($server, 'lsblk -J');
         $findmnt = $this->executor->execute($server, 'findmnt -J');
+        $containerSignal = $this->executor->execute($server, self::CONTAINER_SIGNAL_COMMAND);
+        $dmiVendor = $this->executor->execute($server, self::DMI_VENDOR_COMMAND);
 
         $os = OsParser::parse($uname->stdout);
         $diskLayout = DiskLayoutParser::parse($lsblk->stdout, $findmnt->stdout, $df->stdout);
@@ -47,7 +65,7 @@ class ConnectionProbe
                     'docker_version' => DockerVersionParser::parse($dockerVersion->stdout),
                     'disk_layout' => $diskLayout,
                     'probed_at' => now(),
-                ] + $this->additionalFacts($server),
+                ] + $this->additionalFacts($server, $containerSignal->stdout, $dmiVendor->stdout, $lsblk->stdout),
             );
         } finally {
             $this->executor->disconnect($server);
@@ -55,7 +73,7 @@ class ConnectionProbe
     }
 
     /**
-     * Extension point for Phase 1.3 (Proxmox guest detection).
+     * Phase 1.3 Proxmox guest-detection facts.
      *
      * docker info is run above as a reachability/capability check — a stopped or
      * absent daemon surfaces as a non-zero exit without aborting the probe — but
@@ -66,14 +84,16 @@ class ConnectionProbe
      * driver for the Disk Layout Advisor, Phase 4.5), add it via a deliberate
      * migration rather than forcing it into disk_layout.
      *
-     * Phase 1.3 appends dmidecode/guest-signal commands to the batch above and
-     * returns the is_proxmox_guest / proxmox_guest_type / proxmox_storage_pools
-     * column values here to merge into the same upsert. Empty until then.
+     * The two guest-signal commands run in the same batch above; this folds
+     * their parsed is_proxmox_guest / proxmox_guest_type / proxmox_storage_pools
+     * values into the same HostFact upsert. Container and DMI signals were
+     * chosen over sudo-requiring dmidecode so no sudoers rule is needed (see
+     * ProxmoxGuestDetector).
      *
-     * @return array<string, mixed>
+     * @return array{is_proxmox_guest: bool, proxmox_guest_type: ProxmoxGuestType|null, proxmox_storage_pools: list<string>|null}
      */
-    protected function additionalFacts(Server $server): array
+    protected function additionalFacts(Server $server, string $containerSignal, string $dmiVendor, string $lsblk): array
     {
-        return [];
+        return ProxmoxGuestDetector::detect($containerSignal, $dmiVendor, $lsblk);
     }
 }

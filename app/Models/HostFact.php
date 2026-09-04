@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
  * @property array<int, mixed>|null $disk_layout
  * @property bool $is_proxmox_guest
  * @property ProxmoxGuestType|null $proxmox_guest_type
+ * @property array<int, string>|null $proxmox_storage_pools
  * @property Carbon|null $probed_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -31,6 +32,7 @@ use Illuminate\Support\Carbon;
     'disk_layout',
     'is_proxmox_guest',
     'proxmox_guest_type',
+    'proxmox_storage_pools',
     'probed_at',
 ])]
 class HostFact extends Model
@@ -55,6 +57,7 @@ class HostFact extends Model
             'disk_layout' => 'array',
             'is_proxmox_guest' => 'boolean',
             'proxmox_guest_type' => ProxmoxGuestType::class,
+            'proxmox_storage_pools' => 'array',
             'probed_at' => 'datetime',
         ];
     }

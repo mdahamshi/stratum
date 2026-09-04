@@ -30,6 +30,7 @@ class HostFactFactory extends Factory
             ],
             'is_proxmox_guest' => false,
             'proxmox_guest_type' => null,
+            'proxmox_storage_pools' => null,
             'probed_at' => now(),
         ];
     }
