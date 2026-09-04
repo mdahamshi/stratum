@@ -232,17 +232,46 @@ docs, and no `UNKNOWN` references are misused as a `data_nature`. Phase 1 (host 
 
 ### 1.3 — Proxmox guest detection (same probe, separate parse)
 
-- [ ] Add `dmidecode -s system-manufacturer` (via narrowly scoped sudo) or read
-      `/sys/class/dmi/id/sys_vendor` to the same single probe session as 1.2
-- [ ] Parse output → set `host_facts.is_proxmox_guest` (bool),
-      `host_facts.proxmox_guest_type` (`vm` | `lxc` | `null`)
-- [ ] If `is_proxmox_guest == true`, also gather `proxmox_storage_pools` (string[]) from
+- [x] Add `dmidecode -s system-manufacturer` (via narrowly scoped sudo) or read
+      `/sys/class/dmi/id/sys_vendor` to the same single probe session as 1.2 —
+      **done 2026-09-04**. Chose the no-sudo path: `cat /sys/class/dmi/id/sys_vendor`
+      (world-readable sysfs; dmidecode needs root) for VM detection, and
+      `cat /run/systemd/container` (systemd's world-readable copy of the `$container`
+      env var it received as PID 1) for LXC detection — `/proc/1/environ` is root-only.
+      No sudoers rule was added. Both commands ride the same cached SSH session and
+      batch (`CONTAINER_SIGNAL_COMMAND` / `DMI_VENDOR_COMMAND` on `ConnectionProbe`);
+      the existing `lsblk -J` output is reused for pool names — no extra command.
+      (`app/Services/ConnectionProbe.php`, `app/Services/ConnectionProbe/ProxmoxGuestDetector.php`)
+- [x] Parse output → set `host_facts.is_proxmox_guest` (bool),
+      `host_facts.proxmox_guest_type` (`vm` | `lxc` | `null`) — **done 2026-09-04**.
+      LXC via the container signal (any `lxc`-prefixed value, covers `lxc` and
+      `lxc-libvirt`), VM via a case-insensitive `qemu|kvm` match on the DMI vendor,
+      everything else bare-metal `null`. LXC is checked first (containers have no DMI).
+      `ProxmoxGuestType` enum from 0.2 is used, never a magic string.
+- [x] If `is_proxmox_guest == true`, also gather `proxmox_storage_pools` (string[]) from
       guest-side signal — `lsblk` pool names or a well-known Proxmox config path;
-      `null` if not a guest
-- [ ] Unit tests: fixture manufacturer strings for VM (`QEMU`, `KVM`), LXC (`LXC`), and
+      `null` if not a guest — **done 2026-09-04**. Added
+      `host_facts.proxmox_storage_pools` (nullable JSON) via
+      `2026_09_04_000001_add_proxmox_storage_pools_to_host_facts_table.php` — the only
+      field added in this phase, to an existing model (flagged, not a frozen-model
+      change). Pools are parsed from the same `lsblk -J` output: LVM volume-group
+      names (`pve-root` → `pve`), `zpool`-typed device names (`rpool`), and `zvol`
+      prefixes (`tank/data/...` → `tank`); `null` when not a guest, `[]` when a guest
+      exposes no pools. These are the pool identifiers visible *inside* the guest —
+      PVE-side names like `local-lvm`/`local-zfs` are not exposed to guests, so the
+      underlying VG/zpool name is the honest signal (see `ProxmoxGuestDetector`).
+- [x] Unit tests: fixture manufacturer strings for VM (`QEMU`, `KVM`), LXC (`LXC`), and
       bare-metal (`Dell Inc.`) — assert correct `ProxmoxGuestType` and `storage_pools`
-- [ ] Verify facts are cached (not re-derived on every classification run) — upsert
-      keyed on `server_id`, re-checked only on manual re-scan
+      — **done 2026-09-04** (`tests/Unit/ConnectionProbe/ProxmoxGuestDetectorTest.php`:
+      QEMU/KVM VM, `lxc`/`lxc-libvirt` container, `Dell Inc.` bare metal, `docker`
+      container signal not misread as LXC, LVM/zpool/zvol pool parsing incl. dedupe +
+      sort, empty/malformed lsblk).
+- [x] Verify facts are cached (not re-derived on every classification run) — upsert
+      keyed on `server_id`, re-checked only on manual re-scan — **done 2026-09-04**.
+      `ConnectionProbeTest` extended (not duplicated): the Proxmox signals run in the
+      same 8-command batch with a single `disconnect()` (one SSH session for the whole
+      probe), facts land on the same `HostFact` row as the 1.2 facts, and a second
+      probe run updates that same row (still exactly one `HostFact` per server).
 
 ### 1.4 — Storage discovery service
 
