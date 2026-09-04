@@ -1,11 +1,25 @@
 <?php
 
+use App\Models\Server;
+use App\Models\User;
+use App\Services\ConnectionProbe;
 use Illuminate\Support\Facades\Route;
 
-Route::view('/', 'welcome')->name('home');
+Route::get('/', function () {
+    $user = User::firstOrCreate(
+        ['email' => 'probe@example.com'],
+        ['name' => 'Probe', 'password' => 'password'],
+    );
 
-Route::middleware(['auth', 'verified'])->group(function () {
-    Route::view('dashboard', 'dashboard')->name('dashboard');
-});
+    $server = Server::firstOrCreate(
+        ['hostname' => 'home.l'],
+        [
+            'user_id' => $user->id,
 
-require __DIR__.'/settings.php';
+        ],
+    );
+
+    $fact = app(ConnectionProbe::class)->probe($server);
+
+    return view('welcome', ['fact' => $fact]);
+})->name('home');
