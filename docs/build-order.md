@@ -275,29 +275,115 @@ docs, and no `UNKNOWN` references are misused as a `data_nature`. Phase 1 (host 
 
 ### 1.4 — Storage discovery service
 
-- [ ] `StorageDiscoveryService` — accepts `Server` + existing `HostFact`, returns
-      `StorageItem` collection; no classification logic inside this service
-- [ ] Step 1: `docker inspect --format '{{json .}}' $(docker ps -q)` → parse mounts,
-      image name, container name into `Application` + `StorageItem` rows
-- [ ] Step 2: for each mount path, run `du -sb <path>` via `ServerExecutor` → populate
-      `StorageItem.size_bytes`
-- [ ] Step 3: `find <path> -maxdepth 2 -type d -name 'cache' -o -name '.cache' -o -name
+- [x] `StorageDiscoveryService` — accepts `Server` + existing `HostFact`, returns
+      `StorageItem` collection; no classification logic inside this service — **done
+      2026-09-04** (`app/Services/StorageDiscoveryService.php`). Reads
+      `HostFact.disk_layout['findmnt']` for the tmpfs mount-type hint but still runs
+      when no probe fact exists yet. Opens its own session via `ServerExecutor`
+      (reusing a cached one if the probe left it open — the architecture diagram
+      keeps discovery as a distinct step after the probe, not bound to the probe's
+      single-session requirement) and disconnects it at the end of the batch,
+      mirroring `ConnectionProbe`.
+- [x] Step 1: `docker inspect --format '{{json .}}' $(docker ps -q)` → parse mounts,
+      image name, container name into `Application` + `StorageItem` rows — **done
+      2026-09-04**. Split into `docker ps -q` followed by a conditional inspect so an
+      empty container list degrades to zero rows instead of a docker inspect error.
+      Newline-delimited JSON is parsed by
+      `app/Services/StorageDiscovery/ContainerMountParser.php` (which also derives the
+      Application slug from the image name). Applications upsert on
+      `(server_id, container_name)`; StorageItems upsert on
+      `(server_id, application_id, mount_path)`. Container labels are stored on
+      `Application.metadata` so Phase 2's EXPLICIT matcher
+      (`backup: none|daily|…`) has them.
+- [x] Step 2: for each mount path, run `du -sb <path>` via `ServerExecutor` → populate
+      `StorageItem.size_bytes` — **done 2026-09-04**
+      (`app/Services/StorageDiscovery/DuSizeParser.php`; skipped for tmpfs mounts,
+      which have no host-side data to measure).
+- [x] Step 3: `find <path> -maxdepth 2 -type d -name 'cache' -o -name '.cache' -o -name
       'tmp'` (or similar) → populate `StorageItem` signal fields used later by the
-      classification engine (file-count hints, modification-frequency hints)
-- [ ] Unit tests: fixture `docker inspect` output (2–3 containers: one with volumes,
+      classification engine (file-count hints, modification-frequency hints) — **done
+      2026-09-04**. The find expression is parenthesized
+      (`-type d \( -name cache -o -name .cache -o -name tmp \)`) so `-type d` stays
+      scoped to the name match, and `-printf '%P'` returns paths relative to the mount
+      root (GNU find — consistent with the util-linux/GNU shapes already relied on by
+      1.2/1.3). A second labelled command folds two `find | wc -l` counts — total
+      files and files modified within a day — into one round trip. Parsed by
+      `app/Services/StorageDiscovery/StorageSignalParser.php`.
+      **Migration additions (flagged, same pattern as 1.3's `proxmox_storage_pools`):**
+      `2026_09_04_000002_add_discovery_signals_to_storage_items_table.php` adds
+      `host_path`, `cache_dir_hits` (json), `file_count`,
+      `recently_modified_file_count`, `is_tmpfs`, and a unique
+      `(server_id, mount_path)` index to `storage_items`;
+      `2026_09_04_000003_rekey_storage_items_and_add_is_stale_table.php` replaces that
+      index with `(server_id, application_id, mount_path)` and adds `is_stale`
+      (default false). Design calls recorded:
+      - `mount_path` stores the **container destination** (what Phase 2 curated rules
+        match on — e.g. Jellyfin `/cache/transcodes`) while `host_path` stores the
+        host-side volume/bind `Source` that `du`/`find` actually run against. tmpfs
+        mounts get `mount_path` only (`host_path` null) and are skipped by Steps 2–3.
+      - `is_tmpfs` is set when Docker's mount type is `tmpfs` **or** the host path
+        resolves inside a tmpfs entry in `HostFact.disk_layout['findmnt']` (catches a
+        bind mount of a host tmpfs like `/dev/shm`).
+      - **Stale handling (resolved, not flagged):** any `StorageItem` whose
+        `(server_id, application_id, mount_path)` was absent from the latest run's
+        `docker inspect` set is soft-marked `is_stale = true` — never hard-deleted,
+        so future `Classification`/`BackupPlanItem` FKs stay intact. A mount that
+        reappears on a later run is un-staled again. An empty-but-successful
+        `docker ps -q` (zero running containers) stales the server's rows; a *failed*
+        `docker ps` (daemon/connection error) stales nothing — a failed probe never
+        corrupts state.
+      - **Collision rekey (resolved, not flagged):** the original
+        `(server_id, mount_path)` unique key can collide in ordinary Compose setups —
+        two unrelated containers mounting different volumes at the same in-container
+        destination (e.g. both use `/data`). Key is now
+        `(server_id, application_id, mount_path)`, so both rows survive.
+
+      **Follow-up 2026-09-04:** both the above were reviewed against the "flagged"
+      list before Phase 1.5 and implemented — stale columns/keys and the collision
+      regression (two containers sharing `/data`, asserted as two rows) are covered by
+      new tests in `tests/Feature/StorageDiscoveryServiceTest.php`.
+- [x] Unit tests: fixture `docker inspect` output (2–3 containers: one with volumes,
       one with only tmpfs, one DB container), assert correct `Application` and
-      `StorageItem` records created
-- [ ] Unit tests: fixture `du` output, assert `size_bytes` populated correctly
-- [ ] No tests that require a live SSH connection — all based on `ServerExecutor` stubs
-      with realistic output fixtures
+      `StorageItem` records created — **done 2026-09-04**
+      (`tests/Unit/StorageDiscovery/ContainerMountParserTest.php`,
+      `tests/Unit/StorageDiscovery/DuSizeParserTest.php`,
+      `tests/Unit/StorageDiscovery/StorageSignalParserTest.php`,
+      `tests/Unit/StorageDiscovery/MountTypeDetectorTest.php` — realistic
+      `docker inspect` / `du -sb` / find / findmnt shapes, no live SSH).
+- [x] Unit tests: fixture `du` output, assert `size_bytes` populated correctly —
+      **done 2026-09-04** (`DuSizeParserTest` covers single and multi-path output,
+      CRLF, and malformed → null).
+- [x] No tests that require a live SSH connection — all based on `ServerExecutor` stubs
+      with realistic output fixtures — **done 2026-09-04**
+      (`tests/Feature/StorageDiscoveryServiceTest.php` — full three-step run against a
+      mocked executor, exact command-order assertion, tmpfs skipped by du/find,
+      re-run updates existing rows instead of duplicating, empty `docker ps` handled,
+      two containers sharing a mount_path kept as separate rows, removed container
+      staled / remaining updated on re-run, reappearing container un-staled).
 
 ### 1.5 — Phase 1 quality gate
 
-- [ ] Run `./vendor/bin/pint --dirty --format agent`
-- [ ] Run `./vendor/bin/phpstan analyse` — must pass with no baseline growth
-- [ ] Run `./vendor/bin/pest` — all new and existing tests green
-- [ ] Verify no code outside `SshServerExecutor` calls SSH directly (grep check)
-- [ ] Verify no `ServerExecutor` stubs in production code paths (only in tests)
+- [x] Run `./vendor/bin/pint --dirty --format agent` — **pass 2026-09-04** (0 fixes needed)
+- [x] Run `./vendor/bin/phpstan analyse` — must pass with no baseline growth — **pass
+      2026-09-04** (0 errors)
+- [x] Run `./vendor/bin/pest` — all new and existing tests green — **pass 2026-09-04**
+      (139 passed, 364 assertions)
+- [x] Verify no code outside `SshServerExecutor` calls SSH directly (grep check) — **clean
+      2026-09-04** — `rg -n -i 'ssh2_|phpseclib|fsockopen|pfsockopen|stream_socket_client|socket_create|socket_connect|proc_open|shell_exec|passthru|\bexec\s*\(' app/`
+      (excluding `SshConnection.php` / `SshServerExecutor.php`) and a broader
+      `ssh|SSH2|socket_|curl|Symfony\Component\Process` sweep return nothing executable;
+      the only remaining `ssh` references in `app/` are config data on `Server`
+      (`ssh_port`/`ssh_user`/`ssh_key`), DI wiring in `AppServiceProvider`, and docblocks
+- [x] Verify no `ServerExecutor` stubs in production code paths (only in tests) — **clean
+      2026-09-04** — `rg -n 'ServerExecutor|Mockery|shouldReceive|::fake|stub|implements' app/`
+      shows only the `ServerExecutor` contract, the single `SshServerExecutor`
+      implementation, DI bindings, and the interface-injecting consumers
+      (`ConnectionProbe`, `StorageDiscoveryService`); no `Mockery`/`shouldReceive`/`Fake`
+      anywhere in `app/`. Stubs/mocks appear only in `tests/` (ConnectionProbeTest,
+      StorageDiscoveryServiceTest, SshConnectionTest, SshServerExecutorTest)
+
+**Phase 1 complete (2026-09-04).** All of 1.1–1.5 checked off. Phase 2 (classification
+engine) is unblocked.
 
 ## 2 — Classification engine (the core IP)
 
