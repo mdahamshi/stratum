@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Classification;
 use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
+use App\Services\Classification\ExplicitMetadataMatcher;
 use Illuminate\Support\Collection;
 
 /**
@@ -23,13 +24,16 @@ use Illuminate\Support\Collection;
  * The returned Classification models the resolution; it is not persisted here —
  * persisting a Classification row is a separate concern.
  *
- * NOTE: This class is a stub for the Phase 2 test-first session. The tier /
- * data_nature matrix unit tests in tests/Unit/Classification/ lock the contract
- * below; the implementation is filled in by a later Phase 2 session. Do not
- * implement matcher logic here until those tests are the target.
+ * Phase 2 is being built matcher-by-matcher (docs/build-order.md §2). Only step 1
+ * (EXPLICIT metadata — docker label + .backup-policy file) is implemented so far;
+ * steps 2–5 throw so they can't vacuously pass. Each matcher is its own class under
+ * App\Services\Classification, following the ConnectionProbe/StorageDiscovery
+ * one-concern-per-class pattern.
  */
 class ClassificationEngine
 {
+    public function __construct(protected ExplicitMetadataMatcher $explicitMetadataMatcher) {}
+
     /**
      * Resolve a storage item to a classification, applying the user's own
      * personal corrections as an EXPLICIT-tier signal (step 2 of §3.1).
@@ -38,10 +42,46 @@ class ClassificationEngine
      */
     public function resolve(StorageItem $item, Collection $userCorrections): Classification
     {
+        if ($item->is_stale) {
+            throw new \RuntimeException(
+                'Cannot classify a stale StorageItem — its mount is no longer '
+                .'present; re-run discovery before classifying.'
+            );
+        }
+
+        // Step 1 — EXPLICIT via app-declared metadata (docker label /
+        // .backup-policy file). Both are host facts gathered during discovery.
+        $classification = $this->explicitMetadataMatcher->resolve($item);
+
+        if ($classification !== null) {
+            return $classification;
+        }
+
+        // Steps 2–5 are not yet implemented in this session (Phase 2, build-order §2
+        // first checklist item only). They throw rather than returning a wrong answer.
+        return $this->resolveRemainingSteps($item, $userCorrections);
+    }
+
+    /**
+     * Steps 2–5 (UserClassificationCorrection, curated rule table, heuristic
+     * pattern, UNKNOWN fallback). Deliberately not implemented in this session —
+     * kept as an explicit seam so each later session replaces just one stage.
+     *
+     * @param  Collection<int, UserClassificationCorrection>  $userCorrections
+     */
+    protected function resolveRemainingSteps(StorageItem $item, Collection $userCorrections): Classification
+    {
+        if ($userCorrections->isNotEmpty()) {
+            throw new \RuntimeException(
+                'ClassificationEngine step 2 (UserClassificationCorrection lookup) '
+                .'is not yet implemented — separate Phase 2 checklist item.'
+            );
+        }
+
         throw new \RuntimeException(
-            'ClassificationEngine::resolve() is not yet implemented — Phase 2 '
-            .'test-first session only. Tests in tests/Unit/Classification/ '
-            .'specify the tier/data_nature matrix this must satisfy.'
+            'ClassificationEngine steps 3–5 (CONFIDENT curated rule table, LIKELY '
+            .'heuristic pattern, UNKNOWN fallback) are not yet implemented — later '
+            .'Phase 2 checklist items.'
         );
     }
 }

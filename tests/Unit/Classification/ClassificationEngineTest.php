@@ -6,16 +6,19 @@ use App\Models\Application;
 use App\Models\Classification;
 use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
+use App\Services\Classification\ExplicitMetadataMatcher;
 use App\Services\ClassificationEngine;
 use Illuminate\Support\Collection;
 
 /*
  * Tier / data_nature matrix — the product's core IP (classification-model.md §1–§2).
  *
- * These tests lock the contract for ClassificationEngine::resolve() BEFORE any
- * matcher implementation exists (Phase 2 build-order, first sub-item). They
- * currently fail: the engine is a stub that throws at resolve(). A later Phase 2
- * session implements the engine to satisfy this exact matrix.
+ * These tests lock the contract for ClassificationEngine::resolve() BEFORE the
+ * matchers land (Phase 2 build-order, first sub-item). The EXPLICIT-via-metadata
+ * matcher (docker label / .backup-policy file) is implemented — those cases pass.
+ * The remaining steps (UserClassificationCorrection, CONFIDENT curated table,
+ * LIKELY heuristic, UNKNOWN fallback) still throw at resolve(), so their cases
+ * fail with "not yet implemented" — intentionally, never vacuously passing.
  *
  * Resolution order under test is §3.1:
  *
@@ -36,7 +39,7 @@ use Illuminate\Support\Collection;
  */
 
 beforeEach(function (): void {
-    $this->engine = new ClassificationEngine;
+    $this->engine = new ClassificationEngine(new ExplicitMetadataMatcher);
 });
 
 /**
@@ -91,7 +94,8 @@ it('resolves EXPLICIT from a docker backup label, honoring its data_nature', fun
 
     expect($classification->tier)->toBe(Tier::EXPLICIT)
         ->and($classification->data_nature)->toBe(DataNature::DERIVED)
-        ->and($classification->confidence)->toBe(100);
+        ->and($classification->confidence)->toBe(100)
+        ->and($classification->reason)->toBe('EXPLICIT via docker label: none');
 });
 
 it('resolves EXPLICIT PERSISTENT from a docker backup label set to daily', function (): void {
@@ -104,7 +108,8 @@ it('resolves EXPLICIT PERSISTENT from a docker backup label set to daily', funct
 
     expect($classification->tier)->toBe(Tier::EXPLICIT)
         ->and($classification->data_nature)->toBe(DataNature::PERSISTENT)
-        ->and($classification->confidence)->toBe(100);
+        ->and($classification->confidence)->toBe(100)
+        ->and($classification->reason)->toBe('EXPLICIT via docker label: daily');
 });
 
 it('resolves EXPLICIT PERSISTENT from a docker backup label set to hourly', function (): void {
@@ -117,7 +122,8 @@ it('resolves EXPLICIT PERSISTENT from a docker backup label set to hourly', func
 
     expect($classification->tier)->toBe(Tier::EXPLICIT)
         ->and($classification->data_nature)->toBe(DataNature::PERSISTENT)
-        ->and($classification->confidence)->toBe(100);
+        ->and($classification->confidence)->toBe(100)
+        ->and($classification->reason)->toBe('EXPLICIT via docker label: hourly');
 });
 
 it('resolves EXPLICIT PERSISTENT from a docker backup label set to weekly', function (): void {
@@ -130,7 +136,8 @@ it('resolves EXPLICIT PERSISTENT from a docker backup label set to weekly', func
 
     expect($classification->tier)->toBe(Tier::EXPLICIT)
         ->and($classification->data_nature)->toBe(DataNature::PERSISTENT)
-        ->and($classification->confidence)->toBe(100);
+        ->and($classification->confidence)->toBe(100)
+        ->and($classification->reason)->toBe('EXPLICIT via docker label: weekly');
 });
 
 // Step 1b — EXPLICIT via .backup-policy file at the mount root
@@ -146,7 +153,8 @@ it('resolves EXPLICIT from a .backup-policy file declaring persistent', function
 
     expect($classification->tier)->toBe(Tier::EXPLICIT)
         ->and($classification->data_nature)->toBe(DataNature::PERSISTENT)
-        ->and($classification->confidence)->toBe(100);
+        ->and($classification->confidence)->toBe(100)
+        ->and($classification->reason)->toBe('EXPLICIT via .backup-policy file: persistent');
 });
 
 it('resolves EXPLICIT DERIVED from a .backup-policy file declaring cache', function (): void {
@@ -159,8 +167,22 @@ it('resolves EXPLICIT DERIVED from a .backup-policy file declaring cache', funct
 
     expect($classification->tier)->toBe(Tier::EXPLICIT)
         ->and($classification->data_nature)->toBe(DataNature::DERIVED)
-        ->and($classification->confidence)->toBe(100);
+        ->and($classification->confidence)->toBe(100)
+        ->and($classification->reason)->toBe('EXPLICIT via .backup-policy file: cache');
 });
+
+// An unrecognized declaration is stored but treated as no signal (§2.1): it must fall
+// through to the remaining resolution steps rather than being guessed at. Steps 2–5 are
+// not implemented yet, so this currently errors (correctly) instead of returning a stub.
+
+it('does not guess on an unrecognized .backup-policy declaration', function (): void {
+    $item = storageItemFor(
+        ['mount_path' => '/data', 'host_path' => '/var/lib/docker/app', 'backup_policy_declaration' => 'ephemeral'],
+        ['slug' => 'custom', 'metadata' => []],
+    );
+
+    $this->engine->resolve($item, emptyCorrections());
+})->throws(RuntimeException::class, 'not yet implemented');
 
 // Step 2 — EXPLICIT via this user's UserClassificationCorrection (path_signature)
 

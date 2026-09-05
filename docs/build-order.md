@@ -420,7 +420,26 @@ engine) is unblocked.
       column name; (2) the docker-label → data_nature mapping (`none`→DERIVED, `hourly`/
       `daily`/`weekly`→PERSISTENT) is now an explicit, reasoned table in
       `classification-model.md` §2.1, and the tests assert all four label values.
-- [ ] EXPLICIT matcher — docker label convention, `.backup-policy` file
+- [x] EXPLICIT matcher — docker label convention, `.backup-policy` file — **done
+      2026-09-05** (`app/Services/Classification/ExplicitMetadataMatcher.php`,
+      one-concern-per-class in `App\Services\Classification`, following the
+      ConnectionProbe/StorageDiscovery precedent). Implements resolution step 1 of
+      §3.1 only. Two sub-signals, in order: (1a) the docker `backup` label on
+      `Application.metadata.labels` — `none`→DERIVED, `hourly`/`daily`/`weekly`→
+      PERSISTENT, per the confirmed table in `classification-model.md` §2.1; (1b)
+      `StorageItem.backup_policy_declaration` — `persistent`→PERSISTENT, `cache`→
+      DERIVED; unrecognized content stored but treated as no signal (falls through,
+      never guessed). Both are read as host facts gathered during discovery, never
+      re-derived over SSH. Each returning `Classification` sets `reason` to the
+      non-functional-but-lossless signal audit trail (e.g. `EXPLICIT via docker
+      label: hourly`), preserving the raw label/declaration value for the eventual
+      `BackupPlanItem.reason` material (`build-order.md` §3). `ClassificationEngine`
+      now delegates step 1 to this matcher; steps 2–5 throw "not yet implemented"
+      so their tests fail loudly instead of vacuously passing. 10 of 18
+      `ClassificationEngineTest` cases pass (all EXPLICIT-via-metadata cases,
+      both EXPLICIT-over-lower priority-order cases, the UNRESOLVED×EXPLICIT
+      guard, and a new unrecognized-declaration fall-through case); the 8 cases
+      exercising steps 2–5 still error as intended.
 - [ ] EXPLICIT matcher — `UserClassificationCorrection` lookup (path_signature match)
 - [ ] CONFIDENT matcher — curated rule table (`config/classification_rules.php`, ~25 apps)
 - [ ] LIKELY matcher — generic heuristic patterns (`cache`, `tmp`, `tmpfs` mount, etc.)
