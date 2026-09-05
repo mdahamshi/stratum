@@ -7,6 +7,7 @@ use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
 use App\Services\Classification\CuratedRuleMatcher;
 use App\Services\Classification\ExplicitMetadataMatcher;
+use App\Services\Classification\HeuristicPatternMatcher;
 use App\Services\Classification\UserClassificationCorrectionLookupMatcher;
 use Illuminate\Support\Collection;
 
@@ -26,15 +27,16 @@ use Illuminate\Support\Collection;
  * The returned Classification models the resolution; it is not persisted here —
  * persisting a Classification row is a separate concern.
  *
- * Phase 2 is being built matcher-by-matcher (docs/build-order.md §2). Steps 1–3
- * (EXPLICIT metadata, EXPLICIT personal correction, CONFIDENT curated table)
- * are implemented so far; steps 4–5 throw so they can't vacuously pass. §3.1's
- * order is structural: each landed matcher sits in resolve() in its proper
- * position (step 1, then step 2, then step 3), and the not-yet-landed steps
- * share a single throwing seam (resolveRemainingSteps()). A later session lands
- * a matcher by replacing the seam it owns — never a rewrite of resolve(). Each
- * matcher is its own class under App\Services\Classification, following the
- * ConnectionProbe/StorageDiscovery one-concern-per-class pattern.
+ * Phase 2 is being built matcher-by-matcher (docs/build-order.md §2). Steps 1–4
+ * (EXPLICIT metadata, EXPLICIT personal correction, CONFIDENT curated table,
+ * LIKELY heuristic pattern) are implemented so far; step 5 throws so it can't
+ * vacuously pass. §3.1's order is structural: each landed matcher sits in
+ * resolve() in its proper position (step 1, then step 2, then step 3, then step
+ * 4), and the not-yet-landed step owns a single throwing seam
+ * (resolveRemainingSteps()). A later session lands a matcher by replacing the
+ * seam it owns — never a rewrite of resolve(). Each matcher is its own class
+ * under App\Services\Classification, following the ConnectionProbe/
+ * StorageDiscovery one-concern-per-class pattern.
  */
 class ClassificationEngine
 {
@@ -42,6 +44,7 @@ class ClassificationEngine
         protected ExplicitMetadataMatcher $explicitMetadataMatcher,
         protected UserClassificationCorrectionLookupMatcher $userClassificationCorrectionLookupMatcher,
         protected CuratedRuleMatcher $curatedRuleMatcher,
+        protected HeuristicPatternMatcher $heuristicPatternMatcher,
     ) {}
 
     /**
@@ -93,22 +96,33 @@ class ClassificationEngine
             return $classification;
         }
 
-        // Steps 4–5 (LIKELY heuristic pattern, UNKNOWN fallback) are not yet
-        // implemented in this session. They throw rather than returning a wrong
-        // answer; a later session replaces the seam with real matchers.
+        // Step 4 — LIKELY via generic heuristic pattern. Two independent
+        // signals (classification-model.md §2.3): a mount_path segment
+        // matching a known disposable-data pattern, or a tmpfs mount type.
+        // Either alone fires; neither one touches curated rules, corrections,
+        // or app metadata — those resolved above.
+        $classification = $this->heuristicPatternMatcher->resolve($item);
+
+        if ($classification !== null) {
+            return $classification;
+        }
+
+        // Step 5 (UNKNOWN fallback) is not yet implemented in this session. It
+        // throws rather than returning a wrong answer; a later session replaces
+        // the seam.
         return $this->resolveRemainingSteps();
     }
 
     /**
-     * Steps 4–5 (heuristic LIKELY pattern, UNKNOWN fallback). Deliberately not
-     * implemented in this session — a single throwing seam, replaced wholesale
-     * by later sessions' matchers in §3.1 order.
+     * Step 5 (UNKNOWN fallback). Deliberately not implemented in this session —
+     * a single throwing seam, replaced wholesale by a later session's matcher in
+     * §3.1 order.
      */
     protected function resolveRemainingSteps(): never
     {
         throw new \RuntimeException(
-            'ClassificationEngine steps 4–5 (LIKELY heuristic pattern, UNKNOWN '
-            .'fallback) are not yet implemented — later Phase 2 checklist items.'
+            'ClassificationEngine step 5 (UNKNOWN fallback) is not yet '
+            .'implemented — a later Phase 2 checklist item.'
         );
     }
 }

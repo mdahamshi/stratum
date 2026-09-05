@@ -9,6 +9,7 @@ use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
 use App\Services\Classification\CuratedRuleMatcher;
 use App\Services\Classification\ExplicitMetadataMatcher;
+use App\Services\Classification\HeuristicPatternMatcher;
 use App\Services\Classification\UserClassificationCorrectionLookupMatcher;
 use App\Services\ClassificationEngine;
 use Illuminate\Support\Collection;
@@ -16,13 +17,13 @@ use Illuminate\Support\Collection;
 /*
  * Tier / data_nature matrix — the product's core IP (classification-model.md §1–§2).
  *
- * These tests lock the contract for ClassificationEngine::resolve() BEFORE the
- * remaining matchers land (Phase 2 build-order, first sub-item). The EXPLICIT
+ * These tests lock the contract for ClassificationEngine::resolve() as the
+ * matchers land (Phase 2 build-order). The EXPLICIT
  * metadata matcher (docker label / .backup-policy file), the EXPLICIT personal
- * correction matcher, and the CONFIDENT curated-rule matcher are implemented —
- * those cases pass. The remaining steps (LIKELY heuristic, UNKNOWN fallback)
- * still throw at resolve(), so their cases fail with "not yet implemented" —
- * intentionally, never vacuously passing.
+ * correction matcher, the CONFIDENT curated-rule matcher, and the LIKELY
+ * heuristic-pattern matcher are implemented — those cases pass. The remaining
+ * step (UNKNOWN fallback) still throws at resolve(), so its case fails with
+ * "not yet implemented" — intentionally, never vacuously passing.
  *
  * Resolution order under test is §3.1:
  *
@@ -59,6 +60,7 @@ beforeEach(function (): void {
         new ExplicitMetadataMatcher,
         new UserClassificationCorrectionLookupMatcher,
         new CuratedRuleMatcher($curatedRules),
+        new HeuristicPatternMatcher,
     );
 });
 
@@ -272,7 +274,8 @@ it('resolves LIKELY for a cache-shaped path with no identified app', function ()
 
     expect($classification->tier)->toBe(Tier::LIKELY)
         ->and($classification->data_nature)->toBe(DataNature::DERIVED)
-        ->and($classification->confidence)->toBeBetween(50, 75);
+        ->and($classification->confidence)->toBeBetween(50, 75)
+        ->and($classification->reason)->toBe('LIKELY via heuristic pattern: tmp');
 });
 
 it('resolves LIKELY for a tmpfs mount regardless of app identity', function (): void {
@@ -283,10 +286,17 @@ it('resolves LIKELY for a tmpfs mount regardless of app identity', function (): 
 
     $classification = $this->engine->resolve($item, emptyCorrections());
 
-    expect($classification->tier)->toBe(Tier::LIKELY);
+    expect($classification->tier)->toBe(Tier::LIKELY)
+        ->and($classification->data_nature)->toBe(DataNature::DERIVED)
+        ->and($classification->reason)->toBe('LIKELY via tmpfs mount type');
 });
 
 // Step 5 — UNKNOWN fallback
+
+// The true-UNKNOWN case (no pattern match, not tmpfs): steps 1–4 all return
+// null, so the engine hits the step-5 throwing seam. It still errors with
+// "not yet implemented" — a later Phase 2 checklist item (the UNKNOWN
+// fallback), not a LIKELY-breaking regression.
 
 it('resolves UNKNOWN + UNRESOLVED when no signal fires', function (): void {
     $item = storageItemFor(

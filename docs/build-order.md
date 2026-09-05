@@ -494,7 +494,43 @@ engine) is unblocked.
       CONFIDENT-over-LIKELY priority) moved from error to pass; the 3 cases exercising steps 4–5
       (two LIKELY, one UNKNOWN) still error as intended. Confidence is display-only — it never
       influences tier selection (curated rule match alone promotes to CONFIDENT).
-- [ ] LIKELY matcher — generic heuristic patterns (`cache`, `tmp`, `tmpfs` mount, etc.)
+- [x] LIKELY matcher — generic heuristic patterns (`cache`, `tmp`, `tmpfs` mount, etc.)
+      — **done 2026-09-05** (`app/Services/Classification/HeuristicPatternMatcher.php`,
+      one-concern-per-class in `App\Services\Classification`, following the step-3 precedent).
+      Implements resolution step 4 of §3.1 only — the "no app identified" fallback tier with
+      no app-identity awareness. Two independent signals: (a) a **strict full-path-SEGMENT**
+      match against the seven §2.3 patterns (mount_path split on `/`; single-segment patterns
+      fire only on exact segment equality, so `/app/mycache_data` does NOT match `cache`; the
+      two-segment `.next/cache` fires as consecutive `.next`+`cache` segments), and (b)
+      `StorageItem.is_tmpfs` — **tmpfs alone fires LIKELY**, per the §2.3 "strong independent
+      signal" reading ("or ... the mount type itself is tmpfs"): a tmpfs mount is ephemeral by
+      construction, so no name-pattern corroboration is required. Both signals map to DERIVED:
+      tmpfs's one unambiguous assertion is non-durability, which rules out PERSISTENT and
+      REGENERATABLE (UNRESOLVED would claim "no signal" when there is a strong one);
+      DERIVED×LIKELY resolves to ASK at plan time (backup-model.md §1), so nothing is excluded
+      silently. Confidence is three **authored constants** contract-tested in-band by the new
+      unit test: pattern-only 60 / tmpfs-only 65 / both 75 (the 50–75% band) — never recomputed
+      from path shape, never allowed to promote/demote tier. Both signals score higher than one.
+      Reason strings follow the convention, embedding exactly which signal(s) fired
+      (`LIKELY via heuristic pattern: cache` / `LIKELY via tmpfs mount type` / comma-joined
+      patterns when several segments match / both, `;`-joined). The matcher reads only facts
+      StorageItem already carries (mount_path, is_tmpfs) — never touches curated rules,
+      corrections, or metadata (steps 1–3), never re-runs discovery (architecture.md's
+      discovery/classification boundary). The §3 within-tier confidence corroboration (file
+      count / modification frequency under a cache-like path) is deliberately NOT built here —
+      nothing in this checklist item calls for it; StorageItem.file_count /
+      recently_modified_file_count / cache_dir_hits are the raw facts a future adjustment pass
+      reads. `ClassificationEngine` now delegates step 4 in its proper §3.1 position (after
+      step 3, before the now step-5-only UNKNOWN seam); `resolveRemainingSteps()` narrows to
+      step 5. New `tests/Unit/Classification/HeuristicPatternMatcherTest.php` (all 7 patterns
+      → LIKELY DERIVED; tmpfs-alone fires; strict-segment non-matches fall through —
+      `/app/mycache_data`, `/app/.next`, `.cache` vs `cache` distinctness; both-signals scores
+      75 > 65 > 60; exact reason formats; total miss → null; confidence display-only).
+      **ClassificationEngineTest:** 17 of 18 pass now — the two LIKELY cases (isolated
+      cache-shaped path, isolated tmpfs mount) moved from error to pass; ONLY the true-UNKNOWN
+      case (`/data/foo`: no pattern, not tmpfs) still errors at the step-5 seam, as intended.
+      The `ClassificationEngineTest` count in the CONFIDENT item above is a session snapshot; 18
+      of 18 becomes reachable only when the UNKNOWN fallback item below lands.
 - [ ] UNKNOWN fallback — always ask, log resolution (`classification-model.md` §5)
 - [ ] Full resolution-order integration test (§3.1's five-step order, end to end)
 
