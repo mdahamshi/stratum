@@ -440,7 +440,31 @@ engine) is unblocked.
       both EXPLICIT-over-lower priority-order cases, the UNRESOLVED×EXPLICIT
       guard, and a new unrecognized-declaration fall-through case); the 8 cases
       exercising steps 2–5 still error as intended.
-- [ ] EXPLICIT matcher — `UserClassificationCorrection` lookup (path_signature match)
+- [x] EXPLICIT matcher — `UserClassificationCorrection` lookup (path_signature match)
+      — **done 2026-09-05** (`app/Services/Classification/UserClassificationCorrectionLookupMatcher.php`,
+      one-concern-per-class in `App\Services\Classification`, following the
+      ExplicitMetadataMatcher precedent). Implements resolution step 2 of §3.1
+      only: computes the item's normalized `path_signature` (detected app slug via
+      `ContainerMountParser::imageSlug()` + `mount_path`, bare `mount_path` when no
+      app) and matches it against the *owning* user's corrections (scoped via
+      `Server.user_id` from the Phase 0 patch-session fix) — never cross-user, never
+      a shared/global lookup. A match returns EXPLICIT + the correction's
+      `data_nature` + confidence 100 + reason `EXPLICIT via personal correction:
+      <data_nature>, originally <original_tier>` (preserving the raw signal per the
+      reason-string convention). No match returns null and falls through — step 3
+      still errors (the throwing seam). Read-only: never merges into
+      `config/classification_rules.php`. Normalizing by app_slug + relative path is
+      what makes one correction apply across hosts. `ClassificationEngine` now
+      delegates step 2 to this matcher and derives `$currentUserId` from the item's
+      server (`getRelation('server')`, so a not-loaded server never lazy-loads);
+      steps 3–5 still throw via `resolveRemainingSteps()`. New
+      `tests/Unit/Classification/UserClassificationCorrectionLookupMatcherTest.php`
+      (exact-match EXPLICIT + data_nature, no-match fall-through, cross-user
+      exclusion, cross-host via normalized signature, bare-path signature, exact
+      reason format). **ClassificationEngineTest:** 12 of 18 pass now (the two
+      step-2 cases — isolated + over-CONFIDENT priority — moved from error to pass
+      and now assert confidence + reason); the 6 cases exercising steps 3–5 still
+      error as intended.
 - [ ] CONFIDENT matcher — curated rule table (`config/classification_rules.php`, ~25 apps)
 - [ ] LIKELY matcher — generic heuristic patterns (`cache`, `tmp`, `tmpfs` mount, etc.)
 - [ ] UNKNOWN fallback — always ask, log resolution (`classification-model.md` §5)

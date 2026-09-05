@@ -4,9 +4,11 @@ use App\Enums\DataNature;
 use App\Enums\Tier;
 use App\Models\Application;
 use App\Models\Classification;
+use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
 use App\Services\Classification\ExplicitMetadataMatcher;
+use App\Services\Classification\UserClassificationCorrectionLookupMatcher;
 use App\Services\ClassificationEngine;
 use Illuminate\Support\Collection;
 
@@ -39,20 +41,29 @@ use Illuminate\Support\Collection;
  */
 
 beforeEach(function (): void {
-    $this->engine = new ClassificationEngine(new ExplicitMetadataMatcher);
+    $this->engine = new ClassificationEngine(
+        new ExplicitMetadataMatcher,
+        new UserClassificationCorrectionLookupMatcher,
+    );
 });
 
 /**
- * Build a StorageItem whose related Application is set without touching the DB.
+ * Build a StorageItem whose related Application (and, for the correction cases,
+ * Server) is set without touching the DB.
  *
  * @param  array<string, mixed>  $itemAttrs
  * @param  array<string, mixed>  $appAttrs  Application attributes (slug, metadata, ...)
+ * @param  array<string, mixed>  $serverAttrs  Server attributes (user_id, ...)
  */
-function storageItemFor(array $itemAttrs, array $appAttrs): StorageItem
+function storageItemFor(array $itemAttrs, array $appAttrs, array $serverAttrs = []): StorageItem
 {
     $application = new Application($appAttrs);
     $item = new StorageItem($itemAttrs);
     $item->setRelation('application', $application);
+
+    if ($serverAttrs !== []) {
+        $item->setRelation('server', new Server($serverAttrs));
+    }
 
     return $item;
 }
@@ -64,18 +75,14 @@ function emptyCorrections(): Collection
 }
 
 /**
- * Build a single user correction matching the given path_signature.
+ * Build a collection of user corrections.
  *
+ * @param  list<UserClassificationCorrection>  $corrections
  * @return Collection<int, UserClassificationCorrection>
  */
-function correctionsFor(string $pathSignature, DataNature $nature): Collection
+function correctionsFor(array $corrections): Collection
 {
-    $correction = new UserClassificationCorrection([
-        'path_signature' => $pathSignature,
-        'data_nature' => $nature->value,
-    ]);
-
-    return new Collection([$correction]);
+    return new Collection($corrections);
 }
 
 // ---------------------------------------------------------------------------
@@ -188,17 +195,27 @@ it('does not guess on an unrecognized .backup-policy declaration', function (): 
 
 it('resolves EXPLICIT from a matching UserClassificationCorrection', function (): void {
     $item = storageItemFor(
+        // A Server owner (user_id = 10) is required: the correction lookup is
+        // scoped to the current user — the Server's owner, via Server.user_id.
         ['mount_path' => '/cache/transcodes'],
         ['slug' => 'jellyfin', 'metadata' => []],
+        ['user_id' => 10],
     );
 
     $classification = $this->engine->resolve(
         $item,
-        correctionsFor('jellyfin:/cache/transcodes', DataNature::DERIVED),
+        correctionsFor([new UserClassificationCorrection([
+            'user_id' => 10,
+            'path_signature' => 'jellyfin:/cache/transcodes',
+            'data_nature' => DataNature::DERIVED,
+            'original_tier' => Tier::UNKNOWN,
+        ])]),
     );
 
     expect($classification->tier)->toBe(Tier::EXPLICIT)
-        ->and($classification->data_nature)->toBe(DataNature::DERIVED);
+        ->and($classification->data_nature)->toBe(DataNature::DERIVED)
+        ->and($classification->confidence)->toBe(100)
+        ->and($classification->reason)->toBe('EXPLICIT via personal correction: derived, originally unknown');
 });
 
 // Step 3 — CONFIDENT via the curated rule table (config/classification_rules.php)
@@ -291,14 +308,21 @@ it('prefers EXPLICIT UserClassificationCorrection over a curated CONFIDENT rule'
     $item = storageItemFor(
         ['mount_path' => '/cache/transcodes'],
         ['slug' => 'jellyfin', 'metadata' => []],
+        ['user_id' => 10],
     );
 
     $classification = $this->engine->resolve(
         $item,
-        correctionsFor('jellyfin:/cache/transcodes', DataNature::PERSISTENT),
+        correctionsFor([new UserClassificationCorrection([
+            'user_id' => 10,
+            'path_signature' => 'jellyfin:/cache/transcodes',
+            'data_nature' => DataNature::PERSISTENT,
+            'original_tier' => Tier::UNKNOWN,
+        ])]),
     );
 
-    expect($classification->tier)->toBe(Tier::EXPLICIT);
+    expect($classification->tier)->toBe(Tier::EXPLICIT)
+        ->and($classification->data_nature)->toBe(DataNature::PERSISTENT);
 });
 
 it('prefers CONFIDENT curated rule over a heuristic LIKELY match', function (): void {

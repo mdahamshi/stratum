@@ -6,6 +6,7 @@ use App\Models\Classification;
 use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
 use App\Services\Classification\ExplicitMetadataMatcher;
+use App\Services\Classification\UserClassificationCorrectionLookupMatcher;
 use Illuminate\Support\Collection;
 
 /**
@@ -24,19 +25,22 @@ use Illuminate\Support\Collection;
  * The returned Classification models the resolution; it is not persisted here —
  * persisting a Classification row is a separate concern.
  *
- * Phase 2 is being built matcher-by-matcher (docs/build-order.md §2). Only step 1
- * (EXPLICIT metadata — docker label + .backup-policy file) is implemented so far;
- * steps 2–5 throw so they can't vacuously pass. §3.1's order is structural: step 2's
- * not-implemented guard sits in resolve() in its proper position (after step 1, before
- * steps 3–5), and steps 3–5 share a single throwing seam (resolveRemainingSteps()).
- * A later session lands a matcher by replacing just the guard/seam slot it owns —
- * never a rewrite of resolve(). Each matcher is its own class under
- * App\Services\Classification, following the ConnectionProbe/StorageDiscovery
- * one-concern-per-class pattern.
+ * Phase 2 is being built matcher-by-matcher (docs/build-order.md §2). Steps 1–2
+ * (EXPLICIT metadata + EXPLICIT personal correction) are implemented so far;
+ * steps 3–5 throw so they can't vacuously pass. §3.1's order is structural:
+ * step 2 sits in resolve() in its proper position (after step 1, before
+ * steps 3–5), and steps 3–5 share a single throwing seam
+ * (resolveRemainingSteps()). A later session lands a matcher by replacing the
+ * seam it owns — never a rewrite of resolve(). Each matcher is its own class
+ * under App\Services\Classification, following the ConnectionProbe/
+ * StorageDiscovery one-concern-per-class pattern.
  */
 class ClassificationEngine
 {
-    public function __construct(protected ExplicitMetadataMatcher $explicitMetadataMatcher) {}
+    public function __construct(
+        protected ExplicitMetadataMatcher $explicitMetadataMatcher,
+        protected UserClassificationCorrectionLookupMatcher $userClassificationCorrectionLookupMatcher,
+    ) {}
 
     /**
      * Resolve a storage item to a classification, applying the user's own
@@ -62,15 +66,19 @@ class ClassificationEngine
         }
 
         // Step 2 — EXPLICIT via this user's UserClassificationCorrection (path_signature
-        // match). Positioned here to keep §3.1's order structural: when this step lands,
-        // replace the throw below with a UserClassificationCorrectionMatcher call *before*
-        // reaching resolveRemainingSteps(). Deliberately not implemented in this session
-        // (separate Phase 2 checklist item) — throws so those tests fail loudly.
-        if ($userCorrections->isNotEmpty()) {
-            throw new \RuntimeException(
-                'ClassificationEngine step 2 (UserClassificationCorrection lookup) '
-                .'is not yet implemented — separate Phase 2 checklist item.'
-            );
+        // match). Scoped to the current user — the Server's owner, via Server.user_id.
+        $currentUserId = $item->relationLoaded('server')
+            ? $item->getRelation('server')?->user_id
+            : null;
+
+        $classification = $this->userClassificationCorrectionLookupMatcher->resolve(
+            $item,
+            $userCorrections,
+            $currentUserId,
+        );
+
+        if ($classification !== null) {
+            return $classification;
         }
 
         // Steps 3–5 (CONFIDENT curated rule table, LIKELY heuristic pattern, UNKNOWN
