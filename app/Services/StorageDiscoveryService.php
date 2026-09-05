@@ -1,0 +1,259 @@
+<?php
+
+namespace App\Services;
+
+use App\Contracts\ServerExecutor;
+use App\Models\Application;
+use App\Models\HostFact;
+use App\Models\Server;
+use App\Models\StorageItem;
+use App\Services\StorageDiscovery\ContainerMountParser;
+use App\Services\StorageDiscovery\DuSizeParser;
+use App\Services\StorageDiscovery\MountTypeDetector;
+use App\Services\StorageDiscovery\StorageSignalParser;
+use Illuminate\Support\Collection;
+
+/**
+ * Discovers what actually exists on a server's storage — nothing more.
+ *
+ * Three steps, all over ServerExecutor, all parsing raw output in PHP:
+ *   1. `docker inspect` running containers into Application + StorageItem rows,
+ *   2. `du -sb <host-path>` per mount into size_bytes,
+ *   3. `find`-based signals (cache-named dirs, file count, recently-modified
+ *      file count) into StorageItem's signal columns, plus a tmpfs mount-type
+ *      hint derived from the existing HostFact's findmnt table.
+ *
+ * This service is the outer boundary of architecture.md's three-layer model:
+ * it records "what exists" and never judges it. There is intentionally no
+ * data_nature/tier logic here — that belongs to the Phase 2 classification
+ * engine. Mounts are recorded as they are (volume, bind, or tmpfs); whether a
+ * tmpfs mount or a cache-named directory implies anything about the data is
+ * left entirely to the reader.
+ *
+ * StorageItems upsert on (server_id, application_id, mount_path), so two
+ * unrelated containers mounting different volumes at the same in-container
+ * destination stay separate rows. Rows from the previous run whose mount is
+ * absent from the latest docker inspect output are soft-marked is_stale = true
+ * (never hard-deleted — Phase 2 Classification and BackupPlanItem rows may
+ * reference them); a mount that reappears on a later run is un-staled again.
+ *
+ * Discovery opens its own ServerExecutor session (reusing a cached one if a
+ * prior probe left it open, otherwise fresh — see architecture.md's host
+ * connection flow) and disconnects when the batch is done, mirroring
+ * ConnectionProbe's lifecycle handling.
+ */
+class StorageDiscoveryService
+{
+    /**
+     * Cache/tmp-named directories under a mount, `-printf '%P'` so paths come
+     * back relative to the mount root. The parenthesized expression keeps
+     * `-type d` scoped to the name match (the un-parenthesized `-o` form would
+     * drop the type filter for `.cache`/`tmp`).
+     */
+    public const CACHE_DIR_FIND_COMMAND = "find {path} -maxdepth 2 -type d \\( -name cache -o -name .cache -o -name tmp \\) -printf '%P\\n'";
+
+    /**
+     * Two `find | wc -l` counts in one round trip, labelled for PHP-side parsing.
+     * `file_count` is the total file count at depth ≤ 2; `recently_modified` is
+     * the subset modified within the last day — the two file-count /
+     * modification-frequency hints the classification engine reads later.
+     */
+    public const SIGNAL_COUNTS_COMMAND = 'printf "file_count="; find {path} -maxdepth 2 -type f | wc -l; printf "recently_modified="; find {path} -maxdepth 2 -type f -mtime -1 | wc -l';
+
+    public function __construct(protected ServerExecutor $executor) {}
+
+    /**
+     * Discover storage items for a server.
+     *
+     * @return Collection<int, StorageItem>
+     */
+    public function discover(Server $server): Collection
+    {
+        $ps = $this->executor->execute($server, 'docker ps -q');
+
+        if ($ps->failed()) {
+            return $this->disconnectAndReturn($server, collect());
+        }
+
+        if (trim($ps->stdout) === '') {
+            $this->markAbsentItemsStale($server, collect());
+
+            return $this->disconnectAndReturn($server, collect());
+        }
+
+        $inspect = $this->executor->execute(
+            $server,
+            "docker inspect --format '{{json .}}' ".implode(' ', preg_split('/\s+/', trim($ps->stdout)) ?: []),
+        );
+
+        $findmnt = $this->findmntFor($server);
+
+        $items = collect();
+
+        foreach (ContainerMountParser::parse($inspect->stdout) as $container) {
+            $application = Application::updateOrCreate(
+                ['server_id' => $server->getKey(), 'container_name' => $container['container_name']],
+                [
+                    'slug' => $container['slug'] !== '' ? $container['slug'] : strtolower($container['container_name']),
+                    'name' => self::humanize($container['slug'] !== '' ? $container['slug'] : $container['container_name']),
+                    'image' => $container['image'],
+                    'metadata' => ['labels' => $container['labels']],
+                ],
+            );
+
+            foreach ($container['mounts'] as $mount) {
+                $items->push($this->upsertMount($server, $application, $mount, $findmnt));
+            }
+        }
+
+        $this->markAbsentItemsStale($server, $items);
+
+        foreach ($items as $item) {
+            $this->populateSize($server, $item);
+        }
+
+        foreach ($items as $item) {
+            $this->populateSignals($server, $item);
+        }
+
+        return $this->disconnectAndReturn($server, $items);
+    }
+
+    /**
+     * Soft-mark this server's StorageItems stale when their mount was not part
+     * of the latest discovery run.
+     *
+     * Only rows that were not just (re)created this run are touched, keyed on
+     * (server_id, application_id, mount_path). Stale is the persistent remnant
+     * of a mount that has since disappeared — a hard delete would risk FK
+     * references from Classification or BackupPlanItem, so the row stays.
+     *
+     * @param  Collection<int, StorageItem>  $items  Items upserted by this run
+     */
+    private function markAbsentItemsStale(Server $server, Collection $items): void
+    {
+        $currentIds = $items->pluck('id');
+
+        if ($currentIds->isEmpty()) {
+            StorageItem::where('server_id', $server->getKey())->update(['is_stale' => true]);
+
+            return;
+        }
+
+        StorageItem::where('server_id', $server->getKey())
+            ->whereNotIn('id', $currentIds->all())
+            ->update(['is_stale' => true]);
+    }
+
+    /**
+     * @param  Collection<int, StorageItem>  $items
+     * @return Collection<int, StorageItem>
+     */
+    private function disconnectAndReturn(Server $server, Collection $items): Collection
+    {
+        try {
+            return $items;
+        } finally {
+            $this->executor->disconnect($server);
+        }
+    }
+
+    /**
+     * @return array<int, mixed>
+     */
+    private function findmntFor(Server $server): array
+    {
+        $hostFact = HostFact::where('server_id', $server->getKey())->first();
+
+        if ($hostFact === null || ! is_array($hostFact->disk_layout['findmnt'] ?? null)) {
+            return [];
+        }
+
+        return $hostFact->disk_layout['findmnt'];
+    }
+
+    /**
+     * @param  array{type: string, name: string, source: string, destination: string}  $mount
+     * @param  array<int, mixed>  $findmnt
+     */
+    private function upsertMount(Server $server, Application $application, array $mount, array $findmnt): StorageItem
+    {
+        $hostPath = $mount['source'] !== '' ? $mount['source'] : null;
+
+        return StorageItem::updateOrCreate(
+            ['server_id' => $server->getKey(), 'application_id' => $application->getKey(), 'mount_path' => $mount['destination']],
+            [
+                'name' => self::mountName($mount),
+                'host_path' => $hostPath,
+                'size_bytes' => null,
+                'cache_dir_hits' => [],
+                'file_count' => null,
+                'recently_modified_file_count' => null,
+                'is_tmpfs' => MountTypeDetector::detect($mount['type'], $hostPath ?? '', $findmnt),
+                'is_stale' => false,
+            ],
+        );
+    }
+
+    private function populateSize(Server $server, StorageItem $item): void
+    {
+        if ($item->host_path === null || $item->is_tmpfs) {
+            return;
+        }
+
+        $result = $this->executor->execute($server, 'du -sb '.self::shellQuote($item->host_path));
+        $sizeBytes = DuSizeParser::parse($result->stdout);
+
+        if ($sizeBytes !== null) {
+            $item->size_bytes = $sizeBytes;
+            $item->save();
+        }
+    }
+
+    private function populateSignals(Server $server, StorageItem $item): void
+    {
+        if ($item->host_path === null || $item->is_tmpfs) {
+            return;
+        }
+
+        $cacheDirs = $this->executor->execute(
+            $server,
+            str_replace('{path}', self::shellQuote($item->host_path), self::CACHE_DIR_FIND_COMMAND),
+        );
+        $counts = $this->executor->execute(
+            $server,
+            str_replace('{path}', self::shellQuote($item->host_path), self::SIGNAL_COUNTS_COMMAND),
+        );
+
+        $item->cache_dir_hits = StorageSignalParser::parseCacheDirHits($cacheDirs->stdout);
+        $item->fill(StorageSignalParser::parseCounts($counts->stdout));
+        $item->save();
+    }
+
+    /**
+     * @param  array{type: string, name: string, source: string, destination: string}  $mount
+     */
+    private static function mountName(array $mount): string
+    {
+        if ($mount['type'] === 'volume' && $mount['name'] !== '') {
+            return $mount['name'];
+        }
+
+        $path = $mount['type'] === 'tmpfs' ? $mount['destination'] : $mount['source'];
+
+        return basename($path) !== '' ? basename($path) : $mount['destination'];
+    }
+
+    private static function humanize(string $slug): string
+    {
+        return ucfirst(str_replace('-', ' ', $slug));
+    }
+
+    /**
+     * Single-quote a path for embedding in a remote shell command.
+     */
+    private static function shellQuote(string $path): string
+    {
+        return "'".str_replace("'", "'\\''", $path)."'";
+    }
+}

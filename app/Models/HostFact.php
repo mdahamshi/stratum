@@ -16,7 +16,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $os
  * @property string|null $kernel
  * @property string|null $docker_version
- * @property array<int, mixed>|null $disk_layout
+ * @property array{lsblk: array<int, mixed>, findmnt: array<int, mixed>, df: array<int, array<string, string>>}|null $disk_layout
  * @property bool $is_proxmox_guest
  * @property ProxmoxGuestType|null $proxmox_guest_type
  * @property array<int, string>|null $proxmox_storage_pools

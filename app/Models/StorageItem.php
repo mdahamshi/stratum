@@ -16,11 +16,29 @@ use Illuminate\Support\Carbon;
  * @property int|null $application_id
  * @property string $name
  * @property string $mount_path
+ * @property string|null $host_path
  * @property int|null $size_bytes
+ * @property array<int, string>|null $cache_dir_hits
+ * @property int|null $file_count
+ * @property int|null $recently_modified_file_count
+ * @property bool $is_tmpfs
+ * @property bool $is_stale
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['server_id', 'application_id', 'name', 'mount_path', 'size_bytes'])]
+#[Fillable([
+    'server_id',
+    'application_id',
+    'name',
+    'mount_path',
+    'host_path',
+    'size_bytes',
+    'cache_dir_hits',
+    'file_count',
+    'recently_modified_file_count',
+    'is_tmpfs',
+    'is_stale',
+])]
 class StorageItem extends Model
 {
     /** @use HasFactory<StorageItemFactory> */
@@ -65,6 +83,11 @@ class StorageItem extends Model
     {
         return [
             'size_bytes' => 'integer',
+            'cache_dir_hits' => 'array',
+            'file_count' => 'integer',
+            'recently_modified_file_count' => 'integer',
+            'is_tmpfs' => 'boolean',
+            'is_stale' => 'boolean',
         ];
     }
 }
