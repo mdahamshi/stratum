@@ -26,7 +26,11 @@ use Illuminate\Support\Collection;
  *
  * Phase 2 is being built matcher-by-matcher (docs/build-order.md §2). Only step 1
  * (EXPLICIT metadata — docker label + .backup-policy file) is implemented so far;
- * steps 2–5 throw so they can't vacuously pass. Each matcher is its own class under
+ * steps 2–5 throw so they can't vacuously pass. §3.1's order is structural: step 2's
+ * not-implemented guard sits in resolve() in its proper position (after step 1, before
+ * steps 3–5), and steps 3–5 share a single throwing seam (resolveRemainingSteps()).
+ * A later session lands a matcher by replacing just the guard/seam slot it owns —
+ * never a rewrite of resolve(). Each matcher is its own class under
  * App\Services\Classification, following the ConnectionProbe/StorageDiscovery
  * one-concern-per-class pattern.
  */
@@ -57,20 +61,11 @@ class ClassificationEngine
             return $classification;
         }
 
-        // Steps 2–5 are not yet implemented in this session (Phase 2, build-order §2
-        // first checklist item only). They throw rather than returning a wrong answer.
-        return $this->resolveRemainingSteps($item, $userCorrections);
-    }
-
-    /**
-     * Steps 2–5 (UserClassificationCorrection, curated rule table, heuristic
-     * pattern, UNKNOWN fallback). Deliberately not implemented in this session —
-     * kept as an explicit seam so each later session replaces just one stage.
-     *
-     * @param  Collection<int, UserClassificationCorrection>  $userCorrections
-     */
-    protected function resolveRemainingSteps(StorageItem $item, Collection $userCorrections): Classification
-    {
+        // Step 2 — EXPLICIT via this user's UserClassificationCorrection (path_signature
+        // match). Positioned here to keep §3.1's order structural: when this step lands,
+        // replace the throw below with a UserClassificationCorrectionMatcher call *before*
+        // reaching resolveRemainingSteps(). Deliberately not implemented in this session
+        // (separate Phase 2 checklist item) — throws so those tests fail loudly.
         if ($userCorrections->isNotEmpty()) {
             throw new \RuntimeException(
                 'ClassificationEngine step 2 (UserClassificationCorrection lookup) '
@@ -78,6 +73,19 @@ class ClassificationEngine
             );
         }
 
+        // Steps 3–5 (CONFIDENT curated rule table, LIKELY heuristic pattern, UNKNOWN
+        // fallback) are not yet implemented in this session. They throw rather than
+        // returning a wrong answer; a later session replaces the seam with real matchers.
+        return $this->resolveRemainingSteps();
+    }
+
+    /**
+     * Steps 3–5 (curated CONFIDENT rule table, heuristic LIKELY pattern, UNKNOWN
+     * fallback). Deliberately not implemented in this session — a single throwing
+     * seam, replaced wholesale by later sessions' matchers in §3.1 order.
+     */
+    protected function resolveRemainingSteps(): never
+    {
         throw new \RuntimeException(
             'ClassificationEngine steps 3–5 (CONFIDENT curated rule table, LIKELY '
             .'heuristic pattern, UNKNOWN fallback) are not yet implemented — later '
