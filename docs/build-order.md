@@ -361,6 +361,18 @@ docs, and no `UNKNOWN` references are misused as a `data_nature`. Phase 1 (host 
       two containers sharing a mount_path kept as separate rows, removed container
       staled / remaining updated on re-run, reappearing container un-staled).
 
+  **Follow-up 2026-09-05 — added Step 4:** the `.backup-policy` file read
+  (`cat <host_path>/.backup-policy 2>/dev/null || true`, tolerant of absence) into
+  `StorageItem.backup_policy_declaration` (nullable string — presence is `IS NOT NULL`,
+  no separate boolean). Migration
+  `2026_09_05_000001_add_backup_policy_declaration_to_storage_items_table.php`
+  (flagged, same pattern as 1.3/1.4's earlier additions). Parsed by
+  `app/Services/StorageDiscovery/BackupPolicyDeclarationParser.php` (raw trimmed
+  content as-is; only `persistent`/`cache` count as valid declarations at
+  classification time, `classification-model.md` §2.1). Skipped for tmpfs mounts
+  (no host_path), same as Steps 2–3. Discovery remains judgment-free — the
+  declaration is recorded as a fact, never interpreted here.
+
 ### 1.5 — Phase 1 quality gate
 
 - [x] Run `./vendor/bin/pint --dirty --format agent` — **pass 2026-09-04** (0 fixes needed)
@@ -387,8 +399,27 @@ engine) is unblocked.
 
 ## 2 — Classification engine (the core IP)
 
-- [ ] Tier/data_nature matrix as unit tests *first* — table-by-table from
-      `classification-model.md` §1–§2, before matcher implementation
+- [x] Tier/data_nature matrix as unit tests *first* — table-by-table from
+      `classification-model.md` §1–§2, before matcher implementation — **done
+      2026-09-05** (`tests/Unit/Classification/ClassificationEngineTest.php` — 15 cases,
+      all failing against the `ClassificationEngine` stub, exactly as intended;
+      `app/Services/ClassificationEngine.php` exists as an empty resolver stub whose
+      `resolve()` throws "not implemented"). Covers §3.1's five steps in isolation
+      (docker label, `.backup-policy` file, UserClassificationCorrection, curated rule,
+      heuristic pattern, UNKNOWN fallback), the priority order itself (EXPLICIT label >
+      LIKELY heuristic, EXPLICIT correction > CONFIDENT rule, CONFIDENT rule > LIKELY
+      heuristic, EXPLICIT `.backup-policy` > CONFIDENT rule), the confidence-is-display-
+      only constraint (as a documented test-writing constraint, see §3 note in the test
+      file — no implementation to assert against yet), and the UNRESOLVED×EXPLICIT
+      impossible-state guard asserted at assignment time (already enforced at policy
+      time by `BackupPolicyResolver` since Phase 0.4). **Follow-up 2026-09-05 — both
+      design gaps the matcher session needed resolved before implementation**: (1) the
+      `.backup-policy` signal now lives on a real `StorageItem.backup_policy_declaration`
+      column (single nullable string, not the earlier provisional bool+value pair),
+      gathered by a new StorageDiscoveryService step 4 → tests updated to the real
+      column name; (2) the docker-label → data_nature mapping (`none`→DERIVED, `hourly`/
+      `daily`/`weekly`→PERSISTENT) is now an explicit, reasoned table in
+      `classification-model.md` §2.1, and the tests assert all four label values.
 - [ ] EXPLICIT matcher — docker label convention, `.backup-policy` file
 - [ ] EXPLICIT matcher — `UserClassificationCorrection` lookup (path_signature match)
 - [ ] CONFIDENT matcher — curated rule table (`config/classification_rules.php`, ~25 apps)

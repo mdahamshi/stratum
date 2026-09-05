@@ -1,0 +1,345 @@
+<?php
+
+use App\Enums\DataNature;
+use App\Enums\Tier;
+use App\Models\Application;
+use App\Models\Classification;
+use App\Models\StorageItem;
+use App\Models\UserClassificationCorrection;
+use App\Services\ClassificationEngine;
+use Illuminate\Support\Collection;
+
+/*
+ * Tier / data_nature matrix — the product's core IP (classification-model.md §1–§2).
+ *
+ * These tests lock the contract for ClassificationEngine::resolve() BEFORE any
+ * matcher implementation exists (Phase 2 build-order, first sub-item). They
+ * currently fail: the engine is a stub that throws at resolve(). A later Phase 2
+ * session implements the engine to satisfy this exact matrix.
+ *
+ * Resolution order under test is §3.1:
+ *
+ *   1. EXPLICIT  — app-declared metadata (docker label / .backup-policy file)
+ *   2. EXPLICIT  — this user's own UserClassificationCorrection (path_signature)
+ *   3. CONFIDENT — curated rule table (config/classification_rules.php)
+ *   4. LIKELY    — generic heuristic pattern (cache/tmp/tmpfs)
+ *   5. UNKNOWN   — no signal, always ask
+ *
+ * Both EXPLICIT metadata signals are gathered during discovery, never derived
+ * here: the docker label lives on Application.metadata.labels (Phase 1.4), and
+ * the .backup-policy file is read by StorageDiscoveryService Step 4 into
+ * StorageItem.backup_policy_declaration. The label → data_nature mapping under
+ * test is the confirmed table in classification-model.md §2.1.
+ *
+ * Fixtures are unsaved (factory -> make() + ->setRelation()) so no DB / SSH is
+ * needed — consistent with the other Unit tests in this codebase.
+ */
+
+beforeEach(function (): void {
+    $this->engine = new ClassificationEngine;
+});
+
+/**
+ * Build a StorageItem whose related Application is set without touching the DB.
+ *
+ * @param  array<string, mixed>  $itemAttrs
+ * @param  array<string, mixed>  $appAttrs  Application attributes (slug, metadata, ...)
+ */
+function storageItemFor(array $itemAttrs, array $appAttrs): StorageItem
+{
+    $application = new Application($appAttrs);
+    $item = new StorageItem($itemAttrs);
+    $item->setRelation('application', $application);
+
+    return $item;
+}
+
+/** @return Collection<int, UserClassificationCorrection> */
+function emptyCorrections(): Collection
+{
+    return new Collection;
+}
+
+/**
+ * Build a single user correction matching the given path_signature.
+ *
+ * @return Collection<int, UserClassificationCorrection>
+ */
+function correctionsFor(string $pathSignature, DataNature $nature): Collection
+{
+    $correction = new UserClassificationCorrection([
+        'path_signature' => $pathSignature,
+        'data_nature' => $nature->value,
+    ]);
+
+    return new Collection([$correction]);
+}
+
+// ---------------------------------------------------------------------------
+// §3.1 step-by-step: each of the five resolution-order steps in isolation
+// ---------------------------------------------------------------------------
+
+// Step 1a — EXPLICIT via docker label (application.metadata.labels.backup)
+
+it('resolves EXPLICIT from a docker backup label, honoring its data_nature', function (): void {
+    $item = storageItemFor(
+        ['mount_path' => '/cache'],
+        ['slug' => 'custom', 'metadata' => ['labels' => ['backup' => 'none']]],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::EXPLICIT)
+        ->and($classification->data_nature)->toBe(DataNature::DERIVED)
+        ->and($classification->confidence)->toBe(100);
+});
+
+it('resolves EXPLICIT PERSISTENT from a docker backup label set to daily', function (): void {
+    $item = storageItemFor(
+        ['mount_path' => '/data'],
+        ['slug' => 'postgres', 'metadata' => ['labels' => ['backup' => 'daily']]],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::EXPLICIT)
+        ->and($classification->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($classification->confidence)->toBe(100);
+});
+
+it('resolves EXPLICIT PERSISTENT from a docker backup label set to hourly', function (): void {
+    $item = storageItemFor(
+        ['mount_path' => '/data'],
+        ['slug' => 'custom', 'metadata' => ['labels' => ['backup' => 'hourly']]],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::EXPLICIT)
+        ->and($classification->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($classification->confidence)->toBe(100);
+});
+
+it('resolves EXPLICIT PERSISTENT from a docker backup label set to weekly', function (): void {
+    $item = storageItemFor(
+        ['mount_path' => '/data'],
+        ['slug' => 'custom', 'metadata' => ['labels' => ['backup' => 'weekly']]],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::EXPLICIT)
+        ->and($classification->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($classification->confidence)->toBe(100);
+});
+
+// Step 1b — EXPLICIT via .backup-policy file at the mount root
+// (recorded by StorageDiscoveryService Step 4 as StorageItem.backup_policy_declaration)
+
+it('resolves EXPLICIT from a .backup-policy file declaring persistent', function (): void {
+    $item = storageItemFor(
+        ['mount_path' => '/data', 'host_path' => '/var/lib/docker/app', 'backup_policy_declaration' => 'persistent'],
+        ['slug' => 'custom', 'metadata' => []],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::EXPLICIT)
+        ->and($classification->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($classification->confidence)->toBe(100);
+});
+
+it('resolves EXPLICIT DERIVED from a .backup-policy file declaring cache', function (): void {
+    $item = storageItemFor(
+        ['mount_path' => '/cache', 'host_path' => '/var/lib/docker/app', 'backup_policy_declaration' => 'cache'],
+        ['slug' => 'custom', 'metadata' => []],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::EXPLICIT)
+        ->and($classification->data_nature)->toBe(DataNature::DERIVED)
+        ->and($classification->confidence)->toBe(100);
+});
+
+// Step 2 — EXPLICIT via this user's UserClassificationCorrection (path_signature)
+
+it('resolves EXPLICIT from a matching UserClassificationCorrection', function (): void {
+    $item = storageItemFor(
+        ['mount_path' => '/cache/transcodes'],
+        ['slug' => 'jellyfin', 'metadata' => []],
+    );
+
+    $classification = $this->engine->resolve(
+        $item,
+        correctionsFor('jellyfin:/cache/transcodes', DataNature::DERIVED),
+    );
+
+    expect($classification->tier)->toBe(Tier::EXPLICIT)
+        ->and($classification->data_nature)->toBe(DataNature::DERIVED);
+});
+
+// Step 3 — CONFIDENT via the curated rule table (config/classification_rules.php)
+
+it('resolves CONFIDENT from a known app and known curated path', function (): void {
+    $item = storageItemFor(
+        ['mount_path' => '/cache/transcodes'],
+        ['slug' => 'jellyfin', 'metadata' => []],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::CONFIDENT)
+        ->and($classification->data_nature)->toBe(DataNature::DERIVED)
+        ->and($classification->confidence)->toBeGreaterThanOrEqual(95);
+});
+
+it('resolves CONFIDENT PERSISTENT from a known DB config path', function (): void {
+    $item = storageItemFor(
+        ['mount_path' => '/var/lib/postgresql/data'],
+        ['slug' => 'postgres', 'metadata' => []],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::CONFIDENT)
+        ->and($classification->data_nature)->toBe(DataNature::PERSISTENT);
+});
+
+// Step 4 — LIKELY via generic heuristic pattern
+
+it('resolves LIKELY for a cache-shaped path with no identified app', function (): void {
+    $item = storageItemFor(
+        ['mount_path' => '/app/tmp'],
+        ['slug' => null, 'metadata' => []],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::LIKELY)
+        ->and($classification->data_nature)->toBe(DataNature::DERIVED)
+        ->and($classification->confidence)->toBeBetween(50, 75);
+});
+
+it('resolves LIKELY for a tmpfs mount regardless of app identity', function (): void {
+    $item = storageItemFor(
+        ['mount_path' => '/data', 'is_tmpfs' => true],
+        ['slug' => 'someapp', 'metadata' => []],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::LIKELY);
+});
+
+// Step 5 — UNKNOWN fallback
+
+it('resolves UNKNOWN + UNRESOLVED when no signal fires', function (): void {
+    $item = storageItemFor(
+        ['mount_path' => '/data/foo'],
+        ['slug' => null, 'metadata' => []],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::UNKNOWN)
+        ->and($classification->data_nature)->toBe(DataNature::UNRESOLVED);
+});
+
+// ---------------------------------------------------------------------------
+// §3.1 — resolution ORDER: a higher-priority signal beats a lower one
+// ---------------------------------------------------------------------------
+
+it('prefers EXPLICIT docker label over a heuristic LIKELY match', function (): void {
+    // The mount path looks cache-shaped (would trip LIKELY), but the app declares
+    // intent via a docker label → MUST resolve EXPLICIT, never LIKELY.
+    $item = storageItemFor(
+        ['mount_path' => '/cache'],
+        ['slug' => 'custom', 'metadata' => ['labels' => ['backup' => 'none']]],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::EXPLICIT);
+});
+
+it('prefers EXPLICIT UserClassificationCorrection over a curated CONFIDENT rule', function (): void {
+    // "/cache/transcodes" on Jellyfin is a known curated CONFIDENT path, but this
+    // user already corrected it → EXPLICIT wins.
+    $item = storageItemFor(
+        ['mount_path' => '/cache/transcodes'],
+        ['slug' => 'jellyfin', 'metadata' => []],
+    );
+
+    $classification = $this->engine->resolve(
+        $item,
+        correctionsFor('jellyfin:/cache/transcodes', DataNature::PERSISTENT),
+    );
+
+    expect($classification->tier)->toBe(Tier::EXPLICIT);
+});
+
+it('prefers CONFIDENT curated rule over a heuristic LIKELY match', function (): void {
+    // Jellyfin /cache is known to the curated table (CONFIDENT) even though the
+    // bare path looks cache-shaped (LIKELY).
+    $item = storageItemFor(
+        ['mount_path' => '/cache/transcodes'],
+        ['slug' => 'jellyfin', 'metadata' => []],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::CONFIDENT);
+});
+
+it('prefers the EXPLICIT .backup-policy file over a curated CONFIDENT rule', function (): void {
+    // A known app path would curate CONFIDENT, but an explicit .backup-policy
+    // file at the root overrides it → EXPLICIT.
+    $item = storageItemFor(
+        ['mount_path' => '/cache/transcodes', 'host_path' => '/var/lib/docker/app', 'backup_policy_declaration' => 'persistent'],
+        ['slug' => 'jellyfin', 'metadata' => []],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::EXPLICIT);
+});
+
+// ---------------------------------------------------------------------------
+// §1 / §3 — a confidence *number* never changes tier behavior (documented intent)
+// ---------------------------------------------------------------------------
+
+/*
+ * There is no implementation yet, so this is a test-writing constraint rather
+ * than an executable assertion: a ConfidenceEngine/rule adjustment may move a
+ * value WITHIN the assigned tier (e.g. LIKELY 55% → 70%) but must never
+ * promote or demote to another tier (e.g. LIKELY → CONFIDENT), and must never
+ * change data_nature. When the engine lands, add cases here proving an
+ * 85% LIKELY resource and a 95% LIKELY resource behave identically at the
+ * policy level (both ASK via BackupPolicyResolver), and that only a real rule
+ * match promotes the tier.
+ */
+
+// The matrix above already asserts tiers are driven by signal source, not by
+// confidence magnitude. No executable assertion is possible until a
+// confidence-adjustment implementation exists — see the block comment above.
+
+// ---------------------------------------------------------------------------
+// UNRESOLVED × EXPLICIT — impossible state, asserted at assignment time
+// ---------------------------------------------------------------------------
+
+it('never assigns UNRESOLVED data_nature together with EXPLICIT tier', function (): void {
+    // BackupPolicyResolver (Phase 0.4) already throws for this pair at policy
+    // time. The classification engine itself must never produce such a pair:
+    // every path to EXPLICIT tier (§2.1 label/file, §3.1 correction) also sets a
+    // concrete data_nature, so this combination is semantically unreachable.
+    $item = storageItemFor(
+        ['mount_path' => '/cache'],
+        ['slug' => 'custom', 'metadata' => ['labels' => ['backup' => 'none']]],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::EXPLICIT)
+        ->and($classification->data_nature)->not->toBe(DataNature::UNRESOLVED);
+});

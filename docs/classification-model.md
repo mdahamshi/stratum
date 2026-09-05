@@ -44,12 +44,60 @@ A confidence *number* is only ever a display detail within a tier — it never c
 
 ### 2.1 EXPLICIT — user- or app-declared metadata
 
-Checked first, before any rule table lookup:
+Checked first, before any rule table lookup. Both signals are **host facts, gathered
+during storage discovery** — never read on demand by the classifier. The docker label
+arrives on `Application.metadata.labels` (discovery step 1); the `.backup-policy` file
+is read into `StorageItem.backup_policy_declaration` by discovery step 4 (see
+`build-order.md` 1.4). Classification reads these like it reads `is_tmpfs`; it never
+SSHs to re-derive them.
 
 - Docker Compose volume label convention: `labels: { backup: "none" | "daily" | "hourly" | "weekly" }`
 - A `.backup-policy` file at the volume root (`persistent` / `cache`)
 
-If either is present, classification is settled at 100% confidence. This also doubles as a self-service escape hatch for users whose stack isn't in the curated app table.
+If either is present, classification is settled at tier EXPLICIT with 100% confidence.
+This also doubles as a self-service escape hatch for users whose stack isn't in the curated app table.
+
+#### Docker `backup` label → `data_nature` (confirmed mapping)
+
+Each value reasoned through — the cadence values are *not* a new axis, and the label
+never maps directly to a policy. It feeds `data_nature`; the policy is still the pure
+`(data_nature, tier)` function at plan-build time (`backup-model.md` §1):
+
+| Label value | What the user is saying | `data_nature` | Policy (via resolver) | Rationale |
+|---|---|---|---|---|
+| `none` | "This volume is disposable — don't back it up." | DERIVED | EXCLUDE | An explicit opt-out of backup is the user declaring the data rebuildable. Mapping it to REGENERATABLE would surface a rebuild-cost REVIEW and contradict their stated choice; `none` → DERIVED → EXCLUDE respects declared intent. |
+| `hourly` | "This data matters and needs frequent protection." | PERSISTENT | REQUIRED | A cadence value is the user asserting the data is original and must be kept. |
+| `daily` | "This data matters." (the common default) | PERSISTENT | REQUIRED | Same assertion as `hourly`. |
+| `weekly` | "This data matters; a slower cadence is fine." | PERSISTENT | REQUIRED | Same assertion as `hourly`. |
+
+The specific cadence (`hourly`/`daily`/`weekly`) is a schedule hint, not a nature — the
+frozen model has no per-item schedule concept, and v1's plan step only needs in/out.
+All three collapse to PERSISTENT. Only `none` maps to DERIVED, and nothing maps to
+REGENERATABLE: a user who marks a genuinely expensive-to-rebuild volume `none` is
+signalling a contradiction on purpose, and the label's contract is "backup disposition —
+keep or don't," so their explicit opt-out wins. This is a *user-made* decision, which is
+why it sits at EXPLICIT rather than the heuristic's LIKELY (§2.3) — the distinction is
+intent, not just pattern.
+
+Even though `hourly`/`daily`/`weekly` collapse to PERSISTENT for classification, the
+specific cadence value is schedule signal that costs nothing to keep and would matter if
+per-item scheduling is ever added (schedules are global in v1 — `backup-model.md` Phase 7).
+The EXPLICIT matcher should therefore preserve the raw label value **non-functionally**,
+e.g. folded into `BackupPlanItem.reason` as `EXPLICIT via docker label: hourly` — never
+quietly discarded, and never promoted to a functional input.
+
+#### `.backup-policy` file → `data_nature`
+
+| Declaration | What the user is saying | `data_nature` | Policy (via resolver) |
+|---|---|---|---|
+| `persistent` | "Keep this data." | PERSISTENT | REQUIRED |
+| `cache` | "Dispose of this data." | DERIVED | EXCLUDE |
+
+`StorageItem.backup_policy_declaration` is a single nullable string column — presence
+is `IS NOT NULL`, no separate boolean. The raw (trimmed) file content is recorded as-is;
+only the two recognized values above fire the EXPLICIT signal. Unrecognized content is
+stored but treated as no signal, so the path falls through to §3.1's later steps rather
+than being guessed at.
 
 ### 2.2 CONFIDENT — curated app table
 
