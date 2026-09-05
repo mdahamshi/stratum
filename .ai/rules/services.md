@@ -3,6 +3,7 @@ paths:
   - app/Services/SshConnection.php
   - app/Services/SshServerExecutor.php
   - app/Services/ConnectionProbe.php
+  - app/Services/StorageDiscoveryService.php
 ---
 
 # Services
@@ -21,3 +22,6 @@ SshServerExecutor caches one authenticated SSH session per server so commands wi
 
 ## ConnectionProbe consumes ServerExecutor (interface), not the concrete class
 ConnectionProbe type-hints the ServerExecutor interface (added 2026-09-02) and relies on disconnect(Server) living on the interface so hosts manage connection lifecycle without binding to SshServerExecutor. The one-session-per-server cache still comes from SshServerExecutor's implementation. disk_layout JSON folds lsblk (blockdevices verbatim) + findmnt (filesystems verbatim) + df rows. docker info (--format json) is run as a reachability check only and deliberately NOT persisted — no column maps to it; a future field (e.g. storage driver for Disk Layout Advisor) needs a deliberate migration. Proxmox fields (is_proxmox_guest/proxmox_guest_type) are left untouched by 1.2; 1.3 fills them via the additionalFacts() extension point.
+
+## StorageDiscoveryService upsert keys, stale marking, tmpfs detection, disconnect
+StorageDiscoveryService: docker ps -q is a separate command before docker inspect so an empty container list returns zero rows instead of a docker inspect error. Applications upsert on (server_id, container_name); StorageItems upsert on (server_id, application_id, mount_path) — DO NOT collapse back to (server_id, mount_path): two unrelated containers can mount different volumes at the same in-container destination (e.g. both /data), and the app-disambiguated key keeps both rows (regression test in StorageDiscoveryServiceTest). Stale handling: after a run, any StorageItem on the server not in the just-upserted id set is soft-marked is_stale = true (never hard-deleted — Classification/BackupPlanItem FKs may point at it); a mount that reappears is un-staled (upsert values set is_stale = false). An empty-but-successful docker ps -q stales all the server's rows; a FAILED docker ps stales nothing (a failed probe must not corrupt state). is_tmpfs = docker Mounts.Type == tmpfs OR host_path resolves inside a HostFact findmnt tmpfs entry. Call disconnect($server) at the end of the batch like ConnectionProbe.
