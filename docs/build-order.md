@@ -397,6 +397,59 @@ docs, and no `UNKNOWN` references are misused as a `data_nature`. Phase 1 (host 
 **Phase 1 complete (2026-09-04).** All of 1.1–1.5 checked off. Phase 2 (classification
 engine) is unblocked.
 
+### 1.6 — UI foundation (do this before any feature UI)
+
+- [ ] Laravel Policies for every user-owned model: `Server` (owner via `user_id`),
+      and anything reachable from a Server (`HostFact`, `Application`, `StorageItem`,
+      `Classification`, `BackupPlan`, `BackupPlanItem`, `Backup`, `Restore`,
+      `VerificationRun`, `RecoveryScore`, `DiskLayoutAdvisory`) scoped transitively
+      through their owning `Server`. `UserClassificationCorrection` scoped directly
+      by its own `user_id`.
+- [ ] Register policies, apply `Gate::authorize()` or `$this->authorize()` in every
+      Livewire component from this point forward — establish this as the pattern
+      before the first feature screen gets built, not retrofitted after.
+- [ ] Base authenticated layout / navigation shell (Livewire 4 single-file
+      components, per `AGENTS.md`'s convention note) — a persistent nav with
+      Servers / (future) Backups / (future) Settings sections. Reuse the starter
+      kit's existing dashboard/auth scaffolding rather than replacing it.
+- [ ] Empty-state design for "no servers yet" — this is what every new user sees
+      first, worth getting right before building the server list itself.
+- [ ] Confirm Tailwind conventions (utility-first, no component library beyond
+      what the starter kit ships) and document any design tokens/spacing scale
+      choices in a short note so later UI phases stay visually consistent —
+      check `/mnt/skills/public/frontend-design/SKILL.md`-equivalent guidance if
+      the project has adopted any internal design conventions; if not, this is
+      the session to establish them minimally (don't over-invest — a working
+      internal design note beats a full design system this early).
+
+### 1.7 — UI additions (Host connection & discovery)
+
+- [ ] "Add Server" form (name, hostname, SSH port, SSH user, SSH key) — per
+      `roadmap.md` Phase 2's mockup. On submit: save, then trigger `ConnectionProbe`
+      synchronously or via a dispatched job with a loading state — decide which;
+      a first-time add probably wants synchronous feedback ("connecting...",
+      then success/failure), not a silent background job the user has to refresh
+      to see.
+- [ ] Connectivity validation before save — this was flagged as a real gap back
+      in Phase 1.1's review (no probe-only connectivity check existed on
+      `ServerExecutor`/`SshServerExecutor` at that time). Confirm whether that gap
+      was ever closed; if not, this UI session needs a lightweight "test
+      connection" action (even just `execute($server, 'true')`) before allowing
+      save, so a user doesn't save a server with a typo'd hostname and only find
+      out on the next scheduled probe.
+- [ ] Server list view — name, hostname, last-probed-at, `is_proxmox_guest`/
+      `proxmox_guest_type` badge, connection status.
+- [ ] Server detail view — `HostFact` display (OS, kernel, Docker version, disk
+      layout summary), discovered `StorageItem` list with size/path/mount info.
+      This is read-only in this phase — classification comes in Phase 2's UI.
+- [ ] Manual "re-scan" action — re-runs `ConnectionProbe` + `StorageDiscoveryService`
+      on demand, per `architecture.md`'s "re-checked only on manual re-scan" framing
+      for cached host facts.
+- [ ] Server delete/edit — confirm cascade behavior matches the `cascadeOnDelete()`
+      decision from the Phase 0 patch session (deleting a Server should cascade
+      through everything owned by it) and that the UI warns clearly before this
+      irreversible action.
+
 ## 2 — Classification engine (the core IP)
 
 - [x] Tier/data_nature matrix as unit tests *first* — table-by-table from
@@ -563,6 +616,35 @@ engine) is unblocked.
       Phase 2 matrix is now structural; the "tests first" approach from the phase's start
       finally closes the loop.
 - [ ] Full resolution-order integration test (§3.1's five-step order, end to end)
+- [ ] Classification results view per Server — list every `StorageItem` with its
+      resolved `Classification` (data_nature, tier, confidence, reason string).
+      Group or filter by tier for scannability (EXPLICIT/CONFIDENT shown for
+      review; LIKELY/UNKNOWN need action).
+- [ ] UNKNOWN resolution UI — the actual "[Mark as persistent] [Mark as
+      regeneratable] [Mark as derived]" buttons from the roadmap mockup. On
+      click: create a `UserClassificationCorrection` row (user_id, path_signature,
+      data_nature, original_tier = the UNKNOWN tier being corrected,
+      source_classification_resolution_id). This is the first place that model
+      actually gets written to — read the model's exact current columns before
+      building this, and re-read `classification-model.md` §5 for the full list
+      of what should be captured at this moment (path, size, mount type, host
+      OS/app context).
+- [ ] LIKELY confirmation UI — per `classification-model.md` §1, LIKELY tier
+      "ask for confirmation on first backup; remember the answer per exact path
+      afterward." Confirm what "remember" means concretely — does confirming a
+      LIKELY match also write a `UserClassificationCorrection` (promoting it to
+      EXPLICIT for next time), or is there a different, lighter-weight
+      "confirmed" flag directly on `Classification`? This is a real design
+      question worth resolving before building the button, not guessing.
+- [ ] CONFIDENT/EXPLICIT display-only review — these tiers don't need a
+      confirmation action per the tier definitions, just visibility, but
+      consider whether a user should be able to override an EXPLICIT/CONFIDENT
+      classification if they disagree (e.g. a mis-detected app). If yes, that's
+      effectively a new correction path worth designing explicitly rather than
+      accidentally allowing it through a generic "edit" button.
+- [ ] Manual re-classification trigger — re-run `ClassificationEngine` for a
+      Server's `StorageItem`s on demand (e.g. after correcting several UNKNOWNs,
+      confirm re-running doesn't re-ask already-resolved paths).
 
 ## 3 — Backup planner
 
@@ -571,29 +653,108 @@ engine) is unblocked.
 - [ ] `BackupPlanItem` provenance (`reason` string generation per match)
 - [ ] Plan finalization gating — UNKNOWN blocks, REGENERATABLE doesn't
 - [ ] Plan diffing — join on `previous_plan_id` chain, UNKNOWN-pile-over-time query
+- [ ] Backup plan review screen — per `backup-model.md` §1's manifest shape:
+      Required / Excluded / Review / Unknown totals, with per-item `reason`
+      strings visible (this is the direct value of `BackupPlanItem.reason`
+      existing — surface it, don't just compute it and hide it).
+- [ ] Plan finalization action — respect the UNKNOWN-blocks-finalization rule
+      from `backup-model.md` §1; the UI must clearly show WHY a plan can't be
+      finalized yet (which specific UNKNOWN items are blocking) rather than a
+      generic disabled button.
+- [ ] REVIEW item surfacing — `REGENERATABLE` items flagged for review (per
+      §1.1's rebuild-cost framing) need their own visual treatment distinct from
+      blocking UNKNOWN items, since REVIEW doesn't block finalization.
+- [ ] Plan diff view — per `backup-model.md` §1.2, using the `previous_plan_id`
+      chain: show what changed since the last plan run (items newly included/
+      excluded, policy changes). This is explicitly called out as feeding the
+      beta metric "UNKNOWN rate trending down over time" (`roadmap.md`) — the UI
+      should make that trend visible, not just the raw diff.
 
 ## 4 — Disk Layout Advisor (Proxmox wedge)
 
 - [ ] Escalation check — `data_nature IN (DERIVED, REGENERATABLE)` +
       `host.is_proxmox_guest` + disk match (`classification-model.md` §4)
-- [ ] Script generator — reviewable shell script output, never auto-executed
+- [ ] Script generator — hypervisor script (`backup-model.md` §5.1): allocate
+      a new disk on the chosen storage pool, size = classified path size +
+      headroom multiplier, attach as a new scsi/virtio device with `backup=0`.
+      Storage pool name sourced from `host.proxmox_storage_pools` — never
+      hardcoded. Reviewable shell script output, never auto-executed
+- [ ] Script generator — guest script (`backup-model.md` §5.1): mkfs + mount new
+      disk, stop affected containers, rsync cache path to new mount, rebind mount
+      into containers, restart containers. **The UI must gate the guest script
+      behind explicit confirmation that the hypervisor script ran** — its `mkfs`
+      target device won't exist otherwise; hard dependency per §5.1, not a
+      suggestion
+- [ ] Dynamic input sourcing (`backup-model.md` §5.2) — explicit checkpoint: disk
+      size computed from `StorageItem.size_bytes` (the `du` measurement already
+      gathered at discovery) × headroom multiplier, rounded up — never a fixed
+      placeholder like `20G`; storage pool name from `host.proxmox_storage_pools`
+      or asked of the user at generation time — never hardcoded to `local-lvm`
+- [ ] Restore-safety warning on BOTH scripts (`backup-model.md` §5.3) — both the
+      hypervisor and guest script end with the restore-safety reminder, not just
+      the guest script, since a user may run the hypervisor step, get interrupted,
+      and forget the guest step exists; point it at the same restore-safety docs
+      `verification-model.md` §3 scores against
 - [ ] `DiskLayoutAdvisory` status lifecycle wired to script generation /
       user-confirmed-run
+- [ ] Advisory banner/alert — per `roadmap.md`'s mockup ("⚠ 61 GB of Jellyfin
+      cache is on the same disk vzdump backs up..."), surfaced wherever relevant
+      (server detail page, or a dedicated advisories list) when a
+      `DiskLayoutAdvisory` exists with status `DETECTED`.
+- [ ] "Generate migration script" action — triggers script generation, transitions
+      `DiskLayoutAdvisory.status` to `SCRIPT_GENERATED`, displays the script for
+      review (per `backup-model.md` §5, "User reviews and runs manually — never
+      automatic").
+- [ ] Script display/download — the script must be genuinely reviewable, not
+      just a black-box download; show it inline with syntax highlighting or
+      similar, plus a copy/download action.
+- [ ] "I've run this" confirmation — transitions status to `USER_CONFIRMED_RUN`
+      (`confirmed_run_at` timestamp). This is a manual, honest-system checkbox,
+      not a verification — the actual verification is Phase 8's restore-safety
+      check.
+- [ ] Status lifecycle display — show where an advisory sits in its lifecycle
+      (`DETECTED → SCRIPT_GENERATED → USER_CONFIRMED_RUN → RESTORE_VERIFIED`,
+      or `STALE`) clearly, since a user needs to know if an advisory has gone
+      stale and needs re-review.
 
 ## 5 — Backup engine
 
 - [ ] restic wrapper — manifest → destination (S3/B2/R2/Wasabi/MinIO/Hetzner)
 - [ ] `pg_dump`/`mysqldump` before volume snapshot for detected DBs
+- [ ] Backup destination configuration form — S3/B2/R2/Wasabi/MinIO/Hetzner
+      credentials (per `backup-model.md` §2's supported destination list).
+      Credentials at rest are explicitly Phase 12 (Security & hardening) scope
+      for encryption — flag clearly if this UI session is built before that
+      phase, so credentials aren't stored in plaintext even temporarily without
+      it being a known, tracked gap.
+- [ ] Backup run history/log view — per Server or per plan, list `Backup` records
+      with status, size, timestamp, destination.
+- [ ] Manual "run backup now" trigger, separate from the schedule (useful for
+      testing a newly finalized plan without waiting for 02:00).
 
 ## 6 — Schedules & retention
 
 - [ ] `CreateBackupJob`, `CleanupOldBackupsJob` via Horizon
 - [ ] Retention policy config (7 daily / 4 weekly / 12 monthly default)
+- [ ] Schedule configuration form — per `backup-model.md` §3's default (daily
+      02:00), let a user adjust time/frequency.
+- [ ] Retention policy form — 7 daily / 4 weekly / 12 monthly defaults, editable.
+- [ ] Next-scheduled-run display, so a user can confirm their config took effect
+      without waiting for the actual scheduled time.
 
 ## 7 — Restore
 
 - [ ] Selective restore into fresh location — never in-place
 - [ ] Cache explicitly unselectable in restore UI (not just unchecked)
+- [ ] Restore wizard — per `backup-model.md` §4's mockup: Database / Persistent
+      files checkboxes, with Cache "greyed out / unavailable by design, not just
+      unchecked" — implement this as a genuinely disabled, visually distinct
+      option, not just an unchecked checkbox, per the doc's explicit reasoning
+      (reinforces that excluded data was never a restore option).
+- [ ] Restore destination confirmation — since restores are always into a fresh
+      location, the UI must make this unambiguous (show the destination path,
+      confirm it's not overwriting the original).
+- [ ] Restore progress/status view.
 
 ## 8 — Verified restore + Recovery Score
 
@@ -602,6 +763,23 @@ engine) is unblocked.
 - [ ] Staleness cap + unknown-data penalty as independent, separately-tested modifiers
 - [ ] Restore-safety check — VM vs. LXC branching per `verification-model.md` §3
 - [ ] Regression tests against the two worked examples in §5 (94/100, 41/100)
+- [ ] The Recovery Score card itself — per `verification-model.md` §5's two
+      worked examples (94/100 and 41/100 mockups) and §2's component table.
+      Should be legible to a non-technical client at a glance, per `roadmap.md`'s
+      explicit framing ("makes this legible to a non-technical client instantly").
+- [ ] Component-level breakdown — each of the six scored components (backup
+      completed, DB dump integrity, persistent volumes, derived-data exclusion,
+      restore-safety, verified restore test) shown individually with pass/fail,
+      not just the rolled-up number.
+- [ ] Staleness cap / unknown-data penalty explanation — when either modifier
+      applies (per §4), the UI should say so explicitly ("capped at 50 — restore
+      not verified within 2x interval"), not just show a lower number with no
+      explanation.
+- [ ] Manual "run verification now" trigger.
+- [ ] Verification run history.
+- [ ] Restore-safety check display for Proxmox guests (§3) — VM vs. LXC branch
+      result shown clearly, tied to the relevant `DiskLayoutAdvisory` if one
+      exists.
 
 ## 9 — Demo asset
 
@@ -610,21 +788,39 @@ engine) is unblocked.
 ## 10 — Alerts & disk protection
 
 - [ ] SSH-poll-based growth alerts (named causes, not just "disk full")
+- [ ] Alerts list/notification view — per `roadmap.md`'s mockup ("Jellyfin cache
+      grew 35 GB in 24 hours ⚠", "Disk at 85%..."), named-cause alerts, not
+      generic "disk full" messages.
+- [ ] Alert configuration (thresholds, if any are meant to be user-adjustable —
+      check if the roadmap implies fixed thresholds or configurable ones; if
+      unspecified, flag it as a decision needed before building the settings UI).
 
 ## 11 — Migration helper
 
 - [ ] Copy persistent volumes + db, skip cache, to new host
+- [ ] Migration wizard — pick target host, review what will be copied (persistent
+      volumes + DB, skip cache, per `roadmap.md`), confirm and run.
 
 ## 12 — Security & hardening
 
 - [ ] Encrypt SSH keys, S3 credentials at rest
 - [ ] Audit log: user, action, resource, timestamp, IP, result
 - [ ] SSH host key verification, API rate limiting
+- [ ] Audit log viewer — user, action, resource, timestamp, IP, result (per
+      `roadmap.md`'s Phase 13 spec) — this is largely a read-only list/filter UI
+      once the underlying audit logging exists.
+- [ ] SSH key management — if credential rotation needs a UI beyond editing the
+      Server form (e.g. viewing key fingerprint, rotation history).
 
 ## 13 — Beta prep
 
 - [ ] Metrics instrumentation (classification accuracy, backup size reduction, RTO, etc.
       per `roadmap.md` "Metrics that matter in beta")
+- [ ] Simple internal metrics dashboard — classification accuracy (UNKNOWN rate
+      trend, using Phase 3's plan-diffing work), backup size reduction, restore
+      success rate, verified-restore pass rate (per `roadmap.md`'s "Metrics that
+      matter in beta" list). This can be minimal/internal-only — it's for you to
+      watch beta health, not a polished customer-facing feature.
 
 ---
 
