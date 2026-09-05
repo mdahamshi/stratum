@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Contracts\ServerExecutor;
+use App\Services\Classification\CuratedRuleMatcher;
 use App\Services\SshConnection;
 use App\Services\SshServerExecutor;
 use Carbon\CarbonImmutable;
@@ -23,6 +24,12 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(SshServerExecutor::class);
 
         $this->app->alias(SshServerExecutor::class, ServerExecutor::class);
+
+        // Feed the curated CONFIDENT rule table (config/classification_rules.php)
+        // into the matcher so it stays a pure lookup that's DB-less testable.
+        $this->app->bind(CuratedRuleMatcher::class, fn (): CuratedRuleMatcher => new CuratedRuleMatcher(
+            (array) config('classification_rules', []),
+        ));
 
         // Feed the configured (env-overridable) SSH timeout into the transport.
         $this->app->bind(SshConnection::class, fn (): SshConnection => new SshConnection(

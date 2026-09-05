@@ -465,7 +465,35 @@ engine) is unblocked.
       step-2 cases — isolated + over-CONFIDENT priority — moved from error to pass
       and now assert confidence + reason); the 6 cases exercising steps 3–5 still
       error as intended.
-- [ ] CONFIDENT matcher — curated rule table (`config/classification_rules.php`, ~25 apps)
+- [x] CONFIDENT matcher — curated rule table (`config/classification_rules.php`, ~25 apps)
+      — **done 2026-09-05** (`app/Services/Classification/CuratedRuleMatcher.php`, one-concern
+      per class in `App\Services\Classification`, following the step-2 precedent). Implements
+      resolution step 3 of §3.1 only: reads the item's detected app slug
+      (`Application.slug`, derived by `ContainerMountParser::imageSlug()` at discovery —
+      the single source of app identification, not a second detection scheme) and matches
+      its `mount_path` against that app's curated entries in `config/classification_rules.php`.
+      A wildcard-free rule `match` fires on exact equality; a `*` match is a glob (any
+      characters, incl. `/`) — e.g. Jellyfin `/cache*` → `/cache/transcodes`. A match returns
+      `Classification` at CONFIDENT tier with `data_nature` taken **directly** from the matched
+      rule entry (never inferred by the matcher), `confidence` from the rule's curated value
+      (see the confidence-scoring scheme committed in `.ai/rules/classification.md`), and
+      reason `CONFIDENT via curated rule: <slug>:<match>` (embeds the actual rule that fired).
+      Malformed entries — missing/invalid `data_nature`, non-CONFIDENT tier, or an invalid
+      confidence — are surfaced loudly as config errors, never silently defaulted. Never
+      touches step 1 (docker label / `.backup-policy`) or step 2 (`UserClassificationCorrection`).
+      Rules are **injected** into the matcher (bound in `AppServiceProvider` from the config
+      file) so it stays a pure, DB-less testable lookup. `ClassificationEngine` now delegates
+      step 3 in its proper §3.1 position (after step 2, before the steps-4/5 seam), and
+      `resolveRemainingSteps()` narrows to steps 4–5. New
+      `tests/Unit/Classification/CuratedRuleMatcherTest.php` (exact known path → CONFIDENT 95–99%,
+      partial/pattern within a known tree → CONFIDENT 85–94% via Immich `/data/thumbs*`, no-app
+      fall-through null, unknown-app fall-through null, known-app-but-unmapped-path fall-through
+      null, Jellyfin `/cache/transcodes` → DERIVED + 98, exact reason format, malformed
+      data_nature → loud config error). **ClassificationEngineTest:** 15 of 18 pass now — the
+      three CONFIDENT cases (isolated known-app/known-path, isolated DB config path, and
+      CONFIDENT-over-LIKELY priority) moved from error to pass; the 3 cases exercising steps 4–5
+      (two LIKELY, one UNKNOWN) still error as intended. Confidence is display-only — it never
+      influences tier selection (curated rule match alone promotes to CONFIDENT).
 - [ ] LIKELY matcher — generic heuristic patterns (`cache`, `tmp`, `tmpfs` mount, etc.)
 - [ ] UNKNOWN fallback — always ask, log resolution (`classification-model.md` §5)
 - [ ] Full resolution-order integration test (§3.1's five-step order, end to end)

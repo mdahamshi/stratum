@@ -7,6 +7,7 @@ use App\Models\Classification;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
+use App\Services\Classification\CuratedRuleMatcher;
 use App\Services\Classification\ExplicitMetadataMatcher;
 use App\Services\Classification\UserClassificationCorrectionLookupMatcher;
 use App\Services\ClassificationEngine;
@@ -16,11 +17,12 @@ use Illuminate\Support\Collection;
  * Tier / data_nature matrix — the product's core IP (classification-model.md §1–§2).
  *
  * These tests lock the contract for ClassificationEngine::resolve() BEFORE the
- * matchers land (Phase 2 build-order, first sub-item). The EXPLICIT-via-metadata
- * matcher (docker label / .backup-policy file) is implemented — those cases pass.
- * The remaining steps (UserClassificationCorrection, CONFIDENT curated table,
- * LIKELY heuristic, UNKNOWN fallback) still throw at resolve(), so their cases
- * fail with "not yet implemented" — intentionally, never vacuously passing.
+ * remaining matchers land (Phase 2 build-order, first sub-item). The EXPLICIT
+ * metadata matcher (docker label / .backup-policy file), the EXPLICIT personal
+ * correction matcher, and the CONFIDENT curated-rule matcher are implemented —
+ * those cases pass. The remaining steps (LIKELY heuristic, UNKNOWN fallback)
+ * still throw at resolve(), so their cases fail with "not yet implemented" —
+ * intentionally, never vacuously passing.
  *
  * Resolution order under test is §3.1:
  *
@@ -41,9 +43,22 @@ use Illuminate\Support\Collection;
  */
 
 beforeEach(function (): void {
+    // A slice of config/classification_rules.php matching the fixtures below —
+    // passed directly so the engine's CuratedRuleMatcher is a pure lookup in
+    // this DB-less unit test (the app container isn't booted here).
+    $curatedRules = [
+        'jellyfin' => [
+            ['match' => '/cache*', 'data_nature' => DataNature::DERIVED, 'tier' => Tier::CONFIDENT, 'confidence' => 98, 'reason' => 'Known Jellyfin transcode/cache path'],
+        ],
+        'postgres' => [
+            ['match' => '/var/lib/postgresql/data', 'data_nature' => DataNature::PERSISTENT, 'tier' => Tier::CONFIDENT, 'confidence' => 99, 'reason' => 'Primary database data directory'],
+        ],
+    ];
+
     $this->engine = new ClassificationEngine(
         new ExplicitMetadataMatcher,
         new UserClassificationCorrectionLookupMatcher,
+        new CuratedRuleMatcher($curatedRules),
     );
 });
 
