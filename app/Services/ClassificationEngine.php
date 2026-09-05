@@ -8,6 +8,7 @@ use App\Models\UserClassificationCorrection;
 use App\Services\Classification\CuratedRuleMatcher;
 use App\Services\Classification\ExplicitMetadataMatcher;
 use App\Services\Classification\HeuristicPatternMatcher;
+use App\Services\Classification\UnknownFallbackMatcher;
 use App\Services\Classification\UserClassificationCorrectionLookupMatcher;
 use Illuminate\Support\Collection;
 
@@ -27,16 +28,14 @@ use Illuminate\Support\Collection;
  * The returned Classification models the resolution; it is not persisted here —
  * persisting a Classification row is a separate concern.
  *
- * Phase 2 is being built matcher-by-matcher (docs/build-order.md §2). Steps 1–4
- * (EXPLICIT metadata, EXPLICIT personal correction, CONFIDENT curated table,
- * LIKELY heuristic pattern) are implemented so far; step 5 throws so it can't
- * vacuously pass. §3.1's order is structural: each landed matcher sits in
- * resolve() in its proper position (step 1, then step 2, then step 3, then step
- * 4), and the not-yet-landed step owns a single throwing seam
- * (resolveRemainingSteps()). A later session lands a matcher by replacing the
- * seam it owns — never a rewrite of resolve(). Each matcher is its own class
- * under App\Services\Classification, following the ConnectionProbe/
- * StorageDiscovery one-concern-per-class pattern.
+ * Phase 2's matchers are all landed (docs/build-order.md §2). §3.1's order is
+ * structural: each of the five steps is a real matcher call in resolve() in
+ * its proper position (step 1, then step 2, then step 3, then step 4, then
+ * step 5), and resolve() has no throwing seams left — step 5 (the UNKNOWN
+ * fallback) is the terminal case, an unconditional return that never returns
+ * null. Each matcher is its own class under App\Services\Classification,
+ * following the ConnectionProbe/StorageDiscovery one-concern-per-class
+ * pattern.
  */
 class ClassificationEngine
 {
@@ -45,6 +44,7 @@ class ClassificationEngine
         protected UserClassificationCorrectionLookupMatcher $userClassificationCorrectionLookupMatcher,
         protected CuratedRuleMatcher $curatedRuleMatcher,
         protected HeuristicPatternMatcher $heuristicPatternMatcher,
+        protected UnknownFallbackMatcher $unknownFallbackMatcher,
     ) {}
 
     /**
@@ -107,22 +107,12 @@ class ClassificationEngine
             return $classification;
         }
 
-        // Step 5 (UNKNOWN fallback) is not yet implemented in this session. It
-        // throws rather than returning a wrong answer; a later session replaces
-        // the seam.
-        return $this->resolveRemainingSteps();
-    }
-
-    /**
-     * Step 5 (UNKNOWN fallback). Deliberately not implemented in this session —
-     * a single throwing seam, replaced wholesale by a later session's matcher in
-     * §3.1 order.
-     */
-    protected function resolveRemainingSteps(): never
-    {
-        throw new \RuntimeException(
-            'ClassificationEngine step 5 (UNKNOWN fallback) is not yet '
-            .'implemented — a later Phase 2 checklist item.'
-        );
+        // Step 5 — UNKNOWN fallback (classification-model.md §2.4). Terminal:
+        // steps 1–4 all returned null, no other signal exists, and there is no
+        // step 6 to fall through to. Unconditionally resolve to a real
+        // UNKNOWN/UNRESOLVED Classification — never a non-answer, never an
+        // error. This matcher only logs/writes when a *user* later resolves
+        // the UNKNOWN (§5), which is a separate, not-yet-built flow.
+        return $this->unknownFallbackMatcher->resolve($item);
     }
 }

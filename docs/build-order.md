@@ -531,7 +531,37 @@ engine) is unblocked.
       case (`/data/foo`: no pattern, not tmpfs) still errors at the step-5 seam, as intended.
       The `ClassificationEngineTest` count in the CONFIDENT item above is a session snapshot; 18
       of 18 becomes reachable only when the UNKNOWN fallback item below lands.
-- [ ] UNKNOWN fallback — always ask, log resolution (`classification-model.md` §5)
+- [x] UNKNOWN fallback — always ask, log resolution (`classification-model.md` §5)
+      — **done 2026-09-05** (`app/Services/Classification/UnknownFallbackMatcher.php`,
+      one-concern-per-class in `App\Services\Classification`, following the step-4
+      precedent). The terminal, unconditional step of §3.1 (classification-model.md §2.4):
+      because there is no step 6, this matcher is the only one that never returns null.
+      `ClassificationEngine::resolve()` calls it only after steps 1–4 have each returned
+      null, and it unconditionally constructs a `Classification` of tier `UNKNOWN` +
+      data_nature `UNRESOLVED`. Confidence is a **fixed authored constant of 0**,
+      documented as non-functional: §2.4's UNKNOWN confidence means "how close it came
+      to tripping a heuristic", and a path that tripped none has no closeness to measure
+      — 0 ("no signal → no confidence estimate") is the honest display value, never gates
+      behavior (AGENTS.md rule 5: UNKNOWN always asks regardless). Reason is
+      `UNKNOWN: no signal matched` — the "TIER via SOURCE: raw signal" shape drops the
+      "via SOURCE" fragment because there is no source; nothing fired is the whole point.
+      The matcher is read-only and writes nothing. **resolve() now has zero throwing
+      seams** — `resolveRemainingSteps()` is deleted wholesale, replaced by a real step-5
+      call; all five §3.1 steps are real, structural blocks. **This checklist item's
+      "always ask, log resolution" wording is scoped to the log-only meaning only**: the
+      UNKNOWN *classification* (this session) is what makes a path "always ask" at the
+      plan step (backup-model.md §1 → ASK, and UNKNOWN blocks finalization per AGENTS.md
+      rule 7), but writing the `UserClassificationCorrection` / §5 resolution-log until a
+      user actually resolves an UNKNOWN is a **separate, not-yet-built flow** — deliberately
+      NOT built here (no UI, no endpoint, no write path). New
+      `tests/Unit/Classification/UnknownFallbackMatcherTest.php` (always UNKNOWN/UNRESOLVED,
+      never null — terminal contract, fixed 0 non-functional confidence, identical result
+      for any item it reaches). **ClassificationEngineTest:** all **18 of 18 pass** — the
+      previously-erroring true-UNKNOWN case (`/data/foo`, no pattern, not tmpfs) and the
+      unrecognized-declaration fall-through case now return real UNKNOWN/UNRESOLVED results
+      (asserting confidence 0 + reason), zero errors, zero skips. Every matcher in the
+      Phase 2 matrix is now structural; the "tests first" approach from the phase's start
+      finally closes the loop.
 - [ ] Full resolution-order integration test (§3.1's five-step order, end to end)
 
 ## 3 — Backup planner

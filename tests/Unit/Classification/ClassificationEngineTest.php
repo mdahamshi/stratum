@@ -10,6 +10,7 @@ use App\Models\UserClassificationCorrection;
 use App\Services\Classification\CuratedRuleMatcher;
 use App\Services\Classification\ExplicitMetadataMatcher;
 use App\Services\Classification\HeuristicPatternMatcher;
+use App\Services\Classification\UnknownFallbackMatcher;
 use App\Services\Classification\UserClassificationCorrectionLookupMatcher;
 use App\Services\ClassificationEngine;
 use Illuminate\Support\Collection;
@@ -17,13 +18,13 @@ use Illuminate\Support\Collection;
 /*
  * Tier / data_nature matrix — the product's core IP (classification-model.md §1–§2).
  *
- * These tests lock the contract for ClassificationEngine::resolve() as the
- * matchers land (Phase 2 build-order). The EXPLICIT
- * metadata matcher (docker label / .backup-policy file), the EXPLICIT personal
- * correction matcher, the CONFIDENT curated-rule matcher, and the LIKELY
- * heuristic-pattern matcher are implemented — those cases pass. The remaining
- * step (UNKNOWN fallback) still throws at resolve(), so its case fails with
- * "not yet implemented" — intentionally, never vacuously passing.
+ * These tests lock the contract for ClassificationEngine::resolve(). All five
+ * §3.1 matchers are implemented (Phase 2 build-order): EXPLICIT metadata
+ * (docker label / .backup-policy file), EXPLICIT personal correction, CONFIDENT
+ * curated-rule, LIKELY heuristic-pattern, and the terminal UNKNOWN fallback.
+ * resolve() has no throwing seams left — when steps 1–4 all return null, the
+ * UNKNOWN fallback yields a real UNKNOWN/UNRESOLVED Classification, never an
+ * exception.
  *
  * Resolution order under test is §3.1:
  *
@@ -61,6 +62,7 @@ beforeEach(function (): void {
         new UserClassificationCorrectionLookupMatcher,
         new CuratedRuleMatcher($curatedRules),
         new HeuristicPatternMatcher,
+        new UnknownFallbackMatcher,
     );
 });
 
@@ -195,9 +197,10 @@ it('resolves EXPLICIT DERIVED from a .backup-policy file declaring cache', funct
         ->and($classification->reason)->toBe('EXPLICIT via .backup-policy file: cache');
 });
 
-// An unrecognized declaration is stored but treated as no signal (§2.1): it must fall
-// through to the remaining resolution steps rather than being guessed at. Steps 2–5 are
-// not implemented yet, so this currently errors (correctly) instead of returning a stub.
+// An unrecognized declaration is stored but treated as no signal (§2.1): the
+// path falls through steps 2–4 (no correction, no curated rule, no heuristic
+// match) and lands on the terminal UNKNOWN fallback rather than being guessed
+// at.
 
 it('does not guess on an unrecognized .backup-policy declaration', function (): void {
     $item = storageItemFor(
@@ -205,8 +208,11 @@ it('does not guess on an unrecognized .backup-policy declaration', function (): 
         ['slug' => 'custom', 'metadata' => []],
     );
 
-    $this->engine->resolve($item, emptyCorrections());
-})->throws(RuntimeException::class, 'not yet implemented');
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::UNKNOWN)
+        ->and($classification->data_nature)->toBe(DataNature::UNRESOLVED);
+});
 
 // Step 2 — EXPLICIT via this user's UserClassificationCorrection (path_signature)
 
@@ -294,9 +300,9 @@ it('resolves LIKELY for a tmpfs mount regardless of app identity', function (): 
 // Step 5 — UNKNOWN fallback
 
 // The true-UNKNOWN case (no pattern match, not tmpfs): steps 1–4 all return
-// null, so the engine hits the step-5 throwing seam. It still errors with
-// "not yet implemented" — a later Phase 2 checklist item (the UNKNOWN
-// fallback), not a LIKELY-breaking regression.
+// null and the terminal UNKNOWN fallback resolves the item — UNKNOWN tier,
+// UNRESOLVED data_nature, fixed zero (non-functional) confidence, and the
+// no-signal reason string. An exception here would be a regression.
 
 it('resolves UNKNOWN + UNRESOLVED when no signal fires', function (): void {
     $item = storageItemFor(
@@ -307,7 +313,9 @@ it('resolves UNKNOWN + UNRESOLVED when no signal fires', function (): void {
     $classification = $this->engine->resolve($item, emptyCorrections());
 
     expect($classification->tier)->toBe(Tier::UNKNOWN)
-        ->and($classification->data_nature)->toBe(DataNature::UNRESOLVED);
+        ->and($classification->data_nature)->toBe(DataNature::UNRESOLVED)
+        ->and($classification->confidence)->toBe(0)
+        ->and($classification->reason)->toBe('UNKNOWN: no signal matched');
 });
 
 // ---------------------------------------------------------------------------
