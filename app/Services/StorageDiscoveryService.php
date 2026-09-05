@@ -7,6 +7,7 @@ use App\Models\Application;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Services\StorageDiscovery\BackupPolicyDeclarationParser;
 use App\Services\StorageDiscovery\ContainerMountParser;
 use App\Services\StorageDiscovery\DuSizeParser;
 use App\Services\StorageDiscovery\MountTypeDetector;
@@ -21,7 +22,16 @@ use Illuminate\Support\Collection;
  *   2. `du -sb <host-path>` per mount into size_bytes,
  *   3. `find`-based signals (cache-named dirs, file count, recently-modified
  *      file count) into StorageItem's signal columns, plus a tmpfs mount-type
- *      hint derived from the existing HostFact's findmnt table.
+ *      hint derived from the existing HostFact's findmnt table,
+ *   4. `cat` of a `.backup-policy` file at the mount root into
+ *      StorageItem.backup_policy_declaration — an EXPLICIT-tier signal for the
+ *      Phase 2 engine (classification-model.md §2.1), recorded here as a fact,
+ *      not interpreted.
+ *
+ * Step 4 is part of discovery because the `.backup-policy` file is host-side
+ * state ("what exists"), not something classification can derive on its own.
+ * The engine reads backup_policy_declaration like it reads is_tmpfs or
+ * cache_dir_hits; it never re-derives the file.
  *
  * This service is the outer boundary of architecture.md's three-layer model:
  * it records "what exists" and never judges it. There is intentionally no
@@ -59,6 +69,13 @@ class StorageDiscoveryService
      * modification-frequency hints the classification engine reads later.
      */
     public const SIGNAL_COUNTS_COMMAND = 'printf "file_count="; find {path} -maxdepth 2 -type f | wc -l; printf "recently_modified="; find {path} -maxdepth 2 -type f -mtime -1 | wc -l';
+
+    /**
+     * Reads the `.backup-policy` file at a mount root (classification-model.md
+     * §2.1). `2>/dev/null || true` makes absence of the file the normal case:
+     * empty stdout, exit code 0 — never a failure the caller has to special-case.
+     */
+    public const BACKUP_POLICY_FILE_COMMAND = 'cat {path}/.backup-policy 2>/dev/null || true';
 
     public function __construct(protected ServerExecutor $executor) {}
 
@@ -114,6 +131,10 @@ class StorageDiscoveryService
 
         foreach ($items as $item) {
             $this->populateSignals($server, $item);
+        }
+
+        foreach ($items as $item) {
+            $this->populateBackupPolicy($server, $item);
         }
 
         return $this->disconnectAndReturn($server, $items);
@@ -185,6 +206,7 @@ class StorageDiscoveryService
             [
                 'name' => self::mountName($mount),
                 'host_path' => $hostPath,
+                'backup_policy_declaration' => null,
                 'size_bytes' => null,
                 'cache_dir_hits' => [],
                 'file_count' => null,
@@ -227,6 +249,21 @@ class StorageDiscoveryService
 
         $item->cache_dir_hits = StorageSignalParser::parseCacheDirHits($cacheDirs->stdout);
         $item->fill(StorageSignalParser::parseCounts($counts->stdout));
+        $item->save();
+    }
+
+    private function populateBackupPolicy(Server $server, StorageItem $item): void
+    {
+        if ($item->host_path === null || $item->is_tmpfs) {
+            return;
+        }
+
+        $result = $this->executor->execute(
+            $server,
+            str_replace('{path}', self::shellQuote($item->host_path), self::BACKUP_POLICY_FILE_COMMAND),
+        );
+
+        $item->backup_policy_declaration = BackupPolicyDeclarationParser::parse($result->stdout);
         $item->save();
     }
 

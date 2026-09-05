@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
  * @property string $name
  * @property string $mount_path
  * @property string|null $host_path
+ * @property string|null $backup_policy_declaration
  * @property int|null $size_bytes
  * @property array<int, string>|null $cache_dir_hits
  * @property int|null $file_count
@@ -32,6 +33,7 @@ use Illuminate\Support\Carbon;
     'name',
     'mount_path',
     'host_path',
+    'backup_policy_declaration',
     'size_bytes',
     'cache_dir_hits',
     'file_count',

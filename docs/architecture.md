@@ -38,6 +38,7 @@ Host fact table:  OS, kernel, Docker version, disk layout
         │
         ▼
 Storage discovery:  docker inspect (mounts) → du (sizes) → find/stat (signals)
+                    → .backup-policy file (EXPLICIT declarations, classification-model.md §2.1)
         │
         ▼
 Classification engine (see classification-model.md)

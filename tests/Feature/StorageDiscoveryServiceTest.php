@@ -13,9 +13,9 @@ use App\Services\StorageDiscoveryService;
  * commands StorageDiscoveryService emits for the given host paths.
  *
  * Outputs are read from by-reference maps at call time, so a test can mutate
- * du / find output between two discover() runs and observe the update path.
- * $dockerPs and $inspectOutput are by-reference too, so a test can "remove" a
- * container mid-sequence and observe stale handling.
+ * du / find / .backup-policy output between two discover() runs and observe the
+ * update path. $dockerPs and $inspectOutput are by-reference too, so a test can
+ * "remove" a container mid-sequence and observe stale handling.
  */
 function cannedDiscoveryExecutor(
     Server $server,
@@ -23,6 +23,7 @@ function cannedDiscoveryExecutor(
     array &$sizes,
     array &$cacheHits,
     array &$counts,
+    array &$backupPolicies,
     string &$dockerPs,
     string &$inspectOutput,
     array &$executed,
@@ -36,11 +37,13 @@ function cannedDiscoveryExecutor(
     $duCommands = [];
     $cacheCommands = [];
     $countCommands = [];
+    $backupPolicyCommands = [];
 
     foreach ($paths as $path) {
         $duCommands[$path] = 'du -sb '.$cmd($path);
         $cacheCommands[$path] = str_replace('{path}', $cmd($path), StorageDiscoveryService::CACHE_DIR_FIND_COMMAND);
         $countCommands[$path] = str_replace('{path}', $cmd($path), StorageDiscoveryService::SIGNAL_COUNTS_COMMAND);
+        $backupPolicyCommands[$path] = str_replace('{path}', $cmd($path), StorageDiscoveryService::BACKUP_POLICY_FILE_COMMAND);
     }
 
     $expectedCommands = [$psCmd, $inspectCmd, ...array_values($duCommands)];
@@ -48,6 +51,10 @@ function cannedDiscoveryExecutor(
     foreach ($paths as $path) {
         $expectedCommands[] = $cacheCommands[$path];
         $expectedCommands[] = $countCommands[$path];
+    }
+
+    foreach ($paths as $path) {
+        $expectedCommands[] = $backupPolicyCommands[$path];
     }
 
     $executor = Mockery::mock(ServerExecutor::class);
@@ -58,11 +65,13 @@ function cannedDiscoveryExecutor(
             $duCommands,
             $cacheCommands,
             $countCommands,
+            $backupPolicyCommands,
             &$dockerPs,
             &$inspectOutput,
             &$sizes,
             &$cacheHits,
             &$counts,
+            &$backupPolicies,
             &$executed,
         ): CommandResult {
             $executed[] = $command;
@@ -82,6 +91,12 @@ function cannedDiscoveryExecutor(
             foreach ($countCommands as $path => $expected) {
                 if ($command === $expected) {
                     return new CommandResult(0, $counts[$path]);
+                }
+            }
+
+            foreach ($backupPolicyCommands as $path => $expected) {
+                if ($command === $expected) {
+                    return new CommandResult(0, $backupPolicies[$path]);
                 }
             }
 
@@ -155,10 +170,16 @@ it('discovers applications and storage items end to end', function () use ($path
         $paths['media'] => "file_count=921\nrecently_modified=0\n",
         $paths['pgdata'] => "file_count=183\nrecently_modified=4\n",
     ];
+    $backupPolicies = [
+        $paths['config'] => "persistent\n",
+        $paths['cache'] => "cache\n",
+        $paths['media'] => '',
+        $paths['pgdata'] => '',
+    ];
     $executed = [];
 
     [$executor, $expectedCommands] = cannedDiscoveryExecutor(
-        $this->server, $paths, $sizes, $cacheHits, $counts, $dockerPs, $inspectOutput, $executed,
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dockerPs, $inspectOutput, $executed,
     );
 
     $items = (new StorageDiscoveryService($executor))->discover($this->server);
@@ -183,6 +204,7 @@ it('discovers applications and storage items end to end', function () use ($path
     expect($config->application_id)->toBe($jellyfin->id)
         ->and($config->name)->toBe('jellyfin_config')
         ->and($config->host_path)->toBe($paths['config'])
+        ->and($config->backup_policy_declaration)->toBe('persistent')
         ->and($config->size_bytes)->toBe(12582912)
         ->and($config->is_tmpfs)->toBeFalse()
         ->and($config->cache_dir_hits)->toBe(['cache', 'tmp'])
@@ -192,6 +214,7 @@ it('discovers applications and storage items end to end', function () use ($path
     $cache = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/cache')->firstOrFail();
     expect($cache->application_id)->toBe($jellyfin->id)
         ->and($cache->name)->toBe('jellyfin_cache')
+        ->and($cache->backup_policy_declaration)->toBe('cache')
         ->and($cache->size_bytes)->toBe(4096)
         ->and($cache->cache_dir_hits)->toBe(['.cache'])
         ->and($cache->file_count)->toBe(3);
@@ -200,12 +223,14 @@ it('discovers applications and storage items end to end', function () use ($path
     expect($media->application_id)->toBe($jellyfin->id)
         ->and($media->name)->toBe('jellyfin')
         ->and($media->host_path)->toBe($paths['media'])
+        ->and($media->backup_policy_declaration)->toBeNull()
         ->and($media->size_bytes)->toBe(10737418240)
         ->and($media->cache_dir_hits)->toBe([]);
 
     $pgdata = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/var/lib/postgresql/data')->firstOrFail();
     expect($pgdata->application_id)->toBe($postgres->id)
         ->and($pgdata->name)->toBe('pgdata')
+        ->and($pgdata->backup_policy_declaration)->toBeNull()
         ->and($pgdata->size_bytes)->toBe(536870912)
         ->and($pgdata->is_tmpfs)->toBeFalse();
 
@@ -213,12 +238,14 @@ it('discovers applications and storage items end to end', function () use ($path
     expect($devShm->application_id)->toBe($postgres->id)
         ->and($devShm->host_path)->toBe('/dev/shm')
         ->and($devShm->is_tmpfs)->toBeTrue()
+        ->and($devShm->backup_policy_declaration)->toBeNull()
         ->and($devShm->size_bytes)->toBeNull();
 
     $scratch = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/scratch')->firstOrFail();
     expect($scratch->application_id)->toBe($worker->id)
         ->and($scratch->host_path)->toBeNull()
         ->and($scratch->is_tmpfs)->toBeTrue()
+        ->and($scratch->backup_policy_declaration)->toBeNull()
         ->and($scratch->size_bytes)->toBeNull();
 
     expect(StorageItem::where('server_id', $this->server->id)->count())->toBe(7);
@@ -238,10 +265,11 @@ it('never du/find on tmpfs mounts, which have no host-side data', function () us
     ];
     $cacheHits = array_fill_keys($paths, '');
     $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
     $executed = [];
 
     [$executor] = cannedDiscoveryExecutor(
-        $this->server, $paths, $sizes, $cacheHits, $counts, $dockerPs, $inspectOutput, $executed,
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dockerPs, $inspectOutput, $executed,
     );
 
     (new StorageDiscoveryService($executor))->discover($this->server);
@@ -266,10 +294,11 @@ it('updates existing records on a re-run instead of duplicating', function () us
     ];
     $cacheHits = array_fill_keys($paths, '');
     $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
     $executed = [];
 
     [$executor] = cannedDiscoveryExecutor(
-        $this->server, $paths, $sizes, $cacheHits, $counts, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
     );
 
     $service = new StorageDiscoveryService($executor);
@@ -282,6 +311,7 @@ it('updates existing records on a re-run instead of duplicating', function () us
 
     $sizes[$paths['config']] = "13000000\t{$paths['config']}\n";
     $cacheHits[$paths['media']] = "tmp\n";
+    $backupPolicies[$paths['media']] = "persistent\n";
 
     $service->discover($this->server);
 
@@ -292,18 +322,20 @@ it('updates existing records on a re-run instead of duplicating', function () us
         ->and(Application::where('server_id', $this->server->id)->count())->toBe(3)
         ->and($config->id)->toBe($configId)
         ->and($config->size_bytes)->toBe(13000000)
-        ->and($media->cache_dir_hits)->toBe(['tmp']);
+        ->and($media->cache_dir_hits)->toBe(['tmp'])
+        ->and($media->backup_policy_declaration)->toBe('persistent');
 });
 
 it('returns an empty collection and writes nothing when no containers run', function () use ($paths, $inspectOutput): void {
     $sizes = [];
     $cacheHits = [];
     $counts = [];
+    $backupPolicies = [];
     $executed = [];
     $emptyPs = '';
 
     [$executor] = cannedDiscoveryExecutor(
-        $this->server, $paths, $sizes, $cacheHits, $counts, $emptyPs, $inspectOutput, $executed,
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $emptyPs, $inspectOutput, $executed,
     );
 
     $items = (new StorageDiscoveryService($executor))->discover($this->server);
@@ -331,10 +363,11 @@ TXT;
     ];
     $cacheHits = array_fill_keys($paths, '');
     $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
     $executed = [];
 
     [$executor] = cannedDiscoveryExecutor(
-        $this->server, $paths, $sizes, $cacheHits, $counts, $dockerPs, $inspectOutput, $executed,
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dockerPs, $inspectOutput, $executed,
     );
 
     (new StorageDiscoveryService($executor))->discover($this->server);
@@ -377,10 +410,11 @@ TXT;
     ];
     $cacheHits = array_fill_keys($paths, '');
     $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
     $executed = [];
 
     [$executor] = cannedDiscoveryExecutor(
-        $this->server, $paths, $sizes, $cacheHits, $counts, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
     );
 
     $service = new StorageDiscoveryService($executor);
@@ -424,10 +458,11 @@ it('un-stales a reappearing container on a later run', function (): void {
     ];
     $cacheHits = array_fill_keys($paths, '');
     $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
     $executed = [];
 
     [$executor] = cannedDiscoveryExecutor(
-        $this->server, $paths, $sizes, $cacheHits, $counts, $dockerPs, $inspectOutput, $executed, disconnectCount: 3,
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dockerPs, $inspectOutput, $executed, disconnectCount: 3,
     );
 
     $service = new StorageDiscoveryService($executor);
