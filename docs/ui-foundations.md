@@ -1,0 +1,136 @@
+# UI Foundations
+
+Read this before building ANY screen in any phase. It exists so 13 phases of UI work,
+built across many separate agent sessions, end up looking like one coherent product
+instead of a patchwork of whatever each session improvised.
+
+This is deliberately minimal — a working convention beats a full design system this
+early (per `AGENTS.md`'s "don't over-invest" note on Phase 1.6). Extend it if a real
+gap shows up, but don't pre-build for needs that don't exist yet.
+
+## Component library: Flux (free tier)
+
+`livewire/flux` ships by default in the official `laravel/livewire-starter-kit`, which
+this project was scaffolded from — **confirm it's already installed before adding it**
+(check `composer.json` for `livewire/flux`). It's the official Livewire component
+library, Tailwind-based, native dark mode, accessible out of the box.
+
+**Use Flux components for**: buttons, form inputs (text/select/checkbox/radio),
+dropdowns, modals/dialogs, badges, tooltips, tabs. Don't hand-roll a Tailwind button
+class when `<flux:button>` already exists — consistency comes from reusing the same
+handful of primitives everywhere, not from careful manual class copying.
+
+**Free tier does NOT include**: charts, date picker, calendar, command palette, kanban
+board. If a future phase needs one of these (Phase 8's Recovery Score trend, Phase 13's
+metrics dashboard), that's a deliberate decision point — either buy Flux Pro, use a
+lightweight standalone library, or build a minimal custom component. Flag it when it
+comes up rather than guessing.
+
+**Do NOT introduce a second component library.** If Flux is missing something, solve it
+with plain Tailwind utilities first. Don't reach for a different Livewire UI kit
+"just for this one component" — that's exactly how visual inconsistency creeps in.
+
+## Theme: light/dark, Flux's native mechanism
+
+Use Flux's built-in dark mode support (CSS variables / `dark:` variants), not a custom
+theme system. Respect the user's OS preference by default; a manual toggle is a
+reasonable Phase 1.6 addition but not required — check what the starter kit already
+provides before building one from scratch.
+
+Font: Inter, per Flux's own recommendation (`fonts.bunny.net`, already referenced in
+Flux's installation docs) — use it unless there's a concrete reason not to.
+
+## Status/enum color conventions
+
+This app has several enums that render as badges throughout the UI (`Tier`,
+`DataNature`, `Policy`, `DiskLayoutAdvisoryStatus`, backup/restore/verification
+statuses). **Pick one color mapping now and use it everywhere** — a `Tier::CONFIDENT`
+badge should be the same color on the classification review screen, the backup plan
+screen, and anywhere else it appears.
+
+Suggested mapping (adjust if you have a strong preference, but write down whatever you
+land on and don't drift from it):
+
+| Concept | Value | Suggested color | Rationale |
+|---|---|---|---|
+| **Tier** | EXPLICIT | green | Settled, final — nothing to worry about |
+| | CONFIDENT | blue | High confidence, still worth a glance |
+| | LIKELY | amber/yellow | Needs a confirmation click |
+| | UNKNOWN | red | Needs action, blocks plan finalization |
+| **DataNature** | PERSISTENT | blue | Always backed up — the "safe" state |
+| | REGENERATABLE | amber/yellow | Included but flagged — costs something to lose |
+| | DERIVED | gray/slate | Cheap, disposable, low visual weight |
+| | UNRESOLVED | red | Same urgency as UNKNOWN tier |
+| **Policy** | REQUIRED | blue | Matches PERSISTENT |
+| | EXCLUDE | gray/slate | Matches DERIVED |
+| | REVIEW | amber/yellow | Matches REGENERATABLE |
+| | ASK | red | Matches UNKNOWN/UNRESOLVED |
+| **DiskLayoutAdvisoryStatus** | DETECTED | amber — needs attention |
+| | SCRIPT_GENERATED | blue — in progress |
+| | USER_CONFIRMED_RUN | blue — in progress |
+| | RESTORE_VERIFIED | green — done |
+| | STALE | red — needs re-review |
+
+Notice `Tier`/`DataNature`/`Policy` intentionally share a red/amber/blue/green rhythm
+across all three enums — since `backup-model.md`'s policy table is a pure function of
+the other two, keeping their colors in visual sync reinforces that relationship instead
+of fighting it (e.g. a REGENERATABLE+CONFIDENT row reading amber/blue/amber tells the
+same story the table does).
+
+Implement as a small helper (e.g. a `TierBadge`/`StatusBadge` Blade component or a
+trait method on the enums themselves returning a Flux badge color) — write it once in
+Phase 1.6 or early Phase 1.7, reuse everywhere. Don't inline color logic per-screen.
+
+## Layout conventions
+
+- **Persistent nav shell** (Phase 1.6): Servers / Backups / Settings sections. Keep it
+  simple — a left sidebar or top bar, whichever Flux's own examples default to, don't
+  design a custom nav pattern.
+- **List/table screens** (Server list, StorageItem list, BackupPlanItem list, etc.):
+  consistent column ordering habit — name/identifier first, status/badge column early
+  (scannable), size/metric columns right-aligned, actions last. Use the same table
+  component/styling across every list screen in the app.
+- **Detail screens** (Server detail, etc.): a consistent header (name + key badges) +
+  body pattern, not a bespoke layout per model.
+- **Empty states**: every list screen needs one (Phase 1.6 calls this out for "no
+  servers yet" specifically — extend the same pattern to any other list that can be
+  empty, e.g. "no backup plans yet").
+- **Destructive action confirmations**: any irreversible action (delete Server, which
+  cascades per the Phase 0 patch session's `cascadeOnDelete()` decision) needs an
+  explicit confirmation modal — use Flux's modal component, don't ship a bare button
+  wired directly to a destructive action.
+
+## Domain-specific components worth building once, reusing everywhere
+
+These recur across multiple phases — build each as a shared component the first time
+it's needed, don't rebuild ad hoc per phase:
+
+- **Reason-string display** — `Classification.reason` and `BackupPlanItem.reason` both
+  carry the "TIER via SOURCE: raw signal" format established in
+  `.ai/rules/classification.md`. Render it consistently (e.g. monospace or a subtle
+  distinct style) so a user learns to recognize "this is the system explaining itself"
+  at a glance.
+- **Script/code display block** — Phase 4's Disk Layout Advisor scripts need a
+  monospace, syntax-highlighted, copyable code block. Build this once; it's likely
+  reusable for other "show generated shell output" needs later (e.g. verification
+  logs).
+- **Score/metric card** — Phase 8's Recovery Score card is the most visually important
+  piece in the whole app per `roadmap.md`'s explicit framing. Don't design it as a
+  one-off inline in that phase's session — treat it as a genuine component with its own
+  short design pass, since it's the screen most likely to actually be shown to a
+  client.
+- **Lifecycle/status stepper** — `DiskLayoutAdvisoryStatus`'s five-state lifecycle
+  (`DETECTED → SCRIPT_GENERATED → USER_CONFIRMED_RUN → RESTORE_VERIFIED`, or `STALE`)
+  is exactly the kind of thing worth a small reusable stepper/timeline component rather
+  than a plain text status line, given the UI foundation checklist already asks for
+  this display explicitly.
+
+## What NOT to do
+
+- Don't install a second UI kit "just this once."
+- Don't hand-roll Tailwind classes for something Flux already provides a component for.
+- Don't invent a new color per screen for the same enum value — check this doc first.
+- Don't skip the empty-state/confirmation-modal conventions because a screen "is just a
+  quick one" — inconsistency compounds fast across 13 phases of UI work.
+- Don't over-build this doc itself. If a real gap shows up in a later phase that this
+  doc doesn't cover, add a short section then — don't try to anticipate everything now.

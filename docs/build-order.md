@@ -398,7 +398,13 @@ docs, and no `UNKNOWN` references are misused as a `data_nature`. Phase 1 (host 
 engine) is unblocked.
 
 ### 1.6 — UI foundation (do this before any feature UI)
+**Read `docs/ui-foundations.md` first** — it establishes the component library,
+color/enum badge conventions, and layout patterns every later UI phase must follow.
 
+- [ ] Confirm `livewire/flux` is already installed (check `composer.json` — it ships
+      by default in the `laravel/livewire-starter-kit` this project was scaffolded
+      from). Don't add a redundant install; if it's genuinely missing, that's worth
+      flagging before proceeding, not silently fixing.
 - [ ] Laravel Policies for every user-owned model: `Server` (owner via `user_id`),
       and anything reachable from a Server (`HostFact`, `Application`, `StorageItem`,
       `Classification`, `BackupPlan`, `BackupPlanItem`, `Backup`, `Restore`,
@@ -423,6 +429,8 @@ engine) is unblocked.
       internal design note beats a full design system this early).
 
 ### 1.7 — UI additions (Host connection & discovery)
+Read `docs/ui-foundations.md` first if this is a fresh session — reuse its component
+conventions (Flux, badge colors, list/detail layout patterns) rather than improvising.
 
 - [ ] "Add Server" form (name, hostname, SSH port, SSH user, SSH key) — per
       `roadmap.md` Phase 2's mockup. On submit: save, then trigger `ConnectionProbe`
@@ -646,6 +654,9 @@ remaining Phase 2 items below (classification results view, UNKNOWN/LIKELY confi
 UI, CONFIDENT/EXPLICIT display-only review, manual re-classification trigger) are UI
 work, tracked the same way Phase 1's 1.6/1.7 sit after Phase 1's banner — they don't
 block the backup planner.
+Read `docs/ui-foundations.md` first if this is a fresh session — reuse its component
+conventions (Flux, badge colors, list/detail layout patterns) rather than improvising.
+
 - [ ] Classification results view per Server — list every `StorageItem` with its
       resolved `Classification` (data_nature, tier, confidence, reason string).
       Group or filter by tier for scannability (EXPLICIT/CONFIDENT shown for
@@ -677,7 +688,10 @@ block the backup planner.
       confirm re-running doesn't re-ask already-resolved paths).
 
 ## 3 — Backup planner
-
+Read `docs/ui-foundations.md` first if this is a fresh session — the plan review
+screen's Policy badges (REQUIRED/EXCLUDE/REVIEW/ASK) must match the established
+color mapping, and the manifest is exactly the kind of list screen the layout
+conventions section covers.
 - [ ] `BackupPolicyResolver` — verify existing skeleton match logic against
       `backup-model.md` §1 table exactly; write missing tests
 - [ ] `BackupPlanItem` provenance (`reason` string generation per match)
@@ -701,7 +715,9 @@ block the backup planner.
       should make that trend visible, not just the raw diff.
 
 ## 4 — Disk Layout Advisor (Proxmox wedge)
-
+Read `docs/ui-foundations.md` first if this is a fresh session — this phase needs
+the script/code display block and the lifecycle/status stepper components the
+foundations doc calls out as worth building once and reusing.
 - [ ] Escalation check — `data_nature IN (DERIVED, REGENERATABLE)` +
       `host.is_proxmox_guest` + disk match (`classification-model.md` §4)
 - [ ] Script generator — hypervisor script (`backup-model.md` §5.1): allocate
@@ -748,7 +764,7 @@ block the backup planner.
       stale and needs re-review.
 
 ## 5 — Backup engine
-
+Read `docs/ui-foundations.md` first if this is a fresh session.
 - [ ] restic wrapper — manifest → destination (S3/B2/R2/Wasabi/MinIO/Hetzner)
 - [ ] `pg_dump`/`mysqldump` before volume snapshot for detected DBs
 - [ ] Backup destination configuration form — S3/B2/R2/Wasabi/MinIO/Hetzner
@@ -763,7 +779,7 @@ block the backup planner.
       testing a newly finalized plan without waiting for 02:00).
 
 ## 6 — Schedules & retention
-
+Read `docs/ui-foundations.md` first if this is a fresh session.
 - [ ] `CreateBackupJob`, `CleanupOldBackupsJob` via Horizon
 - [ ] Retention policy config (7 daily / 4 weekly / 12 monthly default)
 - [ ] Schedule configuration form — per `backup-model.md` §3's default (daily
@@ -773,7 +789,10 @@ block the backup planner.
       without waiting for the actual scheduled time.
 
 ## 7 — Restore
-
+Read `docs/ui-foundations.md` first if this is a fresh session — the restore
+wizard's disabled Cache option needs a visually distinct treatment, not just an
+unchecked checkbox; check the foundations doc for the app's confirmation-modal
+convention too, since restore destination confirmation is exactly that case.
 - [ ] Selective restore into fresh location — never in-place
 - [ ] Cache explicitly unselectable in restore UI (not just unchecked)
 - [ ] Restore wizard — per `backup-model.md` §4's mockup: Database / Persistent
@@ -787,7 +806,9 @@ block the backup planner.
 - [ ] Restore progress/status view.
 
 ## 8 — Verified restore + Recovery Score
-
+ Read `docs/ui-foundations.md` first if this is a fresh session — the Recovery
+ Score card is explicitly called out there as worth its own real design pass, not
+ a one-off inline build.
 - [ ] Scratch-container restore test (spin up → restore → health check → teardown)
 - [ ] `RecoveryScoreCalculator` — one test per component in `verification-model.md` §2
 - [ ] Staleness cap + unknown-data penalty as independent, separately-tested modifiers
@@ -816,7 +837,7 @@ block the backup planner.
 - [ ] Scripted disaster + recovery on your own homelab (content, not code — no session needed)
 
 ## 10 — Alerts & disk protection
-
+Read `docs/ui-foundations.md` first if this is a fresh session.
 - [ ] SSH-poll-based growth alerts (named causes, not just "disk full")
 - [ ] Alerts list/notification view — per `roadmap.md`'s mockup ("Jellyfin cache
       grew 35 GB in 24 hours ⚠", "Disk at 85%..."), named-cause alerts, not
@@ -826,13 +847,13 @@ block the backup planner.
       unspecified, flag it as a decision needed before building the settings UI).
 
 ## 11 — Migration helper
-
+Read `docs/ui-foundations.md` first if this is a fresh session.
 - [ ] Copy persistent volumes + db, skip cache, to new host
 - [ ] Migration wizard — pick target host, review what will be copied (persistent
       volumes + DB, skip cache, per `roadmap.md`), confirm and run.
 
 ## 12 — Security & hardening
-
+Read `docs/ui-foundations.md` first if this is a fresh session.
 - [ ] Encrypt SSH keys, S3 credentials at rest
 - [ ] Audit log: user, action, resource, timestamp, IP, result
 - [ ] SSH host key verification, API rate limiting
@@ -843,7 +864,9 @@ block the backup planner.
       Server form (e.g. viewing key fingerprint, rotation history).
 
 ## 13 — Beta prep
-
+Read `docs/ui-foundations.md` first if this is a fresh session — the metrics
+dashboard likely needs a chart component, which is explicitly flagged there as a
+Flux-Pro-or-alternative decision point, not something to build blind.
 - [ ] Metrics instrumentation (classification accuracy, backup size reduction, RTO, etc.
       per `roadmap.md` "Metrics that matter in beta")
 - [ ] Simple internal metrics dashboard — classification accuracy (UNKNOWN rate
