@@ -214,13 +214,13 @@ new #[Title('SSH Keys')] class extends Component {
                             {{ $newlyGenerated['public_key'] }}
                         </flux:text>
 
-<flux:button
-                                variant="outline"
-                                size="sm"
-                                x-data="{ copied: false }"
-                                x-on:click="copyText(@js($newlyGenerated['public_key'])); copied = true"
-                                data-test="copy-public-key"
-                            >
+                        <flux:button
+                            variant="outline"
+                            size="sm"
+                            x-data="{ copied: false }"
+                            x-on:click="navigator.clipboard.writeText(@js($newlyGenerated['public_key'])); copied = true"
+                            data-test="copy-public-key"
+                        >
                             <flux:icon.clipboard-document variant="mini" x-show="!copied" class="size-4" />
                             <flux:icon.clipboard-document-check variant="mini" x-show="copied" class="size-4 text-green-600" />
                             <span x-text="copied ? @js(__('Copied')) : @js(__('Copy'))">{{ __('Copy') }}</span>
@@ -298,7 +298,7 @@ new #[Title('SSH Keys')] class extends Component {
                         variant="outline"
                         size="sm"
                         x-data="{ copied: false }"
-                        x-on:click="copyText(@js($viewingKey->public_key)); copied = true"
+                        x-on:click="navigator.clipboard.writeText(@js($viewingKey->public_key)); copied = true"
                         data-test="copy-viewed-key"
                     >
                         <flux:icon.clipboard-document variant="mini" x-show="!copied" class="size-4" />
@@ -365,27 +365,3 @@ new #[Title('SSH Keys')] class extends Component {
         @endif
     </flux:modal>
 </section>
-
-@script
-<script>
-    window.copyText = async function (text) {
-        if (navigator.clipboard?.writeText) {
-            try {
-                await navigator.clipboard.writeText(text);
-                return;
-            } catch (e) {
-                // fall through to legacy fallback for insecure contexts
-            }
-        }
-
-        const el = document.createElement('textarea');
-        el.value = text;
-        el.setAttribute('readonly', '');
-        el.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
-        document.body.appendChild(el);
-        el.select();
-        document.execCommand('copy');
-        el.remove();
-    };
-</script>
-@endscript
