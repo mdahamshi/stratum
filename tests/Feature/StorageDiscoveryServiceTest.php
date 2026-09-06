@@ -2,6 +2,7 @@
 
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
+use App\Exceptions\TimeoutException;
 use App\Models\Application;
 use App\Models\HostFact;
 use App\Models\Server;
@@ -490,4 +491,55 @@ it('un-stales a reappearing container on a later run', function (): void {
     expect($betaItem->is_stale)->toBeFalse()
         ->and($betaItem->size_bytes)->toBe(200)
         ->and(StorageItem::where('server_id', $this->server->id)->count())->toBe(2);
+});
+
+it('leaves an item unresolved when its per-item command times out and continues with the rest', function (): void {
+    $alphaPath = '/var/lib/docker/volumes/vol_alpha/_data';
+    $betaPath = '/var/lib/docker/volumes/vol_beta/_data';
+
+    $dockerPs = "alpha\nbeta\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"alpha","Name":"/alpha","Config":{"Hostname":"alpha","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"volume","Name":"vol_alpha","Source":"/var/lib/docker/volumes/vol_alpha/_data","Destination":"/opt/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+{"Id":"beta","Name":"/beta","Config":{"Hostname":"beta","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"volume","Name":"vol_beta","Source":"/var/lib/docker/volumes/vol_beta/_data","Destination":"/var/lib/beta","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
+    $alphaDu = 'du -sb '.$quote($alphaPath);
+    $betaDu = 'du -sb '.$quote($betaPath);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($server, $command) use ($alphaDu, $betaDu, $betaPath, $dockerPs, $inspectOutput): CommandResult {
+            if ($command === $alphaDu) {
+                throw new TimeoutException("SSH command timed out: {$alphaDu}");
+            }
+
+            if ($command === $betaDu) {
+                return new CommandResult(0, "200\t{$betaPath}\n");
+            }
+
+            if ($command === 'docker ps -q') {
+                return new CommandResult(0, $dockerPs);
+            }
+
+            if (str_starts_with($command, 'docker inspect --format')) {
+                return new CommandResult(0, $inspectOutput);
+            }
+
+            return new CommandResult(0, '');
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->once()
+        ->with($this->server);
+
+    (new StorageDiscoveryService($executor))->discover($this->server);
+
+    $alphaItem = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/opt/data')->firstOrFail();
+    $betaItem = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/var/lib/beta')->firstOrFail();
+
+    expect($alphaItem->size_bytes)->toBeNull()
+        ->and($betaItem->size_bytes)->toBe(200);
 });

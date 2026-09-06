@@ -108,6 +108,52 @@ it('throws TimeoutException when connection times out', function (): void {
     $this->executor->execute($this->server, 'uname -a');
 })->throws(TimeoutException::class, 'timed out');
 
+it('drops the cached session after a TimeoutException so the next execute reconnects cleanly', function (): void {
+    $connectionResource = fopen('php://memory', 'r');
+    $streamResource = fopen('php://memory', 'r+');
+
+    // A timed-out command poisons phpseclib's exec channel, so the executor
+    // must discard the cached session and reconnect for the next command.
+    $this->ssh->shouldReceive('connect')
+        ->twice()
+        ->andReturn($connectionResource);
+
+    $this->ssh->shouldReceive('authPublicKey')
+        ->twice()
+        ->andReturnTrue();
+
+    $this->ssh->shouldReceive('exec')
+        ->once()
+        ->andThrow(new TimeoutException('SSH command timed out: du /big'));
+
+    $this->ssh->shouldReceive('exec')
+        ->once()
+        ->andReturn($streamResource);
+
+    $this->ssh->shouldReceive('readStream')
+        ->once()
+        ->with($streamResource)
+        ->andReturn(['stdout' => 'ok', 'stderr' => '']);
+
+    $this->ssh->shouldReceive('getExitStatus')
+        ->once()
+        ->with($connectionResource)
+        ->andReturn(0);
+
+    $caught = null;
+    try {
+        $this->executor->execute($this->server, 'du /big');
+    } catch (TimeoutException $e) {
+        $caught = $e;
+    }
+
+    expect($caught)->not->toBeNull();
+
+    $result = $this->executor->execute($this->server, 'echo hi');
+
+    expect($result->stdout)->toBe('ok');
+});
+
 it('preserves stderr in CommandResult', function (): void {
     $connectionResource = fopen('php://memory', 'r');
     $streamResource = fopen('php://memory', 'r+');

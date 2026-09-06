@@ -60,7 +60,11 @@ class SshServerExecutor implements ServerExecutor
             $stream = $this->ssh->exec($connection, $command);
             $output = $this->ssh->readStream($stream);
             $exitCode = $this->ssh->getExitStatus($connection);
-        } catch (ConnectionException $e) {
+        } catch (ConnectionException|TimeoutException $e) {
+            // A failed exec may leave phpseclib's exec channel in an unusable
+            // state (e.g. a timed-out command never releases it). Drop the cached
+            // session so the next execute() call establishes a fresh one instead
+            // of reusing a tainted channel.
             unset($this->connections[$key]);
 
             throw $e;

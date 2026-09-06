@@ -168,6 +168,18 @@ class SshConnection
             throw $e;
         }
 
+        // phpseclib swallows an exec() that exceeds the read timeout and returns
+        // whatever output arrived before the deadline, leaving the exec channel
+        // open. The next exec() on the same session then fails with an opaque
+        // "channel already open" invalid state. Detect that condition here so the
+        // caller treats it as a timeout instead of silently accepting a partial,
+        // possibly empty, result.
+        if ($connection->isTimeout()) {
+            throw new TimeoutException(
+                "SSH command timed out: {$command}",
+            );
+        }
+
         $this->lastResult = [
             'stdout' => $stdout,
             'stderr' => $stderr,

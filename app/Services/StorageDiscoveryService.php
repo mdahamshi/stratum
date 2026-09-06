@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Contracts\ServerExecutor;
+use App\Exceptions\TimeoutException;
 use App\Models\Application;
 use App\Models\HostFact;
 use App\Models\Server;
@@ -223,7 +224,16 @@ class StorageDiscoveryService
             return;
         }
 
-        $result = $this->executor->execute($server, 'du -sb '.self::shellQuote($item->host_path));
+        try {
+            $result = $this->executor->execute($server, 'du -sb '.self::shellQuote($item->host_path));
+        } catch (TimeoutException) {
+            // A slow host path (e.g. a multi-GB database volume) may exceed the
+            // SSH read deadline. The executor already dropped the poisoned
+            // session so the next item runs on a fresh one; leave this item's
+            // size unresolved instead of aborting the whole discovery run.
+            return;
+        }
+
         $sizeBytes = DuSizeParser::parse($result->stdout);
 
         if ($sizeBytes !== null) {
@@ -238,14 +248,23 @@ class StorageDiscoveryService
             return;
         }
 
-        $cacheDirs = $this->executor->execute(
-            $server,
-            str_replace('{path}', self::shellQuote($item->host_path), self::CACHE_DIR_FIND_COMMAND),
-        );
-        $counts = $this->executor->execute(
-            $server,
-            str_replace('{path}', self::shellQuote($item->host_path), self::SIGNAL_COUNTS_COMMAND),
-        );
+        try {
+            $cacheDirs = $this->executor->execute(
+                $server,
+                str_replace('{path}', self::shellQuote($item->host_path), self::CACHE_DIR_FIND_COMMAND),
+            );
+        } catch (TimeoutException) {
+            return;
+        }
+
+        try {
+            $counts = $this->executor->execute(
+                $server,
+                str_replace('{path}', self::shellQuote($item->host_path), self::SIGNAL_COUNTS_COMMAND),
+            );
+        } catch (TimeoutException) {
+            return;
+        }
 
         $item->cache_dir_hits = StorageSignalParser::parseCacheDirHits($cacheDirs->stdout);
         $item->fill(StorageSignalParser::parseCounts($counts->stdout));
@@ -258,10 +277,14 @@ class StorageDiscoveryService
             return;
         }
 
-        $result = $this->executor->execute(
-            $server,
-            str_replace('{path}', self::shellQuote($item->host_path), self::BACKUP_POLICY_FILE_COMMAND),
-        );
+        try {
+            $result = $this->executor->execute(
+                $server,
+                str_replace('{path}', self::shellQuote($item->host_path), self::BACKUP_POLICY_FILE_COMMAND),
+            );
+        } catch (TimeoutException) {
+            return;
+        }
 
         $item->backup_policy_declaration = BackupPolicyDeclarationParser::parse($result->stdout);
         $item->save();

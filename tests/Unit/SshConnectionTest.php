@@ -79,11 +79,27 @@ it('translates a phpseclib TimeoutException into TimeoutException on exec', func
     $this->connection->exec($ssh, 'uname -a');
 })->throws(TimeoutException::class, 'timed out');
 
+it('translates a silent internal exec timeout into TimeoutException', function (): void {
+    // phpseclib swallows an exec() that exceeds the read deadline internally:
+    // it returns the partial output (empty here) and flips is_timeout, but
+    // leaves the exec channel open. SshConnection must surface that as an app
+    // TimeoutException so the executor can drop the poisoned session.
+    $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('exec')->with('sleep 40')->andReturn('');
+    $ssh->shouldReceive('getStdError')->andReturn('');
+    $ssh->shouldReceive('getExitStatus')->andReturnNull();
+    $ssh->shouldReceive('isTimeout')->andReturnTrue();
+
+    $handle = $this->connection->connect('192.168.1.100', 22);
+    $this->connection->exec($ssh, 'sleep 40');
+})->throws(TimeoutException::class, 'SSH command timed out: sleep 40');
+
 it('assembles CommandResult fields from a successful exec', function (): void {
     $ssh = Mockery::mock(SSH2::class);
     $ssh->shouldReceive('exec')->with('uname -a')->andReturn("Linux stratum\n");
     $ssh->shouldReceive('getStdError')->andReturn('warning');
     $ssh->shouldReceive('getExitStatus')->andReturn(0);
+    $ssh->shouldReceive('isTimeout')->andReturnFalse();
 
     $handle = $this->connection->connect('192.168.1.100', 22);
     $stream = $this->connection->exec($ssh, 'uname -a');
@@ -100,6 +116,7 @@ it('preserves non-zero exit codes', function (): void {
     $ssh->shouldReceive('exec')->with('false')->andReturn('');
     $ssh->shouldReceive('getStdError')->andReturn('');
     $ssh->shouldReceive('getExitStatus')->andReturn(1);
+    $ssh->shouldReceive('isTimeout')->andReturnFalse();
 
     $handle = $this->connection->connect('192.168.1.100', 22);
     $stream = $this->connection->exec($ssh, 'false');
