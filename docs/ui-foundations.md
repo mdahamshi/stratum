@@ -94,11 +94,40 @@ Phase 1.6 or early Phase 1.7, reuse everywhere. Don't inline color logic per-scr
   body pattern, not a bespoke layout per model.
 - **Empty states**: every list screen needs one (Phase 1.6 calls this out for "no
   servers yet" specifically — extend the same pattern to any other list that can be
-  empty, e.g. "no backup plans yet").
+  empty, e.g. "no backup plans yet"). Flux has no dedicated `empty-state`
+  component, so compose one from Flux primitives (card + icon + heading + text +
+  button) — the "No servers yet" block on `pages/servers/index.blade.php` (file is
+  `⚡index.blade.php` in the repo — the `⚡` prefix signals a Livewire 4
+  single-file page component) is the reference implementation.
 - **Destructive action confirmations**: any irreversible action (delete Server, which
   cascades per the Phase 0 patch session's `cascadeOnDelete()` decision) needs an
   explicit confirmation modal — use Flux's modal component, don't ship a bare button
   wired directly to a destructive action.
+
+## Authorization & ownership
+
+Every user-owned model is protected by a Laravel policy registered explicitly in
+`App\Providers\AppServiceProvider::registerPolicies()`. Ownership is **direct**
+(`Server.user_id`, `UserClassificationCorrection.user_id`) or **transitive through
+the owning `Server`** — `HostFact`, `Application`, `StorageItem`, `BackupPlan`,
+`Backup`, `Restore`, `VerificationRun`, `RecoveryScore` via `server_id`;
+`Classification` and `DiskLayoutAdvisory` via `storageItem()->server`;
+`BackupPlanItem` via `plan()->server`. Never add a denormalized `user_id` column to a
+server-reachable model to make policy-writing easier — the ownership chain already
+exists, and the policies traverse it.
+
+**Every Livewire component that reads or mutates a user-owned model must call
+`$this->authorize(...)` / `Gate::authorize(...)` first** (established Phase 1.6, see
+`docs/build-order.md` §1.6). An unauthorized request must surface as a 403 — never a
+silent empty result. Policy-enforcement feature tests prove this end to end via an
+in-test HTTP probe (`TestCase::registerAuthorizationProbe()` in `tests/TestCase.php`)
+until real feature routes exist.
+
+**Nav shell (Phase 1.6 state):** the default authenticated layout is `layouts::app`
+(sidebar). The "Manage" group carries three items — **Servers** (live, renders the
+empty state), **Backups** (disabled placeholder — its phase builds the destination),
+and **Settings** (links to the existing `profile.edit`). Future phases replace the
+placeholder and add their own destinations rather than restyling the shell.
 
 ## Domain-specific components worth building once, reusing everywhere
 

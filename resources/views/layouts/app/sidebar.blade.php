@@ -16,6 +16,20 @@
                         {{ __('Dashboard') }}
                     </flux:sidebar.item>
                 </flux:sidebar.group>
+
+                <flux:sidebar.group :heading="__('Manage')" class="grid">
+                    <flux:sidebar.item icon="server-stack" :href="route('servers.index')" :current="request()->routeIs('servers.index')" wire:navigate>
+                        {{ __('Servers') }}
+                    </flux:sidebar.item>
+
+                    <flux:sidebar.item icon="archive-box" as="div" class="cursor-default opacity-60">
+                        {{ __('Backups') }}
+                    </flux:sidebar.item>
+
+                    <flux:sidebar.item icon="cog-6-tooth" :href="route('profile.edit')" :current="request()->routeIs('profile.edit')" wire:navigate>
+                        {{ __('Settings') }}
+                    </flux:sidebar.item>
+                </flux:sidebar.group>
             </flux:sidebar.nav>
 
             <flux:spacer />

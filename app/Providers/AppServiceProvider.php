@@ -3,12 +3,39 @@
 namespace App\Providers;
 
 use App\Contracts\ServerExecutor;
+use App\Models\Application;
+use App\Models\Backup;
+use App\Models\BackupPlan;
+use App\Models\BackupPlanItem;
+use App\Models\Classification;
+use App\Models\DiskLayoutAdvisory;
+use App\Models\HostFact;
+use App\Models\RecoveryScore;
+use App\Models\Restore;
+use App\Models\Server;
+use App\Models\StorageItem;
+use App\Models\UserClassificationCorrection;
+use App\Models\VerificationRun;
+use App\Policies\ApplicationPolicy;
+use App\Policies\BackupPlanItemPolicy;
+use App\Policies\BackupPlanPolicy;
+use App\Policies\BackupPolicy;
+use App\Policies\ClassificationPolicy;
+use App\Policies\DiskLayoutAdvisoryPolicy;
+use App\Policies\HostFactPolicy;
+use App\Policies\RecoveryScorePolicy;
+use App\Policies\RestorePolicy;
+use App\Policies\ServerPolicy;
+use App\Policies\StorageItemPolicy;
+use App\Policies\UserClassificationCorrectionPolicy;
+use App\Policies\VerificationRunPolicy;
 use App\Services\Classification\CuratedRuleMatcher;
 use App\Services\SshConnection;
 use App\Services\SshServerExecutor;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 
@@ -44,6 +71,8 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureDefaults();
 
+        $this->registerPolicies();
+
         // Safety net: close any cached SSH connections when an HTTP request
         // (or console command) finishes. Queue workers don't fire `terminating`
         // between jobs, so long-running jobs must call disconnectAll() explicitly
@@ -51,6 +80,28 @@ class AppServiceProvider extends ServiceProvider
         app()->terminating(function (): void {
             app(SshServerExecutor::class)->disconnectAll();
         });
+    }
+
+    /**
+     * Register authorization policies. Ownership is either direct (Server via its
+     * user_id, UserClassificationCorrection via its own user_id) or transitive
+     * through the owning Server — see docs/ui-foundations.md §authorization.
+     */
+    protected function registerPolicies(): void
+    {
+        Gate::policy(Server::class, ServerPolicy::class);
+        Gate::policy(HostFact::class, HostFactPolicy::class);
+        Gate::policy(Application::class, ApplicationPolicy::class);
+        Gate::policy(StorageItem::class, StorageItemPolicy::class);
+        Gate::policy(Classification::class, ClassificationPolicy::class);
+        Gate::policy(BackupPlan::class, BackupPlanPolicy::class);
+        Gate::policy(BackupPlanItem::class, BackupPlanItemPolicy::class);
+        Gate::policy(Backup::class, BackupPolicy::class);
+        Gate::policy(Restore::class, RestorePolicy::class);
+        Gate::policy(VerificationRun::class, VerificationRunPolicy::class);
+        Gate::policy(RecoveryScore::class, RecoveryScorePolicy::class);
+        Gate::policy(DiskLayoutAdvisory::class, DiskLayoutAdvisoryPolicy::class);
+        Gate::policy(UserClassificationCorrection::class, UserClassificationCorrectionPolicy::class);
     }
 
     /**

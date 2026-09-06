@@ -401,32 +401,62 @@ engine) is unblocked.
 **Read `docs/ui-foundations.md` first** — it establishes the component library,
 color/enum badge conventions, and layout patterns every later UI phase must follow.
 
-- [ ] Confirm `livewire/flux` is already installed (check `composer.json` — it ships
+- [x] Confirm `livewire/flux` is already installed (check `composer.json` — it ships
       by default in the `laravel/livewire-starter-kit` this project was scaffolded
       from). Don't add a redundant install; if it's genuinely missing, that's worth
-      flagging before proceeding, not silently fixing.
-- [ ] Laravel Policies for every user-owned model: `Server` (owner via `user_id`),
+      flagging before proceeding, not silently fixing. — **confirmed 2026-09-06** —
+      `livewire/flux` `^2.13.1` present in `composer.json` (installed 2.17.1); Flux's
+      `flux.css` import + `@custom-variant dark` wiring confirmed in
+      `resources/css/app.css`
+- [x] Laravel Policies for every user-owned model: `Server` (owner via `user_id`),
       and anything reachable from a Server (`HostFact`, `Application`, `StorageItem`,
       `Classification`, `BackupPlan`, `BackupPlanItem`, `Backup`, `Restore`,
       `VerificationRun`, `RecoveryScore`, `DiskLayoutAdvisory`) scoped transitively
       through their owning `Server`. `UserClassificationCorrection` scoped directly
-      by its own `user_id`.
-- [ ] Register policies, apply `Gate::authorize()` or `$this->authorize()` in every
+      by its own `user_id`. — **done 2026-09-06** (`app/Policies/*`)
+- [x] Register policies, apply `Gate::authorize()` or `$this->authorize()` in every
       Livewire component from this point forward — establish this as the pattern
-      before the first feature screen gets built, not retrofitted after.
-- [ ] Base authenticated layout / navigation shell (Livewire 4 single-file
+      before the first feature screen gets built, not retrofitted after. — **done
+      2026-09-06** — registered explicitly in
+      `AppServiceProvider::registerPolicies()` via `Gate::policy()` (documented
+      manual-registration path for Laravel 13; auto-discovery would also work but
+      explicit registration makes the transitive chains reviewable). Enforcement
+      proven end to end by `tests/Feature/Authorization/*` using an in-test HTTP
+      probe (`TestCase::registerAuthorizationProbe()`) that asserts real 403s, not
+      silent empty results. The pattern itself (`$this->authorize()`/`Gate::authorize()`
+      in every component) is documented in `docs/ui-foundations.md` §Authorization for
+      all future UI sessions.
+- [x] Base authenticated layout / navigation shell (Livewire 4 single-file
       components, per `AGENTS.md`'s convention note) — a persistent nav with
       Servers / (future) Backups / (future) Settings sections. Reuse the starter
-      kit's existing dashboard/auth scaffolding rather than replacing it.
-- [ ] Empty-state design for "no servers yet" — this is what every new user sees
-      first, worth getting right before building the server list itself.
-- [ ] Confirm Tailwind conventions (utility-first, no component library beyond
+      kit's existing dashboard/auth scaffolding rather than replacing it. — **done
+      2026-09-06** — extended the starter kit's `layouts/app/sidebar.blade.php`
+      (the `layouts::app` shell) with a "Manage" group: **Servers** (live →
+      `servers.index`), **Backups** (disabled placeholder until its phase builds the
+      destination), **Settings** (→ existing `profile.edit`). Nothing in
+      Fortify's views/routes was touched.
+- [x] Empty-state design for "no servers yet" — this is what every new user sees
+      first, worth getting right before building the server list itself. — **done
+      2026-09-06** — `resources/views/pages/servers/index.blade.php` (`⚡index.blade.php`
+      — the `⚡` is Livewire 4's single-file-component filename marker) (Livewire 4
+      page component) renders the empty state composed of Flux primitives (no
+      dedicated Flux empty-state component exists). This is deliberately a
+      placeholder destination that **Phase 1.7 fleshes out into the real server
+      list** — kept separate from the list itself so the empty-state pattern is
+      reviewable in isolation. Covered by `tests/Feature/ServersIndexPageTest.php`.
+- [x] Confirm Tailwind conventions (utility-first, no component library beyond
       what the starter kit ships) and document any design tokens/spacing scale
       choices in a short note so later UI phases stay visually consistent —
       check `/mnt/skills/public/frontend-design/SKILL.md`-equivalent guidance if
       the project has adopted any internal design conventions; if not, this is
       the session to establish them minimally (don't over-invest — a working
-      internal design note beats a full design system this early).
+      internal design note beats a full design system this early). — **done
+      2026-09-06** — no additional design system introduced: `docs/ui-foundations.md`
+      remains the sole convention source, extended with an **§Authorization &
+      ownership** section (ownership chains, the gate-every-component pattern, nav
+      shell state) and an empty-state composition note. No custom design
+      tokens/spacing scale were needed beyond Flux's defaults, matching
+      `ui-foundations.md`'s "working convention beats a full design system" stance.
 
 ### 1.7 — UI additions (Host connection & discovery)
 Read `docs/ui-foundations.md` first if this is a fresh session — reuse its component
