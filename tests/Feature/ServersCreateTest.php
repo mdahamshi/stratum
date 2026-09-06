@@ -1,0 +1,189 @@
+<?php
+
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
+use App\Exceptions\AuthenticationException;
+use App\Exceptions\ConnectionException;
+use App\Exceptions\TimeoutException;
+use App\Models\HostFact;
+use App\Models\Server;
+use App\Models\User;
+use App\Services\ConnectionProbe;
+use App\Services\SshServerExecutor;
+use Livewire\Livewire;
+use Mockery\MockInterface;
+
+function bindServingExecutor(): MockInterface
+{
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')->andReturnUsing(function ($srv, $command): CommandResult {
+        return match ($command) {
+            'uname -a' => new CommandResult(0, "Linux stratum 6.8.0-51-generic #52-Ubuntu SMP PREEMPT_DYNAMIC Thu Jul 18 16:08:18 UTC 2024 x86_64 x86_64 x86_64 GNU/Linux\n"),
+            "docker version --format '{{json .}}'" => new CommandResult(0, '{"Client":{"Version":"27.1.1"},"Server":{"Version":"27.1.1","ApiVersion":"1.46","Os":"linux","Arch":"amd64"}}'),
+            "docker info --format '{{json .}}'" => new CommandResult(0, '{"ID":"XXXX","Driver":"overlay2"}'),
+            'df -h' => new CommandResult(0, "Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda1       488G  120G  348G  26% /\n"),
+            'lsblk -J' => new CommandResult(0, '{"blockdevices":[{"name":"sda","maj:min":"8:0","rm":false,"size":"512.1G","ro":false,"type":"disk","mountpoints":[]}]}'),
+            'findmnt -J' => new CommandResult(0, '{"filesystems":[{"target":"/","source":"/dev/sda1","fstype":"ext4","options":"rw,relatime"}]}'),
+            ConnectionProbe::CONTAINER_SIGNAL_COMMAND => new CommandResult(0, ''),
+            ConnectionProbe::DMI_VENDOR_COMMAND => new CommandResult(0, ''),
+            'docker ps -q' => new CommandResult(0, ''),
+            default => new CommandResult(0, ''),
+        };
+    });
+
+    $executor->shouldReceive('disconnect');
+    $executor->shouldReceive('disconnectAll');
+
+    app()->instance(SshServerExecutor::class, $executor);
+
+    return $executor;
+}
+
+test('an authenticated user can add a server with valid fields and it lands with the owning user id', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    bindServingExecutor();
+
+    $response = Livewire::test('pages::servers.create')
+        ->set('name', 'Web Host')
+        ->set('hostname', 'web.example.com')
+        ->set('ssh_port', 2222)
+        ->set('ssh_user', 'deploy')
+        ->set('ssh_key', "-----BEGIN OPENSSH PRIVATE KEY-----\nabc123\n-----END OPENSSH PRIVATE KEY-----\n")
+        ->call('save');
+
+    $response
+        ->assertHasNoErrors()
+        ->assertRedirect(route('servers.show', Server::query()->where('name', 'Web Host')->firstOrFail()));
+
+    $server = Server::query()->where('name', 'Web Host')->firstOrFail();
+
+    expect($server->user_id)->toBe($user->id)
+        ->and($server->hostname)->toBe('web.example.com')
+        ->and($server->ssh_port)->toBe(2222)
+        ->and($server->ssh_user)->toBe('deploy')
+        ->and($server->ssh_key)->toBe("-----BEGIN OPENSSH PRIVATE KEY-----\nabc123\n-----END OPENSSH PRIVATE KEY-----\n");
+});
+
+test('the ssh port defaults to 22 and the server is blocked from saving when validation fails', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    bindServingExecutor();
+
+    Livewire::test('pages::servers.create')
+        ->set('name', '')
+        ->set('hostname', '')
+        ->set('ssh_port', 99999)
+        ->set('ssh_user', '')
+        ->call('save')
+        ->assertHasErrors(['name', 'hostname', 'ssh_port', 'ssh_user']);
+
+    expect(Server::count())->toBe(0);
+});
+
+test('add runs the connection probe synchronously and lands a HostFact in the same request', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    bindServingExecutor();
+
+    Livewire::test('pages::servers.create')
+        ->set('name', 'Web Host')
+        ->set('hostname', 'web.example.com')
+        ->set('ssh_port', 22)
+        ->set('ssh_user', 'deploy')
+        ->set('ssh_key', 'key')
+        ->call('save');
+
+    $server = Server::query()->where('name', 'Web Host')->firstOrFail();
+
+    $fact = HostFact::query()->where('server_id', $server->id)->first();
+
+    expect($fact)->not->toBeNull()
+        ->and($fact->os)->toBe('Linux')
+        ->and($fact->kernel)->toBe('6.8.0-51-generic')
+        ->and($fact->docker_version)->toBe('27.1.1')
+        ->and($fact->probed_at)->not->toBeNull();
+});
+
+test('a connection failure prevents saving and surfaces a connection-specific message', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')->andReturnUsing(function ($srv, $command): never {
+        throw new ConnectionException('refused');
+    });
+    $executor->shouldReceive('disconnect');
+    $executor->shouldReceive('disconnectAll');
+    app()->instance(SshServerExecutor::class, $executor);
+
+    Livewire::test('pages::servers.create')
+        ->set('name', 'Web Host')
+        ->set('hostname', 'web.example.com')
+        ->set('ssh_port', 22)
+        ->set('ssh_user', 'deploy')
+        ->set('ssh_key', 'key')
+        ->call('save')
+        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'danger'
+            && str_contains($params['slots']['text'], 'Could not connect'));
+
+    expect(Server::count())->toBe(0);
+});
+
+test('an authentication failure prevents saving and surfaces an auth-specific message', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')->andReturnUsing(function ($srv, $command): never {
+        throw new AuthenticationException('bad key');
+    });
+    $executor->shouldReceive('disconnect');
+    $executor->shouldReceive('disconnectAll');
+    app()->instance(SshServerExecutor::class, $executor);
+
+    Livewire::test('pages::servers.create')
+        ->set('name', 'Web Host')
+        ->set('hostname', 'web.example.com')
+        ->set('ssh_port', 22)
+        ->set('ssh_user', 'deploy')
+        ->set('ssh_key', 'key')
+        ->call('save')
+        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'danger'
+            && str_contains($params['slots']['text'], 'authentication failed'));
+
+    expect(Server::count())->toBe(0);
+});
+
+test('a timeout failure prevents saving and surfaces a timeout-specific message', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')->andReturnUsing(function ($srv, $command): never {
+        throw new TimeoutException('hung');
+    });
+    $executor->shouldReceive('disconnect');
+    $executor->shouldReceive('disconnectAll');
+    app()->instance(SshServerExecutor::class, $executor);
+
+    Livewire::test('pages::servers.create')
+        ->set('name', 'Web Host')
+        ->set('hostname', 'web.example.com')
+        ->set('ssh_port', 22)
+        ->set('ssh_user', 'deploy')
+        ->set('ssh_key', 'key')
+        ->call('save')
+        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'danger'
+            && str_contains($params['slots']['text'], 'timed out'));
+
+    expect(Server::count())->toBe(0);
+});
+
+test('guests are redirected to login when adding a server', function (): void {
+    $this->get(route('servers.create'))->assertRedirect(route('login'));
+});

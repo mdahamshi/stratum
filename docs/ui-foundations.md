@@ -104,6 +104,31 @@ Phase 1.6 or early Phase 1.7, reuse everywhere. Don't inline color logic per-scr
   explicit confirmation modal — use Flux's modal component, don't ship a bare button
   wired directly to a destructive action.
 
+### Server pages (Phase 1.7)
+
+The Server management flow follows the conventions above and adds three decisions the
+next phase should not re-litigate:
+
+- **Add Server is synchronous.** `save()` runs `HostConnectionTester` (pre-save
+  connectivity) → inserts the row → `ConnectionProbe::probe()` →
+  `StorageDiscoveryService::discover()`, all in the same request, so the user lands on
+  a detail page with facts already present. A first-time add wants immediate feedback,
+  not a background job. Both services disconnect their own session at batch end, so
+  no leak.
+- **Connectivity check = `execute($server, 'true')`, not a new contract method.**
+  `HostConnectionTester` closes the Phase 1.1 probe-only gap *without widening the
+  frozen `ServerExecutor` contract* — see `.ai/rules/services.md`. The three SSH
+  exceptions render three distinct messages (host unreachable / auth failed / timed
+  out).
+- **Edit only re-checks connectivity when a connection field changed.** Renaming a
+  server must not require the host to be reachable; changing hostname/port/user/key
+  re-runs the same pre-save check and blocks the save on failure, mirroring create.
+- **Page components authorize in `mount()`.** show authorizes `view`, edit authorizes
+  `update`, and the detail page's re-scan/delete actions authorize `update`. Combined
+  with user-scoped queries this means a non-owner is blocked at page render (403) —
+  test non-owner access via HTTP `assertForbidden`, not a `Livewire::test()->call()`
+  (mount throws before any action).
+
 ## Authorization & ownership
 
 Every user-owned model is protected by a Laravel policy registered explicitly in

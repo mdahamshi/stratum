@@ -462,31 +462,56 @@ color/enum badge conventions, and layout patterns every later UI phase must foll
 Read `docs/ui-foundations.md` first if this is a fresh session — reuse its component
 conventions (Flux, badge colors, list/detail layout patterns) rather than improvising.
 
-- [ ] "Add Server" form (name, hostname, SSH port, SSH user, SSH key) — per
+- [x] "Add Server" form (name, hostname, SSH port, SSH user, SSH key) — per
       `roadmap.md` Phase 2's mockup. On submit: save, then trigger `ConnectionProbe`
       synchronously or via a dispatched job with a loading state — decide which;
       a first-time add probably wants synchronous feedback ("connecting...",
       then success/failure), not a silent background job the user has to refresh
-      to see.
-- [ ] Connectivity validation before save — this was flagged as a real gap back
+      to see. **done** (`resources/views/pages/servers/*.blade.php`,
+      `app/Http/Requests/StoreServerRequest.php`) — synchronous add decided:
+      `save()` runs the connectivity check, saves, then runs `ConnectionProbe`
+      and `StorageDiscoveryService` in the same request so the detail page shows
+      facts immediately. Both services disconnect their own session at batch end
+      (N+1/leak-safe). See `.ai/rules/ui.md` for the toast/table conventions.
+- [x] Connectivity validation before save — this was flagged as a real gap back
       in Phase 1.1's review (no probe-only connectivity check existed on
       `ServerExecutor`/`SshServerExecutor` at that time). Confirm whether that gap
       was ever closed; if not, this UI session needs a lightweight "test
       connection" action (even just `execute($server, 'true')`) before allowing
       save, so a user doesn't save a server with a typo'd hostname and only find
-      out on the next scheduled probe.
-- [ ] Server list view — name, hostname, last-probed-at, `is_proxmox_guest`/
-      `proxmox_guest_type` badge, connection status.
-- [ ] Server detail view — `HostFact` display (OS, kernel, Docker version, disk
+      out on the next scheduled probe. **done** (`app/Services/HostConnectionTester.php`
+      + `app/Services/ConnectionCheckResult.php`) — the gap was still open; it is
+      closed *without widening the frozen `ServerExecutor` contract* by running
+      `execute($server, 'true')`. The three SSH lifecycle exceptions map to three
+      distinct user-facing messages (host unreachable / auth failed / timed out),
+      covering the typo'd-hostname-vs-typo'd-key ambiguity. Edit re-runs the check
+      only when hostname/port/user/key change, so a rename alone never requires
+      the host to be reachable.
+- [x] Server list view — name, hostname, last-probed-at, `is_proxmox_guest`/
+      `proxmox_guest_type` badge, connection status. **done**
+      (`resources/views/pages/servers/index.blade.php`) — Flux table with
+      name/hostname/environment badge (`Proxmox VM`/`Proxmox LXC`/`Bare metal`)/
+      `Last probed` (`diffForHumans`, or an amber `Not probed` badge when empty)/
+      actions. Empty state preserved.
+- [x] Server detail view — `HostFact` display (OS, kernel, Docker version, disk
       layout summary), discovered `StorageItem` list with size/path/mount info.
       This is read-only in this phase — classification comes in Phase 2's UI.
-- [ ] Manual "re-scan" action — re-runs `ConnectionProbe` + `StorageDiscoveryService`
+      **done** (`resources/views/pages/servers/show.blade.php`) — HostFact cards,
+      disk-layout `df -h` summary table, and the raw `StorageItem` discovery facts
+      (path/kind/size/mount). No classification surface.
+- [x] Manual "re-scan" action — re-runs `ConnectionProbe` + `StorageDiscoveryService`
       on demand, per `architecture.md`'s "re-checked only on manual re-scan" framing
-      for cached host facts.
-- [ ] Server delete/edit — confirm cascade behavior matches the `cascadeOnDelete()`
+      for cached host facts. **done** (show page `reScan` action) — authorizes
+      `update`, re-probes (upserts the existing HostFact, never duplicates) and
+      re-discoveries (stales vanished items).
+- [x] Server delete/edit — confirm cascade behavior matches the `cascadeOnDelete()`
       decision from the Phase 0 patch session (deleting a Server should cascade
       through everything owned by it) and that the UI warns clearly before this
-      irreversible action.
+      irreversible action. **done** — delete goes through a Flux confirmation modal
+      (`confirm-server-delete`) naming "a server and everything attached to it";
+      `deleteServer` cascades via the DB-level `cascadeOnDelete()` FKs, asserted
+      in `tests/Feature/ServersShowTest.php`. Edit reuses the create form and
+      validates via `app/Http/Requests/UpdateServerRequest.php`.
 
 ## 2 — Classification engine (the core IP)
 

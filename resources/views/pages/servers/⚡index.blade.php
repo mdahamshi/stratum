@@ -1,29 +1,118 @@
 <?php
 
+use App\Enums\ProxmoxGuestType;
+use App\Models\Server;
+use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Illuminate\Support\Collection;
 
 new #[Title('Servers')] class extends Component {
-    //
+    /**
+     * The authenticated user's servers, each with its latest probe facts.
+     *
+     * The query is scoped to the owning user (so another user's servers are
+     * never even fetched) and each row is individually authorized below — both
+     * defences are applied, per docs/ui-foundations.md §Authorization.
+     *
+     * @return Collection<int, Server>
+     */
+    #[Computed]
+    public function servers(): Collection
+    {
+        return Server::query()
+            ->where('user_id', Auth::id())
+            ->with(['hostFacts' => fn ($q) => $q->latest('probed_at')])
+            ->orderBy('name')
+            ->get()
+            ->each(function (Server $server): void {
+                $this->authorize('view', $server);
+            });
+    }
 };
 ?>
 
 <section class="w-full">
-    <flux:heading level="1" class="mb-2">{{ __('Servers') }}</flux:heading>
-    <flux:subheading>{{ __('Guard the hosts you back up and recover') }}</flux:subheading>
+    <div class="flex items-center justify-between">
+        <div>
+            <flux:heading level="1" class="mb-2">{{ __('Servers') }}</flux:heading>
+            <flux:subheading>{{ __('Guard the hosts you back up and recover') }}</flux:subheading>
+        </div>
 
-    <div class="mt-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">
-        <flux:icon.server-stack variant="solid" class="size-10 text-zinc-400 dark:text-zinc-500" />
-
-        <flux:heading level="2" class="mt-4">{{ __('No servers yet') }}</flux:heading>
-
-        <flux:text class="mt-2 max-w-sm">
-            {{ __('Add your first server to start classifying its storage, planning backups, and verifying recovery.') }}
-        </flux:text>
-
-        <flux:button as="div" variant="primary" class="mt-6 cursor-pointer" data-test="add-first-server">
+        <flux:button :href="route('servers.create')" variant="primary" wire:navigate data-test="add-server">
             <flux:icon.plus variant="mini" />
-            {{ __('Add your first server') }}
+            {{ __('Add Server') }}
         </flux:button>
     </div>
+
+    @if ($this->servers->isEmpty())
+        <div class="mt-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">
+            <flux:icon.server-stack variant="solid" class="size-10 text-zinc-400 dark:text-zinc-500" />
+
+            <flux:heading level="2" class="mt-4">{{ __('No servers yet') }}</flux:heading>
+
+            <flux:text class="mt-2 max-w-sm">
+                {{ __('Add your first server to start classifying its storage, planning backups, and verifying recovery.') }}
+            </flux:text>
+
+            <flux:button :href="route('servers.create')" variant="primary" class="mt-6" wire:navigate data-test="add-first-server">
+                <flux:icon.plus variant="mini" />
+                {{ __('Add your first server') }}
+            </flux:button>
+        </div>
+    @else
+        <div class="mt-8 overflow-hidden rounded-xl ring-1 ring-zinc-800/10 dark:ring-white/20">
+            <flux:table>
+                <flux:table.columns>
+                    <flux:table.column>{{ __('Name') }}</flux:table.column>
+                    <flux:table.column>{{ __('Hostname') }}</flux:table.column>
+                    <flux:table.column>{{ __('Environment') }}</flux:table.column>
+                    <flux:table.column>{{ __('Last probed') }}</flux:table.column>
+                    <flux:table.column align="end">{{ __('Actions') }}</flux:table.column>
+                </flux:table.columns>
+
+                <flux:table.rows>
+                    @foreach ($this->servers as $server)
+                        <flux:table.row :key="$server->id">
+                            <flux:table.cell variant="strong">
+                                <flux:link :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}</flux:link>
+                            </flux:table.cell>
+
+                            <flux:table.cell>{{ $server->hostname }}</flux:table.cell>
+
+                            <flux:table.cell>
+                                @php
+                                    $fact = $server->hostFacts->first();
+                                @endphp
+                                @if ($fact?->is_proxmox_guest && $fact->proxmox_guest_type === ProxmoxGuestType::VM)
+                                    <flux:badge color="indigo">{{ __('Proxmox VM') }}</flux:badge>
+                                @elseif ($fact?->is_proxmox_guest && $fact->proxmox_guest_type === ProxmoxGuestType::LXC)
+                                    <flux:badge color="indigo">{{ __('Proxmox LXC') }}</flux:badge>
+                                @else
+                                    <flux:badge color="zinc">{{ __('Bare metal') }}</flux:badge>
+                                @endif
+                            </flux:table.cell>
+
+                            <flux:table.cell>
+                                @if ($fact?->probed_at)
+                                    {{ $fact->probed_at->diffForHumans() }}
+                                @else
+                                    <flux:badge color="amber">{{ __('Not probed') }}</flux:badge>
+                                @endif
+                            </flux:table.cell>
+
+                            <flux:table.cell align="end">
+                                <div class="flex items-center justify-end gap-2">
+                                    <flux:button :href="route('servers.show', $server)" variant="ghost" size="sm" wire:navigate>
+                                        {{ __('View') }}
+                                    </flux:button>
+                                </div>
+                            </flux:table.cell>
+                        </flux:table.row>
+                    @endforeach
+                </flux:table.rows>
+            </flux:table>
+        </div>
+    @endif
 </section>

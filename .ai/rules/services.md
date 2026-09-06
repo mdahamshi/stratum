@@ -5,6 +5,7 @@ paths:
   - app/Services/ConnectionProbe.php
   - app/Services/StorageDiscoveryService.php
   - app/Services/ClassificationEngine.php
+  - app/Services/HostConnectionTester.php
 ---
 
 # Services
@@ -29,3 +30,6 @@ StorageDiscoveryService: docker ps -q is a separate command before docker inspec
 
 ## Preserve raw docker backup-label cadence non-functionally in the reason string
 The EXPLICIT matcher must not discard the raw docker label value behind `backup:`. hourly/daily/weekly all classify as PERSISTENT + EXPLICIT for the (data_nature, tier) → policy table, but the specific cadence is schedule signal: fold it into the reason string (e.g. "EXPLICIT via docker label: hourly") so it survives to BackupPlanItem.reason if per-item scheduling is ever added. Never use it as a functional input — policy is still purely a (data_nature, tier) function (classification-model.md §2.1).
+
+## Connectivity check: run 'true', never widen the ServerExecutor contract
+The ServerExecutor **interface surface is exactly `execute(Server, string): CommandResult` and `disconnect(Server): void` — nothing else**. It has NO probe/connectivity method (a known Phase 1.1 gap) and there is still no `testConnection()` on it today; a future session must not assume one exists, and must not add one. HostConnectionTester closes the gap by calling `execute($server, 'true')` — a benign command. Note `disconnectAll()` lives only on the concrete `SshServerExecutor` singleton (app-terminating safety net), NOT on the interface — that is why any `Mockery::mock(ServerExecutor::class)` standing in as the resolved `SshServerExecutor` needs `disconnectAll()` stubbed. HostConnectionTester accepts the ServerExecutor interface (alias of the SshServerExecutor singleton), returns ConnectionCheckResult (never throws), and maps the three SSH exceptions to three distinct user-facing messages (ConnectionException→'Could not connect...', AuthenticationException→'...authentication failed...', TimeoutException→'...timed out...').
