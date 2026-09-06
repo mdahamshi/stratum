@@ -21,8 +21,11 @@ export default defineConfig({
         tailwindcss(),
     ]),
     server: {
-        host: '127.0.0.1',
+        host: true,
         cors: true,
+        hmr: {
+            host: process.env.VITE_HMR_HOST || 'mmd.l',
+        },
         watch: {
             ignored: [
                 '**/.agents/**',
