@@ -8,6 +8,7 @@ use App\Exceptions\TimeoutException;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\User;
+use App\Models\UserSshKey;
 use App\Services\ConnectionProbe;
 use App\Services\SshServerExecutor;
 use Livewire\Livewire;
@@ -40,19 +41,37 @@ function bindServingExecutor(): MockInterface
     return $executor;
 }
 
-test('an authenticated user can add a server with valid fields and it lands with the owning user id', function (): void {
+/**
+ * @return array{0: User, 1: UserSshKey}
+ */
+function createUserWithKey(): array
+{
     $user = User::factory()->create();
-    $this->actingAs($user);
+    $key = UserSshKey::factory()->create(['user_id' => $user->id]);
 
-    bindServingExecutor();
+    return [$user, $key];
+}
 
-    $response = Livewire::test('pages::servers.create')
+/**
+ * Fill a valid server payload on an already-mounted create component.
+ */
+function setValidServerPayload($component, int $keyId): object
+{
+    return $component
         ->set('name', 'Web Host')
         ->set('hostname', 'web.example.com')
         ->set('ssh_port', 2222)
         ->set('ssh_user', 'deploy')
-        ->set('ssh_key', "-----BEGIN OPENSSH PRIVATE KEY-----\nabc123\n-----END OPENSSH PRIVATE KEY-----\n")
-        ->call('save');
+        ->set('ssh_key_id', $keyId);
+}
+
+test('an authenticated user can add a server with valid fields and it lands with the owning user id', function (): void {
+    [$user, $key] = createUserWithKey();
+    $this->actingAs($user);
+
+    bindServingExecutor();
+
+    $response = setValidServerPayload(Livewire::test('pages::servers.create'), $key->id)->call('save');
 
     $response
         ->assertHasNoErrors()
@@ -64,11 +83,11 @@ test('an authenticated user can add a server with valid fields and it lands with
         ->and($server->hostname)->toBe('web.example.com')
         ->and($server->ssh_port)->toBe(2222)
         ->and($server->ssh_user)->toBe('deploy')
-        ->and($server->ssh_key)->toBe("-----BEGIN OPENSSH PRIVATE KEY-----\nabc123\n-----END OPENSSH PRIVATE KEY-----\n");
+        ->and($server->ssh_key_id)->toBe($key->id);
 });
 
 test('the ssh port defaults to 22 and the server is blocked from saving when validation fails', function (): void {
-    $user = User::factory()->create();
+    [$user, $key] = createUserWithKey();
     $this->actingAs($user);
 
     bindServingExecutor();
@@ -78,6 +97,7 @@ test('the ssh port defaults to 22 and the server is blocked from saving when val
         ->set('hostname', '')
         ->set('ssh_port', 99999)
         ->set('ssh_user', '')
+        ->set('ssh_key_id', $key->id)
         ->call('save')
         ->assertHasErrors(['name', 'hostname', 'ssh_port', 'ssh_user']);
 
@@ -85,17 +105,13 @@ test('the ssh port defaults to 22 and the server is blocked from saving when val
 });
 
 test('add runs the connection probe synchronously and lands a HostFact in the same request', function (): void {
-    $user = User::factory()->create();
+    [$user, $key] = createUserWithKey();
     $this->actingAs($user);
 
     bindServingExecutor();
 
-    Livewire::test('pages::servers.create')
-        ->set('name', 'Web Host')
-        ->set('hostname', 'web.example.com')
+    setValidServerPayload(Livewire::test('pages::servers.create'), $key->id)
         ->set('ssh_port', 22)
-        ->set('ssh_user', 'deploy')
-        ->set('ssh_key', 'key')
         ->call('save');
 
     $server = Server::query()->where('name', 'Web Host')->firstOrFail();
@@ -110,7 +126,7 @@ test('add runs the connection probe synchronously and lands a HostFact in the sa
 });
 
 test('a connection failure prevents saving and surfaces a connection-specific message', function (): void {
-    $user = User::factory()->create();
+    [$user, $key] = createUserWithKey();
     $this->actingAs($user);
 
     $executor = Mockery::mock(ServerExecutor::class);
@@ -121,12 +137,8 @@ test('a connection failure prevents saving and surfaces a connection-specific me
     $executor->shouldReceive('disconnectAll');
     app()->instance(SshServerExecutor::class, $executor);
 
-    Livewire::test('pages::servers.create')
-        ->set('name', 'Web Host')
-        ->set('hostname', 'web.example.com')
+    setValidServerPayload(Livewire::test('pages::servers.create'), $key->id)
         ->set('ssh_port', 22)
-        ->set('ssh_user', 'deploy')
-        ->set('ssh_key', 'key')
         ->call('save')
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'danger'
             && str_contains($params['slots']['text'], 'Could not connect'));
@@ -135,7 +147,7 @@ test('a connection failure prevents saving and surfaces a connection-specific me
 });
 
 test('an authentication failure prevents saving and surfaces an auth-specific message', function (): void {
-    $user = User::factory()->create();
+    [$user, $key] = createUserWithKey();
     $this->actingAs($user);
 
     $executor = Mockery::mock(ServerExecutor::class);
@@ -146,12 +158,8 @@ test('an authentication failure prevents saving and surfaces an auth-specific me
     $executor->shouldReceive('disconnectAll');
     app()->instance(SshServerExecutor::class, $executor);
 
-    Livewire::test('pages::servers.create')
-        ->set('name', 'Web Host')
-        ->set('hostname', 'web.example.com')
+    setValidServerPayload(Livewire::test('pages::servers.create'), $key->id)
         ->set('ssh_port', 22)
-        ->set('ssh_user', 'deploy')
-        ->set('ssh_key', 'key')
         ->call('save')
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'danger'
             && str_contains($params['slots']['text'], 'authentication failed'));
@@ -160,7 +168,7 @@ test('an authentication failure prevents saving and surfaces an auth-specific me
 });
 
 test('a timeout failure prevents saving and surfaces a timeout-specific message', function (): void {
-    $user = User::factory()->create();
+    [$user, $key] = createUserWithKey();
     $this->actingAs($user);
 
     $executor = Mockery::mock(ServerExecutor::class);
@@ -171,12 +179,8 @@ test('a timeout failure prevents saving and surfaces a timeout-specific message'
     $executor->shouldReceive('disconnectAll');
     app()->instance(SshServerExecutor::class, $executor);
 
-    Livewire::test('pages::servers.create')
-        ->set('name', 'Web Host')
-        ->set('hostname', 'web.example.com')
+    setValidServerPayload(Livewire::test('pages::servers.create'), $key->id)
         ->set('ssh_port', 22)
-        ->set('ssh_user', 'deploy')
-        ->set('ssh_key', 'key')
         ->call('save')
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'danger'
             && str_contains($params['slots']['text'], 'timed out'));
@@ -184,6 +188,54 @@ test('a timeout failure prevents saving and surfaces a timeout-specific message'
     expect(Server::count())->toBe(0);
 });
 
+test("another user's ssh key cannot be used to add a server", function (): void {
+    [$user] = createUserWithKey();
+    [$_, $otherUsersKey] = createUserWithKey();
+    $this->actingAs($user);
+
+    bindServingExecutor();
+
+    setValidServerPayload(Livewire::test('pages::servers.create'), $otherUsersKey->id)
+        ->call('save')
+        ->assertHasErrors(['ssh_key_id']);
+
+    expect(Server::count())->toBe(0);
+});
+
+test('a revoked ssh key cannot be used to add a server', function (): void {
+    [$user, $key] = createUserWithKey();
+    $this->actingAs($user);
+
+    $key->is_active = false;
+    $key->save();
+
+    bindServingExecutor();
+
+    setValidServerPayload(Livewire::test('pages::servers.create'), $key->id)
+        ->call('save')
+        ->assertHasErrors(['ssh_key_id']);
+
+    expect(Server::count())->toBe(0);
+});
+
 test('guests are redirected to login when adding a server', function (): void {
     $this->get(route('servers.create'))->assertRedirect(route('login'));
+});
+
+test('an authenticated user is blocked from saving when no ssh key is selected', function (): void {
+    [$user] = createUserWithKey();
+    $this->actingAs($user);
+
+    bindServingExecutor();
+
+    Livewire::test('pages::servers.create')
+        ->set('name', 'Web Host')
+        ->set('hostname', 'web.example.com')
+        ->set('ssh_port', 22)
+        ->set('ssh_user', 'deploy')
+        ->set('ssh_key_id', '')
+        ->call('save')
+        ->assertHasErrors(['ssh_key_id']);
+
+    expect(Server::count())->toBe(0);
 });

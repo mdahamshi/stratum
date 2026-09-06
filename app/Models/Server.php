@@ -4,7 +4,6 @@ namespace App\Models;
 
 use Database\Factories\ServerFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
-use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -18,12 +17,11 @@ use Illuminate\Support\Carbon;
  * @property string $hostname
  * @property int $ssh_port
  * @property string $ssh_user
- * @property string|null $ssh_key
+ * @property int|null $ssh_key_id
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['user_id', 'name', 'hostname', 'ssh_port', 'ssh_user', 'ssh_key'])]
-#[Hidden(['ssh_key'])]
+#[Fillable(['user_id', 'name', 'hostname', 'ssh_port', 'ssh_user', 'ssh_key_id'])]
 class Server extends Model
 {
     /** @use HasFactory<ServerFactory> */
@@ -33,6 +31,12 @@ class Server extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** @return BelongsTo<UserSshKey, $this> */
+    public function sshKey(): BelongsTo
+    {
+        return $this->belongsTo(UserSshKey::class, 'ssh_key_id');
     }
 
     /** @return HasMany<HostFact, $this> */

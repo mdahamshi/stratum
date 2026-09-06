@@ -2,9 +2,13 @@
 
 use App\Http\Requests\UpdateServerRequest;
 use App\Models\Server;
+use App\Models\User;
+use App\Models\UserSshKey;
 use App\Services\HostConnectionTester;
 use Flux\Flux;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -15,7 +19,7 @@ new #[Title('Edit Server')] class extends Component {
     public string $hostname = '';
     public int $ssh_port = 22;
     public string $ssh_user = '';
-    public string $ssh_key = '';
+    public string $ssh_key_id = '';
 
     public function mount(Server $server): void
     {
@@ -26,25 +30,48 @@ new #[Title('Edit Server')] class extends Component {
         $this->hostname = $server->hostname;
         $this->ssh_port = $server->ssh_port;
         $this->ssh_user = $server->ssh_user;
-        $this->ssh_key = $server->ssh_key ?? '';
+        $this->ssh_key_id = $server->ssh_key_id !== null
+            ? (string) $server->ssh_key_id
+            : '';
+    }
+
+    /**
+     * The currently authenticated user's active keypairs, newest first.
+     *
+     * @return Collection<int, UserSshKey>
+     */
+    #[Computed]
+    public function activeKeys(): Collection
+    {
+        /** @var User $user */
+        $user = Auth::user();
+
+        return $user->sshKeys()
+            ->where('is_active', true)
+            ->orderByDesc('id')
+            ->get();
     }
 
     public function update(HostConnectionTester $tester): void
     {
         $this->authorize('update', $this->server);
 
-        $validated = $this->validate((new UpdateServerRequest())->rules());
+        $validated = $this->validate(
+            (new UpdateServerRequest())->rules(),
+            (new UpdateServerRequest())->messages(),
+        );
 
         // Re-run the connectivity check only when a connection-affecting field
         // changed. A rename alone must not require the host to be reachable,
         // and an unchanged key must not trigger a redundant SSH round trip.
         // When credentials/endpoint do change, the same "no save unless
         // reachable" rule from create applies, so a typo doesn't silently break
-        // the next scheduled probe.
+        // the next scheduled probe. The key is compared by ssh_key_id, so
+        // switching to a different key (rotation) re-checks.
         $credentialsChanged = $this->server->hostname !== $this->hostname
             || $this->server->ssh_port !== $this->ssh_port
             || $this->server->ssh_user !== $this->ssh_user
-            || ($this->server->ssh_key ?? '') !== $this->ssh_key;
+            || $this->server->ssh_key_id !== (int) $this->ssh_key_id;
 
         if ($credentialsChanged) {
             $check = $tester->test(new Server($validated));
@@ -57,11 +84,6 @@ new #[Title('Edit Server')] class extends Component {
         }
 
         $this->server->fill($validated);
-
-        // ssh_key is #[Hidden]; fill it explicitly so an emptied key clears the
-        // stored credential rather than being dropped by the fillable whitelist.
-        $this->server->ssh_key = $this->ssh_key;
-
         $this->server->save();
 
         Flux::toast(variant: 'success', text: __('Server updated.'));
@@ -91,7 +113,19 @@ new #[Title('Edit Server')] class extends Component {
             <flux:input wire:model="ssh_user" :label="__('SSH User')" type="text" required autocomplete="off" data-test="server-user" />
         </div>
 
-        <flux:textarea wire:model="ssh_key" :label="__('SSH Key')" rows="6" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" data-test="server-key" />
+        <flux:select wire:model="ssh_key_id" :label="__('SSH Key')" required data-test="server-key">
+            @forelse ($this->activeKeys as $key)
+                <flux:select.option value="{{ $key->id }}" data-test="server-key-option">
+                    {{ $key->label }} ({{ $key->key_fingerprint }})
+                </flux:select.option>
+            @empty
+                <flux:select.option value="">No keys available</flux:select.option>
+            @endforelse
+        </flux:select>
+
+        <flux:text>
+            {{ __('Your public key will be used to authenticate. Ensure it is added to the target server\'s authorized_keys.') }}
+        </flux:text>
 
         <div class="flex items-center gap-4">
             <flux:button variant="primary" type="submit" loading="update" data-test="update-server-submit">

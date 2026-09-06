@@ -50,7 +50,7 @@ class SshServerExecutor implements ServerExecutor
             $this->ssh->authPublicKey(
                 $connection,
                 $server->ssh_user,
-                $server->ssh_key,
+                $this->privateKey($server),
             );
 
             $this->connections[$key] = $connection;
@@ -113,16 +113,48 @@ class SshServerExecutor implements ServerExecutor
     /**
      * Derive a stable cache key identifying the remote connection for a server.
      *
-     * Keyed on the Server's own id combined with a hash of its credentials, so
-     * two Server records sharing a hostname:port never collide (different
-     * ssh_user/ssh_key must not reuse the other's authenticated session), and a
-     * credential rotation for an existing Server yields a fresh key that forces
-     * reconnect without an explicit disconnect() call.
+     * Keyed on the Server's own id combined with a hash of its connection
+     * identity, so two Server records sharing a hostname:port never collide
+     * (different ssh_user/ssh_key_id must not reuse the other's authenticated
+     * session), and a key rotation for an existing Server (a changed
+     * ssh_key_id) yields a fresh key that forces reconnect without an explicit
+     * disconnect() call.
+     *
+     * The credential hash uses `ssh_user|ssh_key_id` — the per-user key row,
+     * not the key content — so rotating to a newly generated key invalidates
+     * the session even though the content is a different PEM. (Each generated
+     * keypair is a distinct row with its own id, so a new key always has a new
+     * ssh_key_id.) With the legacy `ssh_key` column gone in 1.8, there is no
+     * content-based fallback.
      */
     protected function identity(Server $server): string
     {
         $id = $server->getKey() ?? (string) $server->hostname.':'.$server->ssh_port;
 
-        return $id.':'.md5($server->ssh_user.'|'.$server->ssh_key);
+        $identity = $server->ssh_user.'|'.($server->ssh_key_id ?? 'none');
+
+        return $id.':'.md5($identity);
+    }
+
+    /**
+     * Resolve the private key content to present for authentication.
+     *
+     * The key is read from the server's UserSshKey relation — the encrypted-cast
+     * `private_key` column auto-decrypts on access. If the server references no
+     * key (ssh_key_id null, e.g. the key was revoked), there is no credential to
+     * present and authentication fails cleanly rather than silently connecting
+     * with nothing or falling back to a removed legacy column.
+     *
+     * @throws AuthenticationException when no usable key is configured
+     */
+    protected function privateKey(Server $server): string
+    {
+        if ($server->ssh_key_id === null || $server->sshKey === null) {
+            throw new AuthenticationException(
+                "No SSH key configured for server {$server->hostname}"
+            );
+        }
+
+        return $server->sshKey->private_key;
     }
 }

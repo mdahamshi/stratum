@@ -3,6 +3,8 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 
 /**
  * Validates the fields of a new Server before it is saved.
@@ -33,7 +35,25 @@ class StoreServerRequest extends FormRequest
     }
 
     /**
+     * Get the validation error messages.
+     *
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'ssh_key_id.exists' => __('The selected SSH key is invalid or inactive.'),
+        ];
+    }
+
+    /**
      * Shared field rules for creating and updating a Server.
+     *
+     * The `ssh_key_id` rule is scoped via a query-builder closure so the
+     * ownership + active check lives in the rule list itself. Livewire
+     * components validate against these rules directly and never invoke the
+     * form request's `after()` hook, so on-check-after-validate would silently
+     * accept another user's (or a revoked) key.
      *
      * @return array<string, mixed>
      */
@@ -44,7 +64,14 @@ class StoreServerRequest extends FormRequest
             'hostname' => ['required', 'string', 'max:255'],
             'ssh_port' => ['required', 'integer', 'between:1,65535'],
             'ssh_user' => ['required', 'string', 'max:255'],
-            'ssh_key' => ['nullable', 'string'],
+            'ssh_key_id' => [
+                'required',
+                'integer',
+                Rule::exists('user_ssh_keys', 'id')->where(function ($query): void {
+                    $query->where('user_id', Auth::id())
+                        ->where('is_active', true);
+                }),
+            ],
         ];
     }
 }

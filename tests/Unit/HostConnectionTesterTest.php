@@ -18,7 +18,6 @@ function makeTesterServer(): Server
         'hostname' => '192.168.1.100',
         'ssh_port' => 22,
         'ssh_user' => 'stratum',
-        'ssh_key' => '/home/stratum/.ssh/id_ed25519',
     ]);
 }
 

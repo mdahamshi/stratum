@@ -5,16 +5,59 @@ use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
 use App\Exceptions\TimeoutException;
 use App\Models\Server;
+use App\Models\UserSshKey;
 use App\Services\SshConnection;
 use App\Services\SshServerExecutor;
+use Tests\TestCase;
 
-beforeEach(function (): void {
-    $this->server = new Server([
+uses(TestCase::class);
+
+const TEST_KEY_CONTENT = <<<'KEY'
+-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
+QyNTUxOQAAACAEtD0vXqXO9Z2RpTu7mBj/8G9R7ug5gJd6Xo0bAbqQIQAAAJAtttBQLbbQ
+UAAAAAtzc2gtZWQyNTUxOQAAACAEtD0vXqXO9Z2RpTu7mBj/8G9R7ug5gJd6Xo0bAbqQIQ
+AAAECMEUsMEYC+F7tDcfYv3GXWM0trgQZJYK5zvMVMTHvG0AS0PS9epc71nZGlO7uYGP/w
+b1Hu6DmAl3pejRsBupAhAAAAFG5hbmN5QGVkZW50aG9zdG9waWEAAA==
+-----END OPENSSH PRIVATE KEY-----
+KEY;
+
+const TEST_KEY_CONTENT_2 = <<<'KEY'
+-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
+QyNTUxOQAAACADV8bV8dHUMfVOm7gMqhj2eOBhsnF0u2+To2QT0kP9jQAAAJAvZG1dL2Rz
+eAAAAAtzc2gtZWQyNTUxOQAAACADV8bV8dHUMfVOm7gMqhj2eOBhsnF0u2+To2QT0kP9jQ
+AAAECUZlPZU6k3UrwBj7hSg7tV2a4JME3LPX6MkOCWNq2Csd8N5VJuBq26PHQnCX9dI65p
+WN75jNqxl+LxC3bpq9LxZZA72p6Xje7AAAAFG5hbmN5QHdvcmtzdGF0aW9uAAAAAA=
+-----END OPENSSH PRIVATE KEY-----
+KEY;
+
+function serverBoundToKey(array $attributes = [], ?UserSshKey $key = null): Server
+{
+    $server = new Server(array_merge([
         'hostname' => '192.168.1.100',
         'ssh_port' => 22,
         'ssh_user' => 'stratum',
-        'ssh_key' => '/home/stratum/.ssh/id_ed25519',
+        'ssh_key_id' => 1,
+    ], $attributes));
+
+    $server->setRelation('sshKey', $key ?? boundUserSshKey(TEST_KEY_CONTENT));
+
+    return $server;
+}
+
+function boundUserSshKey(string $privateKey): UserSshKey
+{
+    return new UserSshKey([
+        'label' => 'test-key',
+        'public_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBNqOfqR5C3h9E3NvV4YVf5J1aK9Rr0o2qTk1WZ3YzA comment',
+        'private_key' => $privateKey,
+        'key_fingerprint' => 'SHA256:test-fingerprint',
     ]);
+}
+
+beforeEach(function (): void {
+    $this->server = serverBoundToKey();
     $this->ssh = Mockery::mock(SshConnection::class);
     $this->executor = new SshServerExecutor($this->ssh);
 });
@@ -32,7 +75,7 @@ it('returns a CommandResult on successful execution', function (): void {
         ->andReturn($connectionResource);
 
     $this->ssh->shouldReceive('authPublicKey')
-        ->with($connectionResource, $this->server->ssh_user, $this->server->ssh_key)
+        ->with($connectionResource, $this->server->ssh_user, $this->server->sshKey->private_key)
         ->andReturnTrue();
 
     $this->ssh->shouldReceive('exec')
@@ -251,12 +294,10 @@ it('opens a separate connection for each distinct server', function (): void {
     $connectionResource = fopen('php://memory', 'r');
     $streamResource = fopen('php://memory', 'r+');
 
-    $other = new Server([
+    $other = serverBoundToKey([
         'hostname' => '192.168.1.200',
-        'ssh_port' => 22,
-        'ssh_user' => 'stratum',
-        'ssh_key' => '/home/stratum/.ssh/id_ed25519',
-    ]);
+        'ssh_key_id' => 2,
+    ], boundUserSshKey(TEST_KEY_CONTENT_2));
 
     $this->ssh->shouldReceive('connect')
         ->twice()
@@ -353,15 +394,11 @@ it('disconnectAll closes every cached connection', function (): void {
     expect(true)->toBeTrue();
 });
 
-it('does not share a connection between servers that share hostname and port but differ in ssh_user', function (): void {
-    $this->server->ssh_key = '/home/alice/.ssh/id_ed25519';
-
-    $other = new Server([
-        'hostname' => $this->server->hostname,
-        'ssh_port' => $this->server->ssh_port,
+it('does not share a connection between servers that share hostname and port but differ in credentials', function (): void {
+    $other = serverBoundToKey([
         'ssh_user' => 'bob',
-        'ssh_key' => '/home/bob/.ssh/id_ed25519',
-    ]);
+        'ssh_key_id' => 2,
+    ], boundUserSshKey(TEST_KEY_CONTENT_2));
 
     $connectionResource = fopen('php://memory', 'r');
     $streamResource = fopen('php://memory', 'r+');
@@ -370,6 +407,9 @@ it('does not share a connection between servers that share hostname and port but
 
     $this->ssh->shouldReceive('connect')
         ->twice()
+        ->withArgs(function ($host, $port): bool {
+            return $host === '192.168.1.100' && $port === 22;
+        })
         ->andReturn($connectionResource);
 
     $this->ssh->shouldReceive('authPublicKey')
@@ -398,8 +438,21 @@ it('does not share a connection between servers that share hostname and port but
     $this->executor->execute($other, 'uname -a');
 
     expect($calledUsers)->toBe(['stratum', 'bob'])
-        ->and($calledKeys)->toBe([
-            '/home/alice/.ssh/id_ed25519',
-            '/home/bob/.ssh/id_ed25519',
-        ]);
+        ->and($calledKeys)->toBe([TEST_KEY_CONTENT, TEST_KEY_CONTENT_2]);
 });
+
+it('throws AuthenticationException when the server has no SSH key configured', function (): void {
+    $keyless = serverBoundToKey([
+        'ssh_key_id' => null,
+    ]);
+
+    $keyless->setRelation('sshKey', null);
+
+    $this->ssh->shouldReceive('connect')
+        ->once()
+        ->andReturn(fopen('php://memory', 'r'));
+
+    $this->ssh->shouldReceive('authPublicKey')->never();
+
+    $this->executor->execute($keyless, 'uname -a');
+})->throws(AuthenticationException::class, 'No SSH key configured for server 192.168.1.100');

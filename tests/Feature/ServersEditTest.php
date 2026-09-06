@@ -5,6 +5,7 @@ use App\Contracts\ServerExecutor;
 use App\Exceptions\ConnectionException;
 use App\Models\Server;
 use App\Models\User;
+use App\Models\UserSshKey;
 use App\Services\SshServerExecutor;
 use Livewire\Livewire;
 
@@ -16,7 +17,6 @@ test('an owner can edit a server and the changes persist', function (): void {
         'hostname' => 'old.example.com',
         'ssh_port' => 22,
         'ssh_user' => 'deploy',
-        'ssh_key' => 'old-key',
     ]);
 
     $this->actingAs($user);
@@ -27,7 +27,7 @@ test('an owner can edit a server and the changes persist', function (): void {
         ->set('hostname', 'old.example.com')
         ->set('ssh_port', 22)
         ->set('ssh_user', 'deploy')
-        ->set('ssh_key', 'old-key')
+        ->set('ssh_key_id', $server->ssh_key_id)
         ->call('update')
         ->assertHasNoErrors()
         ->assertRedirect(route('servers.show', $server));
@@ -44,7 +44,6 @@ test('editing a server skips the connectivity check when credentials are unchang
         'hostname' => 'host.example.com',
         'ssh_port' => 22,
         'ssh_user' => 'deploy',
-        'ssh_key' => 'key',
     ]);
 
     $this->actingAs($user);
@@ -63,7 +62,7 @@ test('editing a server skips the connectivity check when credentials are unchang
         ->set('hostname', 'host.example.com')
         ->set('ssh_port', 22)
         ->set('ssh_user', 'deploy')
-        ->set('ssh_key', 'key')
+        ->set('ssh_key_id', $server->ssh_key_id)
         ->call('update')
         ->assertHasNoErrors();
 
@@ -95,7 +94,6 @@ test('editing a server with changed credentials re-runs the connectivity check b
         'hostname' => 'host.example.com',
         'ssh_port' => 22,
         'ssh_user' => 'deploy',
-        'ssh_key' => 'key',
     ]);
 
     $this->actingAs($user);
@@ -112,11 +110,44 @@ test('editing a server with changed credentials re-runs the connectivity check b
         ->set('hostname', 'new.example.com')
         ->set('ssh_port', 22)
         ->set('ssh_user', 'deploy')
-        ->set('ssh_key', 'key')
+        ->set('ssh_key_id', $server->ssh_key_id)
         ->call('update')
         ->assertHasNoErrors();
 
     expect($server->refresh()->hostname)->toBe('new.example.com');
+});
+
+test('switching to a different ssh key re-runs the connectivity check and persists the new key', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Name',
+        'hostname' => 'host.example.com',
+        'ssh_port' => 22,
+        'ssh_user' => 'deploy',
+    ]);
+
+    $replacement = UserSshKey::factory()->create(['user_id' => $user->id]);
+
+    $this->actingAs($user);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')->with(Mockery::any(), 'true')
+        ->andReturn(new CommandResult(0, ''));
+    $executor->shouldReceive('disconnect');
+    $executor->shouldReceive('disconnectAll');
+    app()->instance(SshServerExecutor::class, $executor);
+
+    Livewire::test('pages::servers.edit', ['server' => $server])
+        ->set('name', 'Name')
+        ->set('hostname', 'host.example.com')
+        ->set('ssh_port', 22)
+        ->set('ssh_user', 'deploy')
+        ->set('ssh_key_id', $replacement->id)
+        ->call('update')
+        ->assertHasNoErrors();
+
+    expect($server->refresh()->ssh_key_id)->toBe($replacement->id);
 });
 
 test('editing a server with changed credentials that fail to connect is rejected', function (): void {
@@ -127,7 +158,6 @@ test('editing a server with changed credentials that fail to connect is rejected
         'hostname' => 'host.example.com',
         'ssh_port' => 22,
         'ssh_user' => 'deploy',
-        'ssh_key' => 'key',
     ]);
 
     $this->actingAs($user);
@@ -144,9 +174,35 @@ test('editing a server with changed credentials that fail to connect is rejected
         ->set('hostname', 'new.example.com')
         ->set('ssh_port', 22)
         ->set('ssh_user', 'deploy')
-        ->set('ssh_key', 'key')
+        ->set('ssh_key_id', $server->ssh_key_id)
         ->call('update')
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'danger');
+
+    expect($server->refresh()->hostname)->toBe('host.example.com');
+});
+
+test("another user's ssh key cannot be assigned when editing a server", function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Name',
+        'hostname' => 'host.example.com',
+        'ssh_port' => 22,
+        'ssh_user' => 'deploy',
+    ]);
+
+    $foreignKey = UserSshKey::factory()->create();
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.edit', ['server' => $server])
+        ->set('name', 'Name')
+        ->set('hostname', 'new.example.com')
+        ->set('ssh_port', 22)
+        ->set('ssh_user', 'deploy')
+        ->set('ssh_key_id', $foreignKey->id)
+        ->call('update')
+        ->assertHasErrors(['ssh_key_id']);
 
     expect($server->refresh()->hostname)->toBe('host.example.com');
 });

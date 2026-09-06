@@ -4,6 +4,7 @@ namespace Database\Factories;
 
 use App\Models\Server;
 use App\Models\User;
+use App\Models\UserSshKey;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -24,8 +25,26 @@ class ServerFactory extends Factory
             'hostname' => fake()->unique()->ipv4(),
             'ssh_port' => 22,
             'ssh_user' => 'stratum',
-            'ssh_key' => null,
         ];
+    }
+
+    /**
+     * Every server references a real UserSshKey owned by the same user that
+     * owns the server, rather than a raw private-key string. This makes all
+     * tests that build a Server through this factory get a loadable keypair
+     * without a live SSH connection.
+     */
+    public function configure(): static
+    {
+        return $this->afterCreating(function (Server $server): void {
+            if ($server->ssh_key_id === null) {
+                $server->ssh_key_id = UserSshKey::factory()->create([
+                    'user_id' => $server->user_id,
+                ])->getKey();
+
+                $server->save();
+            }
+        });
     }
 
     /**

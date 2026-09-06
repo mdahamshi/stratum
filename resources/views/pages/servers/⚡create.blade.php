@@ -2,11 +2,15 @@
 
 use App\Http\Requests\StoreServerRequest;
 use App\Models\Server;
+use App\Models\User;
+use App\Models\UserSshKey;
 use App\Services\ConnectionProbe;
 use App\Services\HostConnectionTester;
 use App\Services\StorageDiscoveryService;
 use Flux\Flux;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -15,7 +19,34 @@ new #[Title('Add Server')] class extends Component {
     public string $hostname = '';
     public int $ssh_port = 22;
     public string $ssh_user = '';
-    public string $ssh_key = '';
+    public string $ssh_key_id = '';
+
+    public function mount(): void
+    {
+        // Auto-select the only active key so a fresh user (who gets a `default`
+        // keypair at registration) doesn't have to pick manually. Multiple keys
+        // leave it blank and force an explicit choice.
+        $this->ssh_key_id = $this->activeKeys->count() === 1
+            ? (string) $this->activeKeys->first()->id
+            : '';
+    }
+
+    /**
+     * The currently authenticated user's active keypairs, newest first.
+     *
+     * @return Collection<int, UserSshKey>
+     */
+    #[Computed]
+    public function activeKeys(): Collection
+    {
+        /** @var User $user */
+        $user = Auth::user();
+
+        return $user->sshKeys()
+            ->where('is_active', true)
+            ->orderByDesc('id')
+            ->get();
+    }
 
     public function save(
         HostConnectionTester $tester,
@@ -24,7 +55,10 @@ new #[Title('Add Server')] class extends Component {
     ): void {
         $this->authorize('create', Server::class);
 
-        $validated = $this->validate((new StoreServerRequest())->rules());
+        $validated = $this->validate(
+            (new StoreServerRequest())->rules(),
+            (new StoreServerRequest())->messages(),
+        );
 
         // Build a transient (unsaved) Server carrying the submitted credentials so
         // the connectivity check runs against exactly what the user typed. The row
@@ -73,7 +107,19 @@ new #[Title('Add Server')] class extends Component {
             <flux:input wire:model="ssh_user" :label="__('SSH User')" type="text" required autocomplete="off" data-test="server-user" />
         </div>
 
-        <flux:textarea wire:model="ssh_key" :label="__('SSH Key')" rows="6" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" data-test="server-key" />
+        <flux:select wire:model="ssh_key_id" :label="__('SSH Key')" required data-test="server-key">
+            @forelse ($this->activeKeys as $key)
+                <flux:select.option value="{{ $key->id }}" data-test="server-key-option">
+                    {{ $key->label }} ({{ $key->key_fingerprint }})
+                </flux:select.option>
+            @empty
+                <flux:select.option value="">No keys available</flux:select.option>
+            @endforelse
+        </flux:select>
+
+        <flux:text>
+            {{ __('Your public key will be used to authenticate. Ensure it is added to the target server\'s authorized_keys.') }}
+        </flux:text>
 
         <div class="flex items-center gap-4">
             <flux:button variant="primary" type="submit" loading="save" data-test="add-server-submit">

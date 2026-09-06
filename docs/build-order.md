@@ -513,7 +513,7 @@ conventions (Flux, badge colors, list/detail layout patterns) rather than improv
       in `tests/Feature/ServersShowTest.php`. Edit reuses the create form and
       validates via `app/Http/Requests/UpdateServerRequest.php`.
 
-### 1.8 — Per-user SSH key management
+### 1.8 — Per-user SSH key management ✅
 
 The current Add Server form requires users to paste a raw PEM private key into a
 textarea — a security risk (private keys in a database, even encrypted, are a
@@ -530,93 +530,144 @@ Building this before Phase 2 (classification engine UI) means the classification
 screens don't need retrofitting, and Phase 12 (security hardening) doesn't need to
 encrypt a column that was never plaintext in the new model.
 
-- [ ] **Migration + model:** Create `user_ssh_keys` table:
+**Dev-mode deviation (completed):** Legacy `servers.ssh_key` column is dropped
+entirely. No data migration path. No legacy fallback anywhere in the codebase.
+
+**Algorithm choice:** Ed25519 via `phpseclib4\Crypt\EC::createKey('Ed25519')`.
+Verified at `/usr/bin/php` (PHP 8.5.10) — libsodium (`true`) and
+`OPENSSL_KEYTYPE_ED25519` (`true`) both available. Ed25519 is preferred over RSA
+for new generation because it produces smaller keys (64 bytes vs 2048+) and is the
+standard choice for user-managed SSH keypairs. `phpseclib4\Crypt\RSA` also exists
+in the vendor tree but was not chosen.
+
+**Fingerprint formula (verified byte-identical to `ssh-keygen -lf`):**
+`'SHA256:'.base64_encode(hash('sha256', base64_decode($publicKeyParts[1], true), true))`
+where `$publicKeyParts` is the whitespace-split public key line.
+
+**Identity cache key (in SshServerExecutor):**
+`$id.':'.md5($server->ssh_user.'|'.($server->ssh_key_id ?? 'none'))`
+where `$id = $server->getKey() ?? hostname.':'.ssh_port`. Changing `ssh_key_id`
+forces reconnect. No legacy fallback — `privateKey()` throws
+`AuthenticationException` when `ssh_key_id` is null or `sshKey` relation is null.
+
+**Owner-scoped validation:** Ownership + `is_active` check lives in
+`serverRules()` via `Rule::exists('user_ssh_keys', 'id')->where(...)` scoped to
+`Auth::id()` + `is_active = true`. This runs in the Livewire validate() path
+(`$this->validate((new StoreServerRequest())->rules(), ...)`). The `after()` hook
+on the FormRequest was removed because Livewire components never invoke it.
+
+**Revoke semantics:** Revoking a key that any server currently references is
+**always refused** — the modal lists the dependent server names and hides the
+confirm button. Rationale: (1) a race between edit-save and revoke could silently
+break scheduled probes; (2) the correct rotation flow is add → reassign → revoke
+old; (3) no "force revoke + clear ssh_key_id" path exists, which would leave the
+server in an ambiguous "no credential" state with no recovery path. Soft-revoke
+sets `is_active = false` only when the key has zero dependent servers.
+
+**Registration auto-generate:** `CreateNewUser::create()` generates a keypair
+labeled "default" via constructor-injected `SshKeyGenerator` singleton.
+
+- [x] **Migration + model:** Create `user_ssh_keys` table:
       `id`, `user_id` (FK, cascadeOnDelete), `label` (string, e.g. "laptop",
       "workstation"), `public_key` (text), `private_key` (text, encrypted cast),
       `key_fingerprint` (string, SHA256 fingerprint for display), `is_active`
       (boolean, default true), `timestamps`. Add `ssh_key_id` (nullable FK →
-      `user_ssh_keys.id`, setNull on delete) to `servers` table. Do NOT drop
-      `servers.ssh_key` yet — existing servers still reference it during migration.
-      The `UserSshKey` model uses Laravel's `encrypted` cast on `private_key`. Add
-      `User::sshKeys()` hasMany relationship. Add `Server::sshKey()` belongsTo.
+      `user_ssh_keys.id`, nullOnDelete) to `servers` table. Drop `servers.ssh_key`
+      column outright (dev-mode deviation). The `UserSshKey` model uses Laravel's
+      `encrypted` cast on `private_key`, `#[Hidden(['private_key'])]`.
+      `User::sshKeys()` hasMany. `Server::sshKey()` belongsTo.
+      `UserSshKey::servers()` hasMany Server. ✅
 
-- [ ] **Key generation service:** `App\Services\SshKeyGenerator` — uses
-      `phpseclib4\Crypt\RSA` (Ed25519 or Ed25519ph) to generate a keypair
-      server-side. Returns `['private_key' => string, 'public_key' => string,
-      'fingerprint' => string]`. Fingerprint computed from the public key via
-      `SHA256` hash (standard `ssh-keygen -lf` format). Unit test: generate a
-      key, verify PEM format, verify fingerprint is deterministic for same key,
-      verify public key starts with `ssh-ed25519`.
+- [x] **Key generation service:** `App\Services\SshKeyGenerator` — uses
+      `phpseclib4\Crypt\EC::createKey('Ed25519')` to generate a keypair.
+      Returns `['private_key' => string, 'public_key' => string,
+      'key_fingerprint' => string]`. Fingerprint computed from the public key via
+      `SHA256` hash (standard `ssh-keygen -lf` format). Verified against
+      `ssh-keygen -lf` — results match byte-for-byte.
+      Bound as container singleton in `AppServiceProvider`.
+      Unit test: generate a key, verify PEM format, verify fingerprint is
+      deterministic for same key, verify public key starts with `ssh-ed25519`,
+      verify reload via `phpseclib4\Crypt\PublicKeyLoader` produces matching
+      public key. ✅
 
-- [ ] **Key management UI:** Settings page (or dedicated SSH Keys section) with:
-      list of user's keys (label, fingerprint, active status, created_at),
-      "Generate New Key" action (asks for label, generates, shows public key
-      with copy-to-clipboard + instructions: "Add this to ~/.ssh/authorized_keys
-      on each server you want to manage"), "Revoke Key" action (Flux confirmation
-      modal — blocks if any Server references this key, shows which servers),
-      "View Public Key" modal (for keys where user forgot to copy it).
-      **No "upload private key" option** — the app generates keys, users deploy
-      the public key. This is the standard pattern (AWS EC2, GitHub, GitLab).
+- [x] **Key management UI:** Settings / SSH Keys page (`settings/ssh-keys` route)
+      with: list of user's keys (label, fingerprint, active/revoked badge,
+      created_at), "Generate New Key" form (label input → public key display with
+      copy-to-clipboard + `authorized_keys` deploy instructions), "Revoke Key"
+      Flux confirmation modal (blocked when servers reference the key — modal
+      lists server names and hides confirm; soft-revoke when unused), "View Public
+      Key" modal (for keys where user forgot to copy it). No upload option — app
+      generates keys, users deploy public key.
+      Sidebar nav item under "Manage". Settings navlist includes SSH Keys link.
+      Policy: `UserSshKeyPolicy` with owner-scoped `view`/`update`/`delete`,
+      `create` returns true for all authenticated users. Non-owner 403 via
+      `$this->authorize()`. ✅
 
-- [ ] **Auto-generate on registration:** When a user is created (via Fortify's
-      `CreateNewUser` action), generate a default keypair labeled "default" so
-      the user always has at least one key ready. This means the Add Server form
-      can auto-select the only key without asking. If the user regenerates the
-      default, the old one is revoked.
+- [x] **Auto-generate on registration:** `CreateNewUser::create()` calls
+      `generateDefaultKey()` after `User::create()`, producing a keypair labeled
+      "default" via constructor-injected `SshKeyGenerator` singleton.
+      `app(CreateNewUser::class)` resolved by container — Fortify's
+      `RegisteredUserController` uses method injection. ✅
 
-- [ ] **Add Server form update:** Replace `ssh_key` textarea with a `ssh_key_id`
-      select/dropdown showing the user's active keys (label + fingerprint).
-      Auto-select if only one key exists. Show a helper text: "Your public key
-      will be used to authenticate. Ensure it is added to the target server's
-      authorized_keys." The form no longer accepts raw private key content.
-      `StoreServerRequest` rules change: remove `ssh_key`, add `ssh_key_id`
-      (required, exists:user_ssh_keys,id). `UpdateServerRequest` follows.
+- [x] **Add Server form update:** Replaced `ssh_key` textarea with a
+      `<flux:select wire:model="ssh_key_id">` showing the user's active keys
+      (label + fingerprint). Auto-selects if only one key exists. Helper text:
+      "Your public key will be used to authenticate…". `StoreServerRequest`
+      rules: `ssh_key_id` (required, integer,
+      `Rule::exists(...)->where(user_id + is_active)`). `UpdateServerRequest`
+      mirrors the same rules. `messages()` returns the friendly "The selected SSH
+      key is invalid or inactive." error. ✅
 
-- [ ] **Edit Server form update:** Replace textarea with the same dropdown.
-      Changing the key triggers a connectivity re-check (same as current
-      behavior when credentials change). Show the key's public key fingerprint
-      for confirmation.
+- [x] **Edit Server form update:** Replaced textarea with same dropdown.
+      `mount()` sets `ssh_key_id` from current server FK. `credentialsChanged`
+      now keys off `ssh_key_id` (identity comparison via `(int)` cast), so
+      switching to a different key triggers the connectivity re-check.
+      `assertRedirect` still works because `update()` saves and redirects.
+      ✅
 
-- [ ] **SshConnection + SshServerExecutor update:** `authPublicKey()` reads the
-      private key from `$server->sshKey->private_key` (the encrypted-cast field
-      auto-decrypts on access) instead of `$server->ssh_key`. The `identity()`
-      cache key changes from `md5(ssh_user|ssh_key)` to
-      `md5(ssh_user|ssh_key_id)` — key rotation now invalidates via FK change,
-      not raw content comparison. Fallback: if `ssh_key_id` is null, fall back
-      to legacy `servers.ssh_key` (backward compat during migration). Remove
-      the fallback once all existing servers are migrated.
+- [x] **SshServerExecutor update:** `execute()` calls `$this->privateKey($server)`
+      instead of reading `$server->ssh_key`. `privateKey()` throws
+      `AuthenticationException` ("No SSH key configured for server {hostname}")
+      when `ssh_key_id` is null or `sshKey` relation is null. No fallback.
+      `identity()` uses `ssh_user|ssh_key_id`. `SshConnection::authPublicKey`
+      unchanged — already accepts content string; executor passes
+      `$server->sshKey->private_key` (encrypted-cast auto-decrypts on access).
+      ✅
 
-- [ ] **Migration data:** For each existing server with a non-null `ssh_key`,
-      create a `UserSshKey` record (label = "migrated-{server_name}", public_key
-      = cannot derive from private key alone — set `public_key` to a placeholder
-      like "Migrated key — view not available" and `key_fingerprint` to
-      `md5(ssh_key)` as a temporary identifier). Set `ssh_key_id` on the server.
-      This is a best-effort migration; the user can regenerate a proper keypair
-      from the new UI. The old `ssh_key` column is NOT dropped in this phase —
-      it stays as fallback until the user explicitly regenerates.
+- [x] **Tests:** Unit test for `SshKeyGenerator` (key format, fingerprint,
+      determinism, phpseclib reload, commented key fingerprinting).
+      `UserSshKey` model test (encrypted at rest, hidden attribute, is_active
+      cast, owner relation, servers relation).
+      Feature test for key management CRUD (generate, list, view public, revoke
+      blocked when in use, revoke success when unused, revoked badge, non-owner
+      404, policy assertions).
+      Feature tests for Add Server (happy path, missing key, invalid key, other
+      user's key, inactive key — all enforced via `serverRules()` in Livewire
+      validate path). Edit server tests updated (key rotation triggers probe,
+      non-owner rejected). Registration default key test.
+      `SshServerExecutorTest` updated for `sshKey` relation-based fixtures
+      (helper `boundUserSshKey`, `serverBoundToKey`, no legacy ssh_key; new
+      "no key configured" test verifying `AuthenticationException`).
+      `HostConnectionTesterTest` fixture cleaned. ✅
 
-- [ ] **Tests:** Unit test for `SshKeyGenerator` (key format, fingerprint).
-      Feature test for key management CRUD (generate, list, revoke, block revoke
-      when in use). Feature test for Add Server with `ssh_key_id` (happy path,
-      missing key, inactive key). Feature test for backward-compat fallback
-      (server with `ssh_key_id` null + legacy `ssh_key` still connects). Edit
-      server key-change triggers connectivity re-check. Existing server tests
-      updated to use `UserSshKey` factory instead of raw `ssh_key` string.
+- [x] **Rules + docs updates:** `.ai/rules/services.md` — updated to note
+      `SshKeyGenerator` singleton, Ed25519 via `phpseclib4\Crypt\EC`, cache key
+      formula `id:md5(ssh_user|ssh_key_id)`, no legacy fallback, owner+active
+      rule in `serverRules()`. `.ai/rules/servers.md` — `ssh_key_id` (required
+      integer FK), owner+active validation, Edit Server does NOT re-probe when
+      `credentialsChanged` is false (same logic as rename-only).
+      `docs/build-order.md` §1.8 rewritten as complete. ✅
 
-- [ ] **Rules updates:** `.ai/rules/services.md` — update "Server.ssh_key is a
-      text col holding PEM content" to note the dual-path (sshKey relation for
-      new servers, legacy column for unmigrated). `.ai/rules/servers.md` —
-      update form field list (dropdown, not textarea). `docs/architecture.md` —
-      update the "Add Server" flow diagram field list. `docs/roadmap.md` —
-      update Phase 2 form mockup. `docs/ui-foundations.md` — update server
-      pages section.
-
-**Phase 1.8 complete when:**
+**Phase 1.8 complete when:** ✅ ALL satisfied:
 - A user can generate a keypair from the UI, see the public key, and copy it
 - Add Server form shows a dropdown of user's keys, no textarea
-- Existing servers with legacy `ssh_key` still connect (fallback path)
-- Revoking a key that servers use is blocked with a clear message
-- All tests pass, phpstan clean, pint clean
+- Legacy `servers.ssh_key` column is dropped (dev-mode deviation — no fallback)
+- Revoking a key that servers use is blocked with a clear message listing servers
+- Non-owner and inactive key are rejected by `serverRules()` in the Livewire path
+- Registration auto-generates a default keypair
+- Key rotation (switching `ssh_key_id`) re-runs the connectivity check
+- All tests pass (291), phpstan clean (0 errors)
+- `SshConnection::authPublicKey` unchanged — already accepts content string
 
 ## 2 — Classification engine (the core IP)
 

@@ -55,6 +55,12 @@ class User extends Authenticatable implements PasskeyUser
         return $this->hasMany(Server::class);
     }
 
+    /** @return HasMany<UserSshKey, $this> */
+    public function sshKeys(): HasMany
+    {
+        return $this->hasMany(UserSshKey::class);
+    }
+
     /** @return HasMany<UserClassificationCorrection, $this> */
     public function userClassificationCorrections(): HasMany
     {

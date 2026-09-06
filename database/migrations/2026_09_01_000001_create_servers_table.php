@@ -14,7 +14,6 @@ return new class extends Migration
             $table->string('hostname');
             $table->unsignedInteger('ssh_port')->default(22);
             $table->string('ssh_user');
-            $table->text('ssh_key')->nullable();
             $table->timestamps();
         });
     }

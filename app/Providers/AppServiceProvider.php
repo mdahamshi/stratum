@@ -15,6 +15,7 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
+use App\Models\UserSshKey;
 use App\Models\VerificationRun;
 use App\Policies\ApplicationPolicy;
 use App\Policies\BackupPlanItemPolicy;
@@ -28,9 +29,11 @@ use App\Policies\RestorePolicy;
 use App\Policies\ServerPolicy;
 use App\Policies\StorageItemPolicy;
 use App\Policies\UserClassificationCorrectionPolicy;
+use App\Policies\UserSshKeyPolicy;
 use App\Policies\VerificationRunPolicy;
 use App\Services\Classification\CuratedRuleMatcher;
 use App\Services\SshConnection;
+use App\Services\SshKeyGenerator;
 use App\Services\SshServerExecutor;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
@@ -51,6 +54,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(SshServerExecutor::class);
 
         $this->app->alias(SshServerExecutor::class, ServerExecutor::class);
+
+        // Singleton so key generation is cheap to inject anywhere (and its
+        // Ed25519 curve/format machinery is loaded once per request/job).
+        $this->app->singleton(SshKeyGenerator::class);
 
         // Feed the curated CONFIDENT rule table (config/classification_rules.php)
         // into the matcher so it stays a pure lookup that's DB-less testable.
@@ -102,6 +109,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(RecoveryScore::class, RecoveryScorePolicy::class);
         Gate::policy(DiskLayoutAdvisory::class, DiskLayoutAdvisoryPolicy::class);
         Gate::policy(UserClassificationCorrection::class, UserClassificationCorrectionPolicy::class);
+        Gate::policy(UserSshKey::class, UserSshKeyPolicy::class);
     }
 
     /**

@@ -1,0 +1,149 @@
+<?php
+
+use App\Models\Server;
+use App\Models\User;
+use App\Models\UserSshKey;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Gate;
+use Livewire\Livewire;
+
+uses(RefreshDatabase::class);
+
+test('an authenticated user can view their own SSH keys page', function (): void {
+    $user = User::factory()->create();
+    $key = UserSshKey::factory()->create([
+        'user_id' => $user->id,
+        'label' => 'workstation',
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('ssh-keys.index'))
+        ->assertOk()
+        ->assertSee($key->label)
+        ->assertSee($key->key_fingerprint);
+});
+
+test('guests are redirected to login on the SSH keys page', function (): void {
+    $this->get(route('ssh-keys.index'))->assertRedirect(route('login'));
+});
+
+test('a user can generate a new key and sees the public key export block', function (): void {
+    $user = User::factory()->create();
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::settings.ssh-keys')
+        ->set('label', 'backup-server')
+        ->call('generate')
+        ->assertHasNoErrors()
+        ->assertSet('newlyGenerated.public_key', fn ($value) => str_starts_with($value, 'ssh-ed25519 '))
+        ->assertSee('backup-server', escape: false);
+
+    $key = UserSshKey::query()->where('user_id', $user->id)->sole();
+
+    expect($key->label)->toBe('backup-server')
+        ->and($key->is_active)->toBeTrue()
+        ->and($key->public_key)->toStartWith('ssh-ed25519 ');
+});
+
+test('generation requires a non-empty label', function (): void {
+    $user = User::factory()->create();
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::settings.ssh-keys')
+        ->set('label', '')
+        ->call('generate')
+        ->assertHasErrors(['label']);
+
+    expect(UserSshKey::count())->toBe(0);
+});
+
+test('a user can view the public key of one of their keys', function (): void {
+    $user = User::factory()->create();
+    $key = UserSshKey::factory()->create(['user_id' => $user->id]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::settings.ssh-keys')
+        ->call('viewPublic', $key->id)
+        ->assertSee($key->public_key)
+        ->assertSee($key->label);
+});
+
+test('revoking a key that a server references is blocked and lists that server', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Media Box',
+    ]);
+    $key = $server->sshKey;
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::settings.ssh-keys')
+        ->call('confirmRevoke', $key->id)
+        ->assertSee('Media Box')
+        ->call('revoke')
+        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'danger'
+            && str_contains($params['slots']['text'], 'Media Box'));
+
+    expect($key->refresh()->is_active)->toBeTrue()
+        ->and($server->refresh()->ssh_key_id)->toBe($key->id);
+});
+
+test('revoking an unused key soft-revokes it with is_active false', function (): void {
+    $user = User::factory()->create();
+    $key = UserSshKey::factory()->create(['user_id' => $user->id]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::settings.ssh-keys')
+        ->call('confirmRevoke', $key->id)
+        ->call('revoke')
+        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success')
+        ->assertSet('revokingKeyId', null);
+
+    expect($key->refresh()->is_active)->toBeFalse()
+        ->and($key->key_fingerprint)->not->toBeNull();
+});
+
+test('a revoked key still appears in the list but without a revoke action', function (): void {
+    $user = User::factory()->create();
+    $key = UserSshKey::factory()->create([
+        'user_id' => $user->id,
+        'is_active' => false,
+    ]);
+
+    $this->actingAs($user);
+
+    $this->get(route('ssh-keys.index'))
+        ->assertOk()
+        ->assertSee('Revoked')
+        ->assertDontSee('data-test="revoke-trigger-'.$key->id.'"', escape: false);
+});
+
+test('a user cannot view or manage another user\'s key through the actions', function (): void {
+    $owner = User::factory()->create();
+    $foreignKey = UserSshKey::factory()->create(['user_id' => $owner->id]);
+
+    $intruder = User::factory()->create();
+    $this->actingAs($intruder);
+
+    Livewire::test('pages::settings.ssh-keys')
+        ->call('viewPublic', $foreignKey->id)
+        ->assertStatus(404);
+});
+
+test('the policy only allows the owning user to view, update and delete a key', function (): void {
+    $owner = User::factory()->create();
+    $key = UserSshKey::factory()->create(['user_id' => $owner->id]);
+    $intruder = User::factory()->create();
+
+    expect(Gate::forUser($owner)->allows('view', $key))->toBeTrue()
+        ->and(Gate::forUser($owner)->allows('update', $key))->toBeTrue()
+        ->and(Gate::forUser($owner)->allows('delete', $key))->toBeTrue()
+        ->and(Gate::forUser($intruder)->denies('view', $key))->toBeTrue()
+        ->and(Gate::forUser($intruder)->denies('update', $key))->toBeTrue()
+        ->and(Gate::forUser($intruder)->denies('delete', $key))->toBeTrue();
+});

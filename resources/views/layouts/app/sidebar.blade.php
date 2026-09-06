@@ -29,6 +29,10 @@
                     <flux:sidebar.item icon="cog-6-tooth" :href="route('profile.edit')" :current="request()->routeIs('profile.edit')" wire:navigate>
                         {{ __('Settings') }}
                     </flux:sidebar.item>
+
+                    <flux:sidebar.item icon="key" :href="route('ssh-keys.index')" :current="request()->routeIs('ssh-keys.index')" wire:navigate>
+                        {{ __('SSH Keys') }}
+                    </flux:sidebar.item>
                 </flux:sidebar.group>
             </flux:sidebar.nav>
 

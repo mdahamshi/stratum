@@ -32,4 +32,14 @@ class UpdateServerRequest extends FormRequest
     {
         return StoreServerRequest::serverRules();
     }
+
+    /**
+     * Get the validation error messages.
+     *
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return (new StoreServerRequest)->messages();
+    }
 }

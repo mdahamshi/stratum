@@ -21,6 +21,7 @@ class DatabaseSeeder extends Seeder
         ]);
 
         $this->call([
+            UserSshKeySeeder::class,
             ServerSeeder::class,
             HostFactSeeder::class,
             ApplicationSeeder::class,
