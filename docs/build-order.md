@@ -615,7 +615,37 @@ engine) is unblocked.
       (asserting confidence 0 + reason), zero errors, zero skips. Every matcher in the
       Phase 2 matrix is now structural; the "tests first" approach from the phase's start
       finally closes the loop.
-- [ ] Full resolution-order integration test (§3.1's five-step order, end to end)
+- [x] Full resolution-order integration test (§3.1's five-step order, end to end)
+      — **done 2026-09-06** (`tests/Feature/ClassificationEngineResolutionOrderTest.php`,
+      7 cases, 32 assertions). Deliberately DIFFERENT from the 18-case unit matrix:
+      it boots the app (Feature suite, RefreshDatabase) and resolves the engine out of
+      the real container (`app(ClassificationEngine::class)`), so the production
+      dependency chain itself is what's under test — the AppServiceProvider
+      `CuratedRuleMatcher` binding fed the real `config/classification_rules.php`; real
+      DB rows (Server / Application / StorageItem / UserClassificationCorrection)
+      re-read via Eloquent with relations eager-loaded; and a real whole-table
+      `UserClassificationCorrection` query passed into `resolve()`. One realistic
+      end-to-end case per tier: docker `backup: none` label → EXPLICIT DERIVED; a real
+      owning-user correction → EXPLICIT PERSISTENT (with a second user's identical-
+      signature correction in the same collection proving cross-user exclusion on real
+      data); a real Immich curated rule → CONFIDENT PERSISTENT 99 (entry exists only in
+      the shipped config, never in the unit slice — behavioral proof the container-bound
+      matcher read the real file); a real tmpfs mount → LIKELY DERIVED 65; a no-signal
+      item → UNKNOWN/UNRESOLVED. Priority proven on real data, not synthetic cases:
+      Jellyfin `/cache/transcodes` matches BOTH the curated `/cache*` rule and the
+      `cache` heuristic (verified via a real `HeuristicPatternMatcher` call on the same
+      item), yet the engine resolves CONFIDENT 98, never LIKELY. Determinism confirmed:
+      resolving each item twice yields identical tier/nature/confidence/reason. **Caught
+      nothing the unit matrix missed** — the container-wired engine behaved exactly as the
+      hand-constructed engine did (no DI, config, or DB-cast surprises).
+
+**Phase 2 complete (2026-09-06).** All classification-engine checklist items — the
+tier/matrix unit tests through the full resolution-order integration test — are checked
+off, closing out the engine itself. Phase 3 (backup planner) is unblocked. The
+remaining Phase 2 items below (classification results view, UNKNOWN/LIKELY confirmation
+UI, CONFIDENT/EXPLICIT display-only review, manual re-classification trigger) are UI
+work, tracked the same way Phase 1's 1.6/1.7 sit after Phase 1's banner — they don't
+block the backup planner.
 - [ ] Classification results view per Server — list every `StorageItem` with its
       resolved `Classification` (data_nature, tier, confidence, reason string).
       Group or filter by tier for scannability (EXPLICIT/CONFIDENT shown for
