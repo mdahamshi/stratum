@@ -868,10 +868,11 @@ block the backup planner.
 Read `docs/ui-foundations.md` first if this is a fresh session — reuse its component
 conventions (Flux, badge colors, list/detail layout patterns) rather than improvising.
 
-- [ ] Classification results view per Server — list every `StorageItem` with its
+- [x] Classification results view per Server — list every `StorageItem` with its
       resolved `Classification` (data_nature, tier, confidence, reason string).
       Group or filter by tier for scannability (EXPLICIT/CONFIDENT shown for
-      review; LIKELY/UNKNOWN need action).
+      review; LIKELY/UNKNOWN need action). — **done 2026-09-06**: `pages::classifications.index`,
+      server-grouped, data_nature + tier filters, badge colors per `ui-foundations.md`.
 - [ ] UNKNOWN resolution UI — the actual "[Mark as persistent] [Mark as
       regeneratable] [Mark as derived]" buttons from the roadmap mockup. On
       click: create a `UserClassificationCorrection` row (user_id, path_signature,

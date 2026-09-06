@@ -22,6 +22,10 @@
                         {{ __('Servers') }}
                     </flux:sidebar.item>
 
+                    <flux:sidebar.item icon="magnifying-glass" :href="route('classifications.index')" :current="request()->routeIs('classifications.index')" wire:navigate>
+                        {{ __('Classifications') }}
+                    </flux:sidebar.item>
+
                     <flux:sidebar.item icon="archive-box" as="div" class="cursor-default opacity-60">
                         {{ __('Backups') }}
                     </flux:sidebar.item>
