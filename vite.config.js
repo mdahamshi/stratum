@@ -21,7 +21,7 @@ export default defineConfig({
         tailwindcss(),
     ]),
     server: {
-        host: true,
+        host: '127.0.0.1',
         cors: true,
         watch: {
             ignored: [
