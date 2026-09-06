@@ -513,6 +513,111 @@ conventions (Flux, badge colors, list/detail layout patterns) rather than improv
       in `tests/Feature/ServersShowTest.php`. Edit reuses the create form and
       validates via `app/Http/Requests/UpdateServerRequest.php`.
 
+### 1.8 — Per-user SSH key management
+
+The current Add Server form requires users to paste a raw PEM private key into a
+textarea — a security risk (private keys in a database, even encrypted, are a
+high-value target), poor UX (most users don't understand SSH key semantics), and
+key sprawl (different key per server means rotation is per-server with no
+centralized control). Replace with per-user keypairs: the app generates and stores
+encrypted keypairs; users select which key to use when adding a server; the public
+key is displayed with instructions to deploy to target servers.
+
+**Why this goes here (1.8, not later):** SSH key storage is infrastructure, not a
+feature. Every subsequent phase (backup, restore, verification) depends on
+`ServerExecutor::execute()` → `SshConnection::authPublicKey()` → reading the key.
+Building this before Phase 2 (classification engine UI) means the classification
+screens don't need retrofitting, and Phase 12 (security hardening) doesn't need to
+encrypt a column that was never plaintext in the new model.
+
+- [ ] **Migration + model:** Create `user_ssh_keys` table:
+      `id`, `user_id` (FK, cascadeOnDelete), `label` (string, e.g. "laptop",
+      "workstation"), `public_key` (text), `private_key` (text, encrypted cast),
+      `key_fingerprint` (string, SHA256 fingerprint for display), `is_active`
+      (boolean, default true), `timestamps`. Add `ssh_key_id` (nullable FK →
+      `user_ssh_keys.id`, setNull on delete) to `servers` table. Do NOT drop
+      `servers.ssh_key` yet — existing servers still reference it during migration.
+      The `UserSshKey` model uses Laravel's `encrypted` cast on `private_key`. Add
+      `User::sshKeys()` hasMany relationship. Add `Server::sshKey()` belongsTo.
+
+- [ ] **Key generation service:** `App\Services\SshKeyGenerator` — uses
+      `phpseclib4\Crypt\RSA` (Ed25519 or Ed25519ph) to generate a keypair
+      server-side. Returns `['private_key' => string, 'public_key' => string,
+      'fingerprint' => string]`. Fingerprint computed from the public key via
+      `SHA256` hash (standard `ssh-keygen -lf` format). Unit test: generate a
+      key, verify PEM format, verify fingerprint is deterministic for same key,
+      verify public key starts with `ssh-ed25519`.
+
+- [ ] **Key management UI:** Settings page (or dedicated SSH Keys section) with:
+      list of user's keys (label, fingerprint, active status, created_at),
+      "Generate New Key" action (asks for label, generates, shows public key
+      with copy-to-clipboard + instructions: "Add this to ~/.ssh/authorized_keys
+      on each server you want to manage"), "Revoke Key" action (Flux confirmation
+      modal — blocks if any Server references this key, shows which servers),
+      "View Public Key" modal (for keys where user forgot to copy it).
+      **No "upload private key" option** — the app generates keys, users deploy
+      the public key. This is the standard pattern (AWS EC2, GitHub, GitLab).
+
+- [ ] **Auto-generate on registration:** When a user is created (via Fortify's
+      `CreateNewUser` action), generate a default keypair labeled "default" so
+      the user always has at least one key ready. This means the Add Server form
+      can auto-select the only key without asking. If the user regenerates the
+      default, the old one is revoked.
+
+- [ ] **Add Server form update:** Replace `ssh_key` textarea with a `ssh_key_id`
+      select/dropdown showing the user's active keys (label + fingerprint).
+      Auto-select if only one key exists. Show a helper text: "Your public key
+      will be used to authenticate. Ensure it is added to the target server's
+      authorized_keys." The form no longer accepts raw private key content.
+      `StoreServerRequest` rules change: remove `ssh_key`, add `ssh_key_id`
+      (required, exists:user_ssh_keys,id). `UpdateServerRequest` follows.
+
+- [ ] **Edit Server form update:** Replace textarea with the same dropdown.
+      Changing the key triggers a connectivity re-check (same as current
+      behavior when credentials change). Show the key's public key fingerprint
+      for confirmation.
+
+- [ ] **SshConnection + SshServerExecutor update:** `authPublicKey()` reads the
+      private key from `$server->sshKey->private_key` (the encrypted-cast field
+      auto-decrypts on access) instead of `$server->ssh_key`. The `identity()`
+      cache key changes from `md5(ssh_user|ssh_key)` to
+      `md5(ssh_user|ssh_key_id)` — key rotation now invalidates via FK change,
+      not raw content comparison. Fallback: if `ssh_key_id` is null, fall back
+      to legacy `servers.ssh_key` (backward compat during migration). Remove
+      the fallback once all existing servers are migrated.
+
+- [ ] **Migration data:** For each existing server with a non-null `ssh_key`,
+      create a `UserSshKey` record (label = "migrated-{server_name}", public_key
+      = cannot derive from private key alone — set `public_key` to a placeholder
+      like "Migrated key — view not available" and `key_fingerprint` to
+      `md5(ssh_key)` as a temporary identifier). Set `ssh_key_id` on the server.
+      This is a best-effort migration; the user can regenerate a proper keypair
+      from the new UI. The old `ssh_key` column is NOT dropped in this phase —
+      it stays as fallback until the user explicitly regenerates.
+
+- [ ] **Tests:** Unit test for `SshKeyGenerator` (key format, fingerprint).
+      Feature test for key management CRUD (generate, list, revoke, block revoke
+      when in use). Feature test for Add Server with `ssh_key_id` (happy path,
+      missing key, inactive key). Feature test for backward-compat fallback
+      (server with `ssh_key_id` null + legacy `ssh_key` still connects). Edit
+      server key-change triggers connectivity re-check. Existing server tests
+      updated to use `UserSshKey` factory instead of raw `ssh_key` string.
+
+- [ ] **Rules updates:** `.ai/rules/services.md` — update "Server.ssh_key is a
+      text col holding PEM content" to note the dual-path (sshKey relation for
+      new servers, legacy column for unmigrated). `.ai/rules/servers.md` —
+      update form field list (dropdown, not textarea). `docs/architecture.md` —
+      update the "Add Server" flow diagram field list. `docs/roadmap.md` —
+      update Phase 2 form mockup. `docs/ui-foundations.md` — update server
+      pages section.
+
+**Phase 1.8 complete when:**
+- A user can generate a keypair from the UI, see the public key, and copy it
+- Add Server form shows a dropdown of user's keys, no textarea
+- Existing servers with legacy `ssh_key` still connect (fallback path)
+- Revoking a key that servers use is blocked with a clear message
+- All tests pass, phpstan clean, pint clean
+
 ## 2 — Classification engine (the core IP)
 
 - [x] Tier/data_nature matrix as unit tests *first* — table-by-table from

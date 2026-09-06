@@ -28,7 +28,7 @@ interface ServerExecutor {
 ## Host connection & discovery flow (Phases 2–3)
 
 ```
-Add Server (name, hostname, port, user, key)
+Add Server (name, hostname, port, user, select SSH key from user's keypair)
         │
         ▼
 Connection probe:  uname, docker version, docker info, df, lsblk, findmnt
@@ -83,7 +83,7 @@ Backup Engine → Restore (selective, into fresh location) → Verified Restore 
 ## Domain model (frozen for Phase 0)
 
 ```
-CORE           User, Server, HostFact, Application, StorageItem
+CORE           User, UserSshKey, Server, HostFact, Application, StorageItem
 INTELLIGENCE   ClassificationRule, Classification (data_nature + tier fields)
 BACKUP         BackupPlan, BackupPlanItem, BackupDestination, Backup
 RECOVERY       Restore, VerificationRun, RecoveryScore

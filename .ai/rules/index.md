@@ -10,6 +10,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Contracts/ServerExecutor.php | .ai/rules/contracts.md |
 | tests/Feature/Servers*Test.php | .ai/rules/feature.md |
 | app/Models/** | .ai/rules/models.md |
+| app/Services/SshKeyGenerator.php, app/Models/UserSshKey.php | .ai/rules/services.md |
 | resources/views/pages/servers/** | .ai/rules/servers.md |
 | app/Services/SshConnection.php, app/Services/SshServerExecutor.php, app/Services/ConnectionProbe.php, app/Services/StorageDiscoveryService.php, app/Services/ClassificationEngine.php, app/Services/HostConnectionTester.php | .ai/rules/services.md |
 | app/Services/StorageDiscovery/** | .ai/rules/storage-discovery.md |
