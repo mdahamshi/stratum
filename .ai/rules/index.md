@@ -9,6 +9,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/ConnectionProbe/** | .ai/rules/connection-probe.md |
 | app/Contracts/ServerExecutor.php | .ai/rules/contracts.md |
 | tests/Feature/Servers*Test.php, tests/Feature/** | .ai/rules/feature.md |
+| ** | .ai/rules/general.md |
 | app/Models/** | .ai/rules/models.md |
 | resources/views/pages/** | .ai/rules/pages.md |
 | resources/views/pages/servers/** | .ai/rules/servers.md |

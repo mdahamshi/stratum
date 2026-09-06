@@ -11,3 +11,6 @@ Every Mockery mock of ServerExecutor in these feature tests must stub disconnect
 
 ## Livewire Testable actingAs() is not chainable
 In Livewire 4 (Livewire\Features\SupportTesting\Testable), `Livewire::test(...)->actingAs($user)` returns null — the chain breaks with "Call to a member function set() on null". Set auth on the test case first with `$this->actingAs($user);` then call `Livewire::test(...)`; the component sees the authenticated user. Same pattern already used in tests/Feature/Settings/SecurityTest.php.
+
+## Page SFC filters don't hydrate from GET query params — test via Livewire::test()->set()
+Livewire page single-file components (resources/views/pages/**) do NOT populate public properties from URL query string on initial HTTP GET unless the property has #[Url]. So `$this->get(route(...))` with `?tier=unknown` won't filter. In feature tests, drive filters with `Livewire::test('pages::foo')->set('property', 'value')` + assertions. (Component name = `pages::` + path minus ⚡prefix/ext, e.g. pages::classifications.index.)
