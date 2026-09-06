@@ -156,7 +156,7 @@ new #[Title('Server')] class extends Component {
                 </flux:card>
             </div>
 
-            <div class="mt-6 overflow-hidden rounded-xl ring-1 ring-zinc-800/10 dark:ring-white/20">
+            <div class="mt-6 overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
                 <flux:table>
                     <flux:table.columns>
                         <flux:table.column>{{ __('Disk layout') }}</flux:table.column>
@@ -195,7 +195,7 @@ new #[Title('Server')] class extends Component {
     <div class="mt-10">
         <flux:heading level="2" class="mb-3">{{ __('Storage') }}</flux:heading>
 
-        <div class="overflow-hidden rounded-xl ring-1 ring-zinc-800/10 dark:ring-white/20">
+        <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
             <flux:table>
                 <flux:table.columns>
                     <flux:table.column>{{ __('Application') }}</flux:table.column>

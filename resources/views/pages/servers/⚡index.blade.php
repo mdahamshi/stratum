@@ -62,7 +62,7 @@ new #[Title('Servers')] class extends Component {
             </flux:button>
         </div>
     @else
-        <div class="mt-8 overflow-hidden rounded-xl ring-1 ring-zinc-800/10 dark:ring-white/20">
+        <div class="mt-8 overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
             <flux:table>
                 <flux:table.columns>
                     <flux:table.column>{{ __('Name') }}</flux:table.column>

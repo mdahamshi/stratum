@@ -89,7 +89,11 @@ Phase 1.6 or early Phase 1.7, reuse everywhere. Don't inline color logic per-scr
 - **List/table screens** (Server list, StorageItem list, BackupPlanItem list, etc.):
   consistent column ordering habit — name/identifier first, status/badge column early
   (scannable), size/metric columns right-aligned, actions last. Use the same table
-  component/styling across every list screen in the app.
+  component/styling across every list screen in the app. Every `flux:table` must be
+  wrapped in `<div class="...overflow-hidden rounded-xl px-4 ring-1...">` — the `px-4`
+  is required because `flux:table` renders with zero horizontal padding by default, and
+  rows flush to the container edge look broken. This applies identically to list tables,
+  detail page sub-tables (disk layout, storage items), and any future table in the app.
 - **Detail screens** (Server detail, etc.): a consistent header (name + key badges) +
   body pattern, not a bespoke layout per model.
 - **Empty states**: every list screen needs one (Phase 1.6 calls this out for "no
