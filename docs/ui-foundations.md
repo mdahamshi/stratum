@@ -81,6 +81,28 @@ Implement as a small helper (e.g. a `TierBadge`/`StatusBadge` Blade component or
 trait method on the enums themselves returning a Flux badge color) — write it once in
 Phase 1.6 or early Phase 1.7, reuse everywhere. Don't inline color logic per-screen.
 
+## Size/byte formatting
+
+`StorageItem.size_bytes` needs one shared formatting helper, not inline
+`number_format($bytes / 1073741824, 2) . ' GB'` scattered per screen (current state of the
+server detail StorageItem list). Two requirements a naive formatter misses:
+
+- **Auto-scale units.** A fixed "always show GB" format makes small real values (a few KB
+  config directory) round to `0.00 GB`, which is visually indistinguishable from "no data."
+  Scale the unit to the magnitude (`B`/`KB`/`MB`/`GB`/`TB`) so a real small value reads as
+  e.g. `42 KB`, not `0.00 GB`.
+- **Distinguish null from zero.** `size_bytes = null` (sizing failed, or a tmpfs mount that
+  was never sized) and `size_bytes = 0` (measured, and genuinely empty) are different facts
+  and must render differently — e.g. `—` reserved exclusively for null, never reused for a
+  real small/zero value. A user should never have to guess whether a dash means "empty"
+  or "we don't know."
+
+Build this as a single Blade component or enum-adjacent helper (e.g. a `FormatsBytes` trait
+or a `ByteSize` value object with a `->toHuman()` method) used everywhere `size_bytes`
+renders — the server detail StorageItem list (`docs/build-order.md` §1.7), the backup plan
+manifest (Phase 3), and anywhere else a size shows up. Right-align size columns per the list/table
+convention.
+
 ## Layout conventions
 
 - **Persistent nav shell** (Phase 1.6): Servers / Backups / Settings sections. Keep it

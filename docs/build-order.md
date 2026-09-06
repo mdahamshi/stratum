@@ -373,6 +373,51 @@ docs, and no `UNKNOWN` references are misused as a `data_nature`. Phase 1 (host 
   (no host_path), same as Steps 2–3. Discovery remains judgment-free — the
   declaration is recorded as a fact, never interpreted here.
 
+  **Follow-up (discovered post-build) — named-volume sizing gap:** `du -sb`
+  silently fails on `Type: "volume"` mounts because their host-side path
+  (`/var/lib/docker/volumes/<name>/_data`) is root-locked, independent of
+  `docker` group membership — confirmed via a real homelab host showing
+  populated sizes for bind-mounted `StorageItem`s and null sizes for every
+  named-volume-backed one. See `architecture.md`'s "Storage sizing: bind
+  mounts vs. named volumes" section for the full explanation and the
+  dual-strategy fix (`du` for bind, `docker system df -v` for volume).
+
+  - [ ] Persist the Docker mount `Type` (`bind` | `volume` | `tmpfs`) on
+        `StorageItem` if not already captured distinctly from the existing
+        `is_tmpfs` boolean — confirm current state before adding a column;
+        `ContainerMountParser` already reads `Type` to feed
+        `MountTypeDetector::detect()` for `is_tmpfs`, so this may be "expose
+        what's already parsed" rather than "add new parsing." Current state
+        (2026-09-07): the raw `Type` is dropped after detection — only the
+        boolean `is_tmpfs` is persisted.
+  - [ ] For `Type: "volume"` mounts, persist the Docker volume `Name` —
+        needed to key the `docker system df -v` lookup, since volume sizing
+        isn't path-based. Current state (2026-09-07): the volume name already
+        lands in the overloaded `StorageItem.name` display field via
+        `StorageDiscoveryService::mountName()` — evaluate whether that's
+        sufficient for the lookup key or whether it deserves a dedicated,
+        non-display column.
+  - [ ] New parser: `DockerVolumeSizeParser` (or similar, matching the
+        `DuSizeParser` precedent's one-concern-per-class convention) —
+        parses `docker system df -v` output, matches by volume name, returns
+        bytes. Confirm the actual output format (`--format` flag support on
+        `system df -v` has been historically inconsistent across Docker
+        versions — verify against a real Docker version before assuming
+        `--format '{{json .}}'` works cleanly; fall back to parsing the
+        default tabular output if needed, and document which approach was
+        used and why).
+  - [ ] `StorageDiscoveryService` Step 2 branches by `Type`: `bind` → existing
+        `du -sb` path (unchanged); `volume` → new Docker-API path; `tmpfs` →
+        skip (unchanged).
+  - [ ] Unit tests: fixture `docker system df -v` output, assert correct
+        byte parsing per volume name. Fixture a mixed docker inspect (some
+        bind, some volume, some tmpfs mounts) and assert each StorageItem
+        gets sized via the correct strategy.
+  - [ ] Feature test: re-run discovery against a server with both mount
+        types, assert bind mounts keep their existing sizing behavior
+        unchanged (no regression) and volume mounts now get a real
+        `size_bytes` instead of `null`.
+
 ### 1.5 — Phase 1 quality gate
 
 - [x] Run `./vendor/bin/pint --dirty --format agent` — **pass 2026-09-04** (0 fixes needed)
@@ -499,6 +544,12 @@ conventions (Flux, badge colors, list/detail layout patterns) rather than improv
       **done** (`resources/views/pages/servers/show.blade.php`) — HostFact cards,
       disk-layout `df -h` summary table, and the raw `StorageItem` discovery facts
       (path/kind/size/mount). No classification surface.
+- [ ] Shared byte-formatting helper applied to the server detail StorageItem
+      list (and anywhere else `size_bytes` renders) — use the shared helper from
+      `docs/ui-foundations.md` (auto-scaling units, null-vs-zero distinguished);
+      don't inline a fixed-GB format here. This was caught as a real gap during
+      a manual homelab check: tiny volumes showing `0.00 GB`, visually
+      indistinguishable from unmeasured `—` rows.
 - [x] Manual "re-scan" action — re-runs `ConnectionProbe` + `StorageDiscoveryService`
       on demand, per `architecture.md`'s "re-checked only on manual re-scan" framing
       for cached host facts. **done** (show page `reScan` action) — authorizes

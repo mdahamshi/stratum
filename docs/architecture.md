@@ -62,6 +62,19 @@ This runs once per host (cached, re-checked only on manual re-scan), because it 
 
 `proxmox_storage_pools` (e.g. `["local-lvm", "local-zfs"]`) is gathered the same way, only for hosts where `is_proxmox_guest` is true. This is what the Disk Layout Advisor's hypervisor-side script (`backup-model.md` §5.2) reads to let the user pick a target pool for the new excluded disk, instead of hardcoding one — pool naming isn't consistent across Proxmox installs. Note this fact describes the *hypervisor's* storage, gathered via a guest-side signal or asked at setup, not queried through a live Proxmox API connection — the platform still has no direct hypervisor access (see Non-goals below).
 
+### Storage sizing: bind mounts vs. named volumes (Phase 1.4 follow-up)
+
+Docker's `docker inspect` reports each mount's `Type` as `bind`, `volume`, or `tmpfs` — already read during discovery to set `StorageItem.is_tmpfs`, but not otherwise used. It matters for sizing too, because bind mounts and named volumes have fundamentally different filesystem permission profiles:
+
+- **Bind mounts** (`Type: "bind"`) — `Source` is an explicit host path the user chose. Ordinary filesystem permissions apply; the non-root SSH user can typically `du` it directly (per `AGENTS.md`'s non-root SSH constraint).
+- **Named volumes** (`Type: "volume"`) — `Source` is Docker-managed, under `/var/lib/docker/volumes/<name>/_data`, which is root-owned and locked down (typically `root:root`, mode `710`) regardless of `docker` group membership. `docker` group membership grants daemon-socket access (`docker ps`/`inspect`/etc.) — it does **not** grant filesystem read access under Docker's own data directory. A non-root SSH user's `du` against a named-volume path will silently fail or return nothing, even though `docker inspect` itself succeeds.
+
+This means `StorageDiscoveryService`'s sizing step cannot use one strategy for every mount. Branched by `Type`:
+
+- `Type: "bind"` → `du -sb <host_path>` (unchanged — works today).
+- `Type: "volume"` → `docker system df -v`, parsed for the matching volume **name**, never the filesystem path. `docker system df -v` runs through the same `ServerExecutor`/Docker-daemon path already proven to work (no new permission surface, no elevated SSH access) and reports Docker's own internal size accounting per named volume. Named-volume sizing is therefore keyed by volume name, not `host_path` — `ContainerMountParser` already has the volume name available from the same `docker inspect` mount entry (`Name` field on `Type: "volume"` mounts) and should persist it for this lookup.
+- `Type: "tmpfs"` → unsized, `size_bytes` stays `null` (unchanged) — no filesystem or Docker-API measurement is meaningful for ephemeral RAM-backed storage.
+
 ## Data flow summary
 
 ```
