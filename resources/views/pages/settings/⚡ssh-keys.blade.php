@@ -21,6 +21,10 @@ new #[Title('SSH Keys')] class extends Component {
 
     public ?int $revokingKeyId = null;
 
+    public bool $showViewModal = false;
+
+    public bool $showRevokeModal = false;
+
     /**
      * The current user's keypairs, newest first, including revoked ones.
      *
@@ -78,6 +82,16 @@ new #[Title('SSH Keys')] class extends Component {
         $this->authorize('view', $key);
 
         $this->viewingKeyId = $keyId;
+        $this->showViewModal = true;
+    }
+
+    /**
+     * Reset the public-key viewer state when the modal closes.
+     */
+    public function closeViewModal(): void
+    {
+        $this->showViewModal = false;
+        $this->viewingKeyId = null;
     }
 
     /**
@@ -90,6 +104,16 @@ new #[Title('SSH Keys')] class extends Component {
         $this->authorize('delete', $key);
 
         $this->revokingKeyId = $keyId;
+        $this->showRevokeModal = true;
+    }
+
+    /**
+     * Reset the revoke modal state when it closes.
+     */
+    public function closeRevokeModal(): void
+    {
+        $this->showRevokeModal = false;
+        $this->revokingKeyId = null;
     }
 
     /**
@@ -117,7 +141,7 @@ new #[Title('SSH Keys')] class extends Component {
 
         Flux::toast(variant: 'success', text: __('SSH key revoked.'));
 
-        $this->revokingKeyId = null;
+        $this->closeRevokeModal();
 
         unset($this->keys);
     }
@@ -257,7 +281,7 @@ new #[Title('SSH Keys')] class extends Component {
         </div>
     </div>
 
-    <flux:modal name="view-public-key" class="max-w-2xl">
+    <flux:modal name="view-public-key" class="max-w-2xl" wire:model="showViewModal" @close="closeViewModal">
         @if ($viewingKeyId !== null && ($viewingKey = $this->keys->firstWhere('id', $viewingKeyId)))
             <div class="space-y-4">
                 <div>
@@ -292,7 +316,7 @@ new #[Title('SSH Keys')] class extends Component {
         @endif
     </flux:modal>
 
-    <flux:modal name="confirm-key-revoke" class="max-w-lg">
+    <flux:modal name="confirm-key-revoke" class="max-w-lg" wire:model="showRevokeModal" @close="closeRevokeModal">
         @if ($revokingKeyId !== null && ($revokingKey = $this->keys->firstWhere('id', $revokingKeyId)))
             <form wire:submit="revoke" class="space-y-6">
                 @php $dependents = $revokingKey->servers()->orderBy('name')->pluck('name'); @endphp
