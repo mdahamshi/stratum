@@ -14,3 +14,9 @@ In Livewire 4 (Livewire\Features\SupportTesting\Testable), `Livewire::test(...)-
 
 ## Page SFC filters don't hydrate from GET query params — test via Livewire::test()->set()
 Livewire page single-file components (resources/views/pages/**) do NOT populate public properties from URL query string on initial HTTP GET unless the property has #[Url]. So `$this->get(route(...))` with `?tier=unknown` won't filter. In feature tests, drive filters with `Livewire::test('pages::foo')->set('property', 'value')` + assertions. (Component name = `pages::` + path minus ⚡prefix/ext, e.g. pages::classifications.index.)
+
+## Livewire action auth/validation assertions: assertHasErrors for ValidationException, assertForbidden for AuthorizationException
+A `ValidationException` thrown inside a Livewire action is caught by SupportValidation::exception() and folded into the component's error bag — it never propagates. Assert it with `Livewire::test('pages::…')->call('action', …)->assertHasErrors(['field'])`, never `expect(fn() => …)->toThrow(ValidationException::class)`. Conversely, `AuthorizationException` from `$this->authorize()` in an action DOES surface as a forbidden HTTP response, and `->assertForbidden()` on a Livewire::test() works (Testable.__call forwards to the underlying TestResponse; SubsequentRender keeps the non-OK response state).
+
+## Application factory's backup=daily label fires step-1 EXPLICIT — use empty labels to test step 2 through the engine
+Application::factory()->create() ships metadata.labels.backup=daily, which makes ExplicitMetadataMatcher fire step 1 as "EXPLICIT via docker label: daily" and SHADOW any step-2 (UserClassificationCorrection) re-match assertion. When a test must reach the step-2 correction path through the real ClassificationEngine, create the app with 'metadata' => ['labels' => []]. Same factory-default trip applies to any engine/full-resolution test that expects a non-metadata source to win.
