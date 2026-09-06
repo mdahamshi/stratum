@@ -4,8 +4,12 @@ use App\Enums\DataNature;
 use App\Enums\Tier;
 use App\Models\Classification;
 use App\Models\Server;
+use App\Models\UserClassificationCorrection;
+use App\Services\PathSignatureBuilder;
+use Flux\Flux;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -34,6 +38,82 @@ new #[Title('Classification Results')] class extends Component {
             ->each(function (Server $server): void {
                 $this->authorize('view', $server);
             });
+    }
+
+    /**
+     * The authenticated user's existing corrections, keyed by path_signature.
+     *
+     * A single DB query backs both the "already resolved" row state and the
+     * action's update-in-place collision check. Values are the cast DataNature
+     * so the resolved badge can name the user's chosen nature.
+     *
+     * @return Collection<string, DataNature>
+     */
+    #[Computed]
+    public function correctedNatures(): Collection
+    {
+        return UserClassificationCorrection::query()
+            ->where('user_id', Auth::id())
+            ->get(['path_signature', 'data_nature'])
+            ->mapWithKeys(fn (UserClassificationCorrection $correction): array => [
+                $correction->path_signature => $correction->data_nature,
+            ]);
+    }
+
+    /**
+     * Resolve an UNKNOWN classification via one of the three data-nature
+     * buttons (classification-model.md §2.4 / §5).
+     *
+     * Writes a UserClassificationCorrection for the item's path_signature so
+     * the engine's step-2 matcher settles this shape of path at EXPLICIT on
+     * the next run. Does NOT re-run the engine here — that is the separate
+     * re-classification item; this row's current Classification stays as-is
+     * until then. Duplicate resolution of the same (user, path_signature)
+     * updates the existing correction in place, re-pointing it at the row
+     * being corrected now.
+     */
+    public function resolveUnknown(int $classificationId, string $dataNature): void
+    {
+        $classification = Classification::with(['storageItem.application', 'storageItem.server'])
+            ->findOrFail($classificationId);
+
+        $this->authorize('update', $classification);
+
+        $nature = DataNature::tryFrom($dataNature);
+
+        if ($nature === null || $nature === DataNature::UNRESOLVED || $classification->tier !== Tier::UNKNOWN) {
+            throw ValidationException::withMessages([
+                'data_nature' => __('Only an unresolved (Unknown) classification can be marked as persistent, regeneratable, or derived.'),
+            ]);
+        }
+
+        $item = $classification->storageItem;
+        $signature = PathSignatureBuilder::forItem($item);
+
+        $wasAlreadyCorrected = $this->correctedNatures->has($signature);
+
+        UserClassificationCorrection::updateOrCreate(
+            [
+                'user_id' => Auth::id(),
+                'path_signature' => $signature,
+            ],
+            [
+                'data_nature' => $nature,
+                'original_tier' => $classification->tier,
+                'source_classification_resolution_id' => $classification->id,
+            ],
+        );
+
+        // Drop the cached corrections so the row flips to its resolved state
+        // without a full page reload.
+        unset($this->correctedNatures);
+
+        Flux::toast(
+            variant: 'success',
+            text: $wasAlreadyCorrected
+                ? __('Updated your correction: this path is now marked as :nature. It applies on the next classification run.', ['nature' => $nature->label()])
+                : __('Marked as :nature. It applies on the next classification run.', ['nature' => $nature->label()]),
+        );
     }
 
     /**
@@ -126,12 +206,15 @@ new #[Title('Classification Results')] class extends Component {
                             <flux:table.column>{{ __('Tier') }}</flux:table.column>
                             <flux:table.column align="end">{{ __('Confidence') }}</flux:table.column>
                             <flux:table.column>{{ __('Reason') }}</flux:table.column>
+                            <flux:table.column>{{ __('Resolution') }}</flux:table.column>
                         </flux:table.columns>
 
                         <flux:table.rows>
                             @foreach ($filteredItems as $item)
                                 @php
                                     $classifications = $this->filteredClassifications($item);
+                                    $signature = \App\Services\PathSignatureBuilder::forItem($item);
+                                    $isResolved = $this->correctedNatures->has($signature);
                                 @endphp
                                 @foreach ($classifications as $classification)
                                     <flux:table.row :key="$classification->id">
@@ -158,6 +241,45 @@ new #[Title('Classification Results')] class extends Component {
                                             <span class="font-mono text-xs text-zinc-500 dark:text-zinc-400">
                                                 {{ $classification->reason }}
                                             </span>
+                                        </flux:table.cell>
+                                        <flux:table.cell>
+                                            @if ($classification->tier === Tier::UNKNOWN && ! $isResolved)
+                                                <div class="flex flex-wrap items-center gap-1" data-test="unknown-resolution-actions">
+                                                    <flux:button
+                                                        size="xs"
+                                                        variant="outline"
+                                                        wire:click="resolveUnknown({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')"
+                                                        loading="resolveUnknown"
+                                                        data-test="mark-persistent"
+                                                    >
+                                                        {{ __('Mark as persistent') }}
+                                                    </flux:button>
+                                                    <flux:button
+                                                        size="xs"
+                                                        variant="outline"
+                                                        wire:click="resolveUnknown({{ $classification->id }}, '{{ \App\Enums\DataNature::REGENERATABLE->value }}')"
+                                                        loading="resolveUnknown"
+                                                        data-test="mark-regeneratable"
+                                                    >
+                                                        {{ __('Mark as regeneratable') }}
+                                                    </flux:button>
+                                                    <flux:button
+                                                        size="xs"
+                                                        variant="outline"
+                                                        wire:click="resolveUnknown({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')"
+                                                        loading="resolveUnknown"
+                                                        data-test="mark-derived"
+                                                    >
+                                                        {{ __('Mark as derived') }}
+                                                    </flux:button>
+                                                </div>
+                                            @elseif ($classification->tier === Tier::UNKNOWN && $isResolved)
+                                                <flux:badge color="green" data-test="resolved-correction">
+                                                    {{ __('Resolved') }}: {{ $this->correctedNatures[$signature]?->label() }}
+                                                </flux:badge>
+                                            @else
+                                                <flux:text class="text-zinc-400">—</flux:text>
+                                            @endif
                                         </flux:table.cell>
                                     </flux:table.row>
                                 @endforeach

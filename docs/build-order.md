@@ -824,8 +824,8 @@ labeled "default" via constructor-injected `SshKeyGenerator` singleton.
       UNKNOWN *classification* (this session) is what makes a path "always ask" at the
       plan step (backup-model.md §1 → ASK, and UNKNOWN blocks finalization per AGENTS.md
       rule 7), but writing the `UserClassificationCorrection` / §5 resolution-log until a
-      user actually resolves an UNKNOWN is a **separate, not-yet-built flow** — deliberately
-      NOT built here (no UI, no endpoint, no write path). New
+      user actually resolves an UNKNOWN is the **UNKNOWN resolution UI** item
+      below — now built (**done 2026-09-06**). New
       `tests/Unit/Classification/UnknownFallbackMatcherTest.php` (always UNKNOWN/UNRESOLVED,
       never null — terminal contract, fixed 0 non-functional confidence, identical result
       for any item it reaches). **ClassificationEngineTest:** all **18 of 18 pass** — the
@@ -873,7 +873,7 @@ conventions (Flux, badge colors, list/detail layout patterns) rather than improv
       Group or filter by tier for scannability (EXPLICIT/CONFIDENT shown for
       review; LIKELY/UNKNOWN need action). — **done 2026-09-06**: `pages::classifications.index`,
       server-grouped, data_nature + tier filters, badge colors per `ui-foundations.md`.
-- [ ] UNKNOWN resolution UI — the actual "[Mark as persistent] [Mark as
+- [x] UNKNOWN resolution UI — the actual "[Mark as persistent] [Mark as
       regeneratable] [Mark as derived]" buttons from the roadmap mockup. On
       click: create a `UserClassificationCorrection` row (user_id, path_signature,
       data_nature, original_tier = the UNKNOWN tier being corrected,
@@ -882,6 +882,18 @@ conventions (Flux, badge colors, list/detail layout patterns) rather than improv
       building this, and re-read `classification-model.md` §5 for the full list
       of what should be captured at this moment (path, size, mount type, host
       OS/app context).
+      — **done 2026-09-06**: three resolution buttons on UNKNOWN rows in
+      `pages::classifications.index`, writing a `UserClassificationCorrection` via
+      `App\Services\PathSignatureBuilder` (`{app_slug}:{mount_path}` / bare
+      `mount_path` — byte-for-byte the frozen step-2 matcher's rule, pinned by
+      contract tests incl. a real-engine re-match at EXPLICIT). The `(user_id,
+      path_signature)` unique collision updates the existing correction in place
+      rather than erroring; the row flips to a green "Resolved: …" badge + success
+      toast. Schema writes exactly the model's columns (user_id, path_signature,
+      data_nature, original_tier, source_classification_resolution_id); §5's size /
+      mount-type / host-OS context tables don't exist on the model, so they are
+      deliberately not captured. Does NOT re-run the engine — that's the manual
+      re-classification trigger item below.
 - [ ] LIKELY confirmation UI — per `classification-model.md` §1, LIKELY tier
       "ask for confirmation on first backup; remember the answer per exact path
       afterward." Confirm what "remember" means concretely — does confirming a

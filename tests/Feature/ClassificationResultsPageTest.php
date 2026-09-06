@@ -7,6 +7,8 @@ use App\Models\Classification;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
+use App\Models\UserClassificationCorrection;
+use App\Services\ClassificationEngine;
 
 test('guests are redirected to login when visiting classification results', function (): void {
     $this->get(route('classifications.index'))->assertRedirect(route('login'));
@@ -194,4 +196,141 @@ test('the page shows per-filter empty state when filters match nothing', functio
     Livewire::test('pages::classifications.index')
         ->set('tierFilter', 'unknown')
         ->assertSee('No classifications match the current filters for this server.');
+});
+
+test('marking an UNKNOWN classification creates a correction and flips the row to resolved', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'jellyfin']);
+    $item = StorageItem::factory()->forApplication($application, 'jellyfin_cache', '/cache/transcodes')
+        ->create(['server_id' => $server->id]);
+    $classification = Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->assertSee('Mark as persistent')
+        ->call('resolveUnknown', $classification->id, 'persistent')
+        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
+            && str_contains($params['slots']['text'] ?? '', 'Marked as Persistent'))
+        ->assertDontSee('Mark as persistent')
+        ->assertSee('Resolved');
+
+    $correction = UserClassificationCorrection::where('user_id', $user->id)->first();
+
+    expect($correction)->not->toBeNull()
+        ->and($correction->path_signature)->toBe('jellyfin:/cache/transcodes')
+        ->and($correction->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($correction->original_tier)->toBe(Tier::UNKNOWN)
+        ->and($correction->source_classification_resolution_id)->toBe($classification->id);
+});
+
+test('an item without a detected application stores a bare mount_path signature', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $item = StorageItem::factory()->create(['server_id' => $server->id, 'mount_path' => '/var/lib/postgresql/data']);
+    $classification = Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('resolveUnknown', $classification->id, 'derived');
+
+    $correction = UserClassificationCorrection::where('user_id', $user->id)->first();
+
+    expect($correction)->not->toBeNull()
+        ->and($correction->path_signature)->toBe('/var/lib/postgresql/data')
+        ->and($correction->data_nature)->toBe(DataNature::DERIVED);
+});
+
+test('a user cannot resolve a classification on a server another user owns', function (): void {
+    $owner = User::factory()->create();
+    $other = User::factory()->create();
+
+    $server = Server::factory()->create(['user_id' => $owner->id]);
+    $item = StorageItem::factory()->create(['server_id' => $server->id, 'mount_path' => '/data']);
+    $classification = Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
+
+    $this->actingAs($other);
+
+    Livewire::test('pages::classifications.index')
+        ->call('resolveUnknown', $classification->id, 'persistent')
+        ->assertForbidden();
+
+    expect(UserClassificationCorrection::count())->toBe(0);
+});
+
+test('resolving a path that already has a correction updates it in place', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'jellyfin']);
+    $item = StorageItem::factory()->forApplication($application, 'jellyfin_cache', '/cache/transcodes')
+        ->create(['server_id' => $server->id]);
+    $classification = Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('resolveUnknown', $classification->id, 'persistent');
+
+    Livewire::test('pages::classifications.index')
+        ->call('resolveUnknown', $classification->id, 'regeneratable')
+        ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'Updated your correction'));
+
+    expect(UserClassificationCorrection::count())->toBe(1);
+
+    $correction = UserClassificationCorrection::first();
+
+    expect($correction->data_nature)->toBe(DataNature::REGENERATABLE)
+        ->and($correction->path_signature)->toBe('jellyfin:/cache/transcodes')
+        ->and($correction->source_classification_resolution_id)->toBe($classification->id);
+});
+
+test('only UNKNOWN classifications can be resolved', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $application = Application::factory()->create(['server_id' => $server->id]);
+    $item = StorageItem::factory()->forApplication($application, 'data', '/data')
+        ->create(['server_id' => $server->id]);
+    $classification = Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 92,
+        'reason' => 'CONFIDENT via curated rule',
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('resolveUnknown', $classification->id, 'persistent')
+        ->assertHasErrors(['data_nature']);
+
+    expect(UserClassificationCorrection::count())->toBe(0);
+});
+
+test('a correction written by the resolution action is re-matched by the engine as EXPLICIT', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'jellyfin',
+        'metadata' => ['labels' => []],
+    ]);
+    $item = StorageItem::factory()->forApplication($application, 'jellyfin_cache', '/cache/transcodes')
+        ->create(['server_id' => $server->id]);
+    $classification = Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('resolveUnknown', $classification->id, 'persistent');
+
+    $freshItem = StorageItem::with(['server', 'application'])->findOrFail($item->id);
+    $reclassified = app(ClassificationEngine::class)->resolve($freshItem, UserClassificationCorrection::all());
+
+    expect($reclassified->tier)->toBe(Tier::EXPLICIT)
+        ->and($reclassified->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($reclassified->confidence)->toBe(100)
+        ->and($reclassified->reason)->toBe('EXPLICIT via personal correction: persistent, originally unknown');
 });
