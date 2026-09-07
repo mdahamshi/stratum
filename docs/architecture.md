@@ -72,7 +72,7 @@ Docker's `docker inspect` reports each mount's `Type` as `bind`, `volume`, or `t
 This means `StorageDiscoveryService`'s sizing step cannot use one strategy for every mount. Branched by `Type`:
 
 - `Type: "bind"` → `du -sb <host_path>` (unchanged — works today).
-- `Type: "volume"` → `docker system df -v`, parsed for the matching volume **name**, never the filesystem path. `docker system df -v` runs through the same `ServerExecutor`/Docker-daemon path already proven to work (no new permission surface, no elevated SSH access) and reports Docker's own internal size accounting per named volume. Named-volume sizing is therefore keyed by volume name, not `host_path` — `ContainerMountParser` already has the volume name available from the same `docker inspect` mount entry (`Name` field on `Type: "volume"` mounts) and should persist it for this lookup.
+- `Type: "volume"` → `docker system df -v`, parsed for the matching volume **name**, never the filesystem path. `docker system df -v` runs through the same `ServerExecutor`/Docker-daemon path already proven to work (no new permission surface, no elevated SSH access) and reports Docker's own internal size accounting per named volume. Named-volume sizing is therefore keyed by volume name, not `host_path` — persisted during discovery as `StorageItem.docker_volume_name` (nullable string, the raw `Name` fact from the `docker inspect` mount entry; populated for `Type: "volume"` mounts only), so the sizing branch never reads the overloaded display `name`.
 - `Type: "tmpfs"` → unsized, `size_bytes` stays `null` (unchanged) — no filesystem or Docker-API measurement is meaningful for ephemeral RAM-backed storage.
 
 ## Data flow summary

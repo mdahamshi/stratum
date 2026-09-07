@@ -396,13 +396,25 @@ docs, and no `UNKNOWN` references are misused as a `data_nature`. Phase 1 (host 
         `$mount['type']`; no data migration (existing rows stay null until
         re-scanned); `is_tmpfs`/`MountTypeDetector`/`ContainerMountParser`
         untouched.
-  - [ ] For `Type: "volume"` mounts, persist the Docker volume `Name` —
+  - [x] For `Type: "volume"` mounts, persist the Docker volume `Name` —
         needed to key the `docker system df -v` lookup, since volume sizing
         isn't path-based. Current state (2026-09-07): the volume name already
         lands in the overloaded `StorageItem.name` display field via
         `StorageDiscoveryService::mountName()` — evaluate whether that's
         sufficient for the lookup key or whether it deserves a dedicated,
-        non-display column.
+        non-display column. Done 2026-09-07: added nullable
+        `StorageItem.docker_volume_name` (plain string column, no enum — it is
+        an arbitrary daemon name, not a closed set), populated by
+        `StorageDiscoveryService::upsertMount()` for `mount_type === VOLUME`
+        rows only, null otherwise. Decision: a dedicated column, NOT the
+        overloaded `name` — `name` means "volume name" only when
+        `mount_type === VOLUME` and is human-facing display text (rendered in
+        the servers/classifications views), so using it as the `df -v` key
+        would implicitly couple the sizing branch to that display encoding and
+        collapse a machine-key into a string views may change/truncate.
+        `docker_volume_name` mirrors `host_path`: a single raw-fact column.
+        `name`/`mountName()` untouched (display write kept). No data migration
+        (existing rows stay null until re-scanned); bind/tmpfs rows stay null.
   - [ ] New parser: `DockerVolumeSizeParser` (or similar, matching the
         `DuSizeParser` precedent's one-concern-per-class convention) —
         parses `docker system df -v` output, matches by volume name, returns

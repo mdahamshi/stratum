@@ -208,6 +208,7 @@ class StorageDiscoveryService
             [
                 'name' => self::mountName($mount),
                 'host_path' => $hostPath,
+                'docker_volume_name' => self::dockerVolumeName($mount),
                 'mount_type' => MountType::tryFrom($mount['type']),
                 'backup_policy_declaration' => null,
                 'size_bytes' => null,
@@ -290,6 +291,18 @@ class StorageDiscoveryService
 
         $item->backup_policy_declaration = BackupPolicyDeclarationParser::parse($result->stdout);
         $item->save();
+    }
+
+    /**
+     * @param  array{type: string, name: string, source: string, destination: string}  $mount
+     */
+    private static function dockerVolumeName(array $mount): ?string
+    {
+        if (MountType::tryFrom($mount['type']) !== MountType::VOLUME || $mount['name'] === '') {
+            return null;
+        }
+
+        return $mount['name'];
     }
 
     /**

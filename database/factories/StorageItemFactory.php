@@ -25,6 +25,7 @@ class StorageItemFactory extends Factory
             'application_id' => null,
             'name' => fake()->unique()->word().'_data',
             'mount_path' => '/data',
+            'docker_volume_name' => null,
             'mount_type' => MountType::BIND,
             'size_bytes' => fake()->numberBetween(1_000_000, 100_000_000_000),
         ];
@@ -47,7 +48,10 @@ class StorageItemFactory extends Factory
      */
     public function asDockerVolume(): static
     {
-        return $this->state(fn (array $attributes) => ['mount_type' => MountType::VOLUME]);
+        return $this->state(fn (array $attributes) => [
+            'mount_type' => MountType::VOLUME,
+            'docker_volume_name' => $attributes['name'] ?? null,
+        ]);
     }
 
     /**

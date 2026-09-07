@@ -18,6 +18,7 @@ use Illuminate\Support\Carbon;
  * @property string $name
  * @property string $mount_path
  * @property string|null $host_path
+ * @property string|null $docker_volume_name
  * @property string|null $backup_policy_declaration
  * @property MountType|null $mount_type
  * @property int|null $size_bytes
@@ -35,6 +36,7 @@ use Illuminate\Support\Carbon;
     'name',
     'mount_path',
     'host_path',
+    'docker_volume_name',
     'backup_policy_declaration',
     'mount_type',
     'size_bytes',
