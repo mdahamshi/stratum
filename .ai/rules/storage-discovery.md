@@ -19,3 +19,9 @@ StorageItem.mount_type (App\Enums\MountType: bind/volume/tmpfs, plain nullable s
 
 ## Volume sizing keys on docker_volume_name, never the overloaded display `name`
 The `docker system df -v` lookup keys on StorageItem.docker_volume_name (nullable string, raw Name fact from docker inspect, populated only when mount_type === VOLUME), NOT on StorageItem.name — name is human-facing display text (rendered in server/classification views) that only means "volume name" when mount_type === VOLUME and equals basename(source)/basename(destination) otherwise. Sizing code (DockerVolumeSizeParser, the Step-2 volume branch) must read docker_volume_name and treat null as "not a volume". Do not read name as a machine-key; do not localize/truncate docker_volume_name.
+
+## docker system df -v: --format has no effect, tabular parse is the only path
+docker system df --format json only structures the summary rows (per-category totals, no per-volume data), and the format flag is ignored when --verbose is passed (official Docker docs). There is no JSON/structured form of `docker system df -v` — the default tabular output is the only parseable source for per-volume sizes. DockerVolumeSizeParser parses it; don't re-litigate --format support in future sizing work.
+
+## Local Volumes SIZE is human-formatted base-1024, unit suffix required
+The Local Volumes table SIZE column comes from Docker units.HumanSizeWithPrecision: human-formatted, base-1024, lowercase units (`36 B`, `632.1 kB`, `77.68MB`, `1.5 GB`). Docker always prints a unit (even `0 B`), so the parser requires a `B`/`kB`/…/`PB` suffix anchor at end-of-line — this keeps the whitespace-split LINKS integer from being misparsed as a SIZE when a SIZE is absent. Fractional values allowed; round to nearest integer byte.
