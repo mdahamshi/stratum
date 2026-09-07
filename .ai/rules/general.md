@@ -5,5 +5,12 @@ paths:
 
 # General
 
-## Quality-gate binaries: pest via /usr/bin/php, pint/phpstan via herd-lite php
-In this environment: `/usr/bin/php` (8.5) runs `vendor/bin/pest` fine but LACKS mbstring, so `vendor/bin/pint` fails with "Your system is not ready". Run pest with `/usr/bin/php ./vendor/bin/pest` because the herd-lite binary `/home/mohammad/.config/herd-lite/bin/php` SIGILLs (exit 132, "Illegal instruction") on every pest invocation — pest under herd-lite crashes, it is NOT transient (verified repeatedly 2026-09-06; `php -v` and `artisan --version` work under herd-lite, but booting PHPUnit does not). Herd-lite HAS mbstring and runs pint and phpstan fine. Safety of `/usr/bin/php` for pest: phpunit.xml pins DB_CONNECTION=sqlite + DB_DATABASE=:memory:, and system PHP ships pdo_sqlite — pdo_pgsql is NOT needed for the suite. Working commands: `/usr/bin/php ./vendor/bin/pest`, `/home/mohammad/.config/herd-lite/bin/php ./vendor/bin/pint --format agent`, `/home/mohammad/.config/herd-lite/bin/php -d memory_limit=1G ./vendor/bin/phpstan analyse` (herd-lite php.ini default 128M crashes phpstan's parallel worker). Verify public/build exists before pest.
+## Quality-gate binaries: all three gates via herd-lite php (single-machine setup)
+This is the consolidated dev machine (as of 2026-09-07); there is one canonical gate invocation for every gate. `/home/mohammad/.config/herd-lite/bin/php` (8.5.0 musl) is the ONLY binary used — it ships pdo_sqlite + pdo_pgsql + mbstring, runs pest (verified 388 passed / 1187 assertions on the current tree), pint, and phpstan (with -d memory_limit=1G to beat php.ini's 128M). `/usr/bin/php` (8.5.4) LACKS pdo_sqlite and mbstring — do NOT use it for anything test/pint related. Working commands:
+- pest: `/home/mohammad/.config/herd-lite/bin/php ./vendor/bin/pest --compact`
+- pint: `/home/mohammad/.config/herd-lite/bin/php ./vendor/bin/pint --format agent`
+- phpstan: `/home/mohammad/.config/herd-lite/bin/php -d memory_limit=1G ./vendor/bin/phpstan analyse`
+Verify public/build exists before pest. The OLD note (pest via /usr/bin/php, herd-lite SIGILLs on every pest run) described the previous dev machine — superseded by the consolidation.
+
+## Shared ~/opencode orchestration: master/worker file-based protocol
+This repo works via a two-role file-based flow in ~/opencode (outside the repo): a master session writes tasks/<id>/prompt.md, launches a headless worker via bin/launch-worker.sh (opencode run --dir REPO --file prompt.md, continued by session id stored in continuing.md), the worker writes report.md+continuing.md and sets status, the master reviews into gaps.md and calls launch-worker.sh <task-id> --continue. Read ~/opencode/README.md for the full protocol, state machine, and escalation rules. The .ai/rules/general.md binary note now describes THIS consolidated machine (all three gates via herd-lite php) — do not revert it to the old /usr/bin/php pest split.

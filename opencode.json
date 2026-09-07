@@ -21,5 +21,12 @@
                 ".blade.php"
             ]
         }
+    },
+    "permission": {
+        "bash": { "*": "allow" },
+        "external_directory": {
+            "*": "ask",
+            "/home/mohammad/opencode/**": "allow"
+        }
     }
 }
