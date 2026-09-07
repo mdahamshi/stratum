@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Contracts\ServerExecutor;
 use App\Enums\MountType;
+use App\Enums\SizeUnresolvedReason;
 use App\Exceptions\TimeoutException;
 use App\Models\Application;
 use App\Models\HostFact;
@@ -217,6 +218,7 @@ class StorageDiscoveryService
                 'mount_type' => MountType::tryFrom($mount['type']),
                 'backup_policy_declaration' => null,
                 'size_bytes' => null,
+                'size_unresolved_reason' => null,
                 'cache_dir_hits' => [],
                 'file_count' => null,
                 'recently_modified_file_count' => null,
@@ -234,10 +236,15 @@ class StorageDiscoveryService
      * run actually has a volume item; otherwise the map stays empty and no
      * command is issued.
      *
+     * Returns null ONLY when the df-v execute() timed out (the whole run's
+     * volume sizes are unresolvable); [] when no volume item requires df-v;
+     * otherwise the parsed volume-name → bytes map.
+     *
      * @param  Collection<int, StorageItem>  $items
-     * @return array<string, int> volume-name → bytes, keyed on docker_volume_name
+     * @return array<string, int>|null volume-name → bytes keyed on docker_volume_name,
+     *                                 or null if the df-v timed out
      */
-    private function volumeSizesFor(Server $server, Collection $items): array
+    private function volumeSizesFor(Server $server, Collection $items): ?array
     {
         $hasVolume = $items->contains(
             fn (StorageItem $item): bool => $item->mount_type === MountType::VOLUME
@@ -255,17 +262,18 @@ class StorageDiscoveryService
             // df traverses every volume's filesystem and can exceed the SSH read
             // deadline (same fail-soft pattern as a slow `du` — the executor
             // already dropped the poisoned session). Leave volume sizes
-            // unresolved for this run; bind/tmpfs sizing is unaffected.
-            return [];
+            // unresolved for this run; bind/tmpfs sizing is unaffected. Null
+            // signals the DF_TIMED_OUT reason to every volume row.
+            return null;
         }
 
         return DockerVolumeSizeParser::parseAll($result->stdout);
     }
 
     /**
-     * @param  array<string, int>  $volumeSizes  volume-name → bytes from this run's df-v
+     * @param  array<string, int>|null  $volumeSizes  volume-name → bytes from this run's df-v, or null if df-v timed out
      */
-    private function populateSize(Server $server, StorageItem $item, array $volumeSizes): void
+    private function populateSize(Server $server, StorageItem $item, ?array $volumeSizes): void
     {
         if ($item->mount_type === MountType::VOLUME) {
             $this->populateVolumeSize($item, $volumeSizes);
@@ -274,6 +282,11 @@ class StorageDiscoveryService
         }
 
         if ($item->host_path === null || $item->is_tmpfs) {
+            if ($item->size_bytes === null) {
+                $item->size_unresolved_reason = SizeUnresolvedReason::TMPFS;
+                $item->save();
+            }
+
             return;
         }
 
@@ -284,6 +297,9 @@ class StorageDiscoveryService
             // SSH read deadline. The executor already dropped the poisoned
             // session so the next item runs on a fresh one; leave this item's
             // size unresolved instead of aborting the whole discovery run.
+            $item->size_unresolved_reason = SizeUnresolvedReason::DU_TIMED_OUT;
+            $item->save();
+
             return;
         }
 
@@ -292,7 +308,14 @@ class StorageDiscoveryService
         if ($sizeBytes !== null) {
             $item->size_bytes = $sizeBytes;
             $item->save();
+
+            return;
         }
+
+        $item->size_unresolved_reason = str_starts_with($item->host_path, '/var/lib/docker/volumes/')
+            ? SizeUnresolvedReason::DOCKER_INTERNAL_PATH
+            : SizeUnresolvedReason::DU_NO_DATA;
+        $item->save();
     }
 
     /**
@@ -305,16 +328,26 @@ class StorageDiscoveryService
      * inspect and df, or its row was unparseable) leave it unresolved — never
      * fall back to `du` on the root-owned path.
      *
-     * @param  array<string, int>  $volumeSizes
+     * @param  array<string, int>|null  $volumeSizes
      */
-    private function populateVolumeSize(StorageItem $item, array $volumeSizes): void
+    private function populateVolumeSize(StorageItem $item, ?array $volumeSizes): void
     {
+        if ($volumeSizes === null) {
+            $item->size_unresolved_reason = SizeUnresolvedReason::DF_TIMED_OUT;
+            $item->save();
+
+            return;
+        }
+
         $volumeName = $item->docker_volume_name;
 
         // upsertMount only sets VOLUME with a non-empty docker_volume_name, but
         // guard defensively — if it is somehow null/empty, leave unresolved
         // rather than keying on nothing or falling back to `du`. Never throw.
         if ($volumeName === null || $volumeName === '') {
+            $item->size_unresolved_reason = SizeUnresolvedReason::VOLUME_NAME_NULL;
+            $item->save();
+
             return;
         }
 
@@ -323,7 +356,12 @@ class StorageDiscoveryService
         if ($sizeBytes !== null) {
             $item->size_bytes = $sizeBytes;
             $item->save();
+
+            return;
         }
+
+        $item->size_unresolved_reason = SizeUnresolvedReason::VOLUME_MISSING_FROM_DF;
+        $item->save();
     }
 
     private function populateSignals(Server $server, StorageItem $item): void

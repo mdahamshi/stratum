@@ -2,6 +2,7 @@
 
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
+use App\Enums\SizeUnresolvedReason;
 use App\Models\Application;
 use App\Models\HostFact;
 use App\Models\Server;
@@ -83,6 +84,25 @@ test('the storage item list renders tiny sizes via auto-scaled units and keeps d
         ->assertSeeText('unsized_tmpfs')
         ->assertSee('—')
         ->assertDontSee('0.00 GB');
+});
+
+test('an unresolved-size storage item renders the humanized reason, not a bare dash', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'slow_media',
+        'mount_path' => '/media',
+        'size_bytes' => null,
+        'size_unresolved_reason' => SizeUnresolvedReason::DU_TIMED_OUT,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk()
+        ->assertSeeText('Size check timed out')
+        ->assertSee('—');
 });
 
 test('a non-owner gets a 403 on the server detail page, not a silent empty result', function (): void {

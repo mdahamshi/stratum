@@ -3,6 +3,7 @@
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Enums\MountType;
+use App\Enums\SizeUnresolvedReason;
 use App\Exceptions\TimeoutException;
 use App\Models\Application;
 use App\Models\HostFact;
@@ -248,6 +249,7 @@ it('discovers applications and storage items end to end', function () use ($path
         ->and($config->backup_policy_declaration)->toBe('persistent')
         ->and($config->mount_type)->toBe(MountType::VOLUME)
         ->and($config->size_bytes)->toBe(12582912)
+        ->and($config->size_unresolved_reason)->toBeNull()
         ->and($config->is_tmpfs)->toBeFalse()
         ->and($config->cache_dir_hits)->toBe(['cache', 'tmp'])
         ->and($config->file_count)->toBe(2481)
@@ -260,6 +262,7 @@ it('discovers applications and storage items end to end', function () use ($path
         ->and($cache->mount_type)->toBe(MountType::VOLUME)
         ->and($cache->backup_policy_declaration)->toBe('cache')
         ->and($cache->size_bytes)->toBe(4096)
+        ->and($cache->size_unresolved_reason)->toBeNull()
         ->and($cache->cache_dir_hits)->toBe(['.cache'])
         ->and($cache->file_count)->toBe(3);
 
@@ -271,6 +274,7 @@ it('discovers applications and storage items end to end', function () use ($path
         ->and($media->mount_type)->toBe(MountType::BIND)
         ->and($media->backup_policy_declaration)->toBeNull()
         ->and($media->size_bytes)->toBe(10737418240)
+        ->and($media->size_unresolved_reason)->toBeNull()
         ->and($media->cache_dir_hits)->toBe([]);
 
     $pgdata = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/var/lib/postgresql/data')->firstOrFail();
@@ -280,6 +284,7 @@ it('discovers applications and storage items end to end', function () use ($path
         ->and($pgdata->mount_type)->toBe(MountType::VOLUME)
         ->and($pgdata->backup_policy_declaration)->toBeNull()
         ->and($pgdata->size_bytes)->toBe(536870912)
+        ->and($pgdata->size_unresolved_reason)->toBeNull()
         ->and($pgdata->is_tmpfs)->toBeFalse();
 
     $devShm = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/dev/shm')->firstOrFail();
@@ -289,7 +294,8 @@ it('discovers applications and storage items end to end', function () use ($path
         ->and($devShm->mount_type)->toBe(MountType::BIND)
         ->and($devShm->is_tmpfs)->toBeTrue()
         ->and($devShm->backup_policy_declaration)->toBeNull()
-        ->and($devShm->size_bytes)->toBeNull();
+        ->and($devShm->size_bytes)->toBeNull()
+        ->and($devShm->size_unresolved_reason)->toBe(SizeUnresolvedReason::TMPFS);
 
     $scratch = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/scratch')->firstOrFail();
     expect($scratch->application_id)->toBe($worker->id)
@@ -298,7 +304,8 @@ it('discovers applications and storage items end to end', function () use ($path
         ->and($scratch->mount_type)->toBe(MountType::TMPFS)
         ->and($scratch->is_tmpfs)->toBeTrue()
         ->and($scratch->backup_policy_declaration)->toBeNull()
-        ->and($scratch->size_bytes)->toBeNull();
+        ->and($scratch->size_bytes)->toBeNull()
+        ->and($scratch->size_unresolved_reason)->toBe(SizeUnresolvedReason::TMPFS);
 
     expect(StorageItem::where('server_id', $this->server->id)->count())->toBe(7);
 });
@@ -605,7 +612,9 @@ TXT;
     $betaItem = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/var/lib/beta')->firstOrFail();
 
     expect($alphaItem->size_bytes)->toBeNull()
-        ->and($betaItem->size_bytes)->toBe(200);
+        ->and($alphaItem->size_unresolved_reason)->toBe(SizeUnresolvedReason::DU_TIMED_OUT)
+        ->and($betaItem->size_bytes)->toBe(200)
+        ->and($betaItem->size_unresolved_reason)->toBeNull();
 });
 
 it('sizes a null-mount_type legacy mount via du, never via df-v', function (): void {
@@ -715,8 +724,165 @@ TXT;
     $media = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/media')->firstOrFail();
 
     expect($config->size_bytes)->toBeNull()
-        ->and($media->size_bytes)->toBe(10737418240);
+        ->and($config->size_unresolved_reason)->toBe(SizeUnresolvedReason::DF_TIMED_OUT)
+        ->and($media->size_bytes)->toBe(10737418240)
+        ->and($media->size_unresolved_reason)->toBeNull();
 
     // df-v issued exactly once (seen in the timeout throw path).
     expect(collect($executed)->filter(fn (string $c): bool => $c === 'docker system df -v')->count())->toBe(1);
+});
+
+it('marks a path-style bind under /var/lib/docker/volumes/ as DOCKER_INTERNAL_PATH when du reports nothing', function (): void {
+    // Case A from the diagnosis: a compose file bind-mounts the *volume dir itself*
+    // (`/var/lib/docker/volumes/immich_db:/container/dest`). Docker inspects this as
+    // `Type: bind` + `Name: ''`, so docker_volume_name is null and the du branch runs.
+    // The dir is root-owned; `du` emits nothing parseable on stdout (Permission denied
+    // on stderr), DuSizeParser returns null, and the volume isn't in df-v either. There
+    // is no non-root data source — leave unsized but say why.
+    $dbPath = '/var/lib/docker/volumes/immich_db';
+    $dockerPs = "immich\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"immich","Name":"/immich_server","Config":{"Hostname":"immich_server","Image":"ghcr.io/immich-app/immich-server:release","Labels":{}},"Mounts":[{"Type":"bind","Name":"","Source":"/var/lib/docker/volumes/immich_db","Destination":"/var/lib/postgresql/data","Mode":"","RW":true,"Propagation":"rprivate"},{"Type":"bind","Name":"","Source":"/var/lib/docker/volumes/immich_redis","Destination":"/data","Mode":"","RW":true,"Propagation":"rprivate"}]}
+TXT;
+
+    $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
+    $dbDu = 'du -sb '.$quote($dbPath);
+    $redisPath = '/var/lib/docker/volumes/immich_redis';
+    $redisDu = 'du -sb '.$quote($redisPath);
+    $executed = [];
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($server, $command) use ($dbDu, $redisDu, $dockerPs, $inspectOutput, &$executed): CommandResult {
+            $executed[] = $command;
+
+            if ($command === $dbDu || $command === $redisDu) {
+                // Root-owned dir: only stderr gets "Permission denied", stdout stays empty.
+                return new CommandResult(0, '');
+            }
+
+            if ($command === 'docker ps -q') {
+                return new CommandResult(0, $dockerPs);
+            }
+
+            if (str_starts_with($command, 'docker inspect --format')) {
+                return new CommandResult(0, $inspectOutput);
+            }
+
+            return new CommandResult(0, '');
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->once()
+        ->with($this->server);
+
+    (new StorageDiscoveryService($executor))->discover($this->server);
+
+    $db = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/var/lib/postgresql/data')->firstOrFail();
+    $redis = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/data')->firstOrFail();
+
+    expect($db->mount_type)->toBe(MountType::BIND)
+        ->and($db->size_bytes)->toBeNull()
+        ->and($db->size_unresolved_reason)->toBe(SizeUnresolvedReason::DOCKER_INTERNAL_PATH)
+        ->and($redis->size_bytes)->toBeNull()
+        ->and($redis->size_unresolved_reason)->toBe(SizeUnresolvedReason::DOCKER_INTERNAL_PATH);
+
+    // No named volumes → df-v must never run.
+    expect(collect($executed)->doesntContain('docker system df -v'))->toBeTrue();
+});
+
+it('marks a VOLUME row whose docker_volume_name is absent from the df-v map as VOLUME_MISSING_FROM_DF', function (): void {
+    // A named volume that isn't in this run's df-v output (vanished between inspect
+    // and df, or an unparseable row) stays unresolved — never falls back to du on the
+    // root-locked path. df-v still runs exactly once for the run.
+    $dockerPs = "alpha\nbeta\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"alpha","Name":"/alpha","Config":{"Hostname":"alpha","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"volume","Name":"vol_present","Source":"/var/lib/docker/volumes/vol_present/_data","Destination":"/opt/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+{"Id":"beta","Name":"/beta","Config":{"Hostname":"beta","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"volume","Name":"vol_ghost","Source":"/var/lib/docker/volumes/vol_ghost/_data","Destination":"/var/lib/beta","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $paths = [
+        'alpha' => '/var/lib/docker/volumes/vol_present/_data',
+        'beta' => '/var/lib/docker/volumes/vol_ghost/_data',
+    ];
+    // vol_present is in the df map; vol_ghost is not.
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+NAME LINKS SIZE
+vol_present 1 100 B
+TXT;
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+    // Both mounts are named volumes — sized from df-v, so there is no du map.
+    $sizes = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed,
+    );
+
+    (new StorageDiscoveryService($executor))->discover($this->server);
+
+    $present = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/opt/data')->firstOrFail();
+    $ghost = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/var/lib/beta')->firstOrFail();
+
+    expect($present->size_bytes)->toBe(100)
+        ->and($present->size_unresolved_reason)->toBeNull()
+        ->and($ghost->size_bytes)->toBeNull()
+        ->and($ghost->size_unresolved_reason)->toBe(SizeUnresolvedReason::VOLUME_MISSING_FROM_DF);
+
+    // df-v issued exactly once for the run, never re-issued per volume item.
+    expect(collect($executed)->filter(fn (string $c): bool => $c === 'docker system df -v')->count())->toBe(1);
+});
+
+it('marks a VOLUME row with a null docker_volume_name as VOLUME_NAME_NULL and never issues df-v', function (): void {
+    // upsertMount only sets VOLUME with a non-empty name, but the guard runs for the
+    // analogous legacy/malformed shape: a VOLUME-typed row with no name (e.g. a
+    // "volume" mount carrying an empty Name). Leave unresolved, never throw — and
+    // with no keyable volume name, hasVolume stays false so df-v never runs.
+    $dockerPs = "alpha\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"alpha","Name":"/alpha","Config":{"Hostname":"alpha","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"volume","Name":"","Source":"","Destination":"/opt/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
+    $executed = [];
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($server, $command) use ($dockerPs, $inspectOutput, &$executed): CommandResult {
+            $executed[] = $command;
+
+            if ($command === 'docker ps -q') {
+                return new CommandResult(0, $dockerPs);
+            }
+
+            if (str_starts_with($command, 'docker inspect --format')) {
+                return new CommandResult(0, $inspectOutput);
+            }
+
+            return new CommandResult(0, '');
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->once()
+        ->with($this->server);
+
+    (new StorageDiscoveryService($executor))->discover($this->server);
+
+    $item = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/opt/data')->firstOrFail();
+
+    expect($item->mount_type)->toBe(MountType::VOLUME)
+        ->and($item->docker_volume_name)->toBeNull()
+        ->and($item->size_bytes)->toBeNull()
+        ->and($item->size_unresolved_reason)->toBe(SizeUnresolvedReason::VOLUME_NAME_NULL);
+
+    expect(collect($executed)->doesntContain('docker system df -v'))->toBeTrue();
 });

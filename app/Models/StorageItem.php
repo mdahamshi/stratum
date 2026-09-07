@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\MountType;
+use App\Enums\SizeUnresolvedReason;
 use Database\Factories\StorageItemFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -22,6 +23,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $backup_policy_declaration
  * @property MountType|null $mount_type
  * @property int|null $size_bytes
+ * @property SizeUnresolvedReason|null $size_unresolved_reason
  * @property array<int, string>|null $cache_dir_hits
  * @property int|null $file_count
  * @property int|null $recently_modified_file_count
@@ -40,6 +42,7 @@ use Illuminate\Support\Carbon;
     'backup_policy_declaration',
     'mount_type',
     'size_bytes',
+    'size_unresolved_reason',
     'cache_dir_hits',
     'file_count',
     'recently_modified_file_count',
@@ -91,6 +94,7 @@ class StorageItem extends Model
         return [
             'mount_type' => MountType::class,
             'size_bytes' => 'integer',
+            'size_unresolved_reason' => SizeUnresolvedReason::class,
             'cache_dir_hits' => 'array',
             'file_count' => 'integer',
             'recently_modified_file_count' => 'integer',

@@ -482,6 +482,27 @@ docs, and no `UNKNOWN` references are misused as a `data_nature`. Phase 1 (host 
         The `cannedDiscoveryExecutor` helper was extended with a `$dfOutput`
         parameter, `docker system df -v` added to `$expectedCommands` at its
         true issuance position, and the `$sizes` map demoted to bind rows only.
+- [x] **Surface why a StorageItem size is unresolved (record + render the reason)
+      — done 2026-09-07.** Two real-world bare-`—` causes were diagnosed on the
+      homelab: (A) path-style "volumes" (e.g. immich_db, immich_redis) composed as
+      `/var/lib/docker/volumes/<name>:/container/dest` bind mounts — Docker
+      inspects these as `Type: bind` + `Name: ''`, so `docker_volume_name` is null
+      and they take the `du -sb <host_path>` branch; the dir is root-owned, `du`
+      emits nothing parseable on stdout, `DuSizeParser::parse()` returns null, and
+      they're also absent from `docker system df -v` — there is NO non-root data
+      source, so leave unsized but say why; (B) large bind unions (e.g. immich
+      `/data` = `/mnt/photos`, jellyfin `/data/photos`) whose `du -sb` single total
+      line only appears after a FULL traversal exceeding the 30s SSH read deadline →
+      `TimeoutException` → fail-soft → `—` (the intended fail-soft path, now
+      distinguishable). Accepted design: record + surface the reason while sizes stay
+      honestly unresolvable non-root. Result: nullable
+      `StorageItem.size_unresolved_reason` (plain string column + `SizeUnresolvedReason`
+      enum cast, migration `2026_09_07_000003`) set only on unresolved branches
+      (`upsertMount` nulls it per run), `volumeSizesFor()` returns `?array` (null =
+      df-v timed out), and the server-detail StorageItem size cell renders a muted
+      `—` PLUS a humanized reason badge when unresolved. Reasons: DOCKER_INTERNAL_PATH,
+      DU_NO_DATA, DU_TIMED_OUT, DF_TIMED_OUT, VOLUME_MISSING_FROM_DF, VOLUME_NAME_NULL,
+      TMPFS. See `.ai/rules/storage-discovery.md`.
 
 ### 1.5 — Phase 1 quality gate
 
