@@ -25,3 +25,9 @@ docker system df --format json only structures the summary rows (per-category to
 
 ## Local Volumes SIZE is human-formatted base-1024, unit suffix required
 The Local Volumes table SIZE column comes from Docker units.HumanSizeWithPrecision: human-formatted, base-1024, lowercase units (`36 B`, `632.1 kB`, `77.68MB`, `1.5 GB`). Docker always prints a unit (even `0 B`), so the parser requires a `B`/`kB`/…/`PB` suffix anchor at end-of-line — this keeps the whitespace-split LINKS integer from being misparsed as a SIZE when a SIZE is absent. Fractional values allowed; round to nearest integer byte.
+
+## Step-2 volume sizing: docker system df -v once per run, never per item
+discover() runs `docker system df -v` ONCE per discovery run — only when the run has a named-volume item — parses with DockerVolumeSizeParser::parseAll(), and threads the name→bytes map into populateSize(). Never per volume item: the command is resource-intensive (Docker traverses every image/container/volume's filesystem) and per-item invocation would issue N identical SSH round-trips. A df-v TimeoutException fails soft (all volume sizes unresolved for the run, bind/tmpfs sizing unaffected).
+
+## Sizing a VOLUME row: df-v map only, du forbidden, key on docker_volume_name
+populateSize() VOLUME branch looks up $item->docker_volume_name in the once-per-run df-v map and leaves the row unresolved (never falls back to du) when absent — a volume's host_path /var/lib/docker/volumes/<name>/_data is root-locked and un-du-able. Never du a VOLUME row, never key on StorageItem.name (display text), and guard a null docker_volume_name defensively (leave unresolved, never throw). Bind/null-mount_type rows keep the byte-for-byte du path; tmpfs and the is_tmpfs guard skip unchanged.

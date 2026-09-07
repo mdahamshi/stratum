@@ -11,6 +11,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Services\StorageDiscovery\BackupPolicyDeclarationParser;
 use App\Services\StorageDiscovery\ContainerMountParser;
+use App\Services\StorageDiscovery\DockerVolumeSizeParser;
 use App\Services\StorageDiscovery\DuSizeParser;
 use App\Services\StorageDiscovery\MountTypeDetector;
 use App\Services\StorageDiscovery\StorageSignalParser;
@@ -21,7 +22,9 @@ use Illuminate\Support\Collection;
  *
  * Three steps, all over ServerExecutor, all parsing raw output in PHP:
  *   1. `docker inspect` running containers into Application + StorageItem rows,
- *   2. `du -sb <host-path>` per mount into size_bytes,
+ *   2. `docker system df -v` once per run for named volumes + `du -sb
+ *      <host-path>` per bind mount into size_bytes (volume paths are root-locked
+ *      and un-`du`-able; tmpfs mounts stay unsized),
  *   3. `find`-based signals (cache-named dirs, file count, recently-modified
  *      file count) into StorageItem's signal columns, plus a tmpfs mount-type
  *      hint derived from the existing HostFact's findmnt table,
@@ -127,8 +130,10 @@ class StorageDiscoveryService
 
         $this->markAbsentItemsStale($server, $items);
 
+        $volumeSizes = $this->volumeSizesFor($server, $items);
+
         foreach ($items as $item) {
-            $this->populateSize($server, $item);
+            $this->populateSize($server, $item, $volumeSizes);
         }
 
         foreach ($items as $item) {
@@ -221,8 +226,53 @@ class StorageDiscoveryService
         );
     }
 
-    private function populateSize(Server $server, StorageItem $item): void
+    /**
+     * Run `docker system df -v` ONCE per discovery run, not once per volume
+     * item — the command is resource-intensive (Docker traverses the filesystem
+     * of every image, container, and volume), so per-item invocation would issue
+     * N redundant SSH round-trips for identical output. Only executes when this
+     * run actually has a volume item; otherwise the map stays empty and no
+     * command is issued.
+     *
+     * @param  Collection<int, StorageItem>  $items
+     * @return array<string, int> volume-name → bytes, keyed on docker_volume_name
+     */
+    private function volumeSizesFor(Server $server, Collection $items): array
     {
+        $hasVolume = $items->contains(
+            fn (StorageItem $item): bool => $item->mount_type === MountType::VOLUME
+                && $item->docker_volume_name !== null
+                && $item->docker_volume_name !== '',
+        );
+
+        if (! $hasVolume) {
+            return [];
+        }
+
+        try {
+            $result = $this->executor->execute($server, 'docker system df -v');
+        } catch (TimeoutException) {
+            // df traverses every volume's filesystem and can exceed the SSH read
+            // deadline (same fail-soft pattern as a slow `du` — the executor
+            // already dropped the poisoned session). Leave volume sizes
+            // unresolved for this run; bind/tmpfs sizing is unaffected.
+            return [];
+        }
+
+        return DockerVolumeSizeParser::parseAll($result->stdout);
+    }
+
+    /**
+     * @param  array<string, int>  $volumeSizes  volume-name → bytes from this run's df-v
+     */
+    private function populateSize(Server $server, StorageItem $item, array $volumeSizes): void
+    {
+        if ($item->mount_type === MountType::VOLUME) {
+            $this->populateVolumeSize($item, $volumeSizes);
+
+            return;
+        }
+
         if ($item->host_path === null || $item->is_tmpfs) {
             return;
         }
@@ -238,6 +288,37 @@ class StorageDiscoveryService
         }
 
         $sizeBytes = DuSizeParser::parse($result->stdout);
+
+        if ($sizeBytes !== null) {
+            $item->size_bytes = $sizeBytes;
+            $item->save();
+        }
+    }
+
+    /**
+     * Size a named-volume mount from the once-per-run `docker system df -v`
+     * map, keyed on docker_volume_name (never `du`, never the display `name`).
+     *
+     * A volume's host_path is the root-locked `/var/lib/docker/volumes/<name>/_data`
+     * dir the non-root SSH user can't `du`, so the only reliable size is Docker's
+     * own accounting. If the volume is absent from the map (it vanished between
+     * inspect and df, or its row was unparseable) leave it unresolved — never
+     * fall back to `du` on the root-owned path.
+     *
+     * @param  array<string, int>  $volumeSizes
+     */
+    private function populateVolumeSize(StorageItem $item, array $volumeSizes): void
+    {
+        $volumeName = $item->docker_volume_name;
+
+        // upsertMount only sets VOLUME with a non-empty docker_volume_name, but
+        // guard defensively — if it is somehow null/empty, leave unresolved
+        // rather than keying on nothing or falling back to `du`. Never throw.
+        if ($volumeName === null || $volumeName === '') {
+            return;
+        }
+
+        $sizeBytes = $volumeSizes[$volumeName] ?? null;
 
         if ($sizeBytes !== null) {
             $item->size_bytes = $sizeBytes;

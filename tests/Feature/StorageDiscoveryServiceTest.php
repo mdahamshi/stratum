@@ -15,9 +15,12 @@ use App\Services\StorageDiscoveryService;
  * commands StorageDiscoveryService emits for the given host paths.
  *
  * Outputs are read from by-reference maps at call time, so a test can mutate
- * du / find / .backup-policy output between two discover() runs and observe the
- * update path. $dockerPs and $inspectOutput are by-reference too, so a test can
- * "remove" a container mid-sequence and observe stale handling.
+ * du / find / .backup-policy / df output between two discover() runs and observe
+ * the update path. $dockerPs and $inspectOutput are by-reference too, so a test
+ * can "remove" a container mid-sequence and observe stale handling.
+ *
+ * $sizes holds ONLY bind host-paths → `du -sb` output (named volumes are sized
+ * via the once-per-run `docker system df -v` fixture in $dfOutput instead).
  */
 function cannedDiscoveryExecutor(
     Server $server,
@@ -26,6 +29,7 @@ function cannedDiscoveryExecutor(
     array &$cacheHits,
     array &$counts,
     array &$backupPolicies,
+    string &$dfOutput,
     string &$dockerPs,
     string &$inspectOutput,
     array &$executed,
@@ -35,20 +39,27 @@ function cannedDiscoveryExecutor(
 
     $psCmd = 'docker ps -q';
     $inspectCmd = "docker inspect --format '{{json .}}' ".implode(' ', preg_split('/\s+/', trim($dockerPs)) ?: []);
+    $dfCmd = 'docker system df -v';
 
+    // Named volumes are sized by df-v (not du), so the du commands come from the
+    // bind-only $sizes map. cache/count/.backup-policy still run for every
+    // non-tmpfs, host_path-present item — volume items included.
     $duCommands = [];
     $cacheCommands = [];
     $countCommands = [];
     $backupPolicyCommands = [];
 
-    foreach ($paths as $path) {
+    foreach (array_keys($sizes) as $path) {
         $duCommands[$path] = 'du -sb '.$cmd($path);
+    }
+
+    foreach ($paths as $path) {
         $cacheCommands[$path] = str_replace('{path}', $cmd($path), StorageDiscoveryService::CACHE_DIR_FIND_COMMAND);
         $countCommands[$path] = str_replace('{path}', $cmd($path), StorageDiscoveryService::SIGNAL_COUNTS_COMMAND);
         $backupPolicyCommands[$path] = str_replace('{path}', $cmd($path), StorageDiscoveryService::BACKUP_POLICY_FILE_COMMAND);
     }
 
-    $expectedCommands = [$psCmd, $inspectCmd, ...array_values($duCommands)];
+    $expectedCommands = [$psCmd, $inspectCmd, $dfCmd, ...array_values($duCommands)];
 
     foreach ($paths as $path) {
         $expectedCommands[] = $cacheCommands[$path];
@@ -64,10 +75,12 @@ function cannedDiscoveryExecutor(
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use (
             $psCmd,
+            $dfCmd,
             $duCommands,
             $cacheCommands,
             $countCommands,
             $backupPolicyCommands,
+            &$dfOutput,
             &$dockerPs,
             &$inspectOutput,
             &$sizes,
@@ -77,6 +90,10 @@ function cannedDiscoveryExecutor(
             &$executed,
         ): CommandResult {
             $executed[] = $command;
+
+            if ($command === $dfCmd) {
+                return new CommandResult(0, $dfOutput);
+            }
 
             foreach ($duCommands as $path => $expected) {
                 if ($command === $expected) {
@@ -138,6 +155,30 @@ $inspectOutput = <<<'TXT'
 {"Id":"3c44a6e1b92f","Name":"/transcode-worker","Config":{"Hostname":"transcode-worker","Image":"ghcr.io/home/ffmpeg-worker:release","Labels":{"com.docker.stack.namespace":"jobs"}},"Mounts":[{"Type":"tmpfs","Name":"","Source":"","Destination":"/scratch","Mode":"rw","RW":true,"Propagation":""},{"Type":"tmpfs","Name":"","Source":"","Destination":"/tmp","Mode":"rw","RW":true,"Propagation":""}]}
 TXT;
 
+$dfOutput = <<<'TXT'
+Images space usage:
+
+REPOSITORY TAG IMAGE ID CREATED SIZE
+postgres 16-alpine a1b2c3d4e5f6 2h 512 MB
+
+Containers space usage:
+
+CONTAINER ID IMAGE COMMAND LOCAL VOLUMES SIZE CREATED STATUS NAMES
+e5b2f9c0a1d4 jellyfin "jellyfin" 2 11 MB 2h Up 2h jellyfin
+
+Local Volumes space usage:
+
+NAME LINKS SIZE
+jellyfin_config 2 12 MB
+jellyfin_cache 0 4 kB
+pgdata 1 512 MB
+
+Build Cache usage:
+
+ID PARENT TYPE SIZE
+q9h6f4k2m3j7 Source 11 MB
+TXT;
+
 $tmpfsFindmnt = [
     ['target' => '/', 'source' => '/dev/sda1', 'fstype' => 'ext4', 'options' => 'rw,relatime', 'children' => [
         ['target' => '/dev/shm', 'source' => 'tmpfs', 'fstype' => 'tmpfs', 'options' => 'rw,nosuid,nodev'],
@@ -148,17 +189,14 @@ beforeEach(function (): void {
     $this->server = Server::factory()->create();
 });
 
-it('discovers applications and storage items end to end', function () use ($paths, $dockerPs, $inspectOutput, $tmpfsFindmnt): void {
+it('discovers applications and storage items end to end', function () use ($paths, $dockerPs, $inspectOutput, $dfOutput, $tmpfsFindmnt): void {
     HostFact::factory()->create([
         'server_id' => $this->server->id,
         'disk_layout' => ['lsblk' => [], 'findmnt' => $tmpfsFindmnt, 'df' => []],
     ]);
 
     $sizes = [
-        $paths['config'] => "12582912\t{$paths['config']}\n",
-        $paths['cache'] => "4096\t{$paths['cache']}\n",
         $paths['media'] => "10737418240\t{$paths['media']}\n",
-        $paths['pgdata'] => "536870912\t{$paths['pgdata']}\n",
     ];
     $cacheHits = [
         $paths['config'] => "cache\ntmp\n",
@@ -181,7 +219,7 @@ it('discovers applications and storage items end to end', function () use ($path
     $executed = [];
 
     [$executor, $expectedCommands] = cannedDiscoveryExecutor(
-        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dockerPs, $inspectOutput, $executed,
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed,
     );
 
     $items = (new StorageDiscoveryService($executor))->discover($this->server);
@@ -265,17 +303,14 @@ it('discovers applications and storage items end to end', function () use ($path
     expect(StorageItem::where('server_id', $this->server->id)->count())->toBe(7);
 });
 
-it('never du/find on tmpfs mounts, which have no host-side data', function () use ($paths, $dockerPs, $inspectOutput, $tmpfsFindmnt): void {
+it('never du/find on tmpfs mounts, which have no host-side data', function () use ($paths, $dockerPs, $inspectOutput, $dfOutput, $tmpfsFindmnt): void {
     HostFact::factory()->create([
         'server_id' => $this->server->id,
         'disk_layout' => ['lsblk' => [], 'findmnt' => $tmpfsFindmnt, 'df' => []],
     ]);
 
     $sizes = [
-        $paths['config'] => "1\t{$paths['config']}\n",
-        $paths['cache'] => "1\t{$paths['cache']}\n",
         $paths['media'] => "1\t{$paths['media']}\n",
-        $paths['pgdata'] => "1\t{$paths['pgdata']}\n",
     ];
     $cacheHits = array_fill_keys($paths, '');
     $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
@@ -283,7 +318,7 @@ it('never du/find on tmpfs mounts, which have no host-side data', function () us
     $executed = [];
 
     [$executor] = cannedDiscoveryExecutor(
-        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dockerPs, $inspectOutput, $executed,
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed,
     );
 
     (new StorageDiscoveryService($executor))->discover($this->server);
@@ -294,17 +329,14 @@ it('never du/find on tmpfs mounts, which have no host-side data', function () us
         ->and($executor->shouldHaveReceived('disconnect')->once());
 });
 
-it('updates existing records on a re-run instead of duplicating', function () use ($paths, $dockerPs, $inspectOutput, $tmpfsFindmnt): void {
+it('updates existing records on a re-run instead of duplicating', function () use ($paths, $dockerPs, $inspectOutput, $dfOutput, $tmpfsFindmnt): void {
     HostFact::factory()->create([
         'server_id' => $this->server->id,
         'disk_layout' => ['lsblk' => [], 'findmnt' => $tmpfsFindmnt, 'df' => []],
     ]);
 
     $sizes = [
-        $paths['config'] => "12582912\t{$paths['config']}\n",
-        $paths['cache'] => "4096\t{$paths['cache']}\n",
         $paths['media'] => "10737418240\t{$paths['media']}\n",
-        $paths['pgdata'] => "536870912\t{$paths['pgdata']}\n",
     ];
     $cacheHits = array_fill_keys($paths, '');
     $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
@@ -312,7 +344,7 @@ it('updates existing records on a re-run instead of duplicating', function () us
     $executed = [];
 
     [$executor] = cannedDiscoveryExecutor(
-        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
     );
 
     $service = new StorageDiscoveryService($executor);
@@ -323,7 +355,9 @@ it('updates existing records on a re-run instead of duplicating', function () us
     expect(StorageItem::where('server_id', $this->server->id)->count())->toBe(7)
         ->and(Application::where('server_id', $this->server->id)->count())->toBe(3);
 
-    $sizes[$paths['config']] = "13000000\t{$paths['config']}\n";
+    // /config is a named volume, so its re-run size change flows through the
+    // df-v fixture (12 MB → 13 MB = 13631488), not the du map.
+    $dfOutput = str_replace(' 12 MB', ' 13 MB', $dfOutput);
     $cacheHits[$paths['media']] = "tmp\n";
     $backupPolicies[$paths['media']] = "persistent\n";
 
@@ -335,7 +369,7 @@ it('updates existing records on a re-run instead of duplicating', function () us
     expect(StorageItem::where('server_id', $this->server->id)->count())->toBe(7)
         ->and(Application::where('server_id', $this->server->id)->count())->toBe(3)
         ->and($config->id)->toBe($configId)
-        ->and($config->size_bytes)->toBe(13000000)
+        ->and($config->size_bytes)->toBe(13631488)
         ->and($media->cache_dir_hits)->toBe(['tmp'])
         ->and($media->backup_policy_declaration)->toBe('persistent');
 });
@@ -345,11 +379,12 @@ it('returns an empty collection and writes nothing when no containers run', func
     $cacheHits = [];
     $counts = [];
     $backupPolicies = [];
+    $dfOutput = '';
     $executed = [];
     $emptyPs = '';
 
     [$executor] = cannedDiscoveryExecutor(
-        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $emptyPs, $inspectOutput, $executed,
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $emptyPs, $inspectOutput, $executed,
     );
 
     $items = (new StorageDiscoveryService($executor))->discover($this->server);
@@ -371,17 +406,22 @@ TXT;
         'alpha' => '/var/lib/docker/volumes/vol_alpha/_data',
         'beta' => '/var/lib/docker/volumes/vol_beta/_data',
     ];
-    $sizes = [
-        $paths['alpha'] => "100\t{$paths['alpha']}\n",
-        $paths['beta'] => "200\t{$paths['beta']}\n",
-    ];
+    // Both mounts are named volumes — sized from df-v, so there is no du map.
+    $sizes = [];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+NAME LINKS SIZE
+vol_alpha 1 100 B
+vol_beta 1 200 B
+TXT;
     $cacheHits = array_fill_keys($paths, '');
     $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
     $backupPolicies = array_fill_keys($paths, '');
     $executed = [];
 
     [$executor] = cannedDiscoveryExecutor(
-        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dockerPs, $inspectOutput, $executed,
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed,
     );
 
     (new StorageDiscoveryService($executor))->discover($this->server);
@@ -418,17 +458,22 @@ TXT;
         'alpha' => '/var/lib/docker/volumes/vol_alpha/_data',
         'beta' => '/var/lib/docker/volumes/vol_beta/_data',
     ];
-    $sizes = [
-        $paths['alpha'] => "100\t{$paths['alpha']}\n",
-        $paths['beta'] => "200\t{$paths['beta']}\n",
-    ];
+    // Both mounts are named volumes — sized from df-v, so there is no du map.
+    $sizes = [];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+NAME LINKS SIZE
+vol_alpha 1 150 B
+vol_beta 1 200 B
+TXT;
     $cacheHits = array_fill_keys($paths, '');
     $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
     $backupPolicies = array_fill_keys($paths, '');
     $executed = [];
 
     [$executor] = cannedDiscoveryExecutor(
-        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
     );
 
     $service = new StorageDiscoveryService($executor);
@@ -439,7 +484,6 @@ TXT;
 
     $dockerPs = "alpha\n";
     $inspectOutput = strstr($fullInspect, "\n", true)."\n";
-    $sizes[$paths['alpha']] = "150\t{$paths['alpha']}\n";
 
     $service->discover($this->server);
 
@@ -466,17 +510,22 @@ it('un-stales a reappearing container on a later run', function (): void {
         'alpha' => '/var/lib/docker/volumes/vol_alpha/_data',
         'beta' => '/var/lib/docker/volumes/vol_beta/_data',
     ];
-    $sizes = [
-        $paths['alpha'] => "100\t{$paths['alpha']}\n",
-        $paths['beta'] => "200\t{$paths['beta']}\n",
-    ];
+    // Both mounts are named volumes — sized from df-v, so there is no du map.
+    $sizes = [];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+NAME LINKS SIZE
+vol_alpha 1 100 B
+vol_beta 1 200 B
+TXT;
     $cacheHits = array_fill_keys($paths, '');
     $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
     $backupPolicies = array_fill_keys($paths, '');
     $executed = [];
 
     [$executor] = cannedDiscoveryExecutor(
-        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dockerPs, $inspectOutput, $executed, disconnectCount: 3,
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 3,
     );
 
     $service = new StorageDiscoveryService($executor);
@@ -507,14 +556,16 @@ it('un-stales a reappearing container on a later run', function (): void {
 });
 
 it('leaves an item unresolved when its per-item command times out and continues with the rest', function (): void {
-    $alphaPath = '/var/lib/docker/volumes/vol_alpha/_data';
-    $betaPath = '/var/lib/docker/volumes/vol_beta/_data';
+    // Bind mounts — the per-item du path (named volumes are sized by df-v, which
+    // is once-per-run and has its own fail-soft handling).
+    $alphaPath = '/srv/data/alpha';
+    $betaPath = '/srv/data/beta';
 
     $dockerPs = "alpha\nbeta\n";
 
     $inspectOutput = <<<'TXT'
-{"Id":"alpha","Name":"/alpha","Config":{"Hostname":"alpha","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"volume","Name":"vol_alpha","Source":"/var/lib/docker/volumes/vol_alpha/_data","Destination":"/opt/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
-{"Id":"beta","Name":"/beta","Config":{"Hostname":"beta","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"volume","Name":"vol_beta","Source":"/var/lib/docker/volumes/vol_beta/_data","Destination":"/var/lib/beta","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+{"Id":"alpha","Name":"/alpha","Config":{"Hostname":"alpha","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"bind","Name":"","Source":"/srv/data/alpha","Destination":"/opt/data","Mode":"","RW":true,"Propagation":"rprivate"}]}
+{"Id":"beta","Name":"/beta","Config":{"Hostname":"beta","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"bind","Name":"","Source":"/srv/data/beta","Destination":"/var/lib/beta","Mode":"","RW":true,"Propagation":"rprivate"}]}
 TXT;
 
     $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
@@ -555,4 +606,117 @@ TXT;
 
     expect($alphaItem->size_bytes)->toBeNull()
         ->and($betaItem->size_bytes)->toBe(200);
+});
+
+it('sizes a null-mount_type legacy mount via du, never via df-v', function (): void {
+    // A Docker mount Type that MountType::tryFrom can't map (e.g. Windows-style
+    // "npipe") lands as mount_type = null — the analog of a pre-column legacy
+    // StorageItem. It must fall through to the bind/du path, and must NOT trigger
+    // a df-v invocation (null mount_type is not a named volume).
+    $legacyPath = '/srv/legacy/data';
+    $dockerPs = "legacy\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"legacy","Name":"/legacy","Config":{"Hostname":"legacy","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"npipe","Name":"","Source":"/srv/legacy/data","Destination":"/data","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
+    $legacyDu = 'du -sb '.$quote($legacyPath);
+    $executed = [];
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($server, $command) use ($legacyDu, $legacyPath, $dockerPs, $inspectOutput, &$executed): CommandResult {
+            $executed[] = $command;
+
+            if ($command === $legacyDu) {
+                return new CommandResult(0, "4096\t{$legacyPath}\n");
+            }
+
+            if ($command === 'docker ps -q') {
+                return new CommandResult(0, $dockerPs);
+            }
+
+            if (str_starts_with($command, 'docker inspect --format')) {
+                return new CommandResult(0, $inspectOutput);
+            }
+
+            // find/count/.backup-policy read back nothing meaningful; df-v is
+            // NOT expected here and its absence is asserted below via $executed.
+            return new CommandResult(0, '');
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->once()
+        ->with($this->server);
+
+    (new StorageDiscoveryService($executor))->discover($this->server);
+
+    $item = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/data')->firstOrFail();
+
+    expect($item->mount_type)->toBeNull()
+        ->and($item->docker_volume_name)->toBeNull()
+        ->and($item->size_bytes)->toBe(4096);
+
+    // No volume items → df-v must never run.
+    expect(collect($executed)->doesntContain('docker system df -v'))->toBeTrue();
+});
+
+it('leaves volume sizes unresolved for a run when docker system df -v times out, bind mounts still size', function (): void {
+    // df -v traverses every volume's filesystem and can exceed the SSH deadline.
+    // Fail-soft: the run continues — the bind mount still sizes via du, the
+    // volume row stays unresolved, and nothing throws.
+    $volPath = '/var/lib/docker/volumes/jellyfin_config/_data';
+    $mediaPath = '/mnt/media/jellyfin';
+
+    $dockerPs = "jellyfin\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"jellyfin","Name":"/jellyfin","Config":{"Hostname":"jellyfin","Image":"lscr.io/linuxserver/jellyfin:latest","Labels":{}},"Mounts":[{"Type":"volume","Name":"jellyfin_config","Source":"/var/lib/docker/volumes/jellyfin_config/_data","Destination":"/config","Driver":"local","Mode":"","RW":true,"Propagation":""},{"Type":"bind","Name":"","Source":"/mnt/media/jellyfin","Destination":"/media","Mode":"","RW":true,"Propagation":"rprivate"}]}
+TXT;
+
+    $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
+    $mediaDu = 'du -sb '.$quote($mediaPath);
+    $executed = [];
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($server, $command) use ($mediaDu, $mediaPath, $dockerPs, $inspectOutput, &$executed): CommandResult {
+            $executed[] = $command;
+
+            if ($command === 'docker system df -v') {
+                throw new TimeoutException('SSH command timed out: docker system df -v');
+            }
+
+            if ($command === $mediaDu) {
+                return new CommandResult(0, "10737418240\t{$mediaPath}\n");
+            }
+
+            if ($command === 'docker ps -q') {
+                return new CommandResult(0, $dockerPs);
+            }
+
+            if (str_starts_with($command, 'docker inspect --format')) {
+                return new CommandResult(0, $inspectOutput);
+            }
+
+            return new CommandResult(0, '');
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->once()
+        ->with($this->server);
+
+    (new StorageDiscoveryService($executor))->discover($this->server);
+
+    $config = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/config')->firstOrFail();
+    $media = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/media')->firstOrFail();
+
+    expect($config->size_bytes)->toBeNull()
+        ->and($media->size_bytes)->toBe(10737418240);
+
+    // df-v issued exactly once (seen in the timeout throw path).
+    expect(collect($executed)->filter(fn (string $c): bool => $c === 'docker system df -v')->count())->toBe(1);
 });

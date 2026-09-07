@@ -435,17 +435,53 @@ docs, and no `UNKNOWN` references are misused as a `data_nature`. Phase 1 (host 
         (`kB`/`MB`/`GB`/`TB`/`PB`, fractional allowed) converted to integer
         bytes. Pure static class, no executor/DB I/O — mirrors
         `DuSizeParser` (`parseAll()` map + thin `parse($raw, $name)` lookup).
-  - [ ] `StorageDiscoveryService` Step 2 branches by `Type`: `bind` → existing
+  - [x] `StorageDiscoveryService` Step 2 branches by `Type`: `bind` → existing
         `du -sb` path (unchanged); `volume` → new Docker-API path; `tmpfs` →
-        skip (unchanged).
-  - [ ] Unit tests: fixture `docker system df -v` output, assert correct
+        skip (unchanged). Done 2026-09-07: `discover()` runs `docker system
+        df -v` ONCE per run (only when the run has a named-volume item) via the
+        new private `volumeSizesFor()`, parses the name→bytes map with
+        `DockerVolumeSizeParser::parseAll()`, and threads it into
+        `populateSize($server, $item, $volumeSizes)`. `populateSize` branches by
+        `mount_type`: VOLUME → lookup `docker_volume_name` in the map (absent →
+        left unresolved, NEVER falls back to `du` on the root-locked path, and
+        never reads `StorageItem.name`); BIND/null → byte-for-byte the existing
+        `du -sb` path; TMPFS + the `is_tmpfs`/`host_path` guard → skip. A
+        `TimeoutException` on the df-v execute fails soft (volume sizes
+        unresolved for that run, bind/tmpfs sizing unaffected) — same
+        established pattern as the per-item `du`. `docker_volume_name === null`
+        on a VOLUME row is guarded defensively (leave unresolved, never throw).
+        Per-run-not-per-item is a deliberate resource decision; recorded in
+        `.ai/rules/storage-discovery.md`. Command order in
+        `cannedDiscoveryExecutor`: `[ps, inspect, df -v, ...du(bind only), ...find/count pairs, ...backup-policy cats]`.
+  - [x] Unit tests: fixture `docker system df -v` output, assert correct
         byte parsing per volume name. Fixture a mixed docker inspect (some
         bind, some volume, some tmpfs mounts) and assert each StorageItem
-        gets sized via the correct strategy.
-  - [ ] Feature test: re-run discovery against a server with both mount
+        gets sized via the correct strategy. Done 2026-09-07: the byte-parsing
+        clause was already satisfied by the landed `DockerVolumeSizeParserTest`
+        (human `SIZE` → base-1024 bytes per volume name) — no new parser test
+        needed. The mixed-fixture strategy assertions live in the updated
+        `tests/Feature/StorageDiscoveryServiceTest.php` end-to-end test, whose
+        fixed fixture already mixes volume (`/config`=jellyfin_config, `/cache`,
+        `pgdata`), bind (`/media`, `/dev/shm` bind-of-host-tmpfs), and tmpfs
+        (`/scratch`, `/tmp`) mounts: volume rows assert a real `size_bytes`
+        sourced from a `docker system df -v`-shaped fixture, the bind row keeps
+        its du-sourced size, and tmpfs rows stay null. Two focused cases added
+        the strata the mixed fixture can't reach: a null-`mount_type` legacy
+        mount (unmappable Docker `Type` → `du`, and df-v never issued) and a
+        `docker system df -v` `TimeoutException` (whole-run fail-soft: volume
+        rows unresolved, bind rows still sized).
+  - [x] Feature test: re-run discovery against a server with both mount
         types, assert bind mounts keep their existing sizing behavior
         unchanged (no regression) and volume mounts now get a real
-        `size_bytes` instead of `null`.
+        `size_bytes` instead of `null`. Done 2026-09-07: this is satisfied by
+        the updated end-to-end test (mixed fixture: `jellyfin_config`/`jellyfin_cache`/
+        `pgdata` volume rows get 12582912/4096/536870912 from the df-v fixture,
+        `/media` bind row keeps 10737418240 from `du`, `/dev/shm`+`/scratch`
+        stay null) plus the re-run test, which now drives the volume row's size
+        change through the df-v fixture (12 MB → 13 MB) instead of the du map.
+        The `cannedDiscoveryExecutor` helper was extended with a `$dfOutput`
+        parameter, `docker system df -v` added to `$expectedCommands` at its
+        true issuance position, and the `$sizes` map demoted to bind rows only.
 
 ### 1.5 — Phase 1 quality gate
 
