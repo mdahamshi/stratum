@@ -415,7 +415,7 @@ docs, and no `UNKNOWN` references are misused as a `data_nature`. Phase 1 (host 
         `docker_volume_name` mirrors `host_path`: a single raw-fact column.
         `name`/`mountName()` untouched (display write kept). No data migration
         (existing rows stay null until re-scanned); bind/tmpfs rows stay null.
-  - [ ] New parser: `DockerVolumeSizeParser` (or similar, matching the
+  - [x] New parser: `DockerVolumeSizeParser` (or similar, matching the
         `DuSizeParser` precedent's one-concern-per-class convention) —
         parses `docker system df -v` output, matches by volume name, returns
         bytes. Confirm the actual output format (`--format` flag support on
@@ -423,7 +423,18 @@ docs, and no `UNKNOWN` references are misused as a `data_nature`. Phase 1 (host 
         versions — verify against a real Docker version before assuming
         `--format '{{json .}}'` works cleanly; fall back to parsing the
         default tabular output if needed, and document which approach was
-        used and why).
+        used and why). Done 2026-09-07: `--format` has NO effect when
+        `--verbose` is passed (`docker system df --format json` only
+        structures the summary rows — `.Type`/`.TotalCount`/`.Active`/
+        `.Size`/`.Reclaimable` — per category, with no per-volume data), so
+        the default tabular `-v` output is the only parseable form; plain
+        tabular parsing chosen (no live box needed to settle it). The
+        `Local Volumes space usage:` table is parsed into a
+        volume-name → base-1024-bytes map keyed on the `NAME` column (the
+        `docker_volume_name` raw-fact key); `HumanSizeWithPrecision` units
+        (`kB`/`MB`/`GB`/`TB`/`PB`, fractional allowed) converted to integer
+        bytes. Pure static class, no executor/DB I/O — mirrors
+        `DuSizeParser` (`parseAll()` map + thin `parse($raw, $name)` lookup).
   - [ ] `StorageDiscoveryService` Step 2 branches by `Type`: `bind` → existing
         `du -sb` path (unchanged); `volume` → new Docker-API path; `tmpfs` →
         skip (unchanged).
