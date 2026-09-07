@@ -198,6 +198,64 @@ test('the page shows per-filter empty state when filters match nothing', functio
         ->assertSee('No classifications match the current filters for this server.');
 });
 
+test('EXPLICIT classifications render their review surface with no action affordance', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Db Host']);
+    $application = Application::factory()->create(['server_id' => $server->id, 'name' => 'Postgres']);
+    $item = StorageItem::factory()->forApplication($application, 'pg_data', '/var/lib/postgresql/data')
+        ->create(['server_id' => $server->id]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::EXPLICIT,
+        'confidence' => 100,
+        'reason' => 'EXPLICIT via docker label: daily',
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('classifications.index'))
+        ->assertOk()
+        ->assertSee('Postgres')
+        ->assertSee('/var/lib/postgresql/data')
+        ->assertSee('Persistent')
+        ->assertSee('Explicit')
+        ->assertSee('100%')
+        ->assertSee('EXPLICIT via docker label: daily')
+        ->assertDontSeeHtml('data-test="confident-disagree"')
+        ->assertDontSee('Disagree')
+        ->assertDontSee('Mark as persistent')
+        ->assertDontSeeHtml('data-test="confirm-likely"');
+});
+
+test('CONFIDENT classifications render their review surface plus the designed Disagree override affordance', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Web Host']);
+    $application = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin']);
+    $item = StorageItem::factory()->forApplication($application, 'jellyfin_cache', '/cache/transcodes')
+        ->create(['server_id' => $server->id]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 98,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/cache*',
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('classifications.index'))
+        ->assertOk()
+        ->assertSee('Derived')
+        ->assertSee('Confident')
+        ->assertSee('98%')
+        ->assertSeeHtml('data-test="confident-disagree"')
+        ->assertSee('Disagree')
+        ->assertDontSee('Confirm as')
+        ->assertDontSeeHtml('data-test="mark-persistent"')
+        ->assertDontSeeHtml('data-test="confirm-likely"');
+});
+
 test('marking an UNKNOWN classification creates a correction and flips the row to resolved', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);

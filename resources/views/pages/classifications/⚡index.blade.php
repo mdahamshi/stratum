@@ -184,6 +184,68 @@ new #[Title('Classification Results')] class extends Component {
     }
 
     /**
+     * Override a CONFIDENT (curated-rule) classification
+     * (build-order §2, CONFIDENT/EXPLICIT display-only review — decided
+     * 2026-09-07: CONFIDENT is overridable, EXPLICIT app-declared is not).
+     *
+     * The user is the escape hatch for a mis-detected app: writing a
+     * UserClassificationCorrection for this path_signature lets the frozen
+     * engine's step-2 matcher (corrections outrank the curated rule table —
+     * classification-model.md §3.1 order: step 2 before step 3) settle the
+     * path at EXPLICIT with the user's chosen nature on the next run, with
+     * zero engine changes. This is the resolveUnknown() write path
+     * byte-for-byte, with original_tier = Tier::CONFIDENT.
+     *
+     * EXPLICIT app-declared paths (docker label / .backup-policy file) are
+     * deliberately NOT overridable here: step 1 runs before step 2, so app-
+     * declared metadata would still win over any correction. Allowing that
+     * would require reordering the frozen engine — flagged, not built.
+     */
+    public function overrideConfident(int $classificationId, string $dataNature): void
+    {
+        $classification = Classification::with(['storageItem.application', 'storageItem.server'])
+            ->findOrFail($classificationId);
+
+        $this->authorize('update', $classification);
+
+        $nature = DataNature::tryFrom($dataNature);
+
+        if ($nature === null || $nature === DataNature::UNRESOLVED || $classification->tier !== Tier::CONFIDENT) {
+            throw ValidationException::withMessages([
+                'tier' => __('Only a Confident (curated-rule) classification can be overridden with a persistent, regeneratable, or derived nature.'),
+            ]);
+        }
+
+        $item = $classification->storageItem;
+        $signature = PathSignatureBuilder::forItem($item);
+
+        $wasAlreadyCorrected = $this->correctedNatures->has($signature);
+
+        UserClassificationCorrection::updateOrCreate(
+            [
+                'user_id' => Auth::id(),
+                'path_signature' => $signature,
+            ],
+            [
+                'data_nature' => $nature,
+                'original_tier' => $classification->tier,
+                'source_classification_resolution_id' => $classification->id,
+            ],
+        );
+
+        // Drop the cached corrections so the row flips to its resolved state
+        // without a full page reload.
+        unset($this->correctedNatures);
+
+        Flux::toast(
+            variant: 'success',
+            text: $wasAlreadyCorrected
+                ? __('Updated your override: this path is now marked as :nature. It applies on the next classification run.', ['nature' => $nature->label()])
+                : __('Overridden: this path is now marked as :nature. It applies on the next classification run.', ['nature' => $nature->label()]),
+        );
+    }
+
+    /**
      * Apply data_nature filter to a query builder if set.
      */
     private function applyDataNatureFilter($query): void
@@ -261,7 +323,9 @@ new #[Title('Classification Results')] class extends Component {
 
             @if ($filteredItems->isEmpty())
                 <flux:callout variant="info" icon="information-circle">
-                    {{ __('No classifications match the current filters for this server.') }}
+                    {{ $this->tierFilter !== null || $this->dataNatureFilter !== null
+                        ? __('No classifications match the current filters for this server.')
+                        : __('This server has no classification results yet — run a classification scan to generate them.') }}
                 </flux:callout>
             @else
                 <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
@@ -356,6 +420,41 @@ new #[Title('Classification Results')] class extends Component {
                                                 </div>
                                             @elseif ($classification->tier === Tier::UNKNOWN && $isResolved)
                                                 <flux:badge color="green" data-test="resolved-correction">
+                                                    {{ __('Resolved') }}: {{ $this->correctedNatures[$signature]?->label() }}
+                                                </flux:badge>
+                                            @elseif ($classification->tier === Tier::CONFIDENT && ! $isResolved)
+                                                <flux:dropdown data-test="confident-disagree">
+                                                    <flux:button
+                                                        size="xs"
+                                                        variant="outline"
+                                                        data-test="confident-disagree-trigger"
+                                                    >
+                                                        {{ __('Disagree') }}
+                                                    </flux:button>
+
+                                                    <flux:menu>
+                                                        <flux:menu.item
+                                                            wire:click="overrideConfident({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')"
+                                                            data-test="confident-override-persistent"
+                                                        >
+                                                            {{ __('Mark as persistent') }}
+                                                        </flux:menu.item>
+                                                        <flux:menu.item
+                                                            wire:click="overrideConfident({{ $classification->id }}, '{{ \App\Enums\DataNature::REGENERATABLE->value }}')"
+                                                            data-test="confident-override-regeneratable"
+                                                        >
+                                                            {{ __('Mark as regeneratable') }}
+                                                        </flux:menu.item>
+                                                        <flux:menu.item
+                                                            wire:click="overrideConfident({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')"
+                                                            data-test="confident-override-derived"
+                                                        >
+                                                            {{ __('Mark as derived') }}
+                                                        </flux:menu.item>
+                                                    </flux:menu>
+                                                </flux:dropdown>
+                                            @elseif ($classification->tier === Tier::CONFIDENT && $isResolved)
+                                                <flux:badge color="green" data-test="confident-resolved">
                                                     {{ __('Resolved') }}: {{ $this->correctedNatures[$signature]?->label() }}
                                                 </flux:badge>
                                             @else

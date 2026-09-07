@@ -978,12 +978,34 @@ conventions (Flux, badge colors, list/detail layout patterns) rather than improv
       likely`) — regression-tested in
       `tests/Feature/ClassificationLikelyConfirmationTest.php`. No engine or
       matcher files touched.
-- [ ] CONFIDENT/EXPLICIT display-only review — these tiers don't need a
+- [x] CONFIDENT/EXPLICIT display-only review — these tiers don't need a
       confirmation action per the tier definitions, just visibility, but
       consider whether a user should be able to override an EXPLICIT/CONFIDENT
       classification if they disagree (e.g. a mis-detected app). If yes, that's
       effectively a new correction path worth designing explicitly rather than
       accidentally allowing it through a generic "edit" button.
+      — **done 2026-09-07**: **design decision (recorded in
+      `.ai/rules/classification.md`): CONFIDENT is overridable, EXPLICIT
+      app-declared is not.** A "Disagree" dropdown on CONFIDENT rows writes a
+      `UserClassificationCorrection` (`original_tier = Tier::CONFIDENT`) via
+      `PathSignatureBuilder` + `updateOrCreate` on `(user_id, path_signature)`
+      — byte-for-byte the UNKNOWN-resolution write path — because the frozen
+      engine's step-2 matcher already outranks the step-3 curated rule
+      (`classification-model.md` §3.1), so the path settles at EXPLICIT with
+      the user's nature on the next run with zero engine/schema changes. Both
+      EXPLICIT and CONFIDENT rows render their full review surface (tier +
+      data_nature badges, confidence, reason string). EXPLICIT app-declared
+      (docker label / `.backup-policy`) is deliberately display-only: step 1
+      runs before step 2, so a correction can never outrank app-declared
+      metadata without reordering the frozen engine — flagged, not built. The
+      per-server empty state is now filter-aware so an EXP/CONF-only server
+      reads sensibly unfiltered and under a LIKELY/UNKNOWN filter.
+      Regression-tested in `tests/Feature/ClassificationConfidentOverrideTest.php`
+      (write surface, cross-user forbidden, in-place update, pre-existing
+      correction overwrite, EXPLICIT/UNKNOWN rejection, real-engine re-match
+      at EXPLICIT) + `tests/Feature/ClassificationResultsPageTest.php`
+      (EXP/CONF render, no-confirm/no-generic-edit affordance). No matcher,
+      engine, or migration touched.
 - [ ] Manual re-classification trigger — re-run `ClassificationEngine` for a
       Server's `StorageItem`s on demand (e.g. after correcting several UNKNOWNs,
       confirm re-running doesn't re-ask already-resolved paths).
