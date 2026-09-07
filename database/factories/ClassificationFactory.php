@@ -43,6 +43,19 @@ class ClassificationFactory extends Factory
     }
 
     /**
+     * Build a DERIVED / LIKELY classification (heuristic match).
+     */
+    public function likely(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'data_nature' => DataNature::DERIVED,
+            'tier' => Tier::LIKELY,
+            'confidence' => 60,
+            'reason' => 'LIKELY via heuristic pattern: cache',
+        ]);
+    }
+
+    /**
      * Build an unresolved classification (tier UNKNOWN).
      */
     public function unresolved(): static

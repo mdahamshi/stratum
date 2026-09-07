@@ -38,6 +38,21 @@ Note that `data_nature`'s value is unaffected by whether a host is a Proxmox gue
 | **LIKELY** | Heuristic pattern match, no specific app rule | Ask for confirmation on first backup; remember the answer per exact path afterward. |
 | **UNKNOWN** | No rule fires | Always ask. Never auto-exclude. Logged — this is the growth mechanism for the rule table (Phase 13). |
 
+> **LIKELY "remember" mechanism (decided 2026-09-06 — this sentence's *concrete*
+> mechanism, not a tier-table change):** "remember the answer per exact path
+> afterward" is a `UserClassificationCorrection` written when the user confirms a
+> LIKELY row (`original_tier = Tier::LIKELY`, `data_nature` = the heuristic-
+> assigned nature, `path_signature` via `PathSignatureBuilder`, keyed on
+> `(user_id, path_signature)`). Step 2 of §3.1 then re-matches that path at
+> EXPLICIT on every later run — a confirmed LIKELY settles out of LIKELY for
+> good, and the plan-flip `DERIVED×LIKELY→ASK` → `EXPLICIT DERIVED→EXCLUDE`
+> (`backup-model.md` §1) is the intended meaning of "the user said this is
+> fine." No lighter-weight "confirmed" boolean on `Classification` was adopted:
+> it has no read path that survives a frozen engine and a fresh classification
+> row each run, so it would silently re-ask — a spec violation. Confirmation is
+> the same write path (and epistemic weight) as resolving an UNKNOWN (§5); it is
+> never merged toward the curated rule table (§6).
+
 A confidence *number* is only ever a display detail within a tier — it never changes what the tier does. An adjustment can move a path from 85% to 95% LIKELY; it can't promote LIKELY to CONFIDENT. Only an actual rule match does that.
 
 ## 2. Signal sources, in priority order

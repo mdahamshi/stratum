@@ -945,13 +945,39 @@ conventions (Flux, badge colors, list/detail layout patterns) rather than improv
       mount-type / host-OS context tables don't exist on the model, so they are
       deliberately not captured. Does NOT re-run the engine — that's the manual
       re-classification trigger item below.
-- [ ] LIKELY confirmation UI — per `classification-model.md` §1, LIKELY tier
+- [x] LIKELY confirmation UI — per `classification-model.md` §1, LIKELY tier
       "ask for confirmation on first backup; remember the answer per exact path
       afterward." Confirm what "remember" means concretely — does confirming a
       LIKELY match also write a `UserClassificationCorrection` (promoting it to
       EXPLICIT for next time), or is there a different, lighter-weight
       "confirmed" flag directly on `Classification`? This is a real design
       question worth resolving before building the button, not guessing.
+      — **done 2026-09-06**: **design decision (recorded in
+      `.ai/rules/classification.md`): the CORRECTION mechanism.** "Remember per
+      exact path afterward" maps onto the `(user_id, path_signature)` correction
+      key + §3.1 step-2 matcher re-match at EXPLICIT — the only "per exact path"
+      persistence that re-resolves future runs (the engine is frozen, so a
+      confirmation flag on `Classification` has no read path and would re-ask
+      every run — a spec violation). Confirming is a first-class declaration of
+      the path's data_nature, identical in epistemic weight to an UNKNOWN
+      resolution, so it writes the same table: a single "Confirm as Derived"
+      button on LIKELY rows calls the page's `confirmLikely()` (mirrors
+      `resolveUnknown()` — authorize `update`, validate `tier === LIKELY` and
+      data_nature not UNRESOLVED, `PathSignatureBuilder::forItem`,
+      `updateOrCreate` on `(user_id, path_signature)` with `original_tier =
+      Tier::LIKELY` + `source_classification_resolution_id`, drop the cached
+      corrections, success toast). The policy consequence is intended:
+      `backup-model.md` §1's `DERIVED×LIKELY→ASK` becomes `EXPLICIT DERIVED→
+      EXCLUDE` on the next run — "the user said this is fine" means the plan
+      stops asking and excludes. A pre-existing correction for the signature is
+      updated in place (most recent user answer wins, same as the UNKNOWN flow).
+      Confirmed LIKELY rows flip to a green "Confirmed: [nature]" badge, both
+      the heuristic data_nature and confidence badges unchanged. Re-running the
+      real container `ClassificationEngine` settles the confirmed path at
+      EXPLICIT DERIVED (`EXPLICIT via personal correction: derived, originally
+      likely`) — regression-tested in
+      `tests/Feature/ClassificationLikelyConfirmationTest.php`. No engine or
+      matcher files touched.
 - [ ] CONFIDENT/EXPLICIT display-only review — these tiers don't need a
       confirmation action per the tier definitions, just visibility, but
       consider whether a user should be able to override an EXPLICIT/CONFIDENT

@@ -11,6 +11,7 @@ class ClassificationSeeder extends Seeder
     {
         Classification::factory()->count(2)->create();
         Classification::factory()->derived()->create();
+        Classification::factory()->likely()->create();
         Classification::factory()->unresolved()->create();
     }
 }

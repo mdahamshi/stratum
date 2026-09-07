@@ -117,6 +117,73 @@ new #[Title('Classification Results')] class extends Component {
     }
 
     /**
+     * Confirm a LIKELY classification as its heuristic-assigned data_nature
+     * (classification-model.md §1: LIKELY "ask for confirmation… remember the
+     * answer per exact path afterward").
+     *
+     * "Remember" is the UserClassificationCorrection the engine's step-2
+     * matcher reads at EXPLICIT: writing one here settles this path_signature
+     * at EXPLICIT <nature> on the next classification run, permanently taking
+     * it out of LIKELY — the only "per exact path" persistence that re-matches
+     * future runs. A lighter-weight flag on Classification was considered and
+     * rejected: it would have no read path (the engine is frozen) and would
+     * re-ask the same path every run — a spec violation. Confirming
+     * DERIVED×LIKELY→ASK flips the plan policy to EXPLICIT DERIVED→EXCLUDE —
+     * the intended meaning of "the user said this is fine": the path is
+     * declared disposable, so the plan stops asking and excludes.
+     *
+     * A confirmation is a first-class declaration of the path's data_nature,
+     * identical in weight to an UNKNOWN resolution, so it writes the same
+     * correction table. A pre-existing correction for the signature (e.g. from
+     * a prior UNKNOWN resolution on another host) is updated in place — the
+     * most recent user answer wins, matching resolveUnknown()'s editing-surface
+     * semantics. Does NOT re-run the engine here — that is the separate
+     * re-classification item; this row's current Classification stays as-is
+     * until then.
+     */
+    public function confirmLikely(int $classificationId): void
+    {
+        $classification = Classification::with(['storageItem.application', 'storageItem.server'])
+            ->findOrFail($classificationId);
+
+        $this->authorize('update', $classification);
+
+        if ($classification->tier !== Tier::LIKELY || $classification->data_nature === DataNature::UNRESOLVED) {
+            throw ValidationException::withMessages([
+                'tier' => __('Only a Likely classification with a resolved data nature can be confirmed.'),
+            ]);
+        }
+
+        $item = $classification->storageItem;
+        $signature = PathSignatureBuilder::forItem($item);
+
+        $wasAlreadyCorrected = $this->correctedNatures->has($signature);
+
+        UserClassificationCorrection::updateOrCreate(
+            [
+                'user_id' => Auth::id(),
+                'path_signature' => $signature,
+            ],
+            [
+                'data_nature' => $classification->data_nature,
+                'original_tier' => $classification->tier,
+                'source_classification_resolution_id' => $classification->id,
+            ],
+        );
+
+        // Drop the cached corrections so the row flips to its confirmed state
+        // without a full page reload.
+        unset($this->correctedNatures);
+
+        Flux::toast(
+            variant: 'success',
+            text: $wasAlreadyCorrected
+                ? __('Updated your correction: this path is now confirmed as :nature. It applies on the next classification run.', ['nature' => $classification->data_nature->label()])
+                : __('Confirmed as :nature. It applies on the next classification run.', ['nature' => $classification->data_nature->label()]),
+        );
+    }
+
+    /**
      * Apply data_nature filter to a query builder if set.
      */
     private function applyDataNatureFilter($query): void
@@ -243,7 +310,21 @@ new #[Title('Classification Results')] class extends Component {
                                             </span>
                                         </flux:table.cell>
                                         <flux:table.cell>
-                                            @if ($classification->tier === Tier::UNKNOWN && ! $isResolved)
+                                            @if ($classification->tier === Tier::LIKELY && ! $isResolved)
+                                                <flux:button
+                                                    size="xs"
+                                                    variant="outline"
+                                                    wire:click="confirmLikely({{ $classification->id }})"
+                                                    loading="confirmLikely"
+                                                    data-test="confirm-likely"
+                                                >
+                                                    {{ __('Confirm as :nature', ['nature' => $classification->data_nature->label()]) }}
+                                                </flux:button>
+                                            @elseif ($classification->tier === Tier::LIKELY && $isResolved)
+                                                <flux:badge color="green" data-test="confirmed-likely">
+                                                    {{ __('Confirmed') }}: {{ $this->correctedNatures[$signature]?->label() }}
+                                                </flux:badge>
+                                            @elseif ($classification->tier === Tier::UNKNOWN && ! $isResolved)
                                                 <div class="flex flex-wrap items-center gap-1" data-test="unknown-resolution-actions">
                                                     <flux:button
                                                         size="xs"
