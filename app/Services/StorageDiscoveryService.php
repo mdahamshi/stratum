@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Contracts\ServerExecutor;
+use App\Enums\MountType;
 use App\Exceptions\TimeoutException;
 use App\Models\Application;
 use App\Models\HostFact;
@@ -207,6 +208,7 @@ class StorageDiscoveryService
             [
                 'name' => self::mountName($mount),
                 'host_path' => $hostPath,
+                'mount_type' => MountType::tryFrom($mount['type']),
                 'backup_policy_declaration' => null,
                 'size_bytes' => null,
                 'cache_dir_hits' => [],

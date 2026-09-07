@@ -15,7 +15,7 @@ class StorageItemSeeder extends Seeder
         $jellyfin = Application::factory()->create(['slug' => 'jellyfin', 'name' => 'Jellyfin']);
         $postgres = Application::factory()->create(['slug' => 'postgres', 'name' => 'Postgres']);
 
-        StorageItem::factory()->forApplication($jellyfin, 'jellyfin_cache', '/cache')->create();
-        StorageItem::factory()->forApplication($postgres, 'postgres_data', '/var/lib/postgresql/data')->create();
+        StorageItem::factory()->forApplication($jellyfin, 'jellyfin_cache', '/cache')->asDockerVolume()->create();
+        StorageItem::factory()->forApplication($postgres, 'postgres_data', '/var/lib/postgresql/data')->asDockerVolume()->create();
     }
 }

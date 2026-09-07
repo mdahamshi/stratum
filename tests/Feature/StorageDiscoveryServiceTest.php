@@ -2,6 +2,7 @@
 
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
+use App\Enums\MountType;
 use App\Exceptions\TimeoutException;
 use App\Models\Application;
 use App\Models\HostFact;
@@ -206,6 +207,7 @@ it('discovers applications and storage items end to end', function () use ($path
         ->and($config->name)->toBe('jellyfin_config')
         ->and($config->host_path)->toBe($paths['config'])
         ->and($config->backup_policy_declaration)->toBe('persistent')
+        ->and($config->mount_type)->toBe(MountType::VOLUME)
         ->and($config->size_bytes)->toBe(12582912)
         ->and($config->is_tmpfs)->toBeFalse()
         ->and($config->cache_dir_hits)->toBe(['cache', 'tmp'])
@@ -215,6 +217,7 @@ it('discovers applications and storage items end to end', function () use ($path
     $cache = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/cache')->firstOrFail();
     expect($cache->application_id)->toBe($jellyfin->id)
         ->and($cache->name)->toBe('jellyfin_cache')
+        ->and($cache->mount_type)->toBe(MountType::VOLUME)
         ->and($cache->backup_policy_declaration)->toBe('cache')
         ->and($cache->size_bytes)->toBe(4096)
         ->and($cache->cache_dir_hits)->toBe(['.cache'])
@@ -224,6 +227,7 @@ it('discovers applications and storage items end to end', function () use ($path
     expect($media->application_id)->toBe($jellyfin->id)
         ->and($media->name)->toBe('jellyfin')
         ->and($media->host_path)->toBe($paths['media'])
+        ->and($media->mount_type)->toBe(MountType::BIND)
         ->and($media->backup_policy_declaration)->toBeNull()
         ->and($media->size_bytes)->toBe(10737418240)
         ->and($media->cache_dir_hits)->toBe([]);
@@ -231,6 +235,7 @@ it('discovers applications and storage items end to end', function () use ($path
     $pgdata = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/var/lib/postgresql/data')->firstOrFail();
     expect($pgdata->application_id)->toBe($postgres->id)
         ->and($pgdata->name)->toBe('pgdata')
+        ->and($pgdata->mount_type)->toBe(MountType::VOLUME)
         ->and($pgdata->backup_policy_declaration)->toBeNull()
         ->and($pgdata->size_bytes)->toBe(536870912)
         ->and($pgdata->is_tmpfs)->toBeFalse();
@@ -238,6 +243,7 @@ it('discovers applications and storage items end to end', function () use ($path
     $devShm = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/dev/shm')->firstOrFail();
     expect($devShm->application_id)->toBe($postgres->id)
         ->and($devShm->host_path)->toBe('/dev/shm')
+        ->and($devShm->mount_type)->toBe(MountType::BIND)
         ->and($devShm->is_tmpfs)->toBeTrue()
         ->and($devShm->backup_policy_declaration)->toBeNull()
         ->and($devShm->size_bytes)->toBeNull();
@@ -245,6 +251,7 @@ it('discovers applications and storage items end to end', function () use ($path
     $scratch = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/scratch')->firstOrFail();
     expect($scratch->application_id)->toBe($worker->id)
         ->and($scratch->host_path)->toBeNull()
+        ->and($scratch->mount_type)->toBe(MountType::TMPFS)
         ->and($scratch->is_tmpfs)->toBeTrue()
         ->and($scratch->backup_policy_declaration)->toBeNull()
         ->and($scratch->size_bytes)->toBeNull();

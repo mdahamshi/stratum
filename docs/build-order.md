@@ -382,14 +382,20 @@ docs, and no `UNKNOWN` references are misused as a `data_nature`. Phase 1 (host 
   mounts vs. named volumes" section for the full explanation and the
   dual-strategy fix (`du` for bind, `docker system df -v` for volume).
 
-  - [ ] Persist the Docker mount `Type` (`bind` | `volume` | `tmpfs`) on
+  - [x] Persist the Docker mount `Type` (`bind` | `volume` | `tmpfs`) on
         `StorageItem` if not already captured distinctly from the existing
         `is_tmpfs` boolean — confirm current state before adding a column;
         `ContainerMountParser` already reads `Type` to feed
         `MountTypeDetector::detect()` for `is_tmpfs`, so this may be "expose
         what's already parsed" rather than "add new parsing." Current state
         (2026-09-07): the raw `Type` is dropped after detection — only the
-        boolean `is_tmpfs` is persisted.
+        boolean `is_tmpfs` is persisted. Done 2026-09-07: added nullable
+        `StorageItem.mount_type` (plain string column + `App\Enums\MountType`
+        enum cast, per `.ai/rules/models.md`), populated by
+        `StorageDiscoveryService::upsertMount()` from the already-parsed
+        `$mount['type']`; no data migration (existing rows stay null until
+        re-scanned); `is_tmpfs`/`MountTypeDetector`/`ContainerMountParser`
+        untouched.
   - [ ] For `Type: "volume"` mounts, persist the Docker volume `Name` —
         needed to key the `docker system df -v` lookup, since volume sizing
         isn't path-based. Current state (2026-09-07): the volume name already

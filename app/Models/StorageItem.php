@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\MountType;
 use Database\Factories\StorageItemFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -18,6 +19,7 @@ use Illuminate\Support\Carbon;
  * @property string $mount_path
  * @property string|null $host_path
  * @property string|null $backup_policy_declaration
+ * @property MountType|null $mount_type
  * @property int|null $size_bytes
  * @property array<int, string>|null $cache_dir_hits
  * @property int|null $file_count
@@ -34,6 +36,7 @@ use Illuminate\Support\Carbon;
     'mount_path',
     'host_path',
     'backup_policy_declaration',
+    'mount_type',
     'size_bytes',
     'cache_dir_hits',
     'file_count',
@@ -84,6 +87,7 @@ class StorageItem extends Model
     protected function casts(): array
     {
         return [
+            'mount_type' => MountType::class,
             'size_bytes' => 'integer',
             'cache_dir_hits' => 'array',
             'file_count' => 'integer',

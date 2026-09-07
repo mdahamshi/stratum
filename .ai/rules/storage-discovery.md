@@ -13,3 +13,6 @@ The .backup-policy file at a mount root is read by StorageDiscoveryService Step 
 
 ## Stale marking and app-disambiguated upsert key
 StorageItems are keyed (server_id, application_id, mount_path), never (server_id, mount_path) alone — two containers can share a destination path backed by different volumes, and collapsing them is the documented upstream bug. Rows absent from the latest docker inspect set are soft-marked is_stale = true (never deleted); reappearance un-stales. A failed docker ps stales nothing.
+
+## mount_type is the raw Docker mount Type fact; is_tmpfs is the detector decision
+StorageItem.mount_type (App\Enums\MountType: bind/volume/tmpfs, plain nullable string column + enum cast per models.md, migration 2026_09_07_000001) persists ContainerMountParser's already-parsed lowercase Type from upsertMount(). It is the sizing-branch key (bind→du, volume→docker system df -v, tmpfs→unsized). Do NOT derive or replace it with is_tmpfs: that boolean also fires for a bind of a host tmpfs (/dev/shm), so is_tmpfs=true does not imply Type==tmpfs. The raw Type is a separate fact about how Docker attached the mount. Never convert the column to a native DB enum.

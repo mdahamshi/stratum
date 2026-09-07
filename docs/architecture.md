@@ -64,7 +64,7 @@ This runs once per host (cached, re-checked only on manual re-scan), because it 
 
 ### Storage sizing: bind mounts vs. named volumes (Phase 1.4 follow-up)
 
-Docker's `docker inspect` reports each mount's `Type` as `bind`, `volume`, or `tmpfs` — already read during discovery to set `StorageItem.is_tmpfs`, but not otherwise used. It matters for sizing too, because bind mounts and named volumes have fundamentally different filesystem permission profiles:
+Docker's `docker inspect` reports each mount's `Type` as `bind`, `volume`, or `tmpfs` — read during discovery to set `StorageItem.is_tmpfs`, and, since the 1.4 named-volume follow-up, also persisted as the `StorageItem.mount_type` enum fact (nullable — non-Docker storage items have none). It matters for sizing too, because bind mounts and named volumes have fundamentally different filesystem permission profiles:
 
 - **Bind mounts** (`Type: "bind"`) — `Source` is an explicit host path the user chose. Ordinary filesystem permissions apply; the non-root SSH user can typically `du` it directly (per `AGENTS.md`'s non-root SSH constraint).
 - **Named volumes** (`Type: "volume"`) — `Source` is Docker-managed, under `/var/lib/docker/volumes/<name>/_data`, which is root-owned and locked down (typically `root:root`, mode `710`) regardless of `docker` group membership. `docker` group membership grants daemon-socket access (`docker ps`/`inspect`/etc.) — it does **not** grant filesystem read access under Docker's own data directory. A non-root SSH user's `du` against a named-volume path will silently fail or return nothing, even though `docker inspect` itself succeeds.

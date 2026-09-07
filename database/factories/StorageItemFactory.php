@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Enums\MountType;
 use App\Models\Application;
 use App\Models\Server;
 use App\Models\StorageItem;
@@ -24,6 +25,7 @@ class StorageItemFactory extends Factory
             'application_id' => null,
             'name' => fake()->unique()->word().'_data',
             'mount_path' => '/data',
+            'mount_type' => MountType::BIND,
             'size_bytes' => fake()->numberBetween(1_000_000, 100_000_000_000),
         ];
     }
@@ -38,5 +40,21 @@ class StorageItemFactory extends Factory
             'name' => $name,
             'mount_path' => $mountPath,
         ]);
+    }
+
+    /**
+     * Indicate a Docker named volume mount (`Type: "volume"`).
+     */
+    public function asDockerVolume(): static
+    {
+        return $this->state(fn (array $attributes) => ['mount_type' => MountType::VOLUME]);
+    }
+
+    /**
+     * Indicate a Docker tmpfs mount (`Type: "tmpfs"`, no host-side path).
+     */
+    public function asTmpfs(): static
+    {
+        return $this->state(fn (array $attributes) => ['mount_type' => MountType::TMPFS]);
     }
 }
