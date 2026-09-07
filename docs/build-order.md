@@ -609,12 +609,21 @@ conventions (Flux, badge colors, list/detail layout patterns) rather than improv
       **done** (`resources/views/pages/servers/show.blade.php`) — HostFact cards,
       disk-layout `df -h` summary table, and the raw `StorageItem` discovery facts
       (path/kind/size/mount). No classification surface.
-- [ ] Shared byte-formatting helper applied to the server detail StorageItem
+- [x] Shared byte-formatting helper applied to the server detail StorageItem
       list (and anywhere else `size_bytes` renders) — use the shared helper from
       `docs/ui-foundations.md` (auto-scaling units, null-vs-zero distinguished);
       don't inline a fixed-GB format here. This was caught as a real gap during
       a manual homelab check: tiny volumes showing `0.00 GB`, visually
-      indistinguishable from unmeasured `—` rows.
+      indistinguishable from unmeasured `—` rows. — **done 2026-09-07** —
+      `App\Support\ByteSize` value object (`ByteSize::from($bytes)->toHuman()`).
+      Binary units (base-1024): B → KB → MB → GB → TB → PB. Promotes while
+      value ≥ 1024. Precision: 1 decimal for KB, 2 for MB/GB/TB/PB (trailing
+      zeros stripped). `toHuman()` returns null for null input (caller decides
+      rendering); zero → `'0 B'` (never collapsed). Blade uses the convenience
+      `toNullableHuman()` (= `'—'` for null). Negative inputs clamped to 0.
+      Applied to `⚡show.blade.php` StorageItem table only (sole current consumer).
+      Tests: `Unit\ByteSizeTest` (28 cases) + `Feature\ServersShowTest`
+      auto-scale regression.
 - [x] Manual "re-scan" action — re-runs `ConnectionProbe` + `StorageDiscoveryService`
       on demand, per `architecture.md`'s "re-checked only on manual re-scan" framing
       for cached host facts. **done** (show page `reScan` action) — authorizes

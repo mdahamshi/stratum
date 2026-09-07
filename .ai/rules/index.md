@@ -15,5 +15,6 @@ Before planning or editing, find the row whose globs match the file's path and r
 | resources/views/pages/servers/** | .ai/rules/servers.md |
 | app/Services/SshConnection.php, app/Services/SshServerExecutor.php, app/Services/ConnectionProbe.php, app/Services/StorageDiscoveryService.php, app/Services/ClassificationEngine.php, app/Services/HostConnectionTester.php | .ai/rules/services.md |
 | app/Services/StorageDiscovery/** | .ai/rules/storage-discovery.md |
+| app/Support/**,resources/views/**/*.blade.php | .ai/rules/support-views.md |
 | tests/Unit/SshConnectionTest.php | .ai/rules/unit.md |
 | resources/views/**/*.blade.php | .ai/rules/views.md |

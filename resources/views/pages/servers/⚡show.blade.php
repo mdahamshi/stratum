@@ -211,7 +211,7 @@ new #[Title('Server')] class extends Component {
                             <flux:table.cell>{{ $item->application?->name ?? '—' }}</flux:table.cell>
                             <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
                             <flux:table.cell>{{ $item->name }}</flux:table.cell>
-                            <flux:table.cell align="end">{{ $item->size_bytes !== null ? number_format($item->size_bytes / 1024 / 1024 / 1024, 2).' GB' : '—' }}</flux:table.cell>
+                            <flux:table.cell align="end">{{ \App\Support\ByteSize::from($item->size_bytes)->toNullableHuman() }}</flux:table.cell>
                             <flux:table.cell>
                                 @if ($item->is_stale)
                                     <flux:badge color="amber">{{ __('Stale') }}</flux:badge>

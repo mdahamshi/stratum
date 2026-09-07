@@ -103,6 +103,15 @@ renders — the server detail StorageItem list (`docs/build-order.md` §1.7), th
 manifest (Phase 3), and anywhere else a size shows up. Right-align size columns per the list/table
 convention.
 
+*Chosen approach (Phase 1.6):* `App\Support\ByteSize` value object — immutable, pure PHP,
+no Blade/Livewire/Facade dependency. `ByteSize::from($bytes)->toHuman()` returns the
+auto-scaled string (`4 KB`, `1.5 GB`); zero → `'0 B'`. `toHuman()` returns **null** for
+null input — the caller renders null per context (Blade uses the convenience
+`toNullableHuman()`, which returns `'—'`). This keeps the UI dash out of the value object.
+Binary units, base-1024 ladder (B → KB → MB → GB → TB → PB); promotes at ≥ 1024 in
+current unit. Precision: 1 decimal KB, 2 decimals for MB+ (trailing zeros stripped).
+Negative inputs clamped to 0.
+
 ## Layout conventions
 
 - **Persistent nav shell** (Phase 1.6): Servers / Backups / Settings sections. Keep it

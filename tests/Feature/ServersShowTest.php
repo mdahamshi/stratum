@@ -68,6 +68,23 @@ test('the server detail page renders host facts and storage items', function ():
         ->assertSee('Delete');
 });
 
+test('the storage item list renders tiny sizes via auto-scaled units and keeps dash for null', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    StorageItem::factory()->create(['server_id' => $server->id, 'name' => 'tiny_config', 'mount_path' => '/config', 'size_bytes' => 4096]);
+    StorageItem::factory()->create(['server_id' => $server->id, 'name' => 'unsized_tmpfs', 'mount_path' => '/tmp', 'size_bytes' => null]);
+
+    $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk()
+        ->assertSee('4 KB')
+        ->assertSeeText('tiny_config')
+        ->assertSeeText('unsized_tmpfs')
+        ->assertSee('—')
+        ->assertDontSee('0.00 GB');
+});
+
 test('a non-owner gets a 403 on the server detail page, not a silent empty result', function (): void {
     $owner = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $owner->id]);
