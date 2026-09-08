@@ -30,6 +30,19 @@ class ClassificationFactory extends Factory
     }
 
     /**
+     * Build a PERSISTENT / CONFIDENT classification.
+     */
+    public function persistent(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 99,
+            'reason' => 'CONFIDENT via curated rule: persistent',
+        ]);
+    }
+
+    /**
      * Build a DERIVED / CONFIDENT classification.
      */
     public function derived(): static

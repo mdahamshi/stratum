@@ -5,6 +5,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | Applies to | Rule file |
 | --- | --- |
 | app/** | .ai/rules/app.md |
+| app/Services/BackupPlanBuilder.php | .ai/rules/backup-planning.md |
 | app/Services/Classification/** | .ai/rules/classification.md |
 | app/Services/ConnectionProbe/** | .ai/rules/connection-probe.md |
 | app/Contracts/ServerExecutor.php | .ai/rules/contracts.md |

@@ -1127,9 +1127,20 @@ Read `docs/ui-foundations.md` first if this is a fresh session — the plan revi
 screen's Policy badges (REQUIRED/EXCLUDE/REVIEW/ASK) must match the established
 color mapping, and the manifest is exactly the kind of list screen the layout
 conventions section covers.
-- [ ] `BackupPolicyResolver` — verify existing skeleton match logic against
-      `backup-model.md` §1 table exactly; write missing tests
-- [ ] `BackupPlanItem` provenance (`reason` string generation per match)
+- [x] `BackupPolicyResolver` — verify existing skeleton match logic against
+      `backup-model.md` §1 table exactly; write missing tests — **verified 2026-09-08**
+      (`app/Services/BackupPolicyResolver.php`, `tests/Unit/BackupPolicyResolverTest.php`
+      — full 16-arm matrix covered: PERSISTENT×4=REQUIRED, DERIVED×EXPLICIT/CONFIDENT=EXCLUDE,
+      DERIVED×LIKELY/UNKNOWN=ASK, REGENERATABLE×EXPLICIT/CONFIDENT=REVIEW,
+      REGENERATABLE×LIKELY/UNKNOWN=ASK, UNRESOLVED×CONFIDENT/LIKELY/UNKNOWN=ASK,
+      UNRESOLVED×EXPLICIT throws)
+- [x] `BackupPlanItem` provenance (`reason` string generation per match) — **done 2026-09-08**
+      (`App\Services\BackupPlanBuilder::build(Server): BackupPlan`, provenance reason
+      template `<display-name> <mount_path> — <DATA_NATURE> / <TIER> — <classification.reason>`,
+      included mapping REQUIRED/REVIEW→true EXCLUDE/ASK→false, previous_plan_id
+      chaining, per-policy buckets total/required/excluded/review/unknown, DB::transaction,
+      tests listed in `tests/Feature/BackupPlanBuilderTest.php`; finalization gating and
+      diffing are the next rounds)
 - [ ] Plan finalization gating — UNKNOWN blocks, REGENERATABLE doesn't
 - [ ] Plan diffing — join on `previous_plan_id` chain, UNKNOWN-pile-over-time query
 - [ ] Backup plan review screen — per `backup-model.md` §1's manifest shape:
