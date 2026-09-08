@@ -1101,9 +1101,26 @@ conventions (Flux, badge colors, list/detail layout patterns) rather than improv
       at EXPLICIT) + `tests/Feature/ClassificationResultsPageTest.php`
       (EXP/CONF render, no-confirm/no-generic-edit affordance). No matcher,
       engine, or migration touched.
-- [ ] Manual re-classification trigger — re-run `ClassificationEngine` for a
+- [x] Manual re-classification trigger — re-run `ClassificationEngine` for a
       Server's `StorageItem`s on demand (e.g. after correcting several UNKNOWNs,
       confirm re-running doesn't re-ask already-resolved paths).
+      — **done 2026-09-07**: new `App\Services\ClassificationRunner` (`run(Server): int`)
+      appends a fresh `Classification` row per non-stale `StorageItem` per run —
+      real engine from the container, owner's `UserClassificationCorrection`s loaded
+      once and passed to every `resolve()`. Stale items are skipped, never an error,
+      never aborting the run. A run is purely the appended rows: no correction writes,
+      no `StorageItem` mutation, no `ClassificationRun`/`ClassificationBatch` model.
+      The step-2 matcher re-matches corrections on `path_signature`, so a path the
+      user already resolved/confirmed settles at **EXPLICIT via personal correction**
+      on re-run — never re-asked (regression-tested end to end). Button on
+      `pages::classifications.index` (per-server `Re-classify`, authorizes `update`,
+      `data-test="reclassify"`), toasts `Re-classified :count volume(s).` /
+      info `No storage items to classify.`. Tests:
+      `tests/Feature/ClassificationRunnerTest.php` (5 — no items → 0, stale skipped,
+      correction re-match at EXPLICIT, append-only second run, cross-user isolation)
+      + `tests/Feature/ClassificationsReclassifyTest.php` (5 — button render, real row
+      persists + renders, end-to-end UNKNOWN→resolved re-match, zero-items info toast,
+      cross-user 403). No engine/matcher/migration/model changes.
 
 ## 3 — Backup planner
 Read `docs/ui-foundations.md` first if this is a fresh session — the plan review

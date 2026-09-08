@@ -1,0 +1,169 @@
+<?php
+
+use App\Enums\DataNature;
+use App\Enums\Tier;
+use App\Models\Application;
+use App\Models\Classification;
+use App\Models\Server;
+use App\Models\StorageItem;
+use App\Models\User;
+use App\Models\UserClassificationCorrection;
+use App\Services\ClassificationRunner;
+
+/**
+ * Manual re-classification trigger (build-order §2). ClassificationRunner runs
+ * the REAL engine out of the container (AppServiceProvider binding) — never
+ * mocked — and persists its output as append-only Classification rows.
+ */
+test('run returns 0 and persists nothing when the server has no storage items', function (): void {
+    $server = Server::factory()->create();
+
+    $count = app(ClassificationRunner::class)->run($server);
+
+    expect($count)->toBe(0)
+        ->and(Classification::count())->toBe(0);
+});
+
+test('run persists exactly one row per non-stale item with the engine result and skips stale items', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $jellyfin = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'jellyfin',
+        'metadata' => ['labels' => []],
+    ]);
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $server->id]);
+
+    $customApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'custom-app',
+        'metadata' => ['labels' => []],
+    ]);
+    $unknownItem = StorageItem::factory()->forApplication($customApp, 'custom_data', '/data/custom')
+        ->create(['server_id' => $server->id]);
+
+    $staleItem = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => null,
+        'mount_path' => '/gone',
+        'is_stale' => true,
+    ]);
+
+    $count = app(ClassificationRunner::class)->run($server);
+
+    expect($count)->toBe(2)
+        ->and(Classification::count())->toBe(2);
+
+    $configClassification = Classification::where('storage_item_id', $configItem->id)->first();
+
+    expect($configClassification)->not->toBeNull()
+        ->and($configClassification->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($configClassification->tier)->toBe(Tier::CONFIDENT)
+        ->and($configClassification->confidence)->toBe(99)
+        ->and($configClassification->reason)->toBe('CONFIDENT via curated rule: jellyfin:/config');
+
+    $unknownClassification = Classification::where('storage_item_id', $unknownItem->id)->first();
+
+    expect($unknownClassification)->not->toBeNull()
+        ->and($unknownClassification->data_nature)->toBe(DataNature::UNRESOLVED)
+        ->and($unknownClassification->tier)->toBe(Tier::UNKNOWN)
+        ->and($unknownClassification->confidence)->toBe(0)
+        ->and($unknownClassification->reason)->toBe('UNKNOWN: no signal matched');
+
+    expect(Classification::where('storage_item_id', $staleItem->id)->count())->toBe(0);
+});
+
+test('a pre-existing correction settles a previously unknown path at EXPLICIT instead of re-asking', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'custom-app',
+        'metadata' => ['labels' => []],
+    ]);
+    $item = StorageItem::factory()->forApplication($application, 'custom_data', '/data')
+        ->create(['server_id' => $server->id]);
+
+    UserClassificationCorrection::factory()->create([
+        'user_id' => $user->id,
+        'path_signature' => 'custom-app:/data',
+        'data_nature' => DataNature::PERSISTENT,
+        'original_tier' => Tier::UNKNOWN,
+        'source_classification_resolution_id' => null,
+    ]);
+
+    $count = app(ClassificationRunner::class)->run($server);
+
+    expect($count)->toBe(1);
+
+    $fresh = Classification::where('storage_item_id', $item->id)->first();
+
+    expect($fresh)->not->toBeNull()
+        ->and($fresh->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($fresh->tier)->toBe(Tier::EXPLICIT)
+        ->and($fresh->confidence)->toBe(100)
+        ->and($fresh->reason)->toBe('EXPLICIT via personal correction: persistent, originally unknown');
+});
+
+test('running twice appends a second set of rows, keeping the first set intact', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $jellyfin = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'jellyfin',
+        'metadata' => ['labels' => []],
+    ]);
+    $item = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $server->id]);
+
+    $runner = app(ClassificationRunner::class);
+
+    expect($runner->run($server))->toBe(1);
+    expect($runner->run($server))->toBe(1);
+
+    expect(Classification::count())->toBe(2);
+
+    $rows = Classification::where('storage_item_id', $item->id)->orderBy('id')->get();
+
+    expect($rows)->toHaveCount(2)
+        ->and($rows[0]->id)->not->toBe($rows[1]->id)
+        ->and($rows[0]->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($rows[1]->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($rows[0]->reason)->toBe($rows[1]->reason);
+});
+
+test('another user correction never resolves this server items', function (): void {
+    $owner = User::factory()->create();
+    $other = User::factory()->create();
+
+    $server = Server::factory()->create(['user_id' => $owner->id]);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'custom-app',
+        'metadata' => ['labels' => []],
+    ]);
+    $item = StorageItem::factory()->forApplication($application, 'custom_data', '/data')
+        ->create(['server_id' => $server->id]);
+
+    UserClassificationCorrection::factory()->create([
+        'user_id' => $other->id,
+        'path_signature' => 'custom-app:/data',
+        'data_nature' => DataNature::PERSISTENT,
+        'original_tier' => Tier::UNKNOWN,
+        'source_classification_resolution_id' => null,
+    ]);
+
+    $count = app(ClassificationRunner::class)->run($server);
+
+    expect($count)->toBe(1);
+
+    $fresh = Classification::where('storage_item_id', $item->id)->first();
+
+    expect($fresh)->not->toBeNull()
+        ->and($fresh->data_nature)->toBe(DataNature::UNRESOLVED)
+        ->and($fresh->tier)->toBe(Tier::UNKNOWN)
+        ->and($fresh->confidence)->toBe(0)
+        ->and($fresh->reason)->toBe('UNKNOWN: no signal matched');
+});

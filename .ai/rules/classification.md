@@ -1,9 +1,13 @@
 ---
 paths:
   - 'app/Services/Classification/**'
+  - 'app/Services/ClassificationRunner.php'
 ---
 
 # Classification
+
+## ClassificationRunner persists resolve() output as append-only run rows
+`ClassificationRunner::run(Server): int` (app/Services/ClassificationRunner.php) is the manual re-classification trigger and the ONLY production persistence path for an engine output. It runs the real container `ClassificationEngine` over a server's current, non-stale StorageItems — loading the owner's `UserClassificationCorrection`s ONCE and passing the whole collection to every `resolve()` (the step-2 matcher does its own per-item filtering) — and appends one fresh `Classification` row per item (`storage_item_id`, data_nature, tier, confidence, reason — the model's existing `#[Fillable]`). Stale items are SKIPPED, never an error, never aborting the run; no non-stale items → return 0. Rows are **append-only run history** — the first set stays when a second run appends another; never update or prune. A "run" is only the appended rows: never write a `UserClassificationCorrection`, never mutate a `StorageItem`, never invent a `ClassificationRun`/`ClassificationBatch` model (an engine output reached via the step-2 re-match settles at EXPLICIT via personal correction — an already-resolved path is never re-asked). This supersedes the old "persisting a Classification is a separate concern" framing in `ClassificationEngine::resolve()`'s docblock — resolve() stays unsaved-by-design; the runner is that separate concern.
 
 ## One matcher class per §3.1 resolution step
 ClassificationEngine::resolve() delegates each §3.1 resolution step to its own class in app/Services/Classification/. All five landed 2026-09-05: step 1 (ExplicitMetadataMatcher — docker `backup` label + `.backup-policy` file); step 2 (UserClassificationCorrectionLookupMatcher — this user's own personal correction, matched on path_signature); step 3 (CuratedRuleMatcher — curated rule table, injected rules array from config/classification_rules.php, bound in AppServiceProvider); step 4 (HeuristicPatternMatcher — §2.3 generic heuristic patterns + tmpfs mount-type signal); step 5 (UnknownFallbackMatcher — terminal UNKNOWN, §2.4). resolve() has ZERO throwing seams — resolveRemainingSteps() is gone: steps 1–4 are bounded matcher calls that return null to fall through, and step 5 is an unconditional return that never returns null. §3.1 order is structural — do not reorder, short-circuit, or reintroduce a throwing "not implemented" path. Keep all five matcher classes untouched at their call sites (replacement-in-place, never a rewrite of resolve()).

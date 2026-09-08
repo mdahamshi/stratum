@@ -5,6 +5,7 @@ use App\Enums\Tier;
 use App\Models\Classification;
 use App\Models\Server;
 use App\Models\UserClassificationCorrection;
+use App\Services\ClassificationRunner;
 use App\Services\PathSignatureBuilder;
 use Flux\Flux;
 use Illuminate\Support\Collection;
@@ -246,6 +247,40 @@ new #[Title('Classification Results')] class extends Component {
     }
 
     /**
+     * Re-run the engine over a server's current storage items on demand,
+     * appending a fresh Classification row per item (build-order §2, manual
+     * re-classification trigger).
+     *
+     * Running the engine over another user's server is worse than re-scanning
+     * it, so this authorizes `update` — the same gate reScan uses. The appended
+     * rows re-match the owner's existing corrections at EXPLICIT, so a path the
+     * user already resolved is settled, never re-asked.
+     */
+    public function reclassify(int $serverId): void
+    {
+        $server = Server::findOrFail($serverId);
+
+        $this->authorize('update', $server);
+
+        $count = app(ClassificationRunner::class)->run($server);
+
+        // The action wrote rows the servers() computed property reads — drop the
+        // cache so the fresh classifications render without a full page reload.
+        unset($this->servers);
+
+        if ($count === 0) {
+            Flux::toast(variant: 'info', text: __('No storage items to classify.'));
+
+            return;
+        }
+
+        Flux::toast(
+            variant: 'success',
+            text: __('Re-classified :count volume(s).', ['count' => $count]),
+        );
+    }
+
+    /**
      * Apply data_nature filter to a query builder if set.
      */
     private function applyDataNatureFilter($query): void
@@ -313,6 +348,16 @@ new #[Title('Classification Results')] class extends Component {
                     <flux:link :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}</flux:link>
                 </flux:heading>
                 <flux:text class="text-zinc-400">{{ $server->hostname }}</flux:text>
+                <flux:button
+                    size="xs"
+                    variant="outline"
+                    wire:click="reclassify({{ $server->id }})"
+                    loading="reclassify"
+                    data-test="reclassify"
+                >
+                    <flux:icon.arrow-path variant="mini" />
+                    {{ __('Re-classify') }}
+                </flux:button>
             </div>
 
             @php
