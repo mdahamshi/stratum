@@ -68,7 +68,7 @@ BackupPlanItem: add a unique constraint on (plan_id, storage_item_id)
 BackupPlan:     add previous_plan_id  (nullable FK → BackupPlan)
 ```
 
-A diff between the current plan and its predecessor is then a join on `storage_item_id` between `current_plan.items` and `previous_plan.items`, comparing `policy`/`included`/`reason` per row — no separate diff table, no snapshot duplication. This also gives UNKNOWN-path inspection over time for free: querying every `BackupPlanItem` with `policy = ASK` across a chain of `previous_plan_id` links shows how the UNKNOWN pile has moved (or hasn't) between plan runs, which is one of the beta metrics in `roadmap.md` ("Classification accuracy — UNKNOWN rate trending down over time").
+A diff between the current plan and its predecessor is then a join on `storage_item_id` between `current_plan.items` and `previous_plan.items`, comparing `policy`/`included`/`reason` per row — no separate diff table, no snapshot duplication. This also gives UNKNOWN-path inspection over time for free: querying every `BackupPlanItem` with `policy = ASK` across a chain of `previous_plan_id` links shows how the UNKNOWN pile has moved (or hasn't) between plan runs, which is one of the beta metrics in `roadmap.md` ("Classification accuracy — UNKNOWN rate trending down over time"). The diff is implemented as `PlanDiffService::diff()` returning `PlanItemChange` rows joined on `storage_item_id`, and `unknownPileOverTime()` gives per-plan UNKNOWN counts/sizes along the `previous_plan_id` chain.
 
 ## 2. Backup engine (Phase 6)
 

@@ -1104,6 +1104,11 @@ conventions (Flux, badge colors, list/detail layout patterns) rather than improv
 - [x] Manual re-classification trigger — re-run `ClassificationEngine` for a
       Server's `StorageItem`s on demand (e.g. after correcting several UNKNOWNs,
       confirm re-running doesn't re-ask already-resolved paths).
+      — **done 2026-09-08 (fix)**: the classification results view renders the
+      latest `Classification` per `StorageItem` only (`latest('id')->first()`) —
+      rows are append-only run history, so showing every row re-ran the *duplicate
+      "same volume twice" bug* after each re-classify. Filters apply before
+      `latest('id')`; see `.ai/rules/classifications.md`.
       — **done 2026-09-07**: new `App\Services\ClassificationRunner` (`run(Server): int`)
       appends a fresh `Classification` row per non-stale `StorageItem` per run —
       real engine from the container, owner's `UserClassificationCorrection`s loaded
@@ -1149,7 +1154,13 @@ conventions section covers.
        `tests/Feature/PlanFinalizationTest.php` — 12 cases covering success, REGENERATABLE
        non-blocking, single/multi ASK blocking, exact blocked_reason string, exception
        payload, double-finalize guard, deterministic ordering)
-- [ ] Plan diffing — join on `previous_plan_id` chain, UNKNOWN-pile-over-time query
+- [x] Plan diffing — join on `previous_plan_id` chain, UNKNOWN-pile-over-time query
+      — **done 2026-09-09** (`app/Services/PlanDiffService.php::diff()` returns
+      `PlanItemChange` collection joined on `storage_item_id`; `unknownPileOverTime()`
+      walks the `previous_plan_id` chain with batched query, 100-plan cap + cycle
+      guard, ASK-only counts/sizes, newest→oldest; `tests/Feature/PlanDiffServiceTest.php`
+      — 12 cases covering all diff types, ordering, chain walk, cycle guard; no new
+      tables — schema already present per `backup-model.md` §1.2)
 - [ ] Backup plan review screen — per `backup-model.md` §1's manifest shape:
       Required / Excluded / Review / Unknown totals, with per-item `reason`
       strings visible (this is the direct value of `BackupPlanItem.reason`

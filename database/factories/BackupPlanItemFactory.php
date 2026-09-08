@@ -43,4 +43,16 @@ class BackupPlanItemFactory extends Factory
             'reason' => 'DERIVED / CONFIDENT — known cache path',
         ]);
     }
+
+    /**
+     * Build an item that carries an ASK policy (UNKNOWN / UNRESOLVED).
+     */
+    public function ask(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'policy' => Policy::ASK,
+            'included' => false,
+            'reason' => 'UNRESOLVED / UNKNOWN — no rule matched',
+        ]);
+    }
 }

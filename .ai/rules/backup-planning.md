@@ -3,6 +3,9 @@ paths:
   - 'app/Services/BackupPlanBuilder.php'
   - 'app/Services/PlanFinalization.php'
   - 'app/Exceptions/PlanBlockedException.php'
+  - 'app/Services/PlanDiffService.php'
+  - 'app/Services/PlanItemChange.php'
+  - 'app/Services/PlanItemSnapshot.php'
 ---
 
 # Backup Planning
@@ -50,3 +53,17 @@ paths:
 - `PlanFinalization::canFinalize(BackupPlan): bool` — true iff no ASK items.
 - `PlanFinalization::blockingItems(BackupPlan): Collection` — ASK items ordered
   by `storage_item_id` asc for deterministic testability.
+
+## Plan Diffing Contract
+
+- **In-memory only** — `PlanDiffService::diff()` returns `PlanItemChange` collection,
+  no diff table, no persistence, no snapshot duplication.
+- **Join on `storage_item_id`** — compares `policy`, `included`, `reason` between
+  current and previous plan items; unchanged items produce no entry.
+- **Result sorted by `storage_item_id` asc** — deterministic ordering.
+- **`unknownPileOverTime()` counts ASK only** — `REQUIRED`/`EXCLUDE`/`REVIEW` never
+  count; `size_bytes` nulls treated as 0; summed per plan.
+- **Cycle guard** — hard cap of 100 linked plans + visited set; self-referencing
+  `previous_plan_id` terminates, never loops.
+- **Batched query** — single `whereIn` on collected plan IDs, then group in PHP;
+  no N+1 queries.

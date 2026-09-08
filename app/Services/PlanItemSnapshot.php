@@ -1,0 +1,22 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\Policy;
+
+/**
+ * Snapshot of a backup plan item's policy state for diffing.
+ *
+ * Carries only the fields that participate in plan diffing (policy, included, reason).
+ * Immutable value object — mirrors ConnectionCheckResult conventions.
+ *
+ * @see backup-model.md §1.2
+ */
+final class PlanItemSnapshot
+{
+    public function __construct(
+        public readonly Policy $policy,
+        public readonly bool $included,
+        public readonly ?string $reason,
+    ) {}
+}
