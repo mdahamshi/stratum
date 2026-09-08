@@ -41,7 +41,7 @@ Review (regeneratable):         38 GB
 Unknown:                        23 GB
 ```
 
-UNKNOWN paths block plan finalization by default — the plan can be saved as "review pending," but a scheduled backup shouldn't silently start excluding or including data no rule has confirmed. `REGENERATABLE` paths default to included but are flagged for review; they don't block finalization the way UNKNOWN does, since a safe default (keep it) already exists.
+UNKNOWN paths block plan finalization by default — the plan can be saved as "review pending," but a scheduled backup shouldn't silently start excluding or including data no rule has confirmed. `REGENERATABLE` paths default to included but are flagged for review; they don't block finalization the way UNKNOWN does, since a safe default (keep it) already exists. Review pending is persisted as `finalized_at` null, with blocking ASK items recorded in `blocked_reason`.
 
 ### 1.1 Plan item provenance
 

@@ -21,6 +21,8 @@ use Illuminate\Support\Carbon;
  * @property int|null $review_size_bytes
  * @property int|null $unknown_size_bytes
  * @property Carbon|null $generated_at
+ * @property Carbon|null $finalized_at
+ * @property string|null $blocked_reason
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -34,6 +36,8 @@ use Illuminate\Support\Carbon;
     'review_size_bytes',
     'unknown_size_bytes',
     'generated_at',
+    'finalized_at',
+    'blocked_reason',
 ])]
 class BackupPlan extends Model
 {
@@ -78,6 +82,8 @@ class BackupPlan extends Model
             'review_size_bytes' => 'integer',
             'unknown_size_bytes' => 'integer',
             'generated_at' => 'datetime',
+            'finalized_at' => 'datetime',
+            'blocked_reason' => 'string',
         ];
     }
 }

@@ -1,6 +1,8 @@
 ---
 paths:
   - 'app/Services/BackupPlanBuilder.php'
+  - 'app/Services/PlanFinalization.php'
+  - 'app/Exceptions/PlanBlockedException.php'
 ---
 
 # Backup Planning
@@ -24,3 +26,27 @@ paths:
   created items and persisted on the plan row.
 - Plan + items persisted in ONE `DB::transaction` (items reference `plan_id`).
 - Returns the saved plan with items loaded.
+
+## Plan Finalization Contract
+
+- **Only `PlanFinalization::finalize()` may finalize a plan** — no other code
+  path sets `finalized_at` directly.
+- **Only ASK (policy = ASK) items block finalization.** REQUIRED, REVIEW, and
+  EXCLUDE items never block.
+- A plan with ASK items is "review pending" — `finalized_at` stays null,
+  `blocked_reason` is populated.
+- A plan with no ASK items finalizes successfully — `finalized_at = now()`,
+  `blocked_reason = null`.
+- **Double-finalize is a bug** — attempting to finalize an already-finalized
+  plan (`finalized_at` already set) throws `LogicException("plan already
+  finalized")`.
+- `blocked_reason` format (deterministic, testable):
+  `"Blocked by N path(s): <mount>A, <mount>B"` — N = count of ASK items,
+  mounts = item's `mount_path` ascending, capped at 5 (`… +N more`).
+  Example: `"Blocked by 3 path(s): /data/custom, /media, /tmp"`.
+- When blocked, `PlanFinalization::finalize()` throws
+  `PlanBlockedException($blockingItems, $message)` — the exception carries
+  the blocking `Collection` (via `blockingItems()`) and count (via `count()`).
+- `PlanFinalization::canFinalize(BackupPlan): bool` — true iff no ASK items.
+- `PlanFinalization::blockingItems(BackupPlan): Collection` — ASK items ordered
+  by `storage_item_id` asc for deterministic testability.

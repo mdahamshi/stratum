@@ -1141,7 +1141,14 @@ conventions section covers.
       chaining, per-policy buckets total/required/excluded/review/unknown, DB::transaction,
       tests listed in `tests/Feature/BackupPlanBuilderTest.php`; finalization gating and
       diffing are the next rounds)
-- [ ] Plan finalization gating — UNKNOWN blocks, REGENERATABLE doesn't
+- [x] Plan finalization gating — UNKNOWN blocks, REGENERATABLE doesn't — **done 2026-09-08**
+      (`app/Services/PlanFinalization.php` — `canFinalize()`, `blockingItems()`, `finalize()`;
+       `app/Exceptions/PlanBlockedException.php` — carries blocking `Collection` + count;
+       only ASK (policy = ASK) items block; REQUIRED/REVIEW/EXCLUDE never block;
+       `blocked_reason` format: `"Blocked by N path(s): <mount>A, <mount>B"` capped at 5;
+       `tests/Feature/PlanFinalizationTest.php` — 12 cases covering success, REGENERATABLE
+       non-blocking, single/multi ASK blocking, exact blocked_reason string, exception
+       payload, double-finalize guard, deterministic ordering)
 - [ ] Plan diffing — join on `previous_plan_id` chain, UNKNOWN-pile-over-time query
 - [ ] Backup plan review screen — per `backup-model.md` §1's manifest shape:
       Required / Excluded / Review / Unknown totals, with per-item `reason`

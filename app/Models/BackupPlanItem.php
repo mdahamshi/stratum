@@ -47,6 +47,14 @@ class BackupPlanItem extends Model
     }
 
     /**
+     * Get the mount path from the related storage item.
+     */
+    public function getMountPathAttribute(): ?string
+    {
+        return $this->storageItem?->mount_path;
+    }
+
+    /**
      * Get the attributes that should be cast.
      *
      * @return array<string, string>
