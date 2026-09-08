@@ -392,3 +392,39 @@ test('a correction written by the resolution action is re-matched by the engine 
         ->and($reclassified->confidence)->toBe(100)
         ->and($reclassified->reason)->toBe('EXPLICIT via personal correction: persistent, originally unknown');
 });
+
+test('re-running classification appends history but the page shows only the latest result per volume', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Media Host']);
+    $application = Application::factory()->create(['server_id' => $server->id, 'name' => 'Immich']);
+    $item = StorageItem::factory()->forApplication($application, 'immich_config', '/config')
+        ->create(['server_id' => $server->id]);
+
+    // First classification run: PERSISTENT / CONFIDENT.
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'reason' => 'CONFIDENT via curated rule: immich:/config',
+    ]);
+
+    // Append-only re-classification run: DERIVED / EXPLICIT. The volume is the
+    // unit here, so the first row must never render beside this one — the
+    // duplicates bug surfaced both rows for volumes re-classified more than once.
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::EXPLICIT,
+        'reason' => 'EXPLICIT via personal correction: derived, originally confident',
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->assertSee('Immich')
+        ->assertSee('/config')
+        ->assertSee('Derived')
+        ->assertSee('EXPLICIT via personal correction: derived, originally confident')
+        // The first run's row (its reason) is gone entirely.
+        ->assertDontSee('CONFIDENT via curated rule: immich:/config');
+});

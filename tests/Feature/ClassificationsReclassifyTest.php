@@ -78,7 +78,9 @@ test('re-classifying after resolving an UNKNOWN via the UI renders the path as e
         ->call('reclassify', $server->id)
         ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'Re-classified 1 volume(s).'))
         ->assertSee('EXPLICIT via personal correction: regeneratable, originally unknown')
-        ->assertSeeHtml('data-test="resolved-correction"')
+        // Latest-only display: the resolved UNKNOWN row is replaced by the fresh
+        // EXPLICIT row, never rendered beside it.
+        ->assertDontSeeHtml('data-test="resolved-correction"')
         ->assertDontSee('Mark as persistent')
         ->assertDontSeeHtml('data-test="unknown-resolution-actions"');
 

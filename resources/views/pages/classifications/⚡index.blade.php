@@ -301,18 +301,22 @@ new #[Title('Classification Results')] class extends Component {
     }
 
     /**
-     * Get filtered classifications for a storage item.
+     * Get the current (latest) classification for a storage item, filters applied.
      *
-     * @return Collection<int, Classification>
+     * Classification rows are append-only run history (build-order §2, manual
+     * re-classification trigger): every re-classify appends a fresh row per
+     * item. This page is a per-volume view, so it always shows the latest row —
+     * never every historical run side by side (the duplicates bug). Mirrors
+     * BackupPlanBuilder's `classifications()->latest('id')->first()`.
      */
-    public function filteredClassifications($storageItem): Collection
+    public function latestClassificationFor($storageItem): ?Classification
     {
         $query = $storageItem->classifications();
 
         $this->applyDataNatureFilter($query);
         $this->applyTierFilter($query);
 
-        return $query->get();
+        return $query->latest('id')->first();
     }
 };
 ?>
@@ -362,7 +366,7 @@ new #[Title('Classification Results')] class extends Component {
 
             @php
                 $filteredItems = $server->storageItems->filter(function ($item) {
-                    return $this->filteredClassifications($item)->isNotEmpty();
+                    return $this->latestClassificationFor($item) !== null;
                 });
             @endphp
 
@@ -388,12 +392,11 @@ new #[Title('Classification Results')] class extends Component {
                         <flux:table.rows>
                             @foreach ($filteredItems as $item)
                                 @php
-                                    $classifications = $this->filteredClassifications($item);
+                                    $classification = $this->latestClassificationFor($item);
                                     $signature = \App\Services\PathSignatureBuilder::forItem($item);
                                     $isResolved = $this->correctedNatures->has($signature);
                                 @endphp
-                                @foreach ($classifications as $classification)
-                                    <flux:table.row :key="$classification->id">
+                                <flux:table.row :key="$classification->id">
                                         <flux:table.cell>{{ $item->application?->name ?? '—' }}</flux:table.cell>
                                         <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
                                         <flux:table.cell>
@@ -507,7 +510,6 @@ new #[Title('Classification Results')] class extends Component {
                                             @endif
                                         </flux:table.cell>
                                     </flux:table.row>
-                                @endforeach
                             @endforeach
                         </flux:table.rows>
                     </flux:table>
