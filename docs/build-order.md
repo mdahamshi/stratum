@@ -1021,6 +1021,10 @@ conventions (Flux, badge colors, list/detail layout patterns) rather than improv
       server-grouped, data_nature + tier filters, badge colors per `ui-foundations.md`.
       **Fix 2026-09-09**: view now renders effective state (correction nature + EXPLICIT tier + 100%
       confidence) for resolved paths; filters apply to effective values, not raw classification row.
+      **Follow-up 2026-09-09 (str-011):** Servers render as click-to-expand accordions (first open by
+      default, single-open); header `server-toggle-{id}`, body `server-section-{id}`. LIKELY rows
+      gained "Disagree" dropdown; all resolved rows gained inline "Edit" affordance. Accordion tests
+      added to `ClassificationResultsPageTest.php`.
 - [x] UNKNOWN resolution UI — the actual "[Mark as persistent] [Mark as
       regeneratable] [Mark as derived]" buttons from the roadmap mockup. On
       click: create a `UserClassificationCorrection` row (user_id, path_signature,
@@ -1075,6 +1079,13 @@ conventions (Flux, badge colors, list/detail layout patterns) rather than improv
       likely`) — regression-tested in
       `tests/Feature/ClassificationLikelyConfirmationTest.php`. No engine or
       matcher files touched.
+      **Follow-up 2026-09-09 (str-011):** LIKELY rows gained a "Disagree"
+      dropdown (`overrideLikely()`, original_tier = LIKELY) mirroring the
+      CONFIDENT row's affordance; every resolved row (LIKELY confirmed, UNKNOWN
+      resolved, CONFIDENT overridden) gained an inline "Edit" that re-opens the
+      three-nature picker — same tier-specific action, `updateOrCreate` writes
+      the correction in place, Cancel writes nothing. Tests added:
+      `ClassificationLikelyOverrideTest.php`, `ClassificationEditCorrectionTest.php`.
 - [x] CONFIDENT/EXPLICIT display-only review — these tiers don't need a
       confirmation action per the tier definitions, just visibility, but
       consider whether a user should be able to override an EXPLICIT/CONFIDENT
@@ -1103,6 +1114,11 @@ conventions (Flux, badge colors, list/detail layout patterns) rather than improv
       at EXPLICIT) + `tests/Feature/ClassificationResultsPageTest.php`
       (EXP/CONF render, no-confirm/no-generic-edit affordance). No matcher,
       engine, or migration touched.
+      **Follow-up 2026-09-09 (str-011):** Every resolved row (CONFIDENT
+      overridden, LIKELY confirmed, UNKNOWN resolved) gained an inline "Edit"
+      that re-opens the three-nature picker — same tier-specific action,
+      `updateOrCreate` writes the correction in place, Cancel writes nothing.
+      Tests added: `ClassificationEditCorrectionTest.php`.
 - [x] Manual re-classification trigger — re-run `ClassificationEngine` for a
       Server's `StorageItem`s on demand (e.g. after correcting several UNKNOWNs,
       confirm re-running doesn't re-ask already-resolved paths).
@@ -1175,6 +1191,9 @@ conventions section covers.
       totals via `ByteSize::toNullableHuman()`, review-pending vs finalized chip (READ-ONLY),
       `tests/Feature/BackupPlanReviewScreenTest.php` — 8 feature tests mirroring
       `ClassificationResultsPageTest`/`BackupPlanBuilderTest` fixtures.
+      **Follow-up 2026-09-09 (str-011):** Servers render as click-to-expand accordions (first open by
+      default, single-open); header `server-toggle-{id}`, body `server-section-{id}`. Accordion tests
+      added to `PlanDiffViewTest.php`.
 - [x] Plan finalization action — respect the UNKNOWN-blocks-finalization rule
       from `backup-model.md` §1; the UI must clearly show WHY a plan can't be
       finalized yet (which specific UNKNOWN items are blocking) rather than a

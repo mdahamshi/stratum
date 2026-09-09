@@ -342,3 +342,145 @@ test('user cannot see another user\'s plan diff', function (): void {
         ->assertSee('data-test="plan-diff-'.$this->server->id.'"', false)
         ->assertDontSee('data-test="plan-diff-'.$otherServer->id.'"', false);
 });
+
+test('server accordion: first server expanded by default, second collapsed', function (): void {
+    $server1 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Alpha Server']);
+    $server2 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Beta Server']);
+
+    $app1 = Application::factory()->create(['server_id' => $server1->id, 'name' => 'App1']);
+    $app2 = Application::factory()->create(['server_id' => $server2->id, 'name' => 'App2']);
+
+    $item1 = StorageItem::factory()->forApplication($app1, 'vol1', '/data1')
+        ->create(['server_id' => $server1->id, 'size_bytes' => 10737418240]);
+    $item2 = StorageItem::factory()->forApplication($app2, 'vol2', '/data2')
+        ->create(['server_id' => $server2->id, 'size_bytes' => 10737418240]);
+
+    $plan1 = BackupPlan::factory()->create(['server_id' => $server1->id]);
+    $plan2 = BackupPlan::factory()->create(['server_id' => $server2->id]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan1->id,
+        'storage_item_id' => $item1->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 10737418240,
+        'reason' => 'test',
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan2->id,
+        'storage_item_id' => $item2->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'size_bytes' => 10737418240,
+        'reason' => 'test',
+    ]);
+
+    $this->actingAs($this->user)
+        ->get(route('plans.index'))
+        ->assertOk()
+        ->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
+        ->assertSee('App1')
+        ->assertSee('/data1')
+        ->assertSeeHtml('data-test="server-section-'.$server2->id.'"', false)
+        ->assertDontSee('App2', false)
+        ->assertDontSee('/data2', false);
+});
+
+test('server accordion: clicking second server expands it and collapses first', function (): void {
+    $server1 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Alpha Server']);
+    $server2 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Beta Server']);
+
+    $app1 = Application::factory()->create(['server_id' => $server1->id, 'name' => 'App1']);
+    $app2 = Application::factory()->create(['server_id' => $server2->id, 'name' => 'App2']);
+
+    $item1 = StorageItem::factory()->forApplication($app1, 'vol1', '/data1')
+        ->create(['server_id' => $server1->id, 'size_bytes' => 10737418240]);
+    $item2 = StorageItem::factory()->forApplication($app2, 'vol2', '/data2')
+        ->create(['server_id' => $server2->id, 'size_bytes' => 10737418240]);
+
+    $plan1 = BackupPlan::factory()->create(['server_id' => $server1->id]);
+    $plan2 = BackupPlan::factory()->create(['server_id' => $server2->id]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan1->id,
+        'storage_item_id' => $item1->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 10737418240,
+        'reason' => 'test',
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan2->id,
+        'storage_item_id' => $item2->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'size_bytes' => 10737418240,
+        'reason' => 'test',
+    ]);
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::plans.index');
+
+    // Click second server header
+    $component->call('toggleServer', $server2->id);
+
+    // Second server now expanded
+    $component->assertSeeHtml('data-test="server-section-'.$server2->id.'"', false)
+        ->assertSee('App2')
+        ->assertSee('/data2');
+
+    // First server now collapsed
+    $component->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
+        ->assertDontSee('App1', false)
+        ->assertDontSee('/data1', false);
+});
+
+test('server accordion: clicking open server header collapses it (falls back to first-open)', function (): void {
+    $server1 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Alpha Server']);
+    $server2 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Beta Server']);
+
+    $app1 = Application::factory()->create(['server_id' => $server1->id, 'name' => 'App1']);
+    $app2 = Application::factory()->create(['server_id' => $server2->id, 'name' => 'App2']);
+
+    $item1 = StorageItem::factory()->forApplication($app1, 'vol1', '/data1')
+        ->create(['server_id' => $server1->id, 'size_bytes' => 10737418240]);
+    $item2 = StorageItem::factory()->forApplication($app2, 'vol2', '/data2')
+        ->create(['server_id' => $server2->id, 'size_bytes' => 10737418240]);
+
+    $plan1 = BackupPlan::factory()->create(['server_id' => $server1->id]);
+    $plan2 = BackupPlan::factory()->create(['server_id' => $server2->id]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan1->id,
+        'storage_item_id' => $item1->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 10737418240,
+        'reason' => 'test',
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan2->id,
+        'storage_item_id' => $item2->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'size_bytes' => 10737418240,
+        'reason' => 'test',
+    ]);
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::plans.index');
+
+    // Click first server header (currently open) -> collapses it
+    $component->call('toggleServer', $server1->id);
+
+    // Both collapsed (null state), but render falls back to first-open
+    $component->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
+        ->assertSee('App1')
+        ->assertSee('/data1');
+
+    $component->assertSeeHtml('data-test="server-section-'.$server2->id.'"', false)
+        ->assertDontSee('App2', false)
+        ->assertDontSee('/data2', false);
+});

@@ -13,6 +13,8 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Backup Plans')] class extends Component {
+    public ?int $expandedServerId = null;
+
     /**
      * The authenticated user's servers, each with its LATEST backup plan
      * plus the plan's items and their storage items with applications.
@@ -79,6 +81,17 @@ new #[Title('Backup Plans')] class extends Component {
 
         unset($this->servers);
     }
+
+    /**
+     * Toggle server accordion expansion.
+     *
+     * Single-open by construction: setting to the same ID collapses (falls back
+     * to first-open default in render).
+     */
+    public function toggleServer(int $id): void
+    {
+        $this->expandedServerId = $this->expandedServerId === $id ? null : $id;
+    }
 }
 ?>
 
@@ -91,17 +104,23 @@ new #[Title('Backup Plans')] class extends Component {
     </div>
 
     @forelse ($this->servers as $server)
+        @php
+            $isExpanded = $this->expandedServerId === $server->id || ($this->expandedServerId === null && $loop->first);
+        @endphp
         <div class="mt-8">
-            <div class="flex items-center gap-3 mb-3">
-                <flux:heading level="2">
+            <div class="flex items-center gap-3 mb-3 cursor-pointer" wire:click="toggleServer({{ $server->id }})" data-test="server-toggle-{{ $server->id }}">
+                <flux:icon :name="$isExpanded ? 'chevron-up' : 'chevron-down'" class="size-5 text-zinc-500 dark:text-zinc-400 shrink-0" />
+                <flux:heading level="2" class="flex-1">
                     <flux:link :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}</flux:link>
                 </flux:heading>
                 <flux:text class="text-zinc-400">{{ $server->hostname }}</flux:text>
             </div>
 
-@php
-                    $plan = $server->backupPlans->first();
-                @endphp
+            <div data-test="server-section-{{ $server->id }}">
+                @if ($isExpanded)
+                    @php
+                        $plan = $server->backupPlans->first();
+                    @endphp
 
                 @if ($plan === null)
                     <flux:callout variant="info" icon="information-circle">
@@ -375,10 +394,12 @@ new #[Title('Backup Plans')] class extends Component {
                                     {{ __('Finalize plan') }}
                                 </flux:button>
                             </div>
-                        </form>
+</form>
                     </flux:modal>
                 @endif
             @endif
+            @endif
+            </div>
         </div>
     @empty
         <div class="mt-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">

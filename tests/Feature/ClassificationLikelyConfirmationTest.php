@@ -129,6 +129,7 @@ test('confirming a LIKELY path with a pre-existing correction overwrites it deli
         ->create(['server_id' => $server->id]);
     $classification = Classification::factory()->likely()->create(['storage_item_id' => $item->id]);
 
+    // Pre-existing correction from an UNKNOWN resolution (different nature than heuristic)
     UserClassificationCorrection::factory()->create([
         'user_id' => $user->id,
         'path_signature' => 'custom-app:/data/cache',
@@ -139,9 +140,14 @@ test('confirming a LIKELY path with a pre-existing correction overwrites it deli
 
     $this->actingAs($user);
 
+    // Initial state: shows Resolved (pre-existing correction differs from heuristic)
     Livewire::test('pages::classifications.index')
+        ->assertSee('Resolved')
+        ->assertSee('Persistent')
+        ->call('confirmLikely', $classification->id)
+        // After confirmLikely: correction updated to heuristic nature (DERIVED), shows Confirmed
         ->assertSee('Confirmed')
-        ->call('confirmLikely', $classification->id);
+        ->assertSee('Derived');
 
     expect(UserClassificationCorrection::count())->toBe(1);
 

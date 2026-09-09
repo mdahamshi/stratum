@@ -469,3 +469,140 @@ test('re-running classification appends history but the page shows only the late
         // The first run's row (its reason) is gone entirely.
         ->assertDontSee('CONFIDENT via curated rule: immich:/config');
 });
+
+test('server accordion: first server expanded by default, second collapsed', function (): void {
+    $user = User::factory()->create();
+    $server1 = Server::factory()->create(['user_id' => $user->id, 'name' => 'Alpha Server']);
+    $server2 = Server::factory()->create(['user_id' => $user->id, 'name' => 'Beta Server']);
+
+    $app1 = Application::factory()->create(['server_id' => $server1->id, 'name' => 'App1']);
+    $app2 = Application::factory()->create(['server_id' => $server2->id, 'name' => 'App2']);
+
+    $item1 = StorageItem::factory()->forApplication($app1, 'vol1', '/data1')
+        ->create(['server_id' => $server1->id]);
+    $item2 = StorageItem::factory()->forApplication($app2, 'vol2', '/data2')
+        ->create(['server_id' => $server2->id]);
+
+    Classification::factory()->create(['storage_item_id' => $item1->id, 'data_nature' => DataNature::PERSISTENT, 'tier' => Tier::CONFIDENT, 'reason' => 'test']);
+    Classification::factory()->create(['storage_item_id' => $item2->id, 'data_nature' => DataNature::DERIVED, 'tier' => Tier::CONFIDENT, 'reason' => 'test']);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::classifications.index');
+
+    // First server (Alpha) expanded by default
+    $component->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
+        ->assertSee('App1')
+        ->assertSee('/data1');
+
+    // Second server (Beta) collapsed
+    $component->assertSeeHtml('data-test="server-section-'.$server2->id.'"', false)
+        ->assertDontSee('App2', false)
+        ->assertDontSee('/data2', false);
+});
+
+test('server accordion: clicking second server expands it and collapses first', function (): void {
+    $user = User::factory()->create();
+    $server1 = Server::factory()->create(['user_id' => $user->id, 'name' => 'Alpha Server']);
+    $server2 = Server::factory()->create(['user_id' => $user->id, 'name' => 'Beta Server']);
+
+    $app1 = Application::factory()->create(['server_id' => $server1->id, 'name' => 'App1']);
+    $app2 = Application::factory()->create(['server_id' => $server2->id, 'name' => 'App2']);
+
+    $item1 = StorageItem::factory()->forApplication($app1, 'vol1', '/data1')
+        ->create(['server_id' => $server1->id]);
+    $item2 = StorageItem::factory()->forApplication($app2, 'vol2', '/data2')
+        ->create(['server_id' => $server2->id]);
+
+    Classification::factory()->create(['storage_item_id' => $item1->id, 'data_nature' => DataNature::PERSISTENT, 'tier' => Tier::CONFIDENT, 'reason' => 'test']);
+    Classification::factory()->create(['storage_item_id' => $item2->id, 'data_nature' => DataNature::DERIVED, 'tier' => Tier::CONFIDENT, 'reason' => 'test']);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::classifications.index');
+
+    // Click second server header
+    $component->call('toggleServer', $server2->id);
+
+    // Second server now expanded
+    $component->assertSeeHtml('data-test="server-section-'.$server2->id.'"', false)
+        ->assertSee('App2')
+        ->assertSee('/data2');
+
+    // First server now collapsed
+    $component->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
+        ->assertDontSee('App1', false)
+        ->assertDontSee('/data1', false);
+});
+
+test('server accordion: clicking open server header collapses it (falls back to first-open)', function (): void {
+    $user = User::factory()->create();
+    $server1 = Server::factory()->create(['user_id' => $user->id, 'name' => 'Alpha Server']);
+    $server2 = Server::factory()->create(['user_id' => $user->id, 'name' => 'Beta Server']);
+
+    $app1 = Application::factory()->create(['server_id' => $server1->id, 'name' => 'App1']);
+    $app2 = Application::factory()->create(['server_id' => $server2->id, 'name' => 'App2']);
+
+    $item1 = StorageItem::factory()->forApplication($app1, 'vol1', '/data1')
+        ->create(['server_id' => $server1->id]);
+    $item2 = StorageItem::factory()->forApplication($app2, 'vol2', '/data2')
+        ->create(['server_id' => $server2->id]);
+
+    Classification::factory()->create(['storage_item_id' => $item1->id, 'data_nature' => DataNature::PERSISTENT, 'tier' => Tier::CONFIDENT, 'reason' => 'test']);
+    Classification::factory()->create(['storage_item_id' => $item2->id, 'data_nature' => DataNature::DERIVED, 'tier' => Tier::CONFIDENT, 'reason' => 'test']);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::classifications.index');
+
+    // Click first server header (currently open) -> collapses it
+    $component->call('toggleServer', $server1->id);
+
+    // Both collapsed (null state), but render falls back to first-open
+    $component->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
+        ->assertSee('App1')
+        ->assertSee('/data1');
+
+    $component->assertSeeHtml('data-test="server-section-'.$server2->id.'"', false)
+        ->assertDontSee('App2', false)
+        ->assertDontSee('/data2', false);
+});
+
+test('server accordion: filters apply only within expanded server section', function (): void {
+    $user = User::factory()->create();
+    $server1 = Server::factory()->create(['user_id' => $user->id, 'name' => 'Alpha Server']);
+    $server2 = Server::factory()->create(['user_id' => $user->id, 'name' => 'Beta Server']);
+
+    $app1 = Application::factory()->create(['server_id' => $server1->id, 'name' => 'Jellyfin']);
+    $app2 = Application::factory()->create(['server_id' => $server2->id, 'name' => 'Immich']);
+
+    $item1 = StorageItem::factory()->forApplication($app1, 'jellyfin_config', '/config')
+        ->create(['server_id' => $server1->id]);
+    $item2 = StorageItem::factory()->forApplication($app2, 'immich_cache', '/cache')
+        ->create(['server_id' => $server2->id]);
+
+    Classification::factory()->create(['storage_item_id' => $item1->id, 'data_nature' => DataNature::PERSISTENT, 'tier' => Tier::CONFIDENT, 'reason' => 'test']);
+    Classification::factory()->create(['storage_item_id' => $item2->id, 'data_nature' => DataNature::DERIVED, 'tier' => Tier::CONFIDENT, 'reason' => 'test']);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::classifications.index')
+        ->set('dataNatureFilter', 'derived');
+
+    // First server (Alpha) expanded but filtered out -> empty callout
+    $component->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
+        ->assertSee('No classifications match the current filters for this server.');
+
+    // Click second server
+    $component->call('toggleServer', $server2->id);
+
+    // Second server expanded, shows the derived item
+    $component->assertSeeHtml('data-test="server-section-'.$server2->id.'"', false)
+        ->assertSee('Immich')
+        ->assertSee('/cache');
+
+    // First server now collapsed
+    $component->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
+        ->assertDontSee('Jellyfin', false)
+        ->assertDontSee('/config', false);
+});
