@@ -38,7 +38,10 @@ test('confirming a LIKELY classification writes a correction and flips the row t
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
             && str_contains($params['slots']['text'] ?? '', 'Confirmed as Derived'))
         ->assertDontSee('Confirm as Derived')
-        ->assertSee('Confirmed');
+        ->assertSee('Confirmed')
+        ->assertSee('Derived')
+        ->assertSee('Explicit')
+        ->assertSee('100%');
 
     $correction = UserClassificationCorrection::where('user_id', $user->id)->first();
 

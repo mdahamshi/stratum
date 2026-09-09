@@ -44,7 +44,10 @@ test('overriding a CONFIDENT classification writes a correction and flips the ro
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
             && str_contains($params['slots']['text'] ?? '', 'Overridden'))
         ->assertDontSee('Disagree')
-        ->assertSee('Resolved');
+        ->assertSee('Resolved')
+        ->assertSee('Regeneratable')
+        ->assertSee('Explicit')
+        ->assertSee('100%');
 
     $correction = UserClassificationCorrection::where('user_id', $user->id)->first();
 

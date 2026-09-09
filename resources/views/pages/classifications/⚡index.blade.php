@@ -4,6 +4,7 @@ use App\Enums\DataNature;
 use App\Enums\Tier;
 use App\Models\Classification;
 use App\Models\Server;
+use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
 use App\Services\ClassificationRunner;
 use App\Services\PathSignatureBuilder;
@@ -281,42 +282,68 @@ new #[Title('Classification Results')] class extends Component {
     }
 
     /**
-     * Apply data_nature filter to a query builder if set.
+     * Get the effective data nature for a storage item, accounting for user corrections.
+     *
+     * If the user has a personal correction (UserClassificationCorrection) for this
+     * item's path_signature, the engine's step-2 matcher settles the path at EXPLICIT
+     * with the correction's data_nature and 100% confidence (classification-model.md §3.1).
+     * This method mirrors that effective state for display — the Classification row itself
+     * is NEVER mutated (append-only history per ClassificationRunner).
+     *
+     * @param  StorageItem      $item
+     * @param  Classification   $classification
+     * @return DataNature
      */
-    private function applyDataNatureFilter($query): void
+    private function effectiveNatureFor($item, $classification): DataNature
     {
-        if ($this->dataNatureFilter !== null) {
-            $query->where('data_nature', $this->dataNatureFilter);
+        $signature = PathSignatureBuilder::forItem($item);
+
+        if ($this->correctedNatures->has($signature)) {
+            return $this->correctedNatures[$signature];
         }
+
+        return $classification->data_nature;
     }
 
     /**
-     * Apply tier filter to a query builder if set.
+     * Get the effective tier for a storage item, accounting for user corrections.
+     *
+     * When a user correction exists for the item's path_signature, the engine
+     * promotes the tier to EXPLICIT (classification-model.md §3.1, step 2). This
+     * method mirrors that effective state for display and filtering.
+     *
+     * @param  StorageItem      $item
+     * @param  Classification   $classification
+     * @return Tier
      */
-    private function applyTierFilter($query): void
+    private function effectiveTierFor($item, $classification): Tier
     {
-        if ($this->tierFilter !== null) {
-            $query->where('tier', $this->tierFilter);
+        $signature = PathSignatureBuilder::forItem($item);
+
+        if ($this->correctedNatures->has($signature)) {
+            return Tier::EXPLICIT;
         }
+
+        return $classification->tier;
     }
 
     /**
-     * Get the current (latest) classification for a storage item, filters applied.
+     * Get the current (latest) classification for a storage item.
      *
      * Classification rows are append-only run history (build-order §2, manual
      * re-classification trigger): every re-classify appends a fresh row per
      * item. This page is a per-volume view, so it always shows the latest row —
      * never every historical run side by side (the duplicates bug). Mirrors
      * BackupPlanBuilder's `classifications()->latest('id')->first()`.
+     *
+     * Filters are NOT applied here — they are applied in PHP against the effective
+     * values (effectiveNatureFor / effectiveTierFor) so that a resolved-derived
+     * path appears under dataNatureFilter='derived' even though its raw row is
+     * UNRESOLVED/UNKNOWN.
      */
     public function latestClassificationFor($storageItem): ?Classification
     {
-        $query = $storageItem->classifications();
-
-        $this->applyDataNatureFilter($query);
-        $this->applyTierFilter($query);
-
-        return $query->latest('id')->first();
+        return $storageItem->classifications()->latest('id')->first();
     }
 };
 ?>
@@ -366,7 +393,22 @@ new #[Title('Classification Results')] class extends Component {
 
             @php
                 $filteredItems = $server->storageItems->filter(function ($item) {
-                    return $this->latestClassificationFor($item) !== null;
+                    $classification = $this->latestClassificationFor($item);
+                    if ($classification === null) {
+                        return false;
+                    }
+
+                    $effectiveNature = $this->effectiveNatureFor($item, $classification);
+                    $effectiveTier = $this->effectiveTierFor($item, $classification);
+
+                    if ($this->dataNatureFilter !== null && $effectiveNature->value !== $this->dataNatureFilter) {
+                        return false;
+                    }
+                    if ($this->tierFilter !== null && $effectiveTier->value !== $this->tierFilter) {
+                        return false;
+                    }
+
+                    return true;
                 });
             @endphp
 
@@ -395,22 +437,26 @@ new #[Title('Classification Results')] class extends Component {
                                     $classification = $this->latestClassificationFor($item);
                                     $signature = \App\Services\PathSignatureBuilder::forItem($item);
                                     $isResolved = $this->correctedNatures->has($signature);
+                                    $effectiveNature = $this->effectiveNatureFor($item, $classification);
+                                    $effectiveTier = $this->effectiveTierFor($item, $classification);
                                 @endphp
                                 <flux:table.row :key="$classification->id">
                                         <flux:table.cell>{{ $item->application?->name ?? '—' }}</flux:table.cell>
                                         <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
                                         <flux:table.cell>
-                                            <flux:badge :color="$classification->data_nature->badgeColor()">
-                                                {{ $classification->data_nature->label() }}
+                                            <flux:badge :color="$effectiveNature->badgeColor()">
+                                                {{ $effectiveNature->label() }}
                                             </flux:badge>
                                         </flux:table.cell>
                                         <flux:table.cell>
-                                            <flux:badge :color="$classification->tier->badgeColor()">
-                                                {{ $classification->tier->label() }}
+                                            <flux:badge :color="$effectiveTier->badgeColor()">
+                                                {{ $effectiveTier->label() }}
                                             </flux:badge>
                                         </flux:table.cell>
                                         <flux:table.cell align="end">
-                                            @if ($classification->confidence !== null)
+                                            @if ($isResolved)
+                                                100%
+                                            @elseif ($classification->confidence !== null)
                                                 {{ $classification->confidence }}%
                                             @else
                                                 —

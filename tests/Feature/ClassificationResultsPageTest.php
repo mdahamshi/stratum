@@ -272,7 +272,10 @@ test('marking an UNKNOWN classification creates a correction and flips the row t
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
             && str_contains($params['slots']['text'] ?? '', 'Marked as Persistent'))
         ->assertDontSee('Mark as persistent')
-        ->assertSee('Resolved');
+        ->assertSee('Resolved')
+        ->assertSee('Persistent')
+        ->assertSee('Explicit')
+        ->assertSee('100%');
 
     $correction = UserClassificationCorrection::where('user_id', $user->id)->first();
 
@@ -281,6 +284,44 @@ test('marking an UNKNOWN classification creates a correction and flips the row t
         ->and($correction->data_nature)->toBe(DataNature::PERSISTENT)
         ->and($correction->original_tier)->toBe(Tier::UNKNOWN)
         ->and($correction->source_classification_resolution_id)->toBe($classification->id);
+});
+
+test('a resolved-derived path appears under dataNatureFilter=derived despite raw UNRESOLVED row', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'jellyfin']);
+
+    // Item 1: UNKNOWN raw classification, user resolves as DERIVED
+    $resolvedItem = StorageItem::factory()->forApplication($application, 'jellyfin_cache', '/cache/transcodes')
+        ->create(['server_id' => $server->id]);
+    $resolvedClassification = Classification::factory()->unresolved()->create(['storage_item_id' => $resolvedItem->id]);
+
+    // Item 2: Another UNKNOWN item that is NOT resolved
+    $unresolvedItem = StorageItem::factory()->forApplication($application, 'jellyfin_config', '/config')
+        ->create(['server_id' => $server->id]);
+    Classification::factory()->unresolved()->create(['storage_item_id' => $unresolvedItem->id]);
+
+    // User resolves first item as DERIVED
+    UserClassificationCorrection::create([
+        'user_id' => $user->id,
+        'path_signature' => 'jellyfin:/cache/transcodes',
+        'data_nature' => DataNature::DERIVED,
+        'original_tier' => Tier::UNKNOWN,
+        'source_classification_resolution_id' => $resolvedClassification->id,
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->set('dataNatureFilter', 'derived')
+        ->assertSee('/cache/transcodes')
+        ->assertDontSee('/config');
+
+    // Also test tierFilter=explicit shows the resolved item
+    Livewire::test('pages::classifications.index')
+        ->set('tierFilter', 'explicit')
+        ->assertSee('/cache/transcodes')
+        ->assertDontSee('/config');
 });
 
 test('an item without a detected application stores a bare mount_path signature', function (): void {

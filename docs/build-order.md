@@ -1019,6 +1019,8 @@ conventions (Flux, badge colors, list/detail layout patterns) rather than improv
       Group or filter by tier for scannability (EXPLICIT/CONFIDENT shown for
       review; LIKELY/UNKNOWN need action). — **done 2026-09-06**: `pages::classifications.index`,
       server-grouped, data_nature + tier filters, badge colors per `ui-foundations.md`.
+      **Fix 2026-09-09**: view now renders effective state (correction nature + EXPLICIT tier + 100%
+      confidence) for resolved paths; filters apply to effective values, not raw classification row.
 - [x] UNKNOWN resolution UI — the actual "[Mark as persistent] [Mark as
       regeneratable] [Mark as derived]" buttons from the roadmap mockup. On
       click: create a `UserClassificationCorrection` row (user_id, path_signature,
