@@ -1186,9 +1186,16 @@ conventions section covers.
       `tests/Feature/PlanFinalizationScreenTest.php` — 6 feature tests (finalize
       success, blocked reason, REVIEW non-blocking, cross-user 403,
       double-finalize guard, modal render).
-- [ ] REVIEW item surfacing — `REGENERATABLE` items flagged for review (per
+- [x] REVIEW item surfacing — `REGENERATABLE` items flagged for review (per
       §1.1's rebuild-cost framing) need their own visual treatment distinct from
       blocking UNKNOWN items, since REVIEW doesn't block finalization.
+      **Completed 2026-09-09** — Amber `flux:callout variant="warning"` sibling to the
+      red blocking callout, live from `$plan->items->where('policy', Policy::REVIEW)`,
+      capped at 5 mount paths with `+N more`; REVIEW table rows get an amber
+      `flux:icon.arrow-path` mini marker next to the Policy badge with
+      `data-test="review-row-{item-id}"`; REVIEW never blocks finalization —
+      callout renders on finalized plans too (informational); test file
+      `tests/Feature/PlanReviewSurfacingTest.php` (6 tests).
 - [ ] Plan diff view — per `backup-model.md` §1.2, using the `previous_plan_id`
       chain: show what changed since the last plan run (items newly included/
       excluded, policy changes). This is explicitly called out as feeding the

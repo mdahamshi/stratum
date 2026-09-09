@@ -18,3 +18,11 @@ paths: ["resources/views/pages/plans/**"]
   - REVIEW items never block finalization (only ASK/UNKNOWN blocks)
   - Refresh computed state after mutation with `unset($this->servers)`
   - Catch `PlanBlockedException` (toast error) and `LogicException` (toast warning) for user feedback
+- REVIEW item surfacing:
+  - Amber `flux:callout variant="warning"` (data-test="review-items") below stat cards, above table
+  - Live from `$plan->items->where('policy', Policy::REVIEW)` — no new query (eager-loaded)
+  - Capped at 5 mount paths with `… +N more`; `font-mono text-xs` mirrors blocking callout
+  - Title emphasizes "included by default because rebuild cost is real" — REVIEW ≠ blocking
+  - Renders for finalized plans too (informational, not tied to finalizeability)
+  - REVIEW table rows: amber `flux:icon.arrow-path` mini next to Policy badge + `data-test="review-row-{item-id}"`
+  - ASK rows stay red-badge only; REQUIRED/EXCLUDE unchanged

@@ -70,20 +70,21 @@ new #[Title('Backup Plans')] class extends Component {
                 <flux:text class="text-zinc-400">{{ $server->hostname }}</flux:text>
             </div>
 
-            @php
-                $plan = $server->backupPlans->first();
-            @endphp
-
-            @if ($plan === null)
-                <flux:callout variant="info" icon="information-circle">
-                    {{ __('This server has no backup plan yet.') }}
-                </flux:callout>
-            @else
-                @php
-                    $blockingItems = app(PlanFinalization::class)->blockingItems($plan);
+@php
+                    $plan = $server->backupPlans->first();
                 @endphp
 
-                <div class="mt-4 grid grid-cols-2 md:grid-cols-4 gap-4">
+                @if ($plan === null)
+                    <flux:callout variant="info" icon="information-circle">
+                        {{ __('This server has no backup plan yet.') }}
+                    </flux:callout>
+                @else
+                    @php
+                        $blockingItems = app(PlanFinalization::class)->blockingItems($plan);
+                        $reviewItems = $plan->items->where('policy', Policy::REVIEW);
+                    @endphp
+
+                    <div class="mt-4 grid grid-cols-2 md:grid-cols-4 gap-4">
                     <div class="rounded-lg bg-zinc-50 p-4 dark:bg-zinc-800/50">
                         <flux:heading level="4" class="text-sm font-medium text-zinc-500 dark:text-zinc-400">
                             {{ __('Required') }}
@@ -127,9 +128,28 @@ new #[Title('Backup Plans')] class extends Component {
                             </flux:badge>
                         </div>
                     </div>
-                </div>
+</div>
 
-<div class="mt-4 flex items-center gap-3 flex-wrap">
+                    @if ($reviewItems->isNotEmpty())
+                        <flux:callout variant="warning" class="w-full mt-2" data-test="review-items">
+                            <div class="flex items-start gap-2">
+                                <flux:icon.exclamation-triangle variant="solid" class="size-5 shrink-0 mt-0.5 text-amber-500" />
+                                <div>
+                                    <p class="font-medium">
+                                        {{ __('This plan includes :count regenerable path(s) flagged for review — they don\'t block finalization because rebuild cost is real:', ['count' => $reviewItems->count()]) }}
+                                    </p>
+                                    <div class="mt-1 font-mono text-xs text-zinc-600 dark:text-zinc-400">
+                                        {{ $reviewItems->take(5)->map(fn ($item) => $item->mount_path)->join(', ') }}
+                                        @if ($reviewItems->count() > 5)
+                                            {{ '… +'.($reviewItems->count() - 5).' more' }}
+                                        @endif
+                                    </div>
+                                </div>
+                            </div>
+                        </flux:callout>
+                    @endif
+
+                    <div class="mt-4 flex items-center gap-3 flex-wrap">
     @if ($plan->finalized_at !== null)
         <flux:badge color="green" data-test="finalization-status">
             {{ __('Finalized') }}
@@ -189,9 +209,14 @@ new #[Title('Backup Plans')] class extends Component {
                                     <flux:table.cell>{{ $item->storageItem->application?->name ?? '—' }}</flux:table.cell>
                                     <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
                                     <flux:table.cell>
-                                        <flux:badge :color="$item->policy->badgeColor()">
-                                            {{ $item->policy->label() }}
-                                        </flux:badge>
+                                        <div class="flex items-center gap-2">
+                                            <flux:badge :color="$item->policy->badgeColor()">
+                                                {{ $item->policy->label() }}
+                                            </flux:badge>
+                                            @if ($item->policy === Policy::REVIEW)
+                                                <flux:icon.arrow-path variant="mini" class="size-4 text-amber-500" data-test="review-row-{{ $item->id }}" />
+                                            @endif
+                                        </div>
                                     </flux:table.cell>
                                     <flux:table.cell align="end">
                                         <span class="font-mono text-sm">
