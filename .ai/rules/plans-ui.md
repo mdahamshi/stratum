@@ -11,4 +11,10 @@ paths: ["resources/views/pages/plans/**"]
 - Policy badge colors live on the enum: REQUIRED blue / EXCLUDE slate / REVIEW amber / ASK red
 - Sizes via `ByteSize::toNullableHuman()` — auto-scale, null → '—', zero → '0 B'
 - Every row authorized via `BackupPlanPolicy` / `ServerPolicy` (`$this->authorize('view', $server)`)
-- Review-pending vs finalized chip is READ-ONLY here (finalization action is a later round)
+- Finalization action conventions:
+  - Confirm modal before finalize (Flux `modal.trigger` + `modal` at end of server section)
+  - Authorize via `BackupPlanPolicy::update` in the action
+  - Blocking callout lists live `PlanFinalization::blockingItems()` capped at 5 paths + "+N more"
+  - REVIEW items never block finalization (only ASK/UNKNOWN blocks)
+  - Refresh computed state after mutation with `unset($this->servers)`
+  - Catch `PlanBlockedException` (toast error) and `LogicException` (toast warning) for user feedback

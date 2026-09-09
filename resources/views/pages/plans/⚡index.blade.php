@@ -3,6 +3,7 @@
 use App\Enums\Policy;
 use App\Models\BackupPlan;
 use App\Models\Server;
+use App\Services\PlanFinalization;
 use App\Support\ByteSize;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -31,6 +32,23 @@ new #[Title('Backup Plans')] class extends Component {
             ->each(function (Server $server): void {
                 $this->authorize('view', $server);
             });
+    }
+
+    public function finalize(int $planId): void
+    {
+        $plan = BackupPlan::findOrFail($planId);
+        $this->authorize('update', $plan);
+
+        try {
+            app(PlanFinalization::class)->finalize($plan);
+            $this->dispatch('toast', text: 'Plan finalized', variant: 'success');
+        } catch (\App\Exceptions\PlanBlockedException $e) {
+            $this->dispatch('toast', text: $e->getMessage(), variant: 'error');
+        } catch (\LogicException) {
+            $this->dispatch('toast', text: 'Plan was already finalized', variant: 'warning');
+        }
+
+        unset($this->servers);
     }
 }
 ?>
@@ -61,6 +79,10 @@ new #[Title('Backup Plans')] class extends Component {
                     {{ __('This server has no backup plan yet.') }}
                 </flux:callout>
             @else
+                @php
+                    $blockingItems = app(PlanFinalization::class)->blockingItems($plan);
+                @endphp
+
                 <div class="mt-4 grid grid-cols-2 md:grid-cols-4 gap-4">
                     <div class="rounded-lg bg-zinc-50 p-4 dark:bg-zinc-800/50">
                         <flux:heading level="4" class="text-sm font-medium text-zinc-500 dark:text-zinc-400">
@@ -107,22 +129,49 @@ new #[Title('Backup Plans')] class extends Component {
                     </div>
                 </div>
 
-                <div class="mt-4 flex items-center gap-3">
-                    @if ($plan->finalized_at === null)
-                        <flux:badge color="amber" data-test="finalization-status">
-                            {{ __('Review pending') }}
-                        </flux:badge>
-                    @else
-                        <flux:badge color="green" data-test="finalization-status">
-                            {{ __('Finalized') }}
-                        </flux:badge>
-                    @endif
-                    @if ($plan->blocked_reason)
-                        <flux:badge color="red" class="text-xs">
-                            {{ $plan->blocked_reason }}
-                        </flux:badge>
-                    @endif
+<div class="mt-4 flex items-center gap-3 flex-wrap">
+    @if ($plan->finalized_at !== null)
+        <flux:badge color="green" data-test="finalization-status">
+            {{ __('Finalized') }}
+        </flux:badge>
+    @else
+        @if ($blockingItems->isNotEmpty())
+            <flux:badge color="red" data-test="finalization-status">
+                {{ __('Blocked') }}
+            </flux:badge>
+
+            <flux:callout variant="danger" class="w-full mt-2" data-test="blocking-items">
+                <div class="flex items-start gap-2">
+                    <flux:icon.exclamation-triangle variant="solid" class="size-5 shrink-0 mt-0.5 text-red-500" />
+                    <div>
+                        <p class="font-medium">
+                            {{ __('This plan can\'t be finalized yet — :count UNKNOWN item(s) need classification:', ['count' => $blockingItems->count()]) }}
+                        </p>
+                        <div class="mt-1 font-mono text-xs text-zinc-600 dark:text-zinc-400">
+                            {{ $blockingItems->take(5)->map(fn ($item) => $item->mount_path)->join(', ') }}
+                            @if ($blockingItems->count() > 5)
+                                {{ '… +'.($blockingItems->count() - 5).' more' }}
+                            @endif
+                        </div>
+                    </div>
                 </div>
+            </flux:callout>
+        @else
+            <flux:badge color="amber" data-test="finalization-status">
+                {{ __('Review pending') }}
+            </flux:badge>
+
+            <flux:modal.trigger name="finalize-plan-{{ $plan->id }}">
+                <flux:button
+                    variant="primary"
+                    data-test="finalize-plan-{{ $plan->id }}"
+                >
+                    {{ __('Finalize plan') }}
+                </flux:button>
+            </flux:modal.trigger>
+        @endif
+    @endif
+</div>
 
                 <div class="mt-6 overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
                     <flux:table>
@@ -159,6 +208,30 @@ new #[Title('Backup Plans')] class extends Component {
                         </flux:table.rows>
                     </flux:table>
                 </div>
+
+                @if ($plan->finalized_at === null && $blockingItems->isEmpty())
+                    <flux:modal name="finalize-plan-{{ $plan->id }}" class="max-w-lg">
+                        <form wire:submit="finalize({{ $plan->id }})" class="space-y-6">
+                            <div>
+                                <flux:heading size="lg">{{ __('Finalize this plan?') }}</flux:heading>
+
+                                <flux:subheading>
+                                    {{ __('This will lock the manifest in for the server <strong>:server</strong>. The plan will be marked as finalized and scheduled backups will use this exact policy set. UNKNOWN items (ASK policy) would block this action — there are currently none.', ['server' => $server->name]) }}
+                                </flux:subheading>
+                            </div>
+
+                            <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                                <flux:modal.close>
+                                    <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
+                                </flux:modal.close>
+
+                                <flux:button variant="primary" type="submit" loading="finalize" data-test="confirm-finalize-plan-{{ $plan->id }}">
+                                    {{ __('Finalize plan') }}
+                                </flux:button>
+                            </div>
+                        </form>
+                    </flux:modal>
+                @endif
             @endif
         </div>
     @empty

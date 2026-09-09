@@ -1175,10 +1175,17 @@ conventions section covers.
       totals via `ByteSize::toNullableHuman()`, review-pending vs finalized chip (READ-ONLY),
       `tests/Feature/BackupPlanReviewScreenTest.php` — 8 feature tests mirroring
       `ClassificationResultsPageTest`/`BackupPlanBuilderTest` fixtures.
-- [ ] Plan finalization action — respect the UNKNOWN-blocks-finalization rule
+- [x] Plan finalization action — respect the UNKNOWN-blocks-finalization rule
       from `backup-model.md` §1; the UI must clearly show WHY a plan can't be
       finalized yet (which specific UNKNOWN items are blocking) rather than a
-      generic disabled button.
+      generic disabled button. **Completed 2026-09-09** — Volt `finalize` action
+      with confirm modal on `pages::plans.index`; `BackupPlanPolicy::update`
+      authorization; blocking callout from `PlanFinalization::blockingItems()`
+      capped at 5 paths; REVIEW items never block; `unset($this->servers)` state
+      refresh; `PlanBlockedException`/`LogicException` caught for toasts;
+      `tests/Feature/PlanFinalizationScreenTest.php` — 6 feature tests (finalize
+      success, blocked reason, REVIEW non-blocking, cross-user 403,
+      double-finalize guard, modal render).
 - [ ] REVIEW item surfacing — `REGENERATABLE` items flagged for review (per
       §1.1's rebuild-cost framing) need their own visual treatment distinct from
       blocking UNKNOWN items, since REVIEW doesn't block finalization.
