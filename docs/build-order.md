@@ -1163,10 +1163,18 @@ conventions section covers.
       guard, ASK-only counts/sizes, newest→oldest; `tests/Feature/PlanDiffServiceTest.php`
       — 12 cases covering all diff types, ordering, chain walk, cycle guard; no new
       tables — schema already present per `backup-model.md` §1.2)
-- [ ] Backup plan review screen — per `backup-model.md` §1's manifest shape:
+- [x] Backup plan review screen — per `backup-model.md` §1's manifest shape:
       Required / Excluded / Review / Unknown totals, with per-item `reason`
       strings visible (this is the direct value of `BackupPlanItem.reason`
       existing — surface it, don't just compute it and hide it).
+      **Completed 2026-09-09** — `resources/views/pages/plans/⚡index.blade.php`,
+      `Route::livewire('plans', 'pages::plans.index')->name('plans.index')`,
+      sidebar link updated (`icon="archive-box"`, `route('plans.index')`),
+      `Policy` enum `label()`/`badgeColor()` added (REQUIRED→blue/Excluded→slate/Review→amber/Ask→red),
+      latest-plan-per-server eager load (`->with(['plans' => fn ($q) => $q->latest()->limit(1), ...])`),
+      totals via `ByteSize::toNullableHuman()`, review-pending vs finalized chip (READ-ONLY),
+      `tests/Feature/BackupPlanReviewScreenTest.php` — 8 feature tests mirroring
+      `ClassificationResultsPageTest`/`BackupPlanBuilderTest` fixtures.
 - [ ] Plan finalization action — respect the UNKNOWN-blocks-finalization rule
       from `backup-model.md` §1; the UI must clearly show WHY a plan can't be
       finalized yet (which specific UNKNOWN items are blocking) rather than a

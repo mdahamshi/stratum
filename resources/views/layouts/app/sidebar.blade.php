@@ -26,8 +26,8 @@
                         {{ __('Classifications') }}
                     </flux:sidebar.item>
 
-                    <flux:sidebar.item icon="archive-box" as="div" class="cursor-default opacity-60">
-                        {{ __('Backups') }}
+                    <flux:sidebar.item icon="archive-box" :href="route('plans.index')" :current="request()->routeIs('plans.index')" wire:navigate>
+                        {{ __('Backup Plans') }}
                     </flux:sidebar.item>
 
                     <flux:sidebar.item icon="cog-6-tooth" :href="route('profile.edit')" :current="request()->routeIs('profile.edit')" wire:navigate>

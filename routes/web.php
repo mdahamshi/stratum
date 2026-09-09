@@ -13,6 +13,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('servers/{server}/edit', 'pages::servers.edit')->name('servers.edit');
 
     Route::livewire('classifications', 'pages::classifications.index')->name('classifications.index');
+
+    Route::livewire('plans', 'pages::plans.index')->name('plans.index');
 });
 
 require __DIR__.'/settings.php';

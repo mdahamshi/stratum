@@ -27,7 +27,7 @@ test('the authenticated layout renders the persistent nav sections', function ()
     $this->get(route('dashboard'))
         ->assertOk()
         ->assertSee('Servers', false)
-        ->assertSee('Backups', false)
+        ->assertSee('Backup Plans', false)
         ->assertSee('Settings', false);
 });
 
