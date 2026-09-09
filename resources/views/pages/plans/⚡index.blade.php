@@ -251,4 +251,3 @@ new #[Title('Backup Plans')] class extends Component {
         </div>
     @endforelse
 </section>
-?>
