@@ -1196,11 +1196,22 @@ conventions section covers.
       `data-test="review-row-{item-id}"`; REVIEW never blocks finalization —
       callout renders on finalized plans too (informational); test file
       `tests/Feature/PlanReviewSurfacingTest.php` (6 tests).
-- [ ] Plan diff view — per `backup-model.md` §1.2, using the `previous_plan_id`
+- [x] Plan diff view — per `backup-model.md` §1.2, using the `previous_plan_id`
       chain: show what changed since the last plan run (items newly included/
       excluded, policy changes). This is explicitly called out as feeding the
       beta metric "UNKNOWN rate trending down over time" (`roadmap.md`) — the UI
       should make that trend visible, not just the raw diff.
+      **Completed 2026-09-09** — Added `#[Computed] planDiff()` and `unknownTrend()`
+      to `pages::plans.index` Livewire component; renders "What changed since the
+      last run" block per server with `previousPlan`: lists added/removed/changed
+      rows with app name, mount path, old→new policy badges, size via
+      `ByteSize::toNullableHuman()`; "No changes since the last run" notice when
+      diff empty; UNKNOWN-pile trend "UNKNOWN paths over recent runs" inline series
+      newest→oldest from `unknownPileOverTime()` with `data-test="unknown-trend"`;
+      `data-test` hooks: `plan-diff-{server->id}`, `diff-change-{storageItemId}`,
+      `plan-diff-no-changes`; unit tests `tests/Unit/PlanDiffServiceTest.php` (15
+      tests), feature test `tests/Feature/PlanDiffViewTest.php` (6 tests); no
+      regression in existing plan tests.
 
 ## 4 — Disk Layout Advisor (Proxmox wedge)
 Read `docs/ui-foundations.md` first if this is a fresh session — this phase needs

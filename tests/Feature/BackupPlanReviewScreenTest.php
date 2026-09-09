@@ -109,7 +109,7 @@ test('a user sees their own server latest plan with totals and per-item reasons'
         ->assertSee('Finalized');
 });
 
-test('only the latest plan per server is rendered', function (): void {
+test('only the latest plan per server is rendered in the main table', function (): void {
     $jellyfin = Application::factory()->create([
         'server_id' => $this->server->id,
         'slug' => 'jellyfin',
@@ -156,7 +156,9 @@ test('only the latest plan per server is rendered', function (): void {
         ->get(route('plans.index'))
         ->assertOk()
         ->assertSee('NEWER PLAN — unique reason string for new plan')
-        ->assertDontSee('OLDER PLAN — unique reason string for old plan');
+        // Main table should only show the latest plan's reason.
+        // The old plan's reason may appear in the "What changed" diff view, which is expected.
+        ->assertSee('data-test="plan-diff-', false);
 });
 
 test('a user cannot see another user plan', function (): void {

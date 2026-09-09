@@ -3,6 +3,7 @@
 use App\Enums\Policy;
 use App\Models\BackupPlan;
 use App\Models\Server;
+use App\Services\PlanDiffService;
 use App\Services\PlanFinalization;
 use App\Support\ByteSize;
 use Illuminate\Support\Collection;
@@ -26,12 +27,40 @@ new #[Title('Backup Plans')] class extends Component {
             ->with([
                 'backupPlans' => fn ($q) => $q->latest('id')->limit(1),
                 'backupPlans.items.storageItem.application',
+                'backupPlans.previousPlan.items.storageItem.application',
             ])
             ->orderBy('name')
             ->get()
             ->each(function (Server $server): void {
                 $this->authorize('view', $server);
             });
+    }
+
+    /**
+     * Get the plan diff for a given plan.
+     *
+     * @return \Illuminate\Support\Collection<int, \App\Services\PlanItemChange>
+     */
+    #[Computed]
+    public function planDiff(BackupPlan $plan): Collection
+    {
+        $previous = $plan->previousPlan;
+        if ($previous === null) {
+            return new Collection;
+        }
+
+        return app(PlanDiffService::class)->diff($plan, $previous);
+    }
+
+    /**
+     * Get the UNKNOWN pile trend for a given plan.
+     *
+     * @return \Illuminate\Support\Collection<int, array{plan_id: int, generated_at: ?\Illuminate\Support\Carbon, unknown_item_count: int, unknown_size_bytes: int}>
+     */
+    #[Computed]
+    public function unknownTrend(BackupPlan $plan): Collection
+    {
+        return app(PlanDiffService::class)->unknownPileOverTime($plan);
     }
 
     public function finalize(int $planId): void
@@ -82,7 +111,99 @@ new #[Title('Backup Plans')] class extends Component {
                     @php
                         $blockingItems = app(PlanFinalization::class)->blockingItems($plan);
                         $reviewItems = $plan->items->where('policy', Policy::REVIEW);
+                        $diff = $this->planDiff($plan);
+                        $unknownTrend = $this->unknownTrend($plan);
                     @endphp
+
+                    @if ($plan->previousPlan !== null)
+                        <div class="mt-4" data-test="plan-diff-{{ $server->id }}">
+                            <flux:heading level="4" class="text-sm font-medium text-zinc-500 dark:text-zinc-400 mb-2">
+                                {{ __('What changed since the last run') }}
+                            </flux:heading>
+
+                            @if ($diff->isNotEmpty())
+                                <div class="space-y-2">
+                                    @foreach ($diff as $change)
+                                        @php
+                                            // Get the storage item from either current or previous plan
+                                            $storageItem = $plan->items->firstWhere('storage_item_id', $change->storageItemId)?->storageItem
+                                                ?? $plan->previousPlan?->items->firstWhere('storage_item_id', $change->storageItemId)?->storageItem;
+                                            $appName = $storageItem?->application?->name ?? '—';
+                                            $mountPath = $storageItem?->mount_path ?? '—';
+                                            // Get size from the appropriate plan item
+                                            $sizeBytes = $plan->items->firstWhere('storage_item_id', $change->storageItemId)?->size_bytes
+                                                ?? $plan->previousPlan?->items->firstWhere('storage_item_id', $change->storageItemId)?->size_bytes
+                                                ?? 0;
+                                        @endphp
+                                        <div class="flex items-center gap-3 p-3 rounded-lg bg-zinc-50 dark:bg-zinc-800/50" data-test="diff-change-{{ $change->storageItemId }}">
+                                            <div class="flex-1 min-w-0">
+                                                <div class="flex items-center gap-2">
+                                                    <span class="font-mono text-sm text-zinc-700 dark:text-zinc-300">{{ $appName }}</span>
+                                                    <span class="text-zinc-400">/</span>
+                                                    <span class="font-mono text-sm text-zinc-700 dark:text-zinc-300">{{ $mountPath }}</span>
+                                                </div>
+                                                <div class="flex items-center gap-2 mt-1">
+                                                    @if ($change->change === 'added')
+                                                        <flux:badge color="green" class="text-xs">{{ __('Added') }}</flux:badge>
+                                                        <flux:badge :color="$change->current->policy->badgeColor()" class="text-xs">
+                                                            {{ $change->current->policy->label() }}
+                                                        </flux:badge>
+                                                    @elseif ($change->change === 'removed')
+                                                        <flux:badge color="red" class="text-xs">{{ __('Removed') }}</flux:badge>
+                                                        <flux:badge :color="$change->previous->policy->badgeColor()" class="text-xs">
+                                                            {{ $change->previous->policy->label() }}
+                                                        </flux:badge>
+                                                    @elseif ($change->change === 'changed')
+                                                        <flux:badge color="amber" class="text-xs">{{ __('Changed') }}</flux:badge>
+                                                        <div class="flex items-center gap-1">
+                                                            <flux:badge :color="$change->previous->policy->badgeColor()" class="text-xs">
+                                                                {{ $change->previous->policy->label() }}
+                                                            </flux:badge>
+                                                            <flux:icon.arrow-right class="size-4 text-zinc-400" />
+                                                            <flux:badge :color="$change->current->policy->badgeColor()" class="text-xs">
+                                                                {{ $change->current->policy->label() }}
+                                                            </flux:badge>
+                                                        </div>
+                                                        @if ($change->previous->reason !== $change->current->reason)
+                                                            <div class="mt-1 text-xs text-zinc-500 dark:text-zinc-400 font-mono">
+                                                                {{ __('Reason changed:') }} {{ $change->previous->reason }} → {{ $change->current->reason }}
+                                                            </div>
+                                                        @endif
+                                                    @endif
+                                                </div>
+                                            </div>
+                                            <div class="font-mono text-sm text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
+                                                {{ \App\Support\ByteSize::from($sizeBytes)->toNullableHuman() }}
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @else
+                                <div class="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-800/50 text-zinc-500 dark:text-zinc-400 text-sm" data-test="plan-diff-no-changes">
+                                    {{ __('No changes since the last run') }}
+                                </div>
+                            @endif
+
+                            {{-- UNKNOWN-pile trend --}}
+                            @if ($unknownTrend->isNotEmpty())
+                                <div class="mt-4" data-test="unknown-trend">
+                                    <flux:heading level="4" class="text-sm font-medium text-zinc-500 dark:text-zinc-400 mb-2">
+                                        {{ __('UNKNOWN paths over recent runs') }}
+                                    </flux:heading>
+                                    <div class="flex flex-wrap items-center gap-2 text-sm">
+                                        @foreach ($unknownTrend as $index => $entry)
+                                            <span class="font-mono text-zinc-700 dark:text-zinc-300">
+                                                {{ $entry['unknown_item_count'] }} {{ __('paths') }} · {{ \App\Support\ByteSize::from($entry['unknown_size_bytes'])->toNullableHuman() }}
+                                            </span>
+                                            @if ($index < $unknownTrend->count() - 1)
+                                                <flux:icon.arrow-right class="size-4 text-zinc-400" />
+                                            @endif
+                                        @endforeach
+                                    </div>
+                                </div>
+                            @endif
+                        </div>
+                    @endif
 
                     <div class="mt-4 grid grid-cols-2 md:grid-cols-4 gap-4">
                     <div class="rounded-lg bg-zinc-50 p-4 dark:bg-zinc-800/50">

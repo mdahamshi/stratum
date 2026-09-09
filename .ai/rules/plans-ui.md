@@ -26,3 +26,15 @@ paths: ["resources/views/pages/plans/**"]
   - Renders for finalized plans too (informational, not tied to finalizeability)
   - REVIEW table rows: amber `flux:icon.arrow-path` mini next to Policy badge + `data-test="review-row-{item-id}"`
   - ASK rows stay red-badge only; REQUIRED/EXCLUDE unchanged
+- Plan diff view (when `previousPlan` exists):
+  - Contained "What changed since the last run" block per server section
+  - Lists `added` (green badge), `removed` (red badge), `changed` (amber badge) rows from `PlanDiffService::diff()`
+  - Each row: display name + mount path, old→new policy badges for `changed`, size via `ByteSize::toNullableHuman()`
+  - `data-test="plan-diff-{server->id}"` on section, `data-test="diff-change-{storageItemId}"` per row
+  - Zero changes → "No changes since the last run" notice with `data-test="plan-diff-no-changes"`
+  - Hidden/absent when no `previousPlan` (first run) — testable via `assertDontSee`
+- UNKNOWN-pile trend:
+  - From `unknownPileOverTime()`: compact inline series newest→oldest of ASK counts/sizes
+  - Format: `N paths · SIZE → M paths · SIZE` with `data-test="unknown-trend"`
+  - Header: "UNKNOWN paths over recent runs"
+  - Single prior run still renders a valid (short) series
