@@ -33,9 +33,11 @@ test('first plan (no previous) shows no diff block', function (): void {
 
     $plan = app(BackupPlanBuilder::class)->build($this->server);
 
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    // Single server, accordion starts collapsed — expand it so the diff area is rendered
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
         ->assertDontSee('data-test="plan-diff-'.$this->server->id.'"', false);
 });
 
@@ -129,9 +131,10 @@ test('plan with previous shows diff block with added/removed/changed rows', func
         'reason' => 'Jellyfin /new/path — UNRESOLVED / UNKNOWN — no rule matched',
     ]);
 
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
         ->assertSee('data-test="plan-diff-'.$this->server->id.'"', false)
         ->assertSee('What changed since the last run')
         // Added row
@@ -202,9 +205,10 @@ test('plan with previous but zero changes shows "No changes since the last run" 
         'reason' => 'Same reason',
     ]);
 
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
         ->assertSee('data-test="plan-diff-'.$this->server->id.'"', false)
         ->assertSee('What changed since the last run')
         ->assertSee('data-test="plan-diff-no-changes"', false)
@@ -252,9 +256,10 @@ test('unknown trend renders counts newest to oldest', function (): void {
     ]);
     // No ASK items in plan3
 
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
         ->assertSee('data-test="unknown-trend"', false)
         ->assertSee('UNKNOWN paths over recent runs')
         // Newest first: plan3 (0), plan2 (1), plan1 (2)
@@ -336,14 +341,15 @@ test('user cannot see another user\'s plan diff', function (): void {
         'reason' => 'Other new',
     ]);
 
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
         ->assertSee('data-test="plan-diff-'.$this->server->id.'"', false)
         ->assertDontSee('data-test="plan-diff-'.$otherServer->id.'"', false);
 });
 
-test('server accordion: first server expanded by default, second collapsed', function (): void {
+test('server accordion: all server sections collapsed by default', function (): void {
     $server1 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Alpha Server']);
     $server2 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Beta Server']);
 
@@ -379,14 +385,14 @@ test('server accordion: first server expanded by default, second collapsed', fun
         ->get(route('plans.index'))
         ->assertOk()
         ->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
-        ->assertSee('App1')
-        ->assertSee('/data1')
+        ->assertDontSee('App1', false)
+        ->assertDontSee('/data1', false)
         ->assertSeeHtml('data-test="server-section-'.$server2->id.'"', false)
         ->assertDontSee('App2', false)
         ->assertDontSee('/data2', false);
 });
 
-test('server accordion: clicking second server expands it and collapses first', function (): void {
+test('server accordion: clicking a server header opens it while others stay closed', function (): void {
     $server1 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Alpha Server']);
     $server2 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Beta Server']);
 
@@ -436,7 +442,7 @@ test('server accordion: clicking second server expands it and collapses first', 
         ->assertDontSee('/data1', false);
 });
 
-test('server accordion: clicking open server header collapses it (falls back to first-open)', function (): void {
+test('server accordion: sections open and close independently', function (): void {
     $server1 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Alpha Server']);
     $server2 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Beta Server']);
 
@@ -472,15 +478,24 @@ test('server accordion: clicking open server header collapses it (falls back to 
 
     $component = Livewire::test('pages::plans.index');
 
-    // Click first server header (currently open) -> collapses it
+    // Open both servers independently — each toggle only affects its own section
     $component->call('toggleServer', $server1->id);
+    $component->call('toggleServer', $server2->id);
 
-    // Both collapsed (null state), but render falls back to first-open
     $component->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
         ->assertSee('App1')
-        ->assertSee('/data1');
+        ->assertSee('/data1')
+        ->assertSee('App2')
+        ->assertSee('/data2');
+
+    // Close server1 — server2 must remain open
+    $component->call('toggleServer', $server1->id);
+
+    $component->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
+        ->assertDontSee('App1', false)
+        ->assertDontSee('/data1', false);
 
     $component->assertSeeHtml('data-test="server-section-'.$server2->id.'"', false)
-        ->assertDontSee('App2', false)
-        ->assertDontSee('/data2', false);
+        ->assertSee('App2')
+        ->assertSee('/data2');
 });

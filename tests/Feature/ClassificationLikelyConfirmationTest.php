@@ -33,6 +33,7 @@ test('confirming a LIKELY classification writes a correction and flips the row t
     $this->actingAs($user);
 
     Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
         ->assertSee('Confirm as Derived')
         ->call('confirmLikely', $classification->id)
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
@@ -142,6 +143,7 @@ test('confirming a LIKELY path with a pre-existing correction overwrites it deli
 
     // Initial state: shows Resolved (pre-existing correction differs from heuristic)
     Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
         ->assertSee('Resolved')
         ->assertSee('Persistent')
         ->call('confirmLikely', $classification->id)

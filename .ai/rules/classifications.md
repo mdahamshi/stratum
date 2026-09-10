@@ -12,11 +12,14 @@ Classification rows are append-only run history (ClassificationRunner appends on
 Resolved paths (via UserClassificationCorrection) display the correction's data_nature + EXPLICIT tier + 100% confidence in the VIEW only. The underlying Classification row is NEVER mutated (append-only history). Filters (data_nature, tier) match against these effective values so a resolved-derived path appears under dataNatureFilter='derived' even though its raw row is UNRESOLVED/UNKNOWN. The Reason cell always shows the engine's original reason (unchanged).
 
 ## Server accordion (str-011, decided 2026-09-09)
-Servers render as a click-to-expand list. One server open at a time; the FIRST server
-(ordered by name) starts expanded; clicking the open server's header collapses it
-(falling back to first-open); clicking another server's header expands it and collapses
-the previous. Header: `data-test="server-toggle-{id}"`, body: `data-test="server-section-{id}"`.
-State: `public ?int $expandedServerId = null;` + `toggleServer(int $id)`.
+Servers render as a click-to-expand list. Each server toggles INDEPENDENTLY:
+ALL start collapsed; clicking a header opens that server, clicking again closes it,
+and multiple servers can be open at once (follow-up 2026-09-10: changed from
+single-open-with-first-expanded). Header: `data-test="server-toggle-{id}"`,
+body: `data-test="server-section-{id}"`.
+State: `public array $expandedServerIds = [];` + `toggleServer(int $id)` (toggle
+membership via `in_array` + `array_diff`/spread). Render body when
+`in_array($server->id, $this->expandedServerIds, true)`.
 
 ## LIKELY Disagree + Edit affordances (str-011, decided 2026-09-09)
 - LIKELY rows (unresolved): show "Confirm as {nature}" button (data-test="confirm-likely")

@@ -29,9 +29,10 @@ test('an authenticated user can view their own classification results', function
         'reason' => 'CONFIDENT via curated rule: jellyfin:/cache*',
     ]);
 
-    $this->actingAs($user)
-        ->get(route('classifications.index'))
-        ->assertOk()
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
         ->assertSee('Classification Results')
         ->assertSee('Web Host')
         ->assertSee('Jellyfin')
@@ -86,6 +87,7 @@ test('filtering by data_nature returns the expected subset', function (): void {
     $this->actingAs($user);
 
     Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
         ->set('dataNatureFilter', 'persistent')
         ->assertSee('Jellyfin')
         ->assertSee('/config')
@@ -121,6 +123,7 @@ test('filtering by tier returns the expected subset', function (): void {
     $this->actingAs($user);
 
     Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
         ->set('tierFilter', 'unknown')
         ->assertSee('Postgres')
         ->assertSee('/var/lib/postgresql/data')
@@ -194,6 +197,7 @@ test('the page shows per-filter empty state when filters match nothing', functio
     $this->actingAs($user);
 
     Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
         ->set('tierFilter', 'unknown')
         ->assertSee('No classifications match the current filters for this server.');
 });
@@ -213,9 +217,10 @@ test('EXPLICIT classifications render their review surface with no action afford
         'reason' => 'EXPLICIT via docker label: daily',
     ]);
 
-    $this->actingAs($user)
-        ->get(route('classifications.index'))
-        ->assertOk()
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
         ->assertSee('Postgres')
         ->assertSee('/var/lib/postgresql/data')
         ->assertSee('Persistent')
@@ -243,9 +248,10 @@ test('CONFIDENT classifications render their review surface plus the designed Di
         'reason' => 'CONFIDENT via curated rule: jellyfin:/cache*',
     ]);
 
-    $this->actingAs($user)
-        ->get(route('classifications.index'))
-        ->assertOk()
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
         ->assertSee('Derived')
         ->assertSee('Confident')
         ->assertSee('98%')
@@ -267,6 +273,7 @@ test('marking an UNKNOWN classification creates a correction and flips the row t
     $this->actingAs($user);
 
     Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
         ->assertSee('Mark as persistent')
         ->call('resolveUnknown', $classification->id, 'persistent')
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
@@ -313,12 +320,14 @@ test('a resolved-derived path appears under dataNatureFilter=derived despite raw
     $this->actingAs($user);
 
     Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
         ->set('dataNatureFilter', 'derived')
         ->assertSee('/cache/transcodes')
         ->assertDontSee('/config');
 
     // Also test tierFilter=explicit shows the resolved item
     Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
         ->set('tierFilter', 'explicit')
         ->assertSee('/cache/transcodes')
         ->assertDontSee('/config');
@@ -462,6 +471,7 @@ test('re-running classification appends history but the page shows only the late
     $this->actingAs($user);
 
     Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
         ->assertSee('Immich')
         ->assertSee('/config')
         ->assertSee('Derived')
@@ -470,7 +480,7 @@ test('re-running classification appends history but the page shows only the late
         ->assertDontSee('CONFIDENT via curated rule: immich:/config');
 });
 
-test('server accordion: first server expanded by default, second collapsed', function (): void {
+test('server accordion: all server sections collapsed by default', function (): void {
     $user = User::factory()->create();
     $server1 = Server::factory()->create(['user_id' => $user->id, 'name' => 'Alpha Server']);
     $server2 = Server::factory()->create(['user_id' => $user->id, 'name' => 'Beta Server']);
@@ -490,18 +500,17 @@ test('server accordion: first server expanded by default, second collapsed', fun
 
     $component = Livewire::test('pages::classifications.index');
 
-    // First server (Alpha) expanded by default
+    // All servers collapsed by default — section markers present, content hidden
     $component->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
-        ->assertSee('App1')
-        ->assertSee('/data1');
+        ->assertDontSee('App1', false)
+        ->assertDontSee('/data1', false);
 
-    // Second server (Beta) collapsed
     $component->assertSeeHtml('data-test="server-section-'.$server2->id.'"', false)
         ->assertDontSee('App2', false)
         ->assertDontSee('/data2', false);
 });
 
-test('server accordion: clicking second server expands it and collapses first', function (): void {
+test('server accordion: clicking a server header opens it while others stay closed', function (): void {
     $user = User::factory()->create();
     $server1 = Server::factory()->create(['user_id' => $user->id, 'name' => 'Alpha Server']);
     $server2 = Server::factory()->create(['user_id' => $user->id, 'name' => 'Beta Server']);
@@ -535,7 +544,7 @@ test('server accordion: clicking second server expands it and collapses first', 
         ->assertDontSee('/data1', false);
 });
 
-test('server accordion: clicking open server header collapses it (falls back to first-open)', function (): void {
+test('server accordion: sections open and close independently', function (): void {
     $user = User::factory()->create();
     $server1 = Server::factory()->create(['user_id' => $user->id, 'name' => 'Alpha Server']);
     $server2 = Server::factory()->create(['user_id' => $user->id, 'name' => 'Beta Server']);
@@ -555,17 +564,26 @@ test('server accordion: clicking open server header collapses it (falls back to 
 
     $component = Livewire::test('pages::classifications.index');
 
-    // Click first server header (currently open) -> collapses it
+    // Open both servers independently — each toggle only affects its own section
     $component->call('toggleServer', $server1->id);
+    $component->call('toggleServer', $server2->id);
 
-    // Both collapsed (null state), but render falls back to first-open
     $component->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
         ->assertSee('App1')
-        ->assertSee('/data1');
+        ->assertSee('/data1')
+        ->assertSee('App2')
+        ->assertSee('/data2');
+
+    // Close server1 — server2 must remain open
+    $component->call('toggleServer', $server1->id);
+
+    $component->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
+        ->assertDontSee('App1', false)
+        ->assertDontSee('/data1', false);
 
     $component->assertSeeHtml('data-test="server-section-'.$server2->id.'"', false)
-        ->assertDontSee('App2', false)
-        ->assertDontSee('/data2', false);
+        ->assertSee('App2')
+        ->assertSee('/data2');
 });
 
 test('server accordion: filters apply only within expanded server section', function (): void {
@@ -589,20 +607,23 @@ test('server accordion: filters apply only within expanded server section', func
     $component = Livewire::test('pages::classifications.index')
         ->set('dataNatureFilter', 'derived');
 
-    // First server (Alpha) expanded but filtered out -> empty callout
+    // Nothing expanded, so nothing renders regardless of the filter
+    $component->assertDontSee('Immich', false)
+        ->assertDontSee('Jellyfin', false);
+
+    // Expand server1 — filtered out, so its section shows the empty callout
+    $component->call('toggleServer', $server1->id);
     $component->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
-        ->assertSee('No classifications match the current filters for this server.');
+        ->assertSee('No classifications match the current filters for this server.')
+        ->assertDontSee('Jellyfin', false);
 
-    // Click second server
+    // Expand server2 — retains the matching derived item
     $component->call('toggleServer', $server2->id);
-
-    // Second server expanded, shows the derived item
     $component->assertSeeHtml('data-test="server-section-'.$server2->id.'"', false)
         ->assertSee('Immich')
         ->assertSee('/cache');
 
-    // First server now collapsed
+    // Server1 stays open with its empty callout
     $component->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
-        ->assertDontSee('Jellyfin', false)
-        ->assertDontSee('/config', false);
+        ->assertSee('No classifications match the current filters for this server.');
 });

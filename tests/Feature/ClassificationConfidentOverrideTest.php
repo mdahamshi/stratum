@@ -39,6 +39,7 @@ test('overriding a CONFIDENT classification writes a correction and flips the ro
     $this->actingAs($user);
 
     Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
         ->assertSee('Disagree')
         ->call('overrideConfident', $classification->id, 'regeneratable')
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
@@ -123,6 +124,7 @@ test('overriding a CONFIDENT path with a pre-existing correction overwrites it d
     $this->actingAs($user);
 
     Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
         ->assertSee('Resolved')
         ->call('overrideConfident', $classification->id, 'derived');
 

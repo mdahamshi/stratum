@@ -8,6 +8,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
 use App\Support\ByteSize;
+use Livewire\Livewire;
 
 beforeEach(function (): void {
     $this->user = User::factory()->create();
@@ -83,9 +84,10 @@ test('a user sees their own server latest plan with totals and per-item reasons'
         'reason' => 'Jellyfin /data/custom — UNRESOLVED / UNKNOWN — UNKNOWN: no signal matched',
     ]);
 
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
         ->assertSee('Backup Plans')
         ->assertSee($this->server->name)
         ->assertSee($this->server->hostname)
@@ -152,9 +154,10 @@ test('only the latest plan per server is rendered in the main table', function (
         'reason' => 'NEWER PLAN — unique reason string for new plan',
     ]);
 
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
         ->assertSee('NEWER PLAN — unique reason string for new plan')
         // Main table should only show the latest plan's reason.
         // The old plan's reason may appear in the "What changed" diff view, which is expected.
@@ -194,9 +197,10 @@ test('a user cannot see another user plan', function (): void {
 test('server without a plan shows the no backup plan yet callout', function (): void {
     $serverNoPlan = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'New Server']);
 
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $serverNoPlan->id)
         ->assertSee('New Server')
         ->assertSee('This server has no backup plan yet.');
 });
@@ -249,18 +253,20 @@ test('review pending chip renders when finalized_at is null, finalized when set'
         'reason' => 'test reason',
     ]);
 
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
         ->assertSee('Review pending')
         ->assertDontSee('Finalized');
 
     // Update to finalized
     $pendingPlan->update(['finalized_at' => now()]);
 
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
         ->assertSee('Finalized')
         ->assertDontSee('Review pending');
 });

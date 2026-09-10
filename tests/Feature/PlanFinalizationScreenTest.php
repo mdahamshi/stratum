@@ -45,9 +45,10 @@ test('pending plan with no ASK items finalizes through the UI', function (): voi
     $plan = app(BackupPlanBuilder::class)->build($this->server);
 
     // Page renders with finalize button visible
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
         ->assertSee('data-test="finalize-plan-'.$plan->id.'"', false);
 
     // Livewire action finalizes the plan
@@ -78,9 +79,10 @@ test('blocked plan shows WHY and cannot finalize', function (): void {
     $plan = app(BackupPlanBuilder::class)->build($this->server);
 
     // Page shows blocking callout with the mount path
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
         ->assertSee('data-test="blocking-items"', false)
         ->assertSee('/data/custom')
         ->assertDontSee('data-test="finalize-plan-'.$plan->id.'"', false);
@@ -115,9 +117,10 @@ test('REVIEW items do NOT block finalization (rule guard)', function (): void {
     $plan = app(BackupPlanBuilder::class)->build($this->server);
 
     // Plan has only REVIEW item (REGENERATABLE) - no ASK items
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
         ->assertSee('data-test="finalize-plan-'.$plan->id.'"', false);
 
     // Finalizes successfully
@@ -196,9 +199,10 @@ test('already-finalized plan shows no action and cannot double-finalize', functi
     $plan->update(['finalized_at' => now()]);
 
     // Page shows Finalized chip, no finalize trigger
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
         ->assertSee('Finalized')
         ->assertDontSee('data-test="finalize-plan-'.$plan->id.'"', false);
 
@@ -239,9 +243,10 @@ test('confirm modal renders for finalizable plan', function (): void {
     $plan = app(BackupPlanBuilder::class)->build($this->server);
 
     // Modal content renders in the page
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
         ->assertSee('Finalize this plan?')
         ->assertSee($this->server->name)
         ->assertSee('lock the manifest in');

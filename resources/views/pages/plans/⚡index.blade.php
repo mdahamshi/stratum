@@ -13,7 +13,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Backup Plans')] class extends Component {
-    public ?int $expandedServerId = null;
+    public array $expandedServerIds = [];
 
     /**
      * The authenticated user's servers, each with its LATEST backup plan
@@ -83,14 +83,16 @@ new #[Title('Backup Plans')] class extends Component {
     }
 
     /**
-     * Toggle server accordion expansion.
+     * Toggle a server accordion section open or closed.
      *
-     * Single-open by construction: setting to the same ID collapses (falls back
-     * to first-open default in render).
+     * Independent per-server state: each header flips only its own section,
+     * multiple sections can be open at once, and every server starts closed.
      */
     public function toggleServer(int $id): void
     {
-        $this->expandedServerId = $this->expandedServerId === $id ? null : $id;
+        $this->expandedServerIds = in_array($id, $this->expandedServerIds, true)
+            ? array_values(array_diff($this->expandedServerIds, [$id]))
+            : [...$this->expandedServerIds, $id];
     }
 }
 ?>
@@ -105,7 +107,7 @@ new #[Title('Backup Plans')] class extends Component {
 
     @forelse ($this->servers as $server)
         @php
-            $isExpanded = $this->expandedServerId === $server->id || ($this->expandedServerId === null && $loop->first);
+            $isExpanded = in_array($server->id, $this->expandedServerIds, true);
         @endphp
         <div class="mt-8">
             <div class="flex items-center gap-3 mb-3 cursor-pointer" wire:click="toggleServer({{ $server->id }})" data-test="server-toggle-{{ $server->id }}">

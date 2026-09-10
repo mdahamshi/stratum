@@ -36,9 +36,10 @@ test('REVIEW items surface in an amber callout distinct from blocking', function
     $plan = app(BackupPlanBuilder::class)->build($this->server);
 
     // Page shows review-items callout with the mount path
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
         ->assertSee('data-test="review-items"', false)
         ->assertSee('/media')
         ->assertDontSee('data-test="blocking-items"', false)
@@ -73,9 +74,10 @@ test('REVIEW and ASK coexist - both callouts render, finalize blocked', function
     $plan = app(BackupPlanBuilder::class)->build($this->server);
 
     // Page shows BOTH review-items AND blocking-items callouts
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
         ->assertSee('data-test="review-items"', false)
         ->assertSee('/media')
         ->assertSee('data-test="blocking-items"', false)
@@ -117,9 +119,10 @@ test('REVIEW callout caps at 5 with +N more', function (): void {
     $plan = app(BackupPlanBuilder::class)->build($this->server);
 
     // Callout lists the first 5 paths joined and shows +2 more
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
         ->assertSee('data-test="review-items"', false)
         ->assertSee('/review/path1, /review/path2, /review/path3, /review/path4, /review/path5')
         ->assertSee('+2 more');
@@ -156,9 +159,10 @@ test('Table rows: REVIEW marker present, ASK row distinct', function (): void {
     $reviewItem = $plan->items->where('policy', Policy::REVIEW)->first();
     $askItem = $plan->items->where('policy', Policy::ASK)->first();
 
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
         ->assertSee('data-test="review-row-'.$reviewItem->id.'"', false)
         ->assertDontSee('data-test="review-row-'.$askItem->id.'"', false);
 });
@@ -209,9 +213,10 @@ test('Review callout persists on finalized plans', function (): void {
     $plan->update(['finalized_at' => now()]);
 
     // Finalized plan still renders review-items callout
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
         ->assertSee('data-test="review-items"', false)
         ->assertSee('/media')
         ->assertSee('Finalized');

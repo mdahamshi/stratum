@@ -39,14 +39,14 @@ paths: ["resources/views/pages/plans/**"]
   - Header: "UNKNOWN paths over recent runs"
   - Single prior run still renders a valid (short) series
 
-- Server accordion (str-011, decided 2026-09-09):
+- Server accordion (str-011, decided 2026-09-09; independent toggle follow-up 2026-09-10):
   - Header row per server, always visible, clickable, with a chevron
-    (`flux:icon.chevron-down` rotated when open) + `data-test="server-toggle-{id}"`;
+    (`flux:icon.chevron-down` up when open) + `data-test="server-toggle-{id}"`;
     body wrapped in `data-test="server-section-{id}"`.
-  - State: `public ?int $expandedServerId = null;` + `public function toggleServer(int $id): void`
-    (toggle: set to id, or null when it's already the current one).
-  - Render body when `$expandedServerId === $server->id || ($expandedServerId === null && $loop->first)`.
-  - Single-open by construction (one property). Default = first by name.
+  - State: `public array $expandedServerIds = [];` + `public function toggleServer(int $id): void`
+    (toggle membership: `in_array` → `array_diff`/spread, no duplicates).
+  - Render body when `in_array($server->id, $this->expandedServerIds, true)`.
+  - All servers START collapsed; sections open/close independently (multiple open at once).
   - The entire per-server card (stat cards, review/blocking callouts, diff block, table,
     finalize modal) lives inside the body. Keep the modal placement inside the section
     so it still finds its trigger.

@@ -40,6 +40,7 @@ test('clicking re-classify persists a real classification row and the page rende
     $this->actingAs($user);
 
     Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
         ->call('reclassify', $server->id)
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
             && str_contains($params['slots']['text'] ?? '', 'Re-classified 1 volume(s).'))
@@ -74,6 +75,7 @@ test('re-classifying after resolving an UNKNOWN via the UI renders the path as e
     $this->actingAs($user);
 
     Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
         ->call('resolveUnknown', $classification->id, 'regeneratable')
         ->call('reclassify', $server->id)
         ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'Re-classified 1 volume(s).'))

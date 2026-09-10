@@ -36,6 +36,7 @@ test('overriding a LIKELY classification via Disagree writes a correction and fl
     $this->actingAs($user);
 
     Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
         ->assertSee('Disagree')
         ->call('overrideLikely', $classification->id, 'regeneratable')
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
@@ -120,6 +121,7 @@ test('overriding a LIKELY path with a pre-existing correction overwrites it deli
     $this->actingAs($user);
 
     Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
         ->assertSee('Resolved')
         ->call('overrideLikely', $classification->id, 'derived');
 
@@ -253,7 +255,8 @@ test('Disagree menu items are present for LIKELY rows and assert via data-test',
 
     $this->actingAs($user);
 
-    $component = Livewire::test('pages::classifications.index');
+    $component = Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id);
 
     // Assert the dropdown container exists
     $component->assertSeeHtml('data-test="likely-disagree"', false);

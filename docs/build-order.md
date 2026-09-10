@@ -1021,10 +1021,12 @@ conventions (Flux, badge colors, list/detail layout patterns) rather than improv
       server-grouped, data_nature + tier filters, badge colors per `ui-foundations.md`.
       **Fix 2026-09-09**: view now renders effective state (correction nature + EXPLICIT tier + 100%
       confidence) for resolved paths; filters apply to effective values, not raw classification row.
-      **Follow-up 2026-09-09 (str-011):** Servers render as click-to-expand accordions (first open by
-      default, single-open); header `server-toggle-{id}`, body `server-section-{id}`. LIKELY rows
+      **Follow-up 2026-09-09 (str-011):** Servers render as click-to-expand accordions; header `server-toggle-{id}`, body `server-section-{id}`. LIKELY rows
       gained "Disagree" dropdown; all resolved rows gained inline "Edit" affordance. Accordion tests
       added to `ClassificationResultsPageTest.php`.
+      **Follow-up 2026-09-10:** accordion sections toggle independently — all start closed,
+      each header opens/closes only its own section (multiple open at once), state
+      `array $expandedServerIds`.
 - [x] UNKNOWN resolution UI — the actual "[Mark as persistent] [Mark as
       regeneratable] [Mark as derived]" buttons from the roadmap mockup. On
       click: create a `UserClassificationCorrection` row (user_id, path_signature,
@@ -1191,9 +1193,10 @@ conventions section covers.
       totals via `ByteSize::toNullableHuman()`, review-pending vs finalized chip (READ-ONLY),
       `tests/Feature/BackupPlanReviewScreenTest.php` — 8 feature tests mirroring
       `ClassificationResultsPageTest`/`BackupPlanBuilderTest` fixtures.
-      **Follow-up 2026-09-09 (str-011):** Servers render as click-to-expand accordions (first open by
-      default, single-open); header `server-toggle-{id}`, body `server-section-{id}`. Accordion tests
+      **Follow-up 2026-09-09 (str-011):** Servers render as click-to-expand accordions; header `server-toggle-{id}`, body `server-section-{id}`. Accordion tests
       added to `PlanDiffViewTest.php`.
+      **Follow-up 2026-09-10:** accordion sections toggle independently — all start closed,
+      each header opens/closes only its own section (multiple open at once).
 - [x] Plan finalization action — respect the UNKNOWN-blocks-finalization rule
       from `backup-model.md` §1; the UI must clearly show WHY a plan can't be
       finalized yet (which specific UNKNOWN items are blocking) rather than a
