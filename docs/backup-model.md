@@ -159,15 +159,19 @@ HYPERVISOR SCRIPT                          GUEST SCRIPT
    virtio device, backup=0                 4. Rebind mount into containers
 2. Confirm attach                          5. Restart containers
 ```
- 
 **Sequencing:** the UI must gate the guest script behind explicit confirmation that the hypervisor script ran — the guest script's `mkfs` target device won't exist otherwise. This is a hard dependency, not a suggestion order.
- 
+
+**LXC persistent mounting (follow-up fix, 2026-09-11):** For LXC guests, `/etc/fstab` is not how Proxmox containers mount block devices. The guest script emits a visible warning flagging that persistent LXC mounting must be done via the container config (`pct set <id> --mp0 …`), per the guest-type branch. The advisor does not invent an LXC mechanism — it flags the correct next manual step.
+
 ### 5.2 Inputs the Advisor must source dynamically (not hardcode)
- 
+
 Two values in the hypervisor script can't be placeholder constants:
- 
+
 - **Disk size** — computed from the flagged path's actual measured size (from `du`, already gathered in discovery, §3) plus headroom (e.g. current size × 1.3–1.5, rounded up), not a fixed guess like `20G`.
 - **Storage pool name** — Proxmox pool naming varies (`local-lvm`, `local-zfs`, custom). This must come from a host fact gathered during Proxmox-guest detection (see `architecture.md`'s `host.proxmox_storage_pools` fact) or be asked of the user at Advisor-generation time — never hardcoded to `local-lvm`.
+
+**Pool sourcing rule (follow-up fix, 2026-09-11):** When `host.proxmox_storage_pools` returns a non-empty list (ZFS- or LVM-backed guests), the UI presents a dropdown (`<flux:select>`) seeded with those pools. When the list is empty (VM guests whose disks are not LVM-VG/ZFS-backed, so no pool is visible from inside the guest), the UI renders a required free-text input (placeholder "e.g. local, local-lvm, tank…") and the **Generate** button stays disabled until the user enters a value. No fallback to `local-zfs` or `local-lvm` is ever used. The selected/typed pool name flows into `ScriptGenerator::generate()` and appears verbatim in the emitted commands.
+
 ### 5.3 Restore-safety warning placement
  
 Both scripts should end with an explicit restore-safety reminder, not just the guest script — since a user may run the hypervisor step, get interrupted, and come back later having forgotten the guest step exists. The reminder text should point at the same restore-safety documentation `verification-model.md` §3 scores against.

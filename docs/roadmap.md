@@ -154,6 +154,16 @@ Output is a reviewable shell script, not an automatic action — this touches di
 
 v1 scope: detect + generate the script + document the restore procedure. No live Proxmox API integration yet — that's a fast-follow once this validates, not a dependency for shipping it.
 
+**§4 follow-up (2026-09-11, str-014):** Fixed critical script-generation bugs discovered in master review of the §4 worker output (commit 7a796d0):
+- Guest script now derives the target block device deterministically from the hypervisor attach position (scsi1 → `/dev/sdb`, virtio1 → `/dev/vdb`), validates it exists and is a block device, refuses to format the root device, and requires exact re-type confirmation before `mkfs`.
+- Bind-mount (`mount --bind /mnt/cache /source/path`) now executes after rsync and is verified with `findmnt`/`df`; containers with named volumes or non-rebindable paths cause a loud warning instead of silent failure.
+- VM guests write a UUID-based fstab entry (with duplicate/conflict guards); LXC guests emit a visible warning that persistent mounting is via container config (`pct set --mp0`), not fstab.
+- Disk-size tokens in command templates use GiB suffix (`14G`, `2G`) not human strings (`14 GB`), making `zfs create -V 14G` / `lvcreate -L 14G` verbatim-valid.
+- Removed hardcoded `local-zfs`/`local-lvm` fallbacks from the UI pool selector: autodetected pools → dropdown; empty pool list → required free-text input with disabled Generate button; `selectedPool` keyed by advisory id (not storage item id) so binding works.
+- Added `regenerateScript()` action for `SCRIPT_GENERATED` advisories (before `USER_CONFIRMED_RUN`/`RESTORE_VERIFIED`/`STALE`), with same pool control and disabled-until-filled logic.
+- Fixed Copy button on non-secure (HTTP) origins with secure-context guard + `execCommand('copy')` fallback.
+- Updated `docs/backup-model.md` §5.1/§5.2 with pool sourcing rule, LXC fstab flag note, and CLI token format.
+
 ## Phase 5 — Backup planner (Week 5)
 
 ```

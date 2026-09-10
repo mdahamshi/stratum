@@ -35,14 +35,16 @@ function makeAdvisoryUiHostFixture(): array
     ];
 }
 
-function makeAdvisoryUiServer(): array
+function makeAdvisoryUiServer(array $overrides = []): array
 {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
 
+    $pools = $overrides['proxmox_storage_pools'] ?? ['local-zfs'];
+
     $hostFact = HostFact::factory()->proxmoxGuest(ProxmoxGuestType::VM)->create([
         'server_id' => $server->id,
-        'proxmox_storage_pools' => ['local-zfs'],
+        'proxmox_storage_pools' => $pools,
         ...makeAdvisoryUiHostFixture(),
     ]);
 
@@ -132,7 +134,7 @@ it('generates the migration scripts and transitions to SCRIPT_GENERATED', functi
         ->and($advisory->generated_at)->not->toBeNull();
 });
 
-it('does not regenerate scripts for an already-generated advisory', function (): void {
+it('does not regenerate scripts for an already-generated advisory via generateScript', function (): void {
     $f = makeAdvisoryUiServer();
 
     $advisory = DiskLayoutAdvisory::factory()->create([
@@ -219,4 +221,266 @@ it('a non-owner gets a 403 and cannot generate scripts for another users advisor
     $this->actingAs($otherUser)
         ->get(route('servers.show', $f['server']))
         ->assertForbidden();
+});
+
+it('DETECTED advisory with pools shows select and enabled generate button', function (): void {
+    $f = makeAdvisoryUiServer(['proxmox_storage_pools' => ['local-zfs', 'tank']]);
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::DETECTED,
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.show', $f['server']))
+        ->assertOk()
+        ->assertSee('storage-pool-'.$advisory->id)
+        ->assertSee('Generate migration script')
+        ->assertSee('local-zfs')
+        ->assertSee('tank');
+});
+
+it('DETECTED advisory with empty pools shows free-text input and disabled generate button', function (): void {
+    $f = makeAdvisoryUiServer(['proxmox_storage_pools' => []]);
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::DETECTED,
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.show', $f['server']))
+        ->assertOk()
+        ->assertSee('storage-pool-input-'.$advisory->id)
+        ->assertSee('e.g. local, local-lvm, tank')
+        ->assertSee('Generate migration script')
+        ->assertDontSee('local-zfs')
+        ->assertDontSee('storage-pool-'.$advisory->id); // no select element when pools empty
+});
+
+it('generateScript refuses when pool is empty for DETECTED advisory with no autodetected pools', function (): void {
+    $f = makeAdvisoryUiServer(['proxmox_storage_pools' => []]);
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::DETECTED,
+        'script_content' => null,
+    ]);
+
+    $this->actingAs($f['user']);
+
+    Livewire::test('pages::servers.show', ['server' => $f['server']])
+        ->call('generateScript', $advisory->id)
+        ->assertHasNoErrors(); // toast shown, no state change
+
+    $advisory->refresh();
+    expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::DETECTED)
+        ->and($advisory->script_content)->toBeNull();
+});
+
+it('generateScript succeeds when pool is typed for DETECTED advisory with no autodetected pools', function (): void {
+    $f = makeAdvisoryUiServer(['proxmox_storage_pools' => []]);
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::DETECTED,
+    ]);
+
+    $this->actingAs($f['user']);
+
+    Livewire::test('pages::servers.show', ['server' => $f['server']])
+        ->set('selectedPool.'.$advisory->id, 'tank')
+        ->call('generateScript', $advisory->id)
+        ->assertHasNoErrors();
+
+    $advisory->refresh();
+    expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::SCRIPT_GENERATED)
+        ->and($advisory->script_content)->toContain('tank')
+        ->and($advisory->script_content)->not->toContain('local-zfs')
+        ->and($advisory->script_content)->not->toContain('local-lvm');
+});
+
+it('defaultPoolSelections keys by advisory id not storage item id', function (): void {
+    $f = makeAdvisoryUiServer(['proxmox_storage_pools' => ['local-zfs']]);
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'id' => 4242, // distinct from the storage item id so keying is unambiguous
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::DETECTED,
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.show', $f['server']))
+        ->assertOk()
+        ->assertSee('wire:model="selectedPool.4242"', false) // keyed by advisory id
+        ->assertDontSee('wire:model="selectedPool.'.$f['item']->id.'"', false); // NOT keyed by storage item id
+});
+
+it('SCRIPT_GENERATED advisory renders pool control and regenerate button', function (): void {
+    $f = makeAdvisoryUiServer(['proxmox_storage_pools' => ['local-zfs', 'tank']]);
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
+        'script_content' => '#!/usr/bin/env bash\noriginal content',
+        'generated_at' => now(),
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.show', $f['server']))
+        ->assertOk()
+        ->assertSee('storage-pool-'.$advisory->id)
+        ->assertSee('regenerate-script-'.$advisory->id)
+        ->assertSee('Regenerate script')
+        ->assertSee('copy-script-'.$advisory->id)
+        ->assertSee('confirm-run-trigger-'.$advisory->id);
+});
+
+it('SCRIPT_GENERATED advisory with empty pools shows free-text input and regenerate button', function (): void {
+    $f = makeAdvisoryUiServer(['proxmox_storage_pools' => []]);
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
+        'script_content' => '#!/usr/bin/env bash\noriginal content',
+        'generated_at' => now(),
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.show', $f['server']))
+        ->assertOk()
+        ->assertSee('storage-pool-input-'.$advisory->id)
+        ->assertSee('regenerate-script-'.$advisory->id)
+        ->assertDontSee('local-zfs')
+        ->assertDontSee('storage-pool-'.$advisory->id); // no select element when pools empty
+});
+
+it('regenerateScript overwrites script_content with new pool and refreshes generated_at', function (): void {
+    $f = makeAdvisoryUiServer(['proxmox_storage_pools' => ['local-zfs', 'tank']]);
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
+        'script_content' => '#!/usr/bin/env bash\noriginal content with local-zfs',
+        'generated_at' => now()->subHour(),
+    ]);
+
+    $originalGeneratedAt = $advisory->generated_at;
+
+    $this->actingAs($f['user']);
+
+    Livewire::test('pages::servers.show', ['server' => $f['server']])
+        ->set('selectedPool.'.$advisory->id, 'tank')
+        ->call('regenerateScript', $advisory->id)
+        ->assertHasNoErrors();
+
+    $advisory->refresh();
+    expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::SCRIPT_GENERATED)
+        ->and($advisory->script_content)->toContain('tank')
+        ->and($advisory->script_content)->not->toContain('local-zfs')
+        ->and($advisory->script_content)->not->toMatch('/\\\\u[0-9a-fA-F]{4}/') // no literal \u escapes
+        ->and($advisory->script_content)->toContain('═') // real box-drawing separator
+        ->and($advisory->generated_at)->not->toBe($originalGeneratedAt)
+        ->and($advisory->generated_at->gt($originalGeneratedAt))->toBeTrue();
+});
+
+it('regenerateScript refuses for DETECTED advisory', function (): void {
+    $f = makeAdvisoryUiServer();
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::DETECTED,
+    ]);
+
+    $this->actingAs($f['user']);
+
+    Livewire::test('pages::servers.show', ['server' => $f['server']])
+        ->call('regenerateScript', $advisory->id);
+
+    $advisory->refresh();
+    expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::DETECTED);
+});
+
+it('regenerateScript refuses for USER_CONFIRMED_RUN advisory', function (): void {
+    $f = makeAdvisoryUiServer();
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN,
+        'script_content' => '#!/usr/bin/env bash',
+        'generated_at' => now(),
+        'confirmed_run_at' => now(),
+    ]);
+
+    $this->actingAs($f['user']);
+
+    Livewire::test('pages::servers.show', ['server' => $f['server']])
+        ->call('regenerateScript', $advisory->id);
+
+    $advisory->refresh();
+    expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN);
+});
+
+it('generateScript still refuses once leaving DETECTED', function (): void {
+    $f = makeAdvisoryUiServer();
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
+        'script_content' => '#!/usr/bin/env bash',
+        'generated_at' => now(),
+    ]);
+
+    $this->actingAs($f['user']);
+
+    Livewire::test('pages::servers.show', ['server' => $f['server']])
+        ->call('generateScript', $advisory->id);
+
+    $advisory->refresh();
+    expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::SCRIPT_GENERATED);
+});
+
+it('SCRIPT_GENERATED card contains copy control with data-test', function (): void {
+    $f = makeAdvisoryUiServer();
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
+        'script_content' => '#!/usr/bin/env bash',
+        'generated_at' => now(),
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.show', $f['server']))
+        ->assertOk()
+        ->assertSee('copy-script-'.$advisory->id);
+});
+
+it('STALE advisory shows no regenerate control', function (): void {
+    $f = makeAdvisoryUiServer();
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::STALE,
+        'script_content' => '#!/usr/bin/env bash',
+        'generated_at' => now(),
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.show', $f['server']))
+        ->assertOk()
+        ->assertDontSee('regenerate-script-'.$advisory->id);
 });

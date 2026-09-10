@@ -103,10 +103,16 @@ new #[Title('Server')] class extends Component {
     {
         $pools = $this->server->hostFacts()->latest('probed_at')->first()?->proxmox_storage_pools ?? [];
 
-        $default = $pools[0] ?? 'local-zfs';
+        $default = $pools[0] ?? '';
 
-        return collect($this->server->storageItems()->pluck('id'))
-            ->mapWithKeys(fn (int $itemId): array => [$itemId => $default])
+        // Key by advisory id (not storage item id) to match wire:model in the blade
+        $advisoryIds = DiskLayoutAdvisory::query()
+            ->whereIn('storage_item_id', $this->server->storageItems()->pluck('id'))
+            ->pluck('id')
+            ->toArray();
+
+        return collect($advisoryIds)
+            ->mapWithKeys(fn (int $advisoryId): array => [$advisoryId => $default])
             ->all();
     }
 
@@ -227,9 +233,13 @@ new #[Title('Server')] class extends Component {
         $item = $advisory->storageItem;
         $item->loadMissing('classifications');
 
-        $storagePool = $this->selectedPool[$advisoryId]
-            ?? $hostFact->proxmox_storage_pools[0]
-            ?? 'local-zfs';
+        $storagePool = $this->selectedPool[$advisoryId] ?? '';
+
+        if ($storagePool === '') {
+            Flux::toast(variant: 'danger', text: __('Please select or enter a storage pool before generating the script.'));
+
+            return;
+        }
 
         $scripts = ScriptGenerator::generate($advisory, $item, $hostFact, $storagePool);
 
@@ -240,6 +250,56 @@ new #[Title('Server')] class extends Component {
         ]);
 
         Flux::toast(variant: 'success', text: __('Migration scripts generated. Review below before running.'));
+
+        unset($this->diskLayoutAdvisories, $this->flaggedItems);
+    }
+
+    /**
+     * Regenerate scripts for an advisory that is already SCRIPT_GENERATED.
+     *
+     * Allows the user to correct the storage pool and re-generate without
+     * losing progress. Only legal for SCRIPT_GENERATED status (before
+     * USER_CONFIRMED_RUN / RESTORE_VERIFIED where regeneration would be a
+     * false-confirm risk, and before STALE where re-scan is required first).
+     */
+    public function regenerateScript(int $advisoryId): void
+    {
+        $advisory = DiskLayoutAdvisory::findOrFail($advisoryId);
+        $this->authorize('update', $advisory->storageItem->server);
+
+        if ($advisory->status !== DiskLayoutAdvisoryStatus::SCRIPT_GENERATED) {
+            Flux::toast(variant: 'info', text: __('Regeneration is only allowed for script-generated advisories.'));
+
+            return;
+        }
+
+        $hostFact = $this->hostFact;
+
+        if ($hostFact === null) {
+            Flux::toast(variant: 'danger', text: __('No host facts available. Re-scan the server first.'));
+
+            return;
+        }
+
+        $item = $advisory->storageItem;
+        $item->loadMissing('classifications');
+
+        $storagePool = $this->selectedPool[$advisoryId] ?? '';
+
+        if ($storagePool === '') {
+            Flux::toast(variant: 'danger', text: __('Please select or enter a storage pool before regenerating the script.'));
+
+            return;
+        }
+
+        $scripts = ScriptGenerator::generate($advisory, $item, $hostFact, $storagePool);
+
+        $advisory->update([
+            'script_content' => $scripts['hypervisor'] . "\n\n# ═══════════════════════════════════════════════════\n\n" . $scripts['guest'],
+            'generated_at' => now(),
+        ]);
+
+        Flux::toast(variant: 'success', text: __('Migration scripts regenerated. Review below before running.'));
 
         unset($this->diskLayoutAdvisories, $this->flaggedItems);
     }
@@ -537,8 +597,8 @@ new #[Title('Server')] class extends Component {
                                     {{ __('This path is DERIVED/REGENERATABLE and shares a disk with the vzdump system disk. Generating a migration script will move it onto a dedicated disk excluded from backup.') }}
                                 </p>
 
-                                @if (count($poolNames) > 0)
-                                    <div class="flex flex-wrap items-center gap-2">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    @if (count($poolNames) > 0)
                                         <flux:select wire:model="selectedPool.{{ $advisory->id }}" dusk="storage-pool-{{ $advisory->id }}" class="w-64">
                                             @foreach ($poolNames as $pool)
                                                 <flux:select.option value="{{ $pool }}">{{ $pool }}</flux:select.option>
@@ -551,23 +611,56 @@ new #[Title('Server')] class extends Component {
                                         >
                                             {{ __('Generate migration script') }}
                                         </flux:button>
-                                    </div>
-                                @else
-                                    <flux:button
-                                        wire:click="generateScript({{ $advisory->id }})"
-                                        variant="primary"
-                                        data-test="generate-script-{{ $advisory->id }}"
-                                    >
-                                        {{ __('Generate migration script') }}
-                                    </flux:button>
-                                @endif
+                                    @else
+                                        <flux:input
+                                            wire:model.live="selectedPool.{{ $advisory->id }}"
+                                            placeholder="{{ __('e.g. local, local-lvm, tank...') }}"
+                                            class="w-64"
+                                            data-test="storage-pool-input-{{ $advisory->id }}"
+                                        />
+                                        <flux:button
+                                            wire:click="generateScript({{ $advisory->id }})"
+                                            variant="primary"
+                                            :disabled="($selectedPool[$advisory->id] ?? '') === ''"
+                                            data-test="generate-script-{{ $advisory->id }}"
+                                        >
+                                            {{ __('Generate migration script') }}
+                                        </flux:button>
+                                    @endif
+                                </div>
                             </div>
                         @endif
 
                         @if ($advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::SCRIPT_GENERATED)
                             <div class="mt-4">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    @if (count($poolNames) > 0)
+                                        <flux:select wire:model="selectedPool.{{ $advisory->id }}" dusk="storage-pool-{{ $advisory->id }}" class="w-64">
+                                            @foreach ($poolNames as $pool)
+                                                <flux:select.option value="{{ $pool }}">{{ $pool }}</flux:select.option>
+                                            @endforeach
+                                        </flux:select>
+                                    @else
+                                        <flux:input
+                                            wire:model.live="selectedPool.{{ $advisory->id }}"
+                                            placeholder="{{ __('e.g. local, local-lvm, tank...') }}"
+                                            class="w-64"
+                                            data-test="storage-pool-input-{{ $advisory->id }}"
+                                        />
+                                    @endif
+                                    <flux:button
+                                        wire:click="regenerateScript({{ $advisory->id }})"
+                                        variant="outline"
+                                        size="sm"
+                                        :disabled="($selectedPool[$advisory->id] ?? '') === ''"
+                                        data-test="regenerate-script-{{ $advisory->id }}"
+                                    >
+                                        {{ __('Regenerate script') }}
+                                    </flux:button>
+                                </div>
+
                                 <div
-                                    x-data="{ copied: false, copy() { navigator.clipboard.writeText(this.$refs.script.innerText); this.copied = true; setTimeout(() => this.copied = false, 2000); } }"
+                                    x-data="{ copied: false, copy() { try { if (window.isSecureContext && typeof navigator.clipboard?.writeText === 'function') { navigator.clipboard.writeText(this.$refs.script.innerText); this.copied = true; setTimeout(() => this.copied = false, 2000); } else { const ta = document.createElement('textarea'); ta.value = this.$refs.script.innerText; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); this.copied = true; setTimeout(() => this.copied = false, 2000); } } catch (e) { this.copied = false; } } }"
                                     class="rounded-lg bg-zinc-900/10 p-4 dark:bg-zinc-900"
                                 >
                                     <pre x-ref="script" class="max-h-96 overflow-y-auto overflow-x-auto whitespace-pre font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-100">{{ $advisory->script_content }}</pre>
