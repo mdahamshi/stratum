@@ -1,13 +1,20 @@
 <?php
 
+use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\ProxmoxGuestType;
+use App\Models\DiskLayoutAdvisory;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Models\UserClassificationCorrection;
 use App\Services\ConnectionProbe;
+use App\Services\DiskLayout\EscalationResolver;
+use App\Services\DiskLayout\ScriptGenerator;
 use App\Services\StorageDiscoveryService;
 use Flux\Flux;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -15,11 +22,92 @@ use Livewire\Component;
 new #[Title('Server')] class extends Component {
     public Server $server;
 
+    /**
+     * Per-advisory storage pool selections, keyed by advisory id.
+     *
+     * @var array<int, string>
+     */
+    public array $selectedPool = [];
+
     public function mount(Server $server): void
     {
         $this->authorize('view', $server);
 
         $this->server = $server;
+
+        $this->selectedPool = $this->defaultPoolSelections();
+
+        $this->syncAdvisories();
+    }
+
+    /**
+     * Idempotently create DiskLayoutAdvisory rows (status DETECTED) for the
+     * storage items that currently meet the escalation condition but do not
+     * have an advisory yet. Runs on page load so the banner and its actions
+     * always have a row to operate on; safe to call again after a re-scan or
+     * re-classification — existing advisories keep their status.
+     */
+    private function syncAdvisories(): void
+    {
+        $hostFact = $this->server->hostFacts()->latest('probed_at')->first();
+
+        if ($hostFact === null || ! $hostFact->is_proxmox_guest) {
+            return;
+        }
+
+        $storageItems = $this->server->storageItems()->with('classifications')->get();
+
+        if ($storageItems->isEmpty()) {
+            return;
+        }
+
+        $correctedNatures = UserClassificationCorrection::query()
+            ->where('user_id', Auth::id())
+            ->get(['path_signature', 'data_nature'])
+            ->mapWithKeys(fn (UserClassificationCorrection $c): array => [
+                $c->path_signature => $c->data_nature,
+            ]);
+
+        $flagged = EscalationResolver::evaluate($hostFact, $storageItems, $correctedNatures);
+
+        if ($flagged === []) {
+            return;
+        }
+
+        $existingItemIds = DiskLayoutAdvisory::query()
+            ->whereIn('storage_item_id', collect($flagged)->pluck('id'))
+            ->pluck('storage_item_id')
+            ->flip();
+
+        foreach ($flagged as $item) {
+            if ($existingItemIds->has($item->id)) {
+                continue;
+            }
+
+            DiskLayoutAdvisory::create([
+                'storage_item_id' => $item->id,
+                'proxmox_guest_type' => $hostFact->proxmox_guest_type,
+                'status' => DiskLayoutAdvisoryStatus::DETECTED,
+            ]);
+        }
+    }
+
+    /**
+     * Pre-populate the pool selector defaults from the host facts before the
+     * first {@see generatedHtml} pass, so the wire:click -> generateScript
+     * path always has a concrete pool to hand the ScriptGenerator.
+     *
+     * @return array<int, string>
+     */
+    private function defaultPoolSelections(): array
+    {
+        $pools = $this->server->hostFacts()->latest('probed_at')->first()?->proxmox_storage_pools ?? [];
+
+        $default = $pools[0] ?? 'local-zfs';
+
+        return collect($this->server->storageItems()->pluck('id'))
+            ->mapWithKeys(fn (int $itemId): array => [$itemId => $default])
+            ->all();
     }
 
     /**
@@ -48,6 +136,141 @@ new #[Title('Server')] class extends Component {
     }
 
     /**
+     * Current user's classification corrections, keyed by path_signature.
+     *
+     * @return Collection<string, \App\Enums\DataNature>
+     */
+    #[Computed]
+    public function correctedNatures(): Collection
+    {
+        return UserClassificationCorrection::query()
+            ->where('user_id', Auth::id())
+            ->get(['path_signature', 'data_nature'])
+            ->mapWithKeys(fn (UserClassificationCorrection $c): array => [
+                $c->path_signature => $c->data_nature,
+            ]);
+    }
+
+    /**
+     * StorageItems that meet the escalation condition (classification-model.md §4).
+     *
+     * These are DERIVED/REGENERATABLE paths on a Proxmox guest whose backing
+     * device shares a physical disk with the vzdump system disk.
+     *
+     * @return list<StorageItem>
+     */
+    #[Computed]
+    public function flaggedItems(): array
+    {
+        $hostFact = $this->hostFact;
+
+        if ($hostFact === null) {
+            return [];
+        }
+
+        $storageItems = $this->server->storageItems()
+            ->with('classifications')
+            ->get();
+
+        return EscalationResolver::evaluate(
+            $hostFact,
+            $storageItems,
+            $this->correctedNatures,
+        );
+    }
+
+    /**
+     * DiskLayoutAdvisories for this server's storage items, with storageItem loaded.
+     *
+     * @return Collection<int, DiskLayoutAdvisory>
+     */
+    #[Computed]
+    public function diskLayoutAdvisories(): Collection
+    {
+        $storageItemIds = $this->storageItems->pluck('id')->toArray();
+
+        if ($storageItemIds === []) {
+            return collect();
+        }
+
+        return DiskLayoutAdvisory::query()
+            ->whereIn('storage_item_id', $storageItemIds)
+            ->with('storageItem')
+            ->get();
+    }
+
+    /**
+     * Generate hypervisor + guest scripts for an advisory.
+     *
+     * Transitions the advisory from DETECTED → SCRIPT_GENERATED and stores
+     * the generated scripts for review.
+     */
+    public function generateScript(int $advisoryId): void
+    {
+        $advisory = DiskLayoutAdvisory::findOrFail($advisoryId);
+        $this->authorize('update', $advisory->storageItem->server);
+
+        if ($advisory->status !== DiskLayoutAdvisoryStatus::DETECTED) {
+            Flux::toast(variant: 'info', text: __('Scripts were already generated for this advisory.'));
+
+            return;
+        }
+
+        $hostFact = $this->hostFact;
+
+        if ($hostFact === null) {
+            Flux::toast(variant: 'danger', text: __('No host facts available. Re-scan the server first.'));
+
+            return;
+        }
+
+        $item = $advisory->storageItem;
+        $item->loadMissing('classifications');
+
+        $storagePool = $this->selectedPool[$advisoryId]
+            ?? $hostFact->proxmox_storage_pools[0]
+            ?? 'local-zfs';
+
+        $scripts = ScriptGenerator::generate($advisory, $item, $hostFact, $storagePool);
+
+        $advisory->update([
+            'status' => DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
+            'script_content' => $scripts['hypervisor'] . "\n\n# ═══════════════════════════════════════════════════\n\n" . $scripts['guest'],
+            'generated_at' => now(),
+        ]);
+
+        Flux::toast(variant: 'success', text: __('Migration scripts generated. Review below before running.'));
+
+        unset($this->diskLayoutAdvisories, $this->flaggedItems);
+    }
+
+    /**
+     * Confirm the user has run the generated scripts.
+     *
+     * Transitions SCRIPT_GENERATED → USER_CONFIRMED_RUN.
+     */
+    public function confirmRun(int $advisoryId): void
+    {
+        $advisory = DiskLayoutAdvisory::findOrFail($advisoryId);
+        $this->authorize('update', $advisory->storageItem->server);
+
+        if ($advisory->status !== DiskLayoutAdvisoryStatus::SCRIPT_GENERATED) {
+            Flux::toast(variant: 'info', text: __('This advisory is not in the correct state for confirmation.'));
+
+            return;
+        }
+
+        $advisory->update([
+            'status' => DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN,
+            'confirmed_run_at' => now(),
+        ]);
+
+        Flux::toast(variant: 'success', text: __('Marked as run. Restore-safety verification is part of Phase 8.'));
+
+        unset($this->diskLayoutAdvisories, $this->flaggedItems);
+    }
+
+    /**
      * Re-run connection probe + storage discovery on demand (item 5).
      *
      * Mutates the server's HostFact and StorageItem rows, so it authorizes
@@ -73,14 +296,13 @@ new #[Title('Server')] class extends Component {
             Flux::toast(variant: 'danger', text: __('Connecting to the host timed out during re-scan.'));
         }
 
-        unset($this->hostFact, $this->storageItems);
+        $this->syncAdvisories();
+
+        unset($this->hostFact, $this->storageItems, $this->flaggedItems, $this->diskLayoutAdvisories);
     }
 
     /**
      * Delete the server, cascading through everything it owns (item 6).
-     *
-     * The destructive action is defended by the confirmation modal in the view
-     * plus this explicit authorize gate.
      */
     public function deleteServer(): void
     {
@@ -244,6 +466,183 @@ new #[Title('Server')] class extends Component {
             </flux:table>
         </div>
     </div>
+
+    @if ($this->hostFact?->is_proxmox_guest && count($this->flaggedItems) > 0)
+        <div class="mt-10">
+            <div class="mb-3 flex items-center justify-between">
+                <flux:heading level="2">{{ __('Disk layout advisories') }}</flux:heading>
+                <flux:badge color="amber" size="lg">
+                    {{ __('⚠') }} {{ count($this->flaggedItems) }} {{ Str::plural('item', count($this->flaggedItems)) }} on the {{ __('vzdump') }} disk
+                </flux:badge>
+            </div>
+
+            @foreach ($this->flaggedItems as $flaggedItem)
+                @php
+                    $advisory = $this->diskLayoutAdvisories
+                        ->firstWhere('storage_item_id', $flaggedItem->id);
+                    $item = $flaggedItem;
+                    $poolNames = $this->hostFact?->proxmox_storage_pools ?? [];
+                    $lifecycleSteps = [
+                        \App\Enums\DiskLayoutAdvisoryStatus::DETECTED,
+                        \App\Enums\DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
+                        \App\Enums\DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN,
+                        \App\Enums\DiskLayoutAdvisoryStatus::RESTORE_VERIFIED,
+                    ];
+                    $currentStepIndex = array_search($advisory->status, $lifecycleSteps, true);
+                @endphp
+
+                <flux:card class="mb-4 overflow-hidden">
+                    <div class="p-4">
+                        <div class="flex items-start justify-between gap-4">
+                            <div>
+                                <flux:heading level="3">{{ $item->name }}</flux:heading>
+                                <flux:text>{{ $item->mount_path }}</flux:text>
+                            </div>
+                            <flux:badge :color="$advisory->status->badgeColor()" size="lg">
+                                {{ $advisory->status->label() }}
+                            </flux:badge>
+                        </div>
+
+                        @unless ($advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::STALE)
+                            <div class="mt-4 flex items-center gap-2 text-sm text-zinc-500">
+                                @foreach ($lifecycleSteps as $stepIndex => $step)
+                                    @php $isDone = $currentStepIndex !== false && $currentStepIndex >= $stepIndex; @endphp
+                                    <span :class="$isDone ? 'text-zinc-900 dark:text-white' : ''">
+                                        @if ($isDone)
+                                            <flux:icon.check-circle variant="mini" class="text-emerald-500" />
+                                        @else
+                                            <flux:icon.circle variant="mini" class="text-zinc-300" />
+                                        @endif
+                                        {{ $step->label() }}
+                                    </span>
+                                    @if (! $loop->last)
+                                        <flux:icon.arrow-right variant="mini" class="text-zinc-300" />
+                                    @endif
+                                @endforeach
+                            </div>
+                        @endunless
+
+                        @if ($advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::STALE)
+                            <flux:callout variant="warning" class="mt-4" icon="exclamation-triangle">
+                                <flux:callout.heading>{{ __('This advisory has gone stale.') }}</flux:callout.heading>
+                                <flux:callout.text>
+                                    {{ __('The underlying classification or host facts may have changed. Re-check before re-running any scripts.') }}
+                                </flux:callout.text>
+                            </flux:callout>
+                        @endif
+
+                        @if ($advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::DETECTED)
+                            <div class="mt-4 space-y-3">
+                                <p class="text-sm text-zinc-600 dark:text-zinc-400">
+                                    {{ __('This path is DERIVED/REGENERATABLE and shares a disk with the vzdump system disk. Generating a migration script will move it onto a dedicated disk excluded from backup.') }}
+                                </p>
+
+                                @if (count($poolNames) > 0)
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <flux:select wire:model="selectedPool.{{ $advisory->id }}" dusk="storage-pool-{{ $advisory->id }}" class="w-64">
+                                            @foreach ($poolNames as $pool)
+                                                <flux:select.option value="{{ $pool }}">{{ $pool }}</flux:select.option>
+                                            @endforeach
+                                        </flux:select>
+                                        <flux:button
+                                            wire:click="generateScript({{ $advisory->id }})"
+                                            variant="primary"
+                                            data-test="generate-script-{{ $advisory->id }}"
+                                        >
+                                            {{ __('Generate migration script') }}
+                                        </flux:button>
+                                    </div>
+                                @else
+                                    <flux:button
+                                        wire:click="generateScript({{ $advisory->id }})"
+                                        variant="primary"
+                                        data-test="generate-script-{{ $advisory->id }}"
+                                    >
+                                        {{ __('Generate migration script') }}
+                                    </flux:button>
+                                @endif
+                            </div>
+                        @endif
+
+                        @if ($advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::SCRIPT_GENERATED)
+                            <div class="mt-4">
+                                <div
+                                    x-data="{ copied: false, copy() { navigator.clipboard.writeText(this.$refs.script.innerText); this.copied = true; setTimeout(() => this.copied = false, 2000); } }"
+                                    class="rounded-lg bg-zinc-900/10 p-4 dark:bg-zinc-900"
+                                >
+                                    <pre x-ref="script" class="max-h-96 overflow-y-auto overflow-x-auto whitespace-pre font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-100">{{ $advisory->script_content }}</pre>
+                                </div>
+                                <div class="mt-2 flex items-center justify-between">
+                                    <flux:text class="text-xs text-zinc-500">
+                                        {{ __('Generated') }}: {{ $advisory->generated_at?->diffForHumans() }}
+                                    </flux:text>
+                                    <div class="flex gap-2">
+                                        <flux:button x-on:click="copy" variant="outline" size="sm" data-test="copy-script-{{ $advisory->id }}">
+                                            <flux:icon.clipboard variant="mini" />
+                                            <span x-text="copied ? '{{ __('Copied') }}' : '{{ __('Copy') }}'"></span>
+                                        </flux:button>
+                                        <flux:modal.trigger name="confirm-run-{{ $advisory->id }}">
+                                            <flux:button variant="primary" size="sm" data-test="confirm-run-trigger-{{ $advisory->id }}">
+                                                <flux:icon.check variant="mini" />
+                                                {{ __('I\'ve run this') }}
+                                            </flux:button>
+                                        </flux:modal.trigger>
+                                    </div>
+                                </div>
+
+                                <flux:callout variant="warning" class="mt-3" icon="shield-check">
+                                    <flux:callout.heading>{{ __('Hypervisor script gating') }}</flux:callout.heading>
+                                    <flux:callout.text>
+                                        {{ __('The guest script mounts the newly allocated disk — it will fail unless the hypervisor script ran first. Only confirm once the disk is attached with backup=0.') }}
+                                    </flux:callout.text>
+                                </flux:callout>
+                            </div>
+                        @endif
+
+                        @if ($advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN)
+                            <div class="mt-4">
+                                <flux:callout variant="success" icon="check-circle">
+                                    <flux:callout.heading>{{ __('Marked as run') }}</flux:callout.heading>
+                                    <flux:callout.text>
+                                        {{ __('You confirmed running this migrations on') }} {{ $advisory->confirmed_run_at?->toDateTimeString() }}.
+                                        {{ __('Actual restore-safety verification happens during Phase 8.') }}
+                                    </flux:callout.text>
+                                </flux:callout>
+
+                                @if ($advisory->script_content)
+                                    <pre class="mt-3 max-h-96 overflow-y-auto overflow-x-auto whitespace-pre rounded-lg bg-zinc-900/10 p-4 font-mono text-xs leading-relaxed text-zinc-800 dark:bg-zinc-900 dark:text-zinc-100">{{ $advisory->script_content }}</pre>
+                                @endif
+                            </div>
+                        @endif
+                    </div>
+                </flux:card>
+            @endforeach
+
+            @foreach ($this->diskLayoutAdvisories as $advisory)
+                @if ($advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::SCRIPT_GENERATED)
+                    <flux:modal name="confirm-run-{{ $advisory->id }}" class="max-w-lg">
+                        <form wire:submit="confirmRun({{ $advisory->id }})" class="space-y-6">
+                            <div>
+                                <flux:heading size="lg">{{ __('Run the migration scripts?') }}</flux:heading>
+                                <flux:subheading>
+                                    {{ __('Confirm you have manually run both the hypervisor script and the guest script for') }} {{ $advisory->storageItem->name }}.
+                                    {{ __('This is an honest-system checkbox, not verification — Phase 8 will verify restore-safety.') }}
+                                </flux:subheading>
+                            </div>
+                            <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                                <flux:modal.close>
+                                    <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
+                                </flux:modal.close>
+                                <flux:button variant="primary" type="submit" data-test="confirm-run-{{ $advisory->id }}">
+                                    {{ __('I\'ve run this') }}
+                                </flux:button>
+                            </div>
+                        </form>
+                    </flux:modal>
+                @endif
+            @endforeach
+        </div>
+    @endif
 
     <flux:modal name="confirm-server-delete" class="max-w-lg">
         <form wire:submit="deleteServer" class="space-y-6">

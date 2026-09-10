@@ -13,6 +13,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | tests/Feature/Servers*Test.php, tests/Feature/** | .ai/rules/feature.md |
 | ** | .ai/rules/general.md |
 | app/Models/**, app/Models/UserClassificationCorrection.php | .ai/rules/models.md |
+| app/Services/DiskLayout/**,app/Support/DiskLayoutDiskMapper.php,resources/views/pages/servers/** | .ai/rules/pages-servers.md |
 | resources/views/pages/** | .ai/rules/pages.md |
 | resources/views/pages/plans/** | .ai/rules/plans-ui.md |
 | resources/views/pages/servers/** | .ai/rules/servers.md |
