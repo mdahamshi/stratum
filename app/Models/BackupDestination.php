@@ -20,6 +20,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $access_key
  * @property string|null $secret_key
  * @property string|null $repository
+ * @property string|null $repository_password
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -32,8 +33,9 @@ use Illuminate\Support\Carbon;
     'access_key',
     'secret_key',
     'repository',
+    'repository_password',
 ])]
-#[Hidden(['access_key', 'secret_key'])]
+#[Hidden(['access_key', 'secret_key', 'repository_password'])]
 class BackupDestination extends Model
 {
     /** @use HasFactory<BackupDestinationFactory> */

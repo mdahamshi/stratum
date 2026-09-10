@@ -6,6 +6,8 @@ Before planning or editing, find the row whose globs match the file's path and r
 | --- | --- |
 | app/** | .ai/rules/app.md |
 | app/Services/BackupPlanBuilder.php, app/Services/PlanFinalization.php, app/Exceptions/PlanBlockedException.php, app/Services/PlanDiffService.php, app/Services/PlanItemChange.php, app/Services/PlanItemSnapshot.php | .ai/rules/backup-planning.md |
+| app/Services/Backup/**, app/Jobs/RunBackupPlanJob.php, app/Enums/BackupDriver.php, config/backup.php | .ai/rules/backup-engine.md |
+| ~/opencode/bin/** | .ai/rules/bin.md |
 | app/Services/Classification/**, app/Services/ClassificationRunner.php | .ai/rules/classification.md |
 | resources/views/pages/classifications/** | .ai/rules/classifications.md |
 | app/Services/ConnectionProbe/** | .ai/rules/connection-probe.md |

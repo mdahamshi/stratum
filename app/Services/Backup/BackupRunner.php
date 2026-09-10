@@ -1,0 +1,220 @@
+<?php
+
+namespace App\Services\Backup;
+
+use App\Contracts\ServerExecutor;
+use App\Enums\BackupStatus;
+use App\Models\Backup;
+use App\Models\BackupDestination;
+use App\Models\BackupPlan;
+use App\Models\Server;
+use Illuminate\Support\Facades\Config;
+
+/**
+ * Orchestrates the full backup run: guard → row → plan check → dumps → restic → manifest.
+ *
+ * Services-over-fat-models; constructor-injects ServerExecutor.
+ * Exception-safe: any throwable marks the backup row FAILED.
+ */
+class BackupRunner
+{
+    public function __construct(
+        protected ServerExecutor $executor,
+        protected ResticRepository $resticRepository,
+        protected DatabaseDumpEngine $dumpEngine,
+        protected ResticWrapper $resticWrapper,
+    ) {}
+
+    /**
+     * Run a backup for the given server, destination, and plan.
+     *
+     * @throws \InvalidArgumentException If plan is not finalized
+     * @throws \LogicException If a RUNNING backup already exists for (server_id, destination_id)
+     */
+    public function run(Server $server, BackupDestination $destination, BackupPlan $plan): Backup
+    {
+        try {
+            // D7: Plan must be finalized
+            if ($plan->finalized_at === null || $plan->blocked_reason !== null) {
+                throw new \InvalidArgumentException(
+                    "Backup plan {$plan->id} is not finalized: ".($plan->blocked_reason ?? 'no finalized_at')
+                );
+            }
+
+            // D6: One-RUNNING guard
+            $existingRunning = Backup::where('server_id', $server->getKey())
+                ->where('destination_id', $destination->getKey())
+                ->where('status', BackupStatus::RUNNING)
+                ->exists();
+
+            if ($existingRunning) {
+                throw new \LogicException(
+                    "A RUNNING backup already exists for server {$server->getKey()} and destination {$destination->getKey()}"
+                );
+            }
+
+            // D6: Create backup row FIRST (RUNNING, started_at=now)
+            $backup = Backup::create([
+                'server_id' => $server->getKey(),
+                'plan_id' => $plan->getKey(),
+                'destination_id' => $destination->getKey(),
+                'status' => BackupStatus::RUNNING,
+                'started_at' => now(),
+                'manifest' => [
+                    'db_dumps' => [],
+                    'snapshot' => null,
+                ],
+            ]);
+
+            $stagingDir = $this->buildStagingDir($server->getKey(), $backup->getKey());
+
+            // Get included paths from plan items
+            $includedPaths = $this->getIncludedPaths($plan);
+
+            // Detect database containers
+            $databases = $this->detectDatabases($server);
+
+            // Run database dumps
+            $dbDumpResults = $this->dumpEngine->runDumps($server, $backup->getKey(), $stagingDir, $databases);
+
+            // Check if all DB dumps failed/skipped
+            $allFailedOrSkipped = ! empty($dbDumpResults) &&
+                collect($dbDumpResults)->every(fn ($r) => in_array($r['status'], ['failed', 'skipped']));
+
+            if ($allFailedOrSkipped) {
+                throw new \RuntimeException('All detected database dumps failed or were skipped');
+            }
+
+            // Initialize restic repository
+            $repoConfig = $this->resticRepository->build($destination);
+            $this->resticWrapper->initIfNeeded($server, $repoConfig['env']);
+
+            // Prepare paths for restic: included mount paths + staging dump dir
+            $resticPaths = array_merge($includedPaths, [$stagingDir]);
+
+            // Run restic backup
+            $containerName = "stratum-restic-{$server->getKey()}-{$backup->getKey()}";
+            $resticResult = $this->resticWrapper->backup($server, $containerName, $repoConfig['env'], $resticPaths);
+
+            // Build manifest
+            $manifest = [
+                'db_dumps' => $dbDumpResults,
+                'snapshot' => [
+                    'snapshot_id' => $resticResult['snapshot_id'],
+                    'files_new' => $resticResult['files_new'],
+                    'bytes_added' => $resticResult['bytes_added'],
+                    'total_files' => $resticResult['total_files'],
+                    'total_bytes' => $resticResult['total_bytes'],
+                ],
+            ];
+
+            // Update backup to COMPLETED
+            $backup->update([
+                'status' => BackupStatus::COMPLETED,
+                'snapshot_id' => $resticResult['snapshot_id'],
+                'completed_at' => now(),
+                'manifest' => $manifest,
+            ]);
+
+            return $backup->fresh();
+
+        } catch (\Throwable $e) {
+            // D6: Exception safety - mark FAILED
+            if (isset($backup)) {
+                $errorManifest = $backup->manifest ?? [];
+                $errorManifest['error'] = ResticJsonParser::tailErrorOutput($e->getMessage());
+
+                $backup->update([
+                    'status' => BackupStatus::FAILED,
+                    'completed_at' => now(),
+                    'manifest' => $errorManifest,
+                ]);
+            }
+
+            throw $e;
+        } finally {
+            // Release the executor connection for this server
+            $this->executor->disconnect($server);
+            // Best-effort cleanup of staging dir
+            if (isset($stagingDir)) {
+                $this->cleanupStagingDir($server, $stagingDir);
+            }
+        }
+    }
+
+    /**
+     * Get included mount paths from the plan.
+     *
+     * @return list<string>
+     */
+    private function getIncludedPaths(BackupPlan $plan): array
+    {
+        /** @var list<string> $paths */
+        $paths = $plan->items()
+            ->where('included', true)
+            ->with('storageItem')
+            ->get()
+            ->map(fn ($item) => $item->storageItem?->host_path)
+            ->filter(fn ($path): bool => $path !== null)
+            ->values()
+            ->all();
+
+        return $paths;
+    }
+
+    /**
+     * Detect database containers on the server.
+     *
+     * @return list<array{container_name: string, slug: string, engine: 'postgres'|'mysql'|'mariadb', image_base: string, env: array<string, string>, network_mode: string|null}>
+     */
+    private function detectDatabases(Server $server): array
+    {
+        $psResult = $this->executor->execute($server, 'docker ps --format \'{{json .}}\'');
+
+        if ($psResult->failed() || trim($psResult->stdout) === '') {
+            return [];
+        }
+
+        $containerIds = array_filter(preg_split('/\s+/', trim($psResult->stdout)) ?: []);
+        $inspectResult = $this->executor->execute(
+            $server,
+            "docker inspect --format '{{json .}}' ".implode(' ', $containerIds)
+        );
+
+        if ($inspectResult->failed()) {
+            return [];
+        }
+
+        return DatabaseContainerDetector::detect($psResult->stdout, $inspectResult->stdout);
+    }
+
+    /**
+     * Build the staging directory path for database dumps.
+     */
+    private function buildStagingDir(int $serverId, int $backupId): string
+    {
+        $baseDir = Config::get('backup.staging_dir', '/var/tmp/stratum');
+
+        return "{$baseDir}/{$serverId}/{$backupId}/dumps";
+    }
+
+    /**
+     * Best-effort cleanup of staging directory.
+     */
+    private function cleanupStagingDir(Server $server, string $stagingDir): void
+    {
+        $baseDir = Config::get('backup.staging_dir', '/var/tmp/stratum');
+        // Only clean up our specific run directory, not the base
+        if (str_starts_with($stagingDir, $baseDir.'/')) {
+            $this->executor->execute($server, 'rm -rf '.self::shellQuote($stagingDir).' 2>/dev/null || true');
+        }
+    }
+
+    /**
+     * Single-quote a string for embedding in a remote shell command.
+     */
+    private static function shellQuote(string $value): string
+    {
+        return "'".str_replace("'", "'\\''", $value)."'";
+    }
+}

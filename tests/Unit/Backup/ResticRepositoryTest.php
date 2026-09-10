@@ -1,0 +1,192 @@
+<?php
+
+use App\Enums\BackupDriver;
+use App\Models\BackupDestination;
+use App\Services\Backup\ResticRepository;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+
+uses(RefreshDatabase::class);
+
+/**
+ * Unit tests for ResticRepository — driver → URL + env table-driven.
+ *
+ * Covers S3, B2, R2, Wasabi, MinIO, Hetzner per D3/D7 decisions.
+ */
+beforeEach(function (): void {
+    $this->repository = new ResticRepository;
+});
+
+// --- Repository URL tests ---
+
+it('builds s3 URL for AWS S3 without path', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'driver' => BackupDriver::S3->value,
+        'endpoint' => null,
+        'repository' => '',
+        'bucket' => 'my-bucket',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['repository'])->toBe('s3:my-bucket');
+});
+
+it('builds s3 URL for AWS S3 with path', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'driver' => BackupDriver::S3->value,
+        'endpoint' => null,
+        'repository' => 'my/prefix',
+        'bucket' => 'my-bucket',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['repository'])->toBe('s3:my-bucket/my/prefix');
+});
+
+it('builds s3 URL for R2 without path', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'driver' => BackupDriver::R2->value,
+        'endpoint' => 'https://accountid.r2.cloudflarestorage.com',
+        'repository' => '',
+        'bucket' => 'my-bucket',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['repository'])->toBe('s3:accountid.r2.cloudflarestorage.com/my-bucket');
+});
+
+it('builds s3 URL for R2 with path', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'driver' => BackupDriver::R2->value,
+        'endpoint' => 'https://accountid.r2.cloudflarestorage.com',
+        'repository' => 'backups/server1',
+        'bucket' => 'my-bucket',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['repository'])->toBe('s3:accountid.r2.cloudflarestorage.com/my-bucket/backups/server1');
+});
+
+it('builds s3 URL for Wasabi', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'driver' => BackupDriver::WASABI->value,
+        'endpoint' => 'https://s3.wasabisys.com',
+        'repository' => 'backups',
+        'bucket' => 'my-bucket',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['repository'])->toBe('s3:s3.wasabisys.com/my-bucket/backups');
+});
+
+it('builds s3 URL for MinIO', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'driver' => BackupDriver::MINIO->value,
+        'endpoint' => 'https://minio.example.com',
+        'repository' => '',
+        'bucket' => 'my-bucket',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['repository'])->toBe('s3:minio.example.com/my-bucket');
+});
+
+it('builds s3 URL for Hetzner', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'driver' => BackupDriver::HETZNER->value,
+        'endpoint' => 'https://fsn1.your-objectstorage.com',
+        'repository' => '',
+        'bucket' => 'my-bucket',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['repository'])->toBe('s3:fsn1.your-objectstorage.com/my-bucket');
+});
+
+it('builds b2 URL without path', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'driver' => BackupDriver::B2->value,
+        'bucket' => 'my-b2-bucket',
+        'repository' => '',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['repository'])->toBe('b2:my-b2-bucket:');
+});
+
+it('builds b2 URL with path', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'driver' => BackupDriver::B2->value,
+        'bucket' => 'my-b2-bucket',
+        'repository' => 'backups/server1',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['repository'])->toBe('b2:my-b2-bucket:backups/server1');
+});
+
+// --- Environment variable tests ---
+
+it('builds S3 env vars with access key and secret', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'driver' => BackupDriver::S3->value,
+        'repository_password' => 'password123',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['env'])->toHaveKey('AWS_ACCESS_KEY_ID')
+        ->and($result['env'])->toHaveKey('AWS_SECRET_ACCESS_KEY')
+        ->and($result['env'])->toHaveKey('RESTIC_PASSWORD', 'password123')
+        ->and($result['env'])->toHaveKey('RESTIC_REPOSITORY');
+});
+
+it('builds R2 env vars with access key and secret', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'driver' => BackupDriver::R2->value,
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['env'])->toHaveKey('AWS_ACCESS_KEY_ID')
+        ->and($result['env'])->toHaveKey('AWS_SECRET_ACCESS_KEY');
+});
+
+it('builds Wasabi env vars with access key and secret', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'driver' => BackupDriver::WASABI->value,
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['env'])->toHaveKey('AWS_ACCESS_KEY_ID')
+        ->and($result['env'])->toHaveKey('AWS_SECRET_ACCESS_KEY');
+});
+
+it('builds MinIO env vars with access key and secret', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'driver' => BackupDriver::MINIO->value,
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['env'])->toHaveKey('AWS_ACCESS_KEY_ID')
+        ->and($result['env'])->toHaveKey('AWS_SECRET_ACCESS_KEY');
+});
+
+it('builds Hetzner env vars with access key and secret', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'driver' => BackupDriver::HETZNER->value,
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['env'])->toHaveKey('AWS_ACCESS_KEY_ID')
+        ->and($result['env'])->toHaveKey('AWS_SECRET_ACCESS_KEY');
+});
+
+it('builds B2 env vars with account ID and key', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'driver' => BackupDriver::B2->value,
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['env'])->toHaveKey('B2_ACCOUNT_ID')
+        ->and($result['env'])->toHaveKey('B2_ACCOUNT_KEY');
+});
+
+it('throws on unknown driver', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'driver' => 'unknown',
+    ]);
+
+    $this->repository->build($destination);
+})->throws(InvalidArgumentException::class, 'Unknown backup driver: unknown');
+
+it('excludes RESTIC_PASSWORD when not set', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'driver' => BackupDriver::S3->value,
+        'repository_password' => null,
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['env'])->not->toHaveKey('RESTIC_PASSWORD');
+});

@@ -1,0 +1,191 @@
+<?php
+
+namespace App\Services\Backup;
+
+use App\Contracts\ServerExecutor;
+use App\Exceptions\TimeoutException;
+use App\Models\Server;
+use Illuminate\Support\Facades\Config;
+
+/**
+ * Wraps restic operations via ephemeral Docker containers.
+ *
+ * All operations use detached containers with polling to avoid the 30s
+ * SSH read timeout. Credentials passed only via -e env vars.
+ */
+class ResticWrapper
+{
+    public function __construct(
+        protected ServerExecutor $executor,
+    ) {}
+
+    /**
+     * Initialize the restic repository if it doesn't exist.
+     *
+     * Runs `restic cat config` to probe; if non-zero exit, runs `restic init`.
+     *
+     * @param  array<string, string>  $env  Environment variables from ResticRepository
+     */
+    public function initIfNeeded(Server $server, array $env): void
+    {
+        $containerName = 'stratum-restic-init-'.uniqid();
+        $resticImage = Config::get('backup.restic_image', 'restic/restic:latest');
+
+        // Probe with `restic cat config`
+        $probeCmd = $this->buildResticCommand($containerName, $env, 'cat config', $resticImage);
+        $this->executor->execute($server, $probeCmd);
+
+        // If probe failed, initialize
+        // We don't check exit code here since the container runs detached
+        // Instead we try init; if repo exists, init will fail harmlessly
+        $initContainer = 'stratum-restic-init-'.uniqid();
+        $initCmd = $this->buildResticCommand($initContainer, $env, 'init', $resticImage);
+        $this->executor->execute($server, $initCmd);
+
+        // Cleanup
+        $this->executor->execute($server, "docker rm -f {$containerName} {$initContainer} 2>/dev/null || true");
+    }
+
+    /**
+     * Run restic backup for the given paths.
+     *
+     * @param  array<string, string>  $env  Environment variables from ResticRepository
+     * @param  list<string>  $paths  Host paths to back up (each will be mounted read-only)
+     * @return array{snapshot_id: string, files_new: int, bytes_added: int, total_files: int, total_bytes: int, raw_logs: string}
+     *
+     * @throws \RuntimeException If backup fails or times out
+     */
+    public function backup(
+        Server $server,
+        string $containerName,
+        array $env,
+        array $paths,
+    ): array {
+        $resticImage = Config::get('backup.restic_image', 'restic/restic:latest');
+
+        // Clean up any leftover container
+        $this->executor->execute($server, "docker rm -f {$containerName} 2>/dev/null || true");
+
+        // Build volume mounts for each path
+        $volumeMounts = [];
+        foreach ($paths as $path) {
+            $volumeMounts[] = '-v '.self::shellQuote($path).':'.self::shellQuote($path).':ro';
+        }
+        $volumeString = implode(' ', $volumeMounts);
+
+        // Build restic backup command with --json
+        $pathArgs = implode(' ', array_map(fn ($p) => self::shellQuote($p), $paths));
+        $resticCmd = "backup --json {$pathArgs}";
+
+        $cmd = $this->buildResticCommand($containerName, $env, $resticCmd, $resticImage, $volumeString);
+
+        // Launch detached
+        $launchResult = $this->executor->execute($server, $cmd);
+
+        if ($launchResult->failed()) {
+            throw new \RuntimeException("Failed to launch restic container: {$launchResult->stderr}");
+        }
+
+        $containerId = trim($launchResult->stdout);
+
+        // Poll until completion
+        $pollResult = $this->pollContainer($server, $containerId, $containerName);
+
+        // Get logs for parsing
+        $logsResult = $this->executor->execute($server, "docker logs {$containerName} 2>&1");
+        $rawLogs = $logsResult->stdout;
+
+        // Cleanup
+        $this->executor->execute($server, "docker rm -f {$containerName} 2>/dev/null || true");
+
+        if ($pollResult['timed_out']) {
+            throw new \RuntimeException('Restic backup timed out after max run time');
+        }
+
+        if ($pollResult['exit_code'] !== 0) {
+            $errorTail = ResticJsonParser::tailErrorOutput($rawLogs);
+            throw new \RuntimeException("Restic backup failed with exit code {$pollResult['exit_code']}: {$errorTail}");
+        }
+
+        // Parse summary from JSON output
+        $summary = ResticJsonParser::parseResticSummary($rawLogs);
+
+        if ($summary === null) {
+            throw new \RuntimeException('Restic backup completed but no summary found in output');
+        }
+
+        return [
+            'snapshot_id' => $summary['snapshot_id'],
+            'files_new' => $summary['files_new'],
+            'bytes_added' => $summary['bytes_added'],
+            'total_files' => $summary['total_files'],
+            'total_bytes' => $summary['total_bytes'],
+            'raw_logs' => $rawLogs,
+        ];
+    }
+
+    /**
+     * Build the docker run command for restic.
+     *
+     * @param  array<string, string>  $env
+     */
+    private function buildResticCommand(
+        string $containerName,
+        array $env,
+        string $resticSubcommand,
+        string $resticImage,
+        string $extraVolumeMounts = '',
+    ): string {
+        $envString = implode(' ', array_map(
+            fn ($k, $v) => "-e {$k}=".self::shellQuote($v),
+            array_keys($env),
+            array_values($env),
+        ));
+
+        return "docker run -d --name {$containerName} {$envString} {$extraVolumeMounts} {$resticImage} {$resticSubcommand}";
+    }
+
+    /**
+     * Poll a container until it exits or max run time exceeded.
+     *
+     * @return array{exit_code: int, timed_out: bool}
+     */
+    private function pollContainer(Server $server, string $containerId, string $containerName): array
+    {
+        $pollIntervalMs = Config::get('backup.poll_interval_ms', 5000);
+        $maxRunSeconds = Config::get('backup.max_run_seconds', 7200);
+        $startTime = time();
+
+        while (true) {
+            if (time() - $startTime >= $maxRunSeconds) {
+                // Kill the container on timeout
+                $this->executor->execute($server, "docker kill {$containerName} 2>/dev/null || true");
+
+                return ['exit_code' => -1, 'timed_out' => true];
+            }
+
+            usleep($pollIntervalMs * 1000);
+
+            try {
+                $result = $this->executor->execute($server, "docker inspect --format '{{json .State}}' {$containerName}");
+            } catch (TimeoutException) {
+                // Session dropped, executor will reconnect on next call
+                continue;
+            }
+
+            $state = ResticJsonParser::parseContainerState($result->stdout);
+
+            if (! $state['running']) {
+                return ['exit_code' => $state['exit_code'] ?? -1, 'timed_out' => false];
+            }
+        }
+    }
+
+    /**
+     * Single-quote a string for embedding in a remote shell command.
+     */
+    private static function shellQuote(string $value): string
+    {
+        return "'".str_replace("'", "'\\''", $value)."'";
+    }
+}

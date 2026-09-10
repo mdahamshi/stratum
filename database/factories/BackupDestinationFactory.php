@@ -19,13 +19,14 @@ class BackupDestinationFactory extends Factory
     {
         return [
             'name' => fake()->unique()->company(),
-            'driver' => fake()->randomElement(['s3', 'b2', 'r2', 'wasabi', 'minio']),
+            'driver' => fake()->randomElement(['s3', 'b2', 'r2', 'wasabi', 'minio', 'hetzner']),
             'endpoint' => fake()->url(),
             'bucket' => fake()->word(),
             'region' => fake()->optional()->randomElement(['us-east-1', 'eu-central-1']),
             'access_key' => fake()->bothify('???#####'),
             'secret_key' => fake()->bothify('???###???###'),
             'repository' => 'rest:'.fake()->domainName(),
+            'repository_password' => fake()->optional()->password(32),
         ];
     }
 }

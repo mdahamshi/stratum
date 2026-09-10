@@ -82,6 +82,26 @@ Supported destinations: S3, B2, R2, Wasabi, MinIO, Hetzner (whatever restic alre
 
 Database handling: `pg_dump`/`mysqldump` run for any detected database **before** the volume snapshot, so the dump is consistent and small, rather than relying on a raw data-directory snapshot. This dump is what `verification-model.md`'s "DB dump integrity" score component checks.
 
+### Execution locus (decided)
+
+The following decisions (D1–D6 from str-013) govern the backup engine's execution model:
+
+- **D1: Host-side restic via ephemeral Docker container** — restic runs on the target server as a throwaway `restic/restic` container, driven entirely through `ServerExecutor`. Nothing executes on the stratum host. Credentials and repo config pass only via `-e` environment variables on the transient container; they are never written to host files or shipped as persistent artifacts.
+
+- **D2: Never a blocking long command through SSH** — phpseclib's `exec()` has a 30s default read timeout. Every backup/dump step uses the detached-launch + poll pattern: (1) `docker run -d --name <name> ...` returns the container ID immediately; (2) short `docker inspect --format '{{json .State}}' <name>` polls (each ~1s) until `Running:false` or max wall-clock budget (configurable, default 2h) → then `docker kill <name>` + mark FAILED; (3) on exit, `docker logs <name> 2>&1` captures restic's `--json` output, parsed on the Laravel side, then `docker rm -f <name>` best-effort. Container names are deterministic: `stratum-restic-<serverId>-<backupId>` / `stratum-dump-<backupId>-<slug>`. At run start, best-effort `docker rm -f` cleans up leftovers.
+
+- **D3: RESTIC_PASSWORD + env contract** — The new `backup_destinations.repository_password` column (plaintext at rest; tracked Phase-12 gap for encryption) feeds `RESTIC_PASSWORD`. Restic env: `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, plus per-backend creds (S3-compatible: `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`; B2: `B2_ACCOUNT_ID`/`B2_ACCOUNT_KEY`). Passed only via `-e` on the transient container. Never in command strings, never logged. Repository bootstrapping is idempotent: probe with `restic cat config`; exit 0 → exists; non-zero → `restic init`.
+
+- **D4: Database dumps before volume snapshot** — Detect DB containers by parsing `docker ps --format '{{json .}}'` + `docker inspect` in PHP (image base: `postgres`, `mysql`/`mariadb`). Dump into per-run host staging dir (`config('backup.staging_dir')/{serverId}/{backupId}/dumps`, default `/var/tmp/stratum`). Use sidecar dump containers (`docker run --rm -d ...`), NOT `docker exec`, to avoid blocking `exec` timeout. Credentials derived from container env (`POSTGRES_USER`/`POSTGRES_DB`, `MYSQL_USER`/`MYSQL_DATABASE`/`MYSQL_ROOT_PASSWORD`); fallbacks per engine. Non-derivable creds or custom network → record `skipped` with reason. Per-container status (`ok`/`skipped`/`failed`) in `Backup.manifest.db_dumps`. If ALL detected DB dumps failed/skipped → run FAILED. Staging dir mounted into restic container (`-v <stagedir>:/dumps:ro`) and backed up; cleaned up after run.
+
+- **D5: restic invocation + parsing** — `docker run -d --name ... -e <env> -v <path>:/host/path:ro ... restic/restic backup --json /host/path ... <dump-path>`. Parse final `summary` JSON line for `snapshot_id`, `files_new`, `bytes_added`, `total_files`, `total_bytes` → `Backup.manifest.snapshot`. Stderr tail (capped 4KB) → `manifest.error` on failure. Exit code 0 → `COMPLETED` + `snapshot_id` + `completed_at`; non-zero/killed → `FAILED` + `completed_at` + error.
+
+- **D6: One-RUNNING guard + row lifecycle** — `BackupRunner` refuses to start when a `RUNNING` backup exists for the same `(server_id, destination_id)`. Row lifecycle: create `Backup` (RUNNING, started_at=now) FIRST (its ID names containers), update to `COMPLETED`/`FAILED` + `completed_at` + manifest at end. Any throwable marks row `FAILED` (try/finally). `RunBackupPlanJob` delegates to `BackupRunner` and ensures any throwable flips an existing RUNNING row to FAILED.
+
+- **D7: Scope** — `BackupRunner::run(Server, BackupDestination, BackupPlan)` requires finalized plan (`finalized_at` set, `blocked_reason` null). Included paths = `$plan->items()->where('included', true)->storageItem.mount_path`. `RunBackupPlanJob` (ShouldQueue) resolves server via plan, delegates to `BackupRunner`. New `BackupDriver` enum (`s3`/`b2`/`r2`/`wasabi`/`minio`/`hetzner`). New `config/backup.php` (`restic_image`, `pg_image`, `mysql_image`, `staging_dir`, `poll_interval_ms`, `max_run_seconds`).
+
+**Tracked gap:** `repository_password` is stored plaintext at rest; encryption is explicitly deferred to Phase 12 (Security & hardening).
+
 ## 3. Schedules & retention (Phase 7)
 
 ```
