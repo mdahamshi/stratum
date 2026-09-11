@@ -1,6 +1,7 @@
 ---
 paths:
   - '**'
+  - .env.example
 ---
 
 # General
@@ -14,3 +15,6 @@ Verify public/build exists before pest. The OLD note (pest via /usr/bin/php, her
 
 ## Shared ~/opencode orchestration: master/worker file-based protocol
 This repo works via a two-role file-based flow in ~/opencode (outside the repo): a master session writes tasks/<id>/prompt.md, launches a headless worker via bin/launch-worker.sh (opencode run --dir REPO --file prompt.md, continued by session id stored in continuing.md), the worker writes report.md+continuing.md and sets status, the master reviews into gaps.md and calls launch-worker.sh <task-id> --continue. Read ~/opencode/README.md for the full protocol, state machine, and escalation rules. The .ai/rules/general.md binary note now describes THIS consolidated machine (all three gates via herd-lite php) — do not revert it to the old /usr/bin/php pest split.
+
+## Redis + Horizon are required for job dispatch in dev
+QUEUE_CONNECTION=redis with no reachable Redis throws RedisException "Connection refused" 500 on the first job dispatch (ServerDiscoveryJob, RunBackupPlanJob). Dev setup: `docker run -d --name stratum-redis -p 6379:6379 redis:alpine` plus a `php artisan horizon` terminal; scans stay CONNECTING until the worker runs. Never set QUEUE_CONNECTION=sync outside tests — the whole point is that workers do the 8+ SSH round trips, not the request cycle.

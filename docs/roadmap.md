@@ -289,6 +289,28 @@ Business tier is a stretch goal for later, don't plan around it yet — validate
 - **Full Proxmox API integration** (live disk creation, automated migration execution) — Phase 4.5 ships as a generated script + documented procedure first; only automate execution once people are actually using the manual version
 - **Managed/hosted control plane** — only after self-hosted Pro tier proves willingness to pay
 
+## Deployment topology
+
+The product targets self-hosted PaaS (Coolify, Dokploy); nothing in the app code
+cares how it's hosted once the services below are reachable. Every long-running
+step (discovery, backup, cleanup) is a Horizon job — the web container only writes
+a row and pushes to Redis, it never runs the work.
+
+- **PostgreSQL** — PaaS-managed service; `DB_CONNECTION` points at it.
+- **Redis** — PaaS-managed service (same way the database is); `REDIS_HOST`/
+  `REDIS_PORT` point at the service hostname (e.g. `stratum-redis`), never
+  `127.0.0.1` in production. Backs Horizon, sessions, and the queue.
+- **Horizon worker** — a second service built from the same repo whose start
+  command is `php artisan horizon`; the PaaS keeps it alive and restarts it on
+  deploy/crash. It is the only process that consumes the queue.
+- **Scheduler** — `php artisan schedule:work` (or cron `schedule:run`) for the
+  nightly jobs; schedules dispatch to the queue, they don't run inline.
+
+Dev is the same shape minus the PaaS: local redis container on `:6379` and a
+manual `php artisan horizon` terminal. A live scan keeps the server in
+`CONNECTING` until a worker completes it — no worker running, no scan, so don't
+read a hung `CONNECTING` as a bug in a fresh checkout.
+
 ## What you're explicitly not competing on
 
 Zerobyte and raw restic already do "schedule + encrypt + ship to S3" well and for free. Don't try to out-UI them on that axis — you lose that fight against a free tool. You're also not trying to replace vzdump/PBS — you're making them work better. Your entire reason to exist is the layers none of them touch: classification with confidence scoring, disk-layout advice that shrinks backups at the hypervisor level, and verified recovery with a score attached.
