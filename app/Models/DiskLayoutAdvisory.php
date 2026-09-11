@@ -18,7 +18,10 @@ use Illuminate\Support\Carbon;
  * @property DiskLayoutAdvisoryStatus $status
  * @property string|null $script_path
  * @property string|null $script_content
+ * @property string|null $host_script_content
+ * @property string|null $guest_script_content
  * @property Carbon|null $generated_at
+ * @property Carbon|null $host_confirmed_at
  * @property Carbon|null $confirmed_run_at
  * @property int|null $last_restore_safety_result_id
  * @property Carbon|null $created_at
@@ -30,7 +33,10 @@ use Illuminate\Support\Carbon;
     'status',
     'script_path',
     'script_content',
+    'host_script_content',
+    'guest_script_content',
     'generated_at',
+    'host_confirmed_at',
     'confirmed_run_at',
     'last_restore_safety_result_id',
 ])]
@@ -62,6 +68,7 @@ class DiskLayoutAdvisory extends Model
             'proxmox_guest_type' => ProxmoxGuestType::class,
             'status' => DiskLayoutAdvisoryStatus::class,
             'generated_at' => 'datetime',
+            'host_confirmed_at' => 'datetime',
             'confirmed_run_at' => 'datetime',
         ];
     }

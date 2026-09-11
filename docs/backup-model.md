@@ -159,7 +159,7 @@ HYPERVISOR SCRIPT                          GUEST SCRIPT
    virtio device, backup=0                 4. Rebind mount into containers
 2. Confirm attach                          5. Restart containers
 ```
-**Sequencing:** the UI must gate the guest script behind explicit confirmation that the hypervisor script ran — the guest script's `mkfs` target device won't exist otherwise. This is a hard dependency, not a suggestion order.
+**Sequencing:** the UI gates the guest script behind explicit host confirmation (`host_confirmed_at` on the advisory, set by `confirmHostRun` action). The two scripts are stored separately (`host_script_content` / `guest_script_content`); `confirmRun` still transitions to USER_CONFIRMED_RUN. This is a hard dependency — the guest script's `mkfs` target device won't exist otherwise. Legacy rows with a single `script_content` blob render as-is in the host step card without heuristic re-splitting.
 
 **LXC persistent mounting (follow-up fix, 2026-09-11):** For LXC guests, `/etc/fstab` is not how Proxmox containers mount block devices. The guest script emits a visible warning flagging that persistent LXC mounting must be done via the container config (`pct set <id> --mp0 …`), per the guest-type branch. The advisor does not invent an LXC mechanism — it flags the correct next manual step.
 
@@ -170,7 +170,7 @@ Two values in the hypervisor script can't be placeholder constants:
 - **Disk size** — computed from the flagged path's actual measured size (from `du`, already gathered in discovery, §3) plus headroom (e.g. current size × 1.3–1.5, rounded up), not a fixed guess like `20G`.
 - **Storage pool name** — Proxmox pool naming varies (`local-lvm`, `local-zfs`, custom). This must come from a host fact gathered during Proxmox-guest detection (see `architecture.md`'s `host.proxmox_storage_pools` fact) or be asked of the user at Advisor-generation time — never hardcoded to `local-lvm`.
 
-**Pool sourcing rule (follow-up fix, 2026-09-11):** When `host.proxmox_storage_pools` returns a non-empty list (ZFS- or LVM-backed guests), the UI presents a dropdown (`<flux:select>`) seeded with those pools. When the list is empty (VM guests whose disks are not LVM-VG/ZFS-backed, so no pool is visible from inside the guest), the UI renders a required free-text input (placeholder "e.g. local, local-lvm, tank…") and the **Generate** button stays disabled until the user enters a value. No fallback to `local-zfs` or `local-lvm` is ever used. The selected/typed pool name flows into `ScriptGenerator::generate()` and appears verbatim in the emitted commands.
+**Pool sourcing rule (follow-up fix, 2026-09-11):** When `host.proxmox_storage_pools` returns a non-empty list (ZFS- or LVM-backed guests), the UI presents a dropdown (`<flux:select>`) seeded with those pools. When the list is empty (VM guests whose disks are not LVM-VG/ZFS-backed, so no pool is visible from inside the guest), the UI renders a required free-text input (placeholder "Enter the zfs or lvm pool name on which we can create new volume here") and the **Generate** button stays disabled until the user enters a value. No fallback to `local-zfs` or `local-lvm` is ever used. The selected/typed pool name flows into `ScriptGenerator::generate()` and appears verbatim in the emitted commands.
 
 ### 5.3 Restore-safety warning placement
  

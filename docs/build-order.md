@@ -1295,6 +1295,14 @@ in Phase 8.
       (`confirmed_run_at` timestamp). This is a manual, honest-system checkbox,
       not a verification — the actual verification is Phase 8's restore-safety
       check
+- [x] Two-step script flow follow-up (str-016) — scripts stored split into
+      `host_script_content` / `guest_script_content`; `host_confirmed_at`
+      nullable timestamp gates the guest step (UI unlocks the guest card +
+      confirm-run trigger only after host confirmation). `DiskLayoutAdvisoryStatus`
+      enum unchanged. Legacy single-blob rows render as-is in the host card. Pool
+      free-text placeholder is now "Enter the zfs or lvm pool name on which we can
+      create new volume here". — **done 2026-09-11** (`pages/servers/show`)
+      + `confirmHostRun`, tests in `DiskLayoutAdvisoryUiTest`
 - [x] Status lifecycle display — show where an advisory sits in its lifecycle
       (`DETECTED → SCRIPT_GENERATED → USER_CONFIRMED_RUN → RESTORE_VERIFIED`,
       or `STALE`) clearly, since a user needs to know if an advisory has gone

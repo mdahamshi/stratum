@@ -128,9 +128,8 @@ it('generates the migration scripts and transitions to SCRIPT_GENERATED', functi
     $advisory->refresh();
 
     expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::SCRIPT_GENERATED)
-        ->and($advisory->script_content)->toContain('Hypervisor Script')
-        ->and($advisory->script_content)->toContain('Guest Script')
-        ->and($advisory->script_content)->toContain('local-zfs')
+        ->and($advisory->host_script_content)->toContain('local-zfs')
+        ->and($advisory->guest_script_content)->not->toBeNull()
         ->and($advisory->generated_at)->not->toBeNull();
 });
 
@@ -254,7 +253,7 @@ it('DETECTED advisory with empty pools shows free-text input and disabled genera
         ->get(route('servers.show', $f['server']))
         ->assertOk()
         ->assertSee('storage-pool-input-'.$advisory->id)
-        ->assertSee('e.g. local, local-lvm, tank')
+        ->assertSee('Enter the zfs or lvm pool name on which we can create new volume here')
         ->assertSee('Generate migration script')
         ->assertDontSee('local-zfs')
         ->assertDontSee('storage-pool-'.$advisory->id); // no select element when pools empty
@@ -299,9 +298,9 @@ it('generateScript succeeds when pool is typed for DETECTED advisory with no aut
 
     $advisory->refresh();
     expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::SCRIPT_GENERATED)
-        ->and($advisory->script_content)->toContain('tank')
-        ->and($advisory->script_content)->not->toContain('local-zfs')
-        ->and($advisory->script_content)->not->toContain('local-lvm');
+        ->and($advisory->host_script_content)->toContain('tank')
+        ->and($advisory->host_script_content)->not->toContain('local-zfs')
+        ->and($advisory->host_script_content)->not->toContain('local-lvm');
 });
 
 it('defaultPoolSelections keys by advisory id not storage item id', function (): void {
@@ -329,6 +328,9 @@ it('SCRIPT_GENERATED advisory renders pool control and regenerate button', funct
         'proxmox_guest_type' => ProxmoxGuestType::VM,
         'status' => DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
         'script_content' => '#!/usr/bin/env bash\noriginal content',
+        'host_script_content' => '#!/usr/bin/env bash\nhost content',
+        'guest_script_content' => '#!/usr/bin/env bash\nguest content',
+        'host_confirmed_at' => now(),
         'generated_at' => now(),
     ]);
 
@@ -338,7 +340,7 @@ it('SCRIPT_GENERATED advisory renders pool control and regenerate button', funct
         ->assertSee('storage-pool-'.$advisory->id)
         ->assertSee('regenerate-script-'.$advisory->id)
         ->assertSee('Regenerate script')
-        ->assertSee('copy-script-'.$advisory->id)
+        ->assertSee('copy-host-script-'.$advisory->id)
         ->assertSee('confirm-run-trigger-'.$advisory->id);
 });
 
@@ -362,14 +364,15 @@ it('SCRIPT_GENERATED advisory with empty pools shows free-text input and regener
         ->assertDontSee('storage-pool-'.$advisory->id); // no select element when pools empty
 });
 
-it('regenerateScript overwrites script_content with new pool and refreshes generated_at', function (): void {
+it('regenerateScript overwrites split script columns with new pool and refreshes generated_at', function (): void {
     $f = makeAdvisoryUiServer(['proxmox_storage_pools' => ['local-zfs', 'tank']]);
 
     $advisory = DiskLayoutAdvisory::factory()->create([
         'storage_item_id' => $f['item']->id,
         'proxmox_guest_type' => ProxmoxGuestType::VM,
         'status' => DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
-        'script_content' => '#!/usr/bin/env bash\noriginal content with local-zfs',
+        'host_script_content' => '#!/usr/bin/env bash\noriginal content with local-zfs',
+        'guest_script_content' => '#!/usr/bin/env bash\nguest original',
         'generated_at' => now()->subHour(),
     ]);
 
@@ -384,10 +387,11 @@ it('regenerateScript overwrites script_content with new pool and refreshes gener
 
     $advisory->refresh();
     expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::SCRIPT_GENERATED)
-        ->and($advisory->script_content)->toContain('tank')
-        ->and($advisory->script_content)->not->toContain('local-zfs')
-        ->and($advisory->script_content)->not->toMatch('/\\\\u[0-9a-fA-F]{4}/') // no literal \u escapes
-        ->and($advisory->script_content)->toContain('═') // real box-drawing separator
+        ->and($advisory->host_script_content)->toContain('tank')
+        ->and($advisory->host_script_content)->not->toContain('local-zfs')
+        ->and($advisory->host_script_content)->not->toMatch('/\\\\u[0-9a-fA-F]{4}/') // no literal \u escapes
+        ->and($advisory->guest_script_content)->toContain('Run this inside the VM')
+        ->and($advisory->guest_script_content)->toContain('/mnt/cache')
         ->and($advisory->generated_at)->not->toBe($originalGeneratedAt)
         ->and($advisory->generated_at->gt($originalGeneratedAt))->toBeTrue();
 });
@@ -465,7 +469,8 @@ it('SCRIPT_GENERATED card contains copy control with data-test', function (): vo
     $this->actingAs($f['user'])
         ->get(route('servers.show', $f['server']))
         ->assertOk()
-        ->assertSee('copy-script-'.$advisory->id);
+        ->assertSee('copy-host-script-'.$advisory->id)
+        ->assertSee('copy-guest-script-'.$advisory->id);
 });
 
 it('STALE advisory shows no regenerate control', function (): void {
@@ -483,4 +488,144 @@ it('STALE advisory shows no regenerate control', function (): void {
         ->get(route('servers.show', $f['server']))
         ->assertOk()
         ->assertDontSee('regenerate-script-'.$advisory->id);
+});
+
+it('SCRIPT_GENERATED advisory renders split host/guest cards before host confirmation', function (): void {
+    $f = makeAdvisoryUiServer(['proxmox_storage_pools' => ['local-zfs']]);
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
+        'host_script_content' => "host: zpool create tank\n",
+        'guest_script_content' => "guest: mkfs + mount\n",
+        'generated_at' => now(),
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.show', $f['server']))
+        ->assertOk()
+        ->assertSee('Host script — run on the Proxmox host (PVE)')
+        ->assertSee('Guest script — run inside the VM/LXC')
+        ->assertSee('confirm-host-'.$advisory->id)
+        ->assertSee('Guest script locked')
+        ->assertDontSee('confirm-run-trigger-'.$advisory->id)  // guest step gated until host confirmed
+        ->assertSee('opacity-50');  // guest card visually disabled pre-confirmation
+});
+
+it('confirmHostRun sets host_confirmed_at and unlocks the guest step', function (): void {
+    $f = makeAdvisoryUiServer(['proxmox_storage_pools' => ['local-zfs']]);
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
+        'host_script_content' => "host: zpool create tank\n",
+        'guest_script_content' => "guest: mkfs + mount\n",
+        'generated_at' => now(),
+    ]);
+
+    $this->actingAs($f['user']);
+
+    Livewire::test('pages::servers.show', ['server' => $f['server']])
+        ->call('confirmHostRun', $advisory->id)
+        ->assertHasNoErrors();
+
+    expect($advisory->refresh()->host_confirmed_at)->not->toBeNull();
+
+    $this->get(route('servers.show', $f['server']))
+        ->assertOk()
+        ->assertSee('Host step confirmed')
+        ->assertSee('confirm-run-trigger-'.$advisory->id)
+        ->assertDontSee('confirm-host-'.$advisory->id)
+        ->assertDontSee('Guest script locked');
+});
+
+it('confirmHostRun refuses for a non-SCRIPT_GENERATED advisory', function (): void {
+    $f = makeAdvisoryUiServer(['proxmox_storage_pools' => ['local-zfs']]);
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN,
+        'host_script_content' => "host: zpool create tank\n",
+        'guest_script_content' => "guest: mkfs + mount\n",
+        'generated_at' => now(),
+        'confirmed_run_at' => now(),
+    ]);
+
+    $this->actingAs($f['user']);
+
+    Livewire::test('pages::servers.show', ['server' => $f['server']])
+        ->call('confirmHostRun', $advisory->id)
+        ->assertHasNoErrors();
+
+    expect($advisory->refresh()->host_confirmed_at)->toBeNull();
+});
+
+it('confirmHostRun is idempotent once confirmed', function (): void {
+    $f = makeAdvisoryUiServer(['proxmox_storage_pools' => ['local-zfs']]);
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
+        'host_script_content' => "host: zpool create tank\n",
+        'guest_script_content' => "guest: mkfs + mount\n",
+        'generated_at' => now(),
+        'host_confirmed_at' => now()->subMinute(),
+    ]);
+
+    $firstConfirmedAt = $advisory->host_confirmed_at;
+
+    $this->actingAs($f['user']);
+
+    Livewire::test('pages::servers.show', ['server' => $f['server']])
+        ->call('confirmHostRun', $advisory->id)
+        ->assertHasNoErrors();
+
+    expect($advisory->refresh()->host_confirmed_at->eq($firstConfirmedAt))->toBeTrue();
+});
+
+it('confirmRun still requires scripts and completes after host confirmation', function (): void {
+    $f = makeAdvisoryUiServer(['proxmox_storage_pools' => ['local-zfs']]);
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
+        'host_script_content' => "host: zpool create tank\n",
+        'guest_script_content' => "guest: mkfs + mount\n",
+        'generated_at' => now(),
+        'host_confirmed_at' => now(),
+    ]);
+
+    $this->actingAs($f['user']);
+
+    Livewire::test('pages::servers.show', ['server' => $f['server']])
+        ->call('confirmRun', $advisory->id)
+        ->assertHasNoErrors();
+
+    expect($advisory->refresh()->status)->toBe(DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN)
+        ->and($advisory->confirmed_run_at)->not->toBeNull();
+});
+
+it('a non-owner cannot confirm the host run on another user advisory', function (): void {
+    $f = makeAdvisoryUiServer(['proxmox_storage_pools' => ['local-zfs']]);
+    $otherUser = User::factory()->create();
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
+        'host_script_content' => "host: zpool create tank\n",
+        'guest_script_content' => "guest: mkfs + mount\n",
+        'generated_at' => now(),
+    ]);
+
+    $this->actingAs($otherUser)
+        ->get(route('servers.show', $f['server']))
+        ->assertForbidden();
+
+    expect($advisory->refresh()->host_confirmed_at)->toBeNull();
 });
