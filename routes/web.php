@@ -15,6 +15,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('classifications', 'pages::classifications.index')->name('classifications.index');
 
     Route::livewire('plans', 'pages::plans.index')->name('plans.index');
+
+    Route::livewire('backups/destinations', 'pages::backups.destinations')->name('backups.destinations');
 });
 
 require __DIR__.'/settings.php';

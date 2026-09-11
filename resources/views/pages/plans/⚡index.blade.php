@@ -1,6 +1,9 @@
 <?php
 
+use App\Enums\BackupStatus;
 use App\Enums\Policy;
+use App\Models\Backup;
+use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\Server;
 use App\Services\PlanDiffService;
@@ -13,7 +16,12 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Backup Plans')] class extends Component {
-    public array $expandedServerIds = [];
+    public $expandedServerIds = [];
+
+    // Manual backup trigger state
+    public $showRunBackupModal = false;
+    public ?BackupPlan $runningBackupPlan = null;
+    public ?int $selectedDestinationId = null;
 
     /**
      * The authenticated user's servers, each with its LATEST backup plan
@@ -36,6 +44,15 @@ new #[Title('Backup Plans')] class extends Component {
             ->each(function (Server $server): void {
                 $this->authorize('view', $server);
             });
+    }
+
+    #[Computed]
+    public function userDestinations(): Collection
+    {
+        return BackupDestination::query()
+            ->where('user_id', Auth::id())
+            ->orderBy('name')
+            ->get();
     }
 
     /**
@@ -80,6 +97,84 @@ new #[Title('Backup Plans')] class extends Component {
         }
 
         unset($this->servers);
+    }
+
+    public function openRunBackupModal(BackupPlan $plan): void
+    {
+        $this->authorize('update', $plan);
+
+        // Check if plan is finalized
+        if ($plan->finalized_at === null || $plan->blocked_reason !== null) {
+            $blockingItems = app(PlanFinalization::class)->blockingItems($plan);
+            $this->dispatch('toast', text: 'Cannot run backup: plan is not finalized. '.($plan->blocked_reason ?? 'Blocked by UNKNOWN items.'), variant: 'error');
+            return;
+        }
+
+        // Check if user has any destinations
+        if ($this->userDestinations->isEmpty()) {
+            $this->dispatch('toast', text: 'No backup destinations configured. Please add a destination first.', variant: 'error');
+            return;
+        }
+
+        $this->runningBackupPlan = $plan;
+        $this->selectedDestinationId = null;
+        $this->showRunBackupModal = true;
+    }
+
+    public function runBackupNow(): void
+    {
+        $this->authorize('update', $this->runningBackupPlan);
+
+        if (! $this->selectedDestinationId) {
+            $this->dispatch('toast', text: 'Please select a destination', variant: 'error');
+            return;
+        }
+
+        $plan = $this->runningBackupPlan;
+        $destination = BackupDestination::findOrFail($this->selectedDestinationId);
+
+        // Verify destination belongs to user
+        if ($destination->user_id !== Auth::id()) {
+            $this->dispatch('toast', text: 'Invalid destination', variant: 'error');
+            return;
+        }
+
+        // Check if a backup is already running for this server/destination
+        $existingRunning = Backup::where('server_id', $plan->server_id)
+            ->where('destination_id', $destination->id)
+            ->where('status', BackupStatus::RUNNING)
+            ->exists();
+
+        if ($existingRunning) {
+            $this->dispatch('toast', text: 'A backup is already running for this server and destination', variant: 'error');
+            return;
+        }
+
+        // Dispatch the backup job
+        \App\Jobs\RunBackupPlanJob::dispatch($plan->id, $destination->id);
+
+        $this->dispatch('toast', text: 'Backup started', variant: 'success');
+        $this->showRunBackupModal = false;
+        $this->runningBackupPlan = null;
+        $this->selectedDestinationId = null;
+    }
+
+    public function closeRunBackupModal(): void
+    {
+        $this->showRunBackupModal = false;
+        $this->runningBackupPlan = null;
+        $this->selectedDestinationId = null;
+    }
+
+    /**
+     * Check if a backup is currently running for the given plan and destination.
+     */
+    public function isBackupRunning(BackupPlan $plan, BackupDestination $destination): bool
+    {
+        return Backup::where('server_id', $plan->server_id)
+            ->where('destination_id', $destination->id)
+            ->where('status', BackupStatus::RUNNING)
+            ->exists();
     }
 
     /**
@@ -296,6 +391,19 @@ new #[Title('Backup Plans')] class extends Component {
         <flux:badge color="green" data-test="finalization-status">
             {{ __('Finalized') }}
         </flux:badge>
+
+        {{-- Manual Run Backup Button --}}
+        @if ($this->userDestinations->isNotEmpty())
+            <flux:button
+                variant="primary"
+                wire:click="openRunBackupModal({{ $plan->id }})"
+                data-test="run-backup-now-{{ $plan->id }}"
+                class="ml-2"
+            >
+                <flux:icon.play variant="mini" />
+                {{ __('Run backup now') }}
+            </flux:button>
+        @endif
     @else
         @if ($blockingItems->isNotEmpty())
             <flux:badge color="red" data-test="finalization-status">
@@ -335,71 +443,71 @@ new #[Title('Backup Plans')] class extends Component {
     @endif
 </div>
 
-                <div class="mt-6 overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
-                    <flux:table>
-                        <flux:table.columns>
-                            <flux:table.column>{{ __('Application') }}</flux:table.column>
-                            <flux:table.column>{{ __('Mount path') }}</flux:table.column>
-                            <flux:table.column>{{ __('Policy') }}</flux:table.column>
-                            <flux:table.column align="end">{{ __('Size') }}</flux:table.column>
-                            <flux:table.column>{{ __('Reason') }}</flux:table.column>
-                        </flux:table.columns>
+                    <div class="mt-6 overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
+                        <flux:table>
+                            <flux:table.columns>
+                                <flux:table.column>{{ __('Application') }}</flux:table.column>
+                                <flux:table.column>{{ __('Mount path') }}</flux:table.column>
+                                <flux:table.column>{{ __('Policy') }}</flux:table.column>
+                                <flux:table.column align="end">{{ __('Size') }}</flux:table.column>
+                                <flux:table.column>{{ __('Reason') }}</flux:table.column>
+                            </flux:table.columns>
 
-                        <flux:table.rows>
-                            @foreach ($plan->items as $item)
-                                <flux:table.row :key="$item->id">
-                                    <flux:table.cell>{{ $item->storageItem->application?->name ?? '—' }}</flux:table.cell>
-                                    <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
-                                    <flux:table.cell>
-                                        <div class="flex items-center gap-2">
-                                            <flux:badge :color="$item->policy->badgeColor()">
-                                                {{ $item->policy->label() }}
-                                            </flux:badge>
-                                            @if ($item->policy === Policy::REVIEW)
-                                                <flux:icon.arrow-path variant="mini" class="size-4 text-amber-500" data-test="review-row-{{ $item->id }}" />
-                                            @endif
-                                        </div>
-                                    </flux:table.cell>
-                                    <flux:table.cell align="end">
-                                        <span class="font-mono text-sm">
-                                            {{ \App\Support\ByteSize::from($item->size_bytes)->toNullableHuman() }}
-                                        </span>
-                                    </flux:table.cell>
-                                    <flux:table.cell>
-                                        <span class="font-mono text-xs text-zinc-500 dark:text-zinc-400">
-                                            {{ $item->reason }}
-                                        </span>
-                                    </flux:table.cell>
-                                </flux:table.row>
-                            @endforeach
-                        </flux:table.rows>
-                    </flux:table>
-                </div>
+                            <flux:table.rows>
+                                @foreach ($plan->items as $item)
+                                    <flux:table.row :key="$item->id">
+                                        <flux:table.cell>{{ $item->storageItem->application?->name ?? '—' }}</flux:table.cell>
+                                        <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
+                                        <flux:table.cell>
+                                            <div class="flex items-center gap-2">
+                                                <flux:badge :color="$item->policy->badgeColor()">
+                                                    {{ $item->policy->label() }}
+                                                </flux:badge>
+                                                @if ($item->policy === Policy::REVIEW)
+                                                    <flux:icon.arrow-path variant="mini" class="size-4 text-amber-500" data-test="review-row-{{ $item->id }}" />
+                                                @endif
+                                            </div>
+                                        </flux:table.cell>
+                                        <flux:table.cell align="end">
+                                            <span class="font-mono text-sm">
+                                                {{ \App\Support\ByteSize::from($item->size_bytes)->toNullableHuman() }}
+                                            </span>
+                                        </flux:table.cell>
+                                        <flux:table.cell>
+                                            <span class="font-mono text-xs text-zinc-500 dark:text-zinc-400">
+                                                {{ $item->reason }}
+                                            </span>
+                                        </flux:table.cell>
+                                    </flux:table.row>
+                                @endforeach
+                            </flux:table.rows>
+                        </flux:table>
+                    </div>
 
-                @if ($plan->finalized_at === null && $blockingItems->isEmpty())
-                    <flux:modal name="finalize-plan-{{ $plan->id }}" class="max-w-lg">
-                        <form wire:submit="finalize({{ $plan->id }})" class="space-y-6">
-                            <div>
-                                <flux:heading size="lg">{{ __('Finalize this plan?') }}</flux:heading>
+                    @if ($plan->finalized_at === null && $blockingItems->isEmpty())
+                        <flux:modal name="finalize-plan-{{ $plan->id }}" class="max-w-lg">
+                            <form wire:submit="finalize({{ $plan->id }})" class="space-y-6">
+                                <div>
+                                    <flux:heading size="lg">{{ __('Finalize this plan?') }}</flux:heading>
 
-                                <flux:subheading>
-                                    {{ __('This will lock the manifest in for the server <strong>:server</strong>. The plan will be marked as finalized and scheduled backups will use this exact policy set. UNKNOWN items (ASK policy) would block this action — there are currently none.', ['server' => $server->name]) }}
-                                </flux:subheading>
-                            </div>
+                                    <flux:subheading>
+                                        {{ __('This will lock the manifest in for the server <strong>:server</strong>. The plan will be marked as finalized and scheduled backups will use this exact policy set. UNKNOWN items (ASK policy) would block this action — there are currently none.', ['server' => $server->name]) }}
+                                    </flux:subheading>
+                                </div>
 
-                            <div class="flex justify-end space-x-2 rtl:space-x-reverse">
-                                <flux:modal.close>
-                                    <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
-                                </flux:modal.close>
+                                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                                    <flux:modal.close>
+                                        <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
+                                    </flux:modal.close>
 
-                                <flux:button variant="primary" type="submit" loading="finalize" data-test="confirm-finalize-plan-{{ $plan->id }}">
-                                    {{ __('Finalize plan') }}
-                                </flux:button>
-                            </div>
-</form>
-                    </flux:modal>
+                                    <flux:button variant="primary" type="submit" loading="finalize" data-test="confirm-finalize-plan-{{ $plan->id }}">
+                                        {{ __('Finalize plan') }}
+                                    </flux:button>
+                                </div>
+                        </form>
+                        </flux:modal>
+                    @endif
                 @endif
-            @endif
             @endif
             </div>
         </div>
@@ -419,4 +527,60 @@ new #[Title('Backup Plans')] class extends Component {
             </flux:button>
         </div>
     @endforelse
+
+    {{-- Run Backup Now Modal --}}
+    <flux:modal name="run-backup-now" wire:model="showRunBackupModal" @close="closeRunBackupModal" class="max-w-md">
+        <form wire:submit="runBackupNow" class="space-y-6">
+            <div>
+                <flux:heading size="lg">{{ __('Run backup now?') }}</flux:heading>
+
+                <flux:subheading>
+                    {{ __('This will start a manual backup for <strong>:server</strong> using the selected destination.', ['server' => $runningBackupPlan?->server?->name ?? '']) }}
+                </flux:subheading>
+            </div>
+
+            <flux:field>
+                <flux:label>{{ __('Destination') }}</flux:label>
+                <flux:select wire:model="selectedDestinationId" searchable required>
+                    <flux:select.option value="">{{ __('Select a destination') }}</flux:select.option>
+                    @foreach ($this->userDestinations as $destination)
+                        <flux:select.option :value="$destination->id">
+                            {{ $destination->name }} ({{ $destination->driver }})
+                        </flux:select.option>
+                    @endforeach
+                </flux:select>
+                <flux:error name="selectedDestinationId" />
+            </flux:field>
+
+            @php
+                $running = $runningBackupPlan && $selectedDestinationId
+                    ? $this->isBackupRunning($runningBackupPlan, \App\Models\BackupDestination::find($selectedDestinationId))
+                    : false;
+            @endphp
+
+            @if ($running)
+                <flux:callout variant="danger" class="w-full">
+                    <div class="flex items-start gap-2">
+                        <flux:icon.exclamation-triangle variant="solid" class="size-5 shrink-0 mt-0.5 text-red-500" />
+                        <div>
+                            <p class="font-medium">{{ __('A backup is already running for this server and destination') }}</p>
+                            <p class="text-sm text-zinc-600 dark:text-zinc-400 mt-1">
+                                {{ __('Please wait for the current backup to complete before starting a new one.') }}
+                            </p>
+                        </div>
+                    </div>
+                </flux:callout>
+            @endif
+
+            <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                <flux:modal.close>
+                    <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
+                </flux:modal.close>
+
+                <flux:button variant="primary" type="submit" :loading="$this->showRunBackupModal" :disabled="$running" data-test="confirm-run-backup-now">
+                    {{ __('Run backup now') }}
+                </flux:button>
+            </div>
+        </form>
+    </flux:modal>
 </section>

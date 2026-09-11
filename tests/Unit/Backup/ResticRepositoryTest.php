@@ -2,9 +2,12 @@
 
 use App\Enums\BackupDriver;
 use App\Models\BackupDestination;
+use App\Models\User;
 use App\Services\Backup\ResticRepository;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
 
+uses(TestCase::class);
 uses(RefreshDatabase::class);
 
 /**
@@ -14,12 +17,15 @@ uses(RefreshDatabase::class);
  */
 beforeEach(function (): void {
     $this->repository = new ResticRepository;
+    // Create a user for the factory to reference (avoids Hash facade in make())
+    $this->user = User::factory()->create();
 });
 
 // --- Repository URL tests ---
 
 it('builds s3 URL for AWS S3 without path', function (): void {
     $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
         'driver' => BackupDriver::S3->value,
         'endpoint' => null,
         'repository' => '',
@@ -31,6 +37,7 @@ it('builds s3 URL for AWS S3 without path', function (): void {
 
 it('builds s3 URL for AWS S3 with path', function (): void {
     $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
         'driver' => BackupDriver::S3->value,
         'endpoint' => null,
         'repository' => 'my/prefix',
@@ -42,6 +49,7 @@ it('builds s3 URL for AWS S3 with path', function (): void {
 
 it('builds s3 URL for R2 without path', function (): void {
     $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
         'driver' => BackupDriver::R2->value,
         'endpoint' => 'https://accountid.r2.cloudflarestorage.com',
         'repository' => '',
@@ -53,6 +61,7 @@ it('builds s3 URL for R2 without path', function (): void {
 
 it('builds s3 URL for R2 with path', function (): void {
     $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
         'driver' => BackupDriver::R2->value,
         'endpoint' => 'https://accountid.r2.cloudflarestorage.com',
         'repository' => 'backups/server1',
@@ -64,6 +73,7 @@ it('builds s3 URL for R2 with path', function (): void {
 
 it('builds s3 URL for Wasabi', function (): void {
     $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
         'driver' => BackupDriver::WASABI->value,
         'endpoint' => 'https://s3.wasabisys.com',
         'repository' => 'backups',
@@ -75,6 +85,7 @@ it('builds s3 URL for Wasabi', function (): void {
 
 it('builds s3 URL for MinIO', function (): void {
     $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
         'driver' => BackupDriver::MINIO->value,
         'endpoint' => 'https://minio.example.com',
         'repository' => '',
@@ -86,6 +97,7 @@ it('builds s3 URL for MinIO', function (): void {
 
 it('builds s3 URL for Hetzner', function (): void {
     $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
         'driver' => BackupDriver::HETZNER->value,
         'endpoint' => 'https://fsn1.your-objectstorage.com',
         'repository' => '',
@@ -97,6 +109,7 @@ it('builds s3 URL for Hetzner', function (): void {
 
 it('builds b2 URL without path', function (): void {
     $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
         'driver' => BackupDriver::B2->value,
         'bucket' => 'my-b2-bucket',
         'repository' => '',
@@ -107,6 +120,7 @@ it('builds b2 URL without path', function (): void {
 
 it('builds b2 URL with path', function (): void {
     $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
         'driver' => BackupDriver::B2->value,
         'bucket' => 'my-b2-bucket',
         'repository' => 'backups/server1',
@@ -119,6 +133,7 @@ it('builds b2 URL with path', function (): void {
 
 it('builds S3 env vars with access key and secret', function (): void {
     $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
         'driver' => BackupDriver::S3->value,
         'repository_password' => 'password123',
     ]);
@@ -131,6 +146,7 @@ it('builds S3 env vars with access key and secret', function (): void {
 
 it('builds R2 env vars with access key and secret', function (): void {
     $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
         'driver' => BackupDriver::R2->value,
     ]);
     $result = $this->repository->build($destination);
@@ -140,6 +156,7 @@ it('builds R2 env vars with access key and secret', function (): void {
 
 it('builds Wasabi env vars with access key and secret', function (): void {
     $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
         'driver' => BackupDriver::WASABI->value,
     ]);
     $result = $this->repository->build($destination);
@@ -149,6 +166,7 @@ it('builds Wasabi env vars with access key and secret', function (): void {
 
 it('builds MinIO env vars with access key and secret', function (): void {
     $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
         'driver' => BackupDriver::MINIO->value,
     ]);
     $result = $this->repository->build($destination);
@@ -158,6 +176,7 @@ it('builds MinIO env vars with access key and secret', function (): void {
 
 it('builds Hetzner env vars with access key and secret', function (): void {
     $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
         'driver' => BackupDriver::HETZNER->value,
     ]);
     $result = $this->repository->build($destination);
@@ -167,6 +186,7 @@ it('builds Hetzner env vars with access key and secret', function (): void {
 
 it('builds B2 env vars with account ID and key', function (): void {
     $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
         'driver' => BackupDriver::B2->value,
     ]);
     $result = $this->repository->build($destination);
@@ -176,6 +196,7 @@ it('builds B2 env vars with account ID and key', function (): void {
 
 it('throws on unknown driver', function (): void {
     $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
         'driver' => 'unknown',
     ]);
 
@@ -184,6 +205,7 @@ it('throws on unknown driver', function (): void {
 
 it('excludes RESTIC_PASSWORD when not set', function (): void {
     $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
         'driver' => BackupDriver::S3->value,
         'repository_password' => null,
     ]);

@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Models\BackupDestination;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -18,6 +19,7 @@ class BackupDestinationFactory extends Factory
     public function definition(): array
     {
         return [
+            'user_id' => User::factory(),
             'name' => fake()->unique()->company(),
             'driver' => fake()->randomElement(['s3', 'b2', 'r2', 'wasabi', 'minio', 'hetzner']),
             'endpoint' => fake()->url(),

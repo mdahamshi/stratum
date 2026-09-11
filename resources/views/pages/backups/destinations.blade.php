@@ -1,0 +1,639 @@
+<?php
+
+use App\Enums\BackupDriver;
+use App\Enums\BackupStatus;
+use App\Http\Requests\StoreBackupDestinationRequest;
+use App\Http\Requests\UpdateBackupDestinationRequest;
+use App\Models\Backup;
+use App\Models\BackupDestination;
+use App\Models\User;
+use App\Support\ByteSize;
+use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Title;
+use Livewire\Component;
+use Livewire\WithPagination;
+
+new #[Title('Backup Destinations')] class extends Component {
+    use WithPagination;
+
+public $activeTab = 'destinations';
+    public $search = '';
+    public $perPage = 10;
+    public $historySearch = '';
+    public $historyPerPage = 15;
+
+    // Destination form state
+    public $showCreateModal = false;
+    public $showEditModal = false;
+    public $showDeleteModal = false;
+    public $editingDestination = null;
+    public $deletingDestination = null;
+    public $name = '';
+    public $driver = BackupDriver::S3->value;
+    public $endpoint = '';
+    public $bucket = '';
+    public $region = '';
+    public $accessKey = '';
+    public $secretKey = '';
+    public $repository = '';
+    public $repositoryPassword = '';
+    public $keepSecrets = false;
+    public $expandedBackupId = null;
+
+    protected function rules(): array
+    {
+        return (new StoreBackupDestinationRequest())->rules();
+    }
+
+    protected function validationAttributes(): array
+    {
+        return (new StoreBackupDestinationRequest())->attributes();
+    }
+
+    #[Computed]
+    public function drivers(): array
+    {
+        return BackupDriver::cases();
+    }
+
+    #[Computed]
+    public function destinations()
+    {
+        $query = BackupDestination::query()
+            ->where('user_id', Auth::id())
+            ->when($this->search, fn ($q) => $q->where('name', 'like', "%{$this->search}%"))
+            ->orderBy('name');
+
+        return $query->paginate($this->perPage);
+    }
+
+    #[Computed]
+    public function backupHistory()
+    {
+        $query = Backup::query()
+            ->whereHas('destination', fn ($q) => $q->where('user_id', Auth::id()))
+            ->with(['server', 'destination', 'plan'])
+            ->when($this->historySearch, function ($q) {
+                $q->whereHas('server', fn ($sq) => $sq->where('name', 'like', "%{$this->historySearch}%"))
+                  ->orWhereHas('destination', fn ($dq) => $dq->where('name', 'like', "%{$this->historySearch}%"))
+                  ->orWhere('snapshot_id', 'like', "%{$this->historySearch}%");
+            })
+            ->latest('started_at');
+
+        return $query->paginate($this->historyPerPage);
+    }
+
+    public function create(): void
+    {
+        $this->authorize('create', BackupDestination::class);
+        $this->resetForm();
+        $this->showCreateModal = true;
+    }
+
+    public function store(): void
+    {
+        $this->authorize('create', BackupDestination::class);
+
+        $validated = $this->validate([
+            'name' => 'required|string|max:255',
+            'driver' => 'required|string|in:'.implode(',', array_column(BackupDriver::cases(), 'value')),
+            'endpoint' => 'nullable|string|max:255',
+            'bucket' => 'nullable|string|max:255',
+            'region' => 'nullable|string|max:255',
+            'accessKey' => 'nullable|string',
+            'secretKey' => 'nullable|string',
+            'repository' => 'nullable|string|max:255',
+            'repositoryPassword' => 'nullable|string',
+        ]);
+
+        BackupDestination::create([
+            'user_id' => Auth::id(),
+            'name' => $validated['name'],
+            'driver' => $validated['driver'],
+            'endpoint' => $validated['endpoint'] ?? null,
+            'bucket' => $validated['bucket'] ?? null,
+            'region' => $validated['region'] ?? null,
+            'access_key' => $validated['accessKey'] ?? null,
+            'secret_key' => $validated['secretKey'] ?? null,
+            'repository' => $validated['repository'] ?? null,
+            'repository_password' => $validated['repositoryPassword'] ?? null,
+        ]);
+
+        $this->dispatch('toast', text: 'Backup destination created', variant: 'success');
+        $this->showCreateModal = false;
+        $this->resetForm();
+    }
+
+    public function edit(BackupDestination $destination): void
+    {
+        $this->authorize('update', $destination);
+        $this->editingDestination = $destination;
+        $this->name = $destination->name;
+        $this->driver = $destination->driver;
+        $this->endpoint = $destination->endpoint ?? '';
+        $this->bucket = $destination->bucket ?? '';
+        $this->region = $destination->region ?? '';
+        $this->accessKey = '';
+        $this->secretKey = '';
+        $this->repository = $destination->repository ?? '';
+        $this->repositoryPassword = '';
+        $this->keepSecrets = true;
+        $this->showEditModal = true;
+    }
+
+    public function update(): void
+    {
+        $this->authorize('update', $this->editingDestination);
+
+        $validated = $this->validate([
+            'name' => 'required|string|max:255',
+            'driver' => 'required|string|in:'.implode(',', array_column(BackupDriver::cases(), 'value')),
+            'endpoint' => 'nullable|string|max:255',
+            'bucket' => 'nullable|string|max:255',
+            'region' => 'nullable|string|max:255',
+            'accessKey' => 'nullable|string',
+            'secretKey' => 'nullable|string',
+            'repository' => 'nullable|string|max:255',
+            'repositoryPassword' => 'nullable|string',
+        ]);
+
+        $updateData = [
+            'name' => $validated['name'],
+            'driver' => $validated['driver'],
+            'endpoint' => $validated['endpoint'] ?? null,
+            'bucket' => $validated['bucket'] ?? null,
+            'region' => $validated['region'] ?? null,
+            'repository' => $validated['repository'] ?? null,
+        ];
+
+        if (! $this->keepSecrets) {
+            $updateData['access_key'] = $validated['accessKey'] ?? null;
+            $updateData['secret_key'] = $validated['secretKey'] ?? null;
+            $updateData['repository_password'] = $validated['repositoryPassword'] ?? null;
+        }
+
+        $this->editingDestination->update($updateData);
+
+        $this->dispatch('toast', text: 'Backup destination updated', variant: 'success');
+        $this->showEditModal = false;
+        $this->resetForm();
+    }
+
+    public function confirmDelete(BackupDestination $destination): void
+    {
+        $this->authorize('delete', $destination);
+        $this->deletingDestination = $destination;
+        $this->showDeleteModal = true;
+    }
+
+    public function delete(): void
+    {
+        $this->authorize('delete', $this->deletingDestination);
+        $this->deletingDestination->delete();
+        $this->dispatch('toast', text: 'Backup destination deleted', variant: 'success');
+        $this->showDeleteModal = false;
+        $this->deletingDestination = null;
+    }
+
+    public function driverUpdated(string $value): void
+    {
+        $this->driver = $value;
+    }
+
+    public function setActiveTab(string $tab): void
+    {
+        $this->activeTab = $tab;
+        $this->resetPage();
+    }
+
+    public function toggleDetails(int $backupId): void
+    {
+        $this->expandedBackupId = $this->expandedBackupId === $backupId ? null : $backupId;
+    }
+
+    public function closeCreateModal(): void
+    {
+        $this->showCreateModal = false;
+        $this->resetForm();
+    }
+
+    public function closeEditModal(): void
+    {
+        $this->showEditModal = false;
+        $this->resetForm();
+    }
+
+    public function closeDeleteModal(): void
+    {
+        $this->showDeleteModal = false;
+        $this->deletingDestination = null;
+    }
+
+    private function resetForm(): void
+    {
+        $this->name = '';
+        $this->driver = BackupDriver::S3->value;
+        $this->endpoint = '';
+        $this->bucket = '';
+        $this->region = '';
+        $this->accessKey = '';
+        $this->secretKey = '';
+        $this->repository = '';
+        $this->repositoryPassword = '';
+        $this->keepSecrets = false;
+        $this->editingDestination = null;
+        $this->resetValidation();
+    }
+
+    public function getStatusBadgeColor(BackupStatus $status): string
+    {
+        return match ($status) {
+            BackupStatus::QUEUED => 'gray',
+            BackupStatus::RUNNING => 'blue',
+            BackupStatus::COMPLETED => 'green',
+            BackupStatus::FAILED => 'red',
+        };
+    }
+
+    public function getManifestSize(Backup $backup): string
+    {
+        if (! $backup->manifest || ! isset($backup->manifest['snapshot'])) {
+            return '—';
+        }
+
+        $snapshot = $backup->manifest['snapshot'];
+
+        if (isset($snapshot['total_bytes'])) {
+            return ByteSize::from($snapshot['total_bytes'])->toNullableHuman();
+        }
+
+        if (isset($snapshot['bytes_added'])) {
+            return ByteSize::from($snapshot['bytes_added'])->toNullableHuman();
+        }
+
+        return '—';
+    }
+
+    public function getDbDumpStatus(Backup $backup): array
+    {
+        if (! $backup->manifest || ! isset($backup->manifest['db_dumps'])) {
+            return [];
+        }
+
+        return $backup->manifest['db_dumps'];
+    }
+
+    public function getDbDumpStatusColor(string $status): string
+    {
+        return match ($status) {
+            'ok' => 'green',
+            'skipped' => 'amber',
+            'failed' => 'red',
+            default => 'gray',
+        };
+    }
+}
+?>
+
+<section class="w-full">
+    <div class="flex items-center justify-between mb-6">
+        <div>
+            <flux:heading level="1" class="mb-2">{{ __('Backups') }}</flux:heading>
+            <flux:subheading>{{ __('Manage backup destinations and view run history') }}</flux:subheading>
+        </div>
+        @if ($activeTab === 'destinations')
+            <flux:button variant="primary" wire:click="create" data-test="create-destination">
+                <flux:icon.plus variant="mini" />
+                {{ __('Add Destination') }}
+            </flux:button>
+        @endif
+    </div>
+
+    {{-- Tab Navigation --}}
+    <div class="mb-6 border-b border-zinc-200 dark:border-zinc-700">
+        <nav class="-mb-px flex space-x-8" aria-label="Tabs">
+            <button
+                wire:click="setActiveTab('destinations')"
+                class="{{ $activeTab === 'destinations' ? 'border-blue-500 text-blue-600' : 'border-transparent text-zinc-500 hover:text-zinc-700 hover:border-zinc-300 dark:hover:text-zinc-300 dark:hover:border-zinc-600' }} py-4 px-1 border-b-2 font-medium text-sm"
+                data-test="tab-destinations"
+            >
+                {{ __('Destinations') }}
+            </button>
+            <button
+                wire:click="setActiveTab('history')"
+                class="{{ $activeTab === 'history' ? 'border-blue-500 text-blue-600' : 'border-transparent text-zinc-500 hover:text-zinc-700 hover:border-zinc-300 dark:hover:text-zinc-300 dark:hover:border-zinc-600' }} py-4 px-1 border-b-2 font-medium text-sm"
+                data-test="tab-history"
+            >
+                {{ __('Run History') }}
+            </button>
+        </nav>
+    </div>
+
+    {{-- Destinations Panel --}}
+    @if ($activeTab === 'destinations')
+        <div class="mb-4">
+            <flux:input
+                wire:model.live.debounce.300ms="search"
+                placeholder="{{ __('Search destinations...') }}"
+                icon="magnifying-glass"
+                class="max-w-md"
+            />
+        </div>
+
+        @if ($this->destinations->isEmpty())
+            <div class="mt-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">
+                <flux:icon.archive-box variant="solid" class="size-10 text-zinc-400 dark:text-zinc-500" />
+                <flux:heading level="2" class="mt-4">{{ __('No backup destinations yet') }}</flux:heading>
+                <flux:text class="mt-2 max-w-sm">
+                    {{ __('Add a destination to store your backups. Supports S3, B2, R2, Wasabi, MinIO, and Hetzner.') }}
+                </flux:text>
+                <flux:button variant="primary" wire:click="create" class="mt-6" data-test="create-first-destination">
+                    <flux:icon.plus variant="mini" />
+                    {{ __('Add your first destination') }}
+                </flux:button>
+            </div>
+        @else
+            <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
+                <flux:table>
+                    <flux:table.columns>
+                        <flux:table.column>{{ __('Name') }}</flux:table.column>
+                        <flux:table.column>{{ __('Driver') }}</flux:table.column>
+                        <flux:table.column>{{ __('Endpoint') }}</flux:table.column>
+                        <flux:table.column>{{ __('Bucket') }}</flux:table.column>
+                        <flux:table.column>{{ __('Region') }}</flux:table.column>
+                        <flux:table.column>{{ __('Repository') }}</flux:table.column>
+                        <flux:table.column align="end">{{ __('Actions') }}</flux:table.column>
+                    </flux:table.columns>
+
+                    <flux:table.rows>
+                        @foreach ($this->destinations as $destination)
+                            <flux:table.row :key="$destination->id">
+                                <flux:table.cell>{{ $destination->name }}</flux:table.cell>
+                                <flux:table.cell>
+                                    <flux:badge :color="$destination->getDriverEnum()->badgeColor() ?? 'slate'">
+                                        {{ $destination->getDriverEnum()->label() }}
+                                    </flux:badge>
+                                </flux:table.cell>
+                                <flux:table.cell>
+                                    <span class="font-mono text-xs text-zinc-500 dark:text-zinc-400">
+                                        {{ $destination->endpoint ?? '—' }}
+                                    </span>
+                                </flux:table.cell>
+                                <flux:table.cell>
+                                    <span class="font-mono text-xs text-zinc-500 dark:text-zinc-400">
+                                        {{ $destination->bucket ?? '—' }}
+                                    </span>
+                                </flux:table.cell>
+                                <flux:table.cell>
+                                    <span class="font-mono text-xs text-zinc-500 dark:text-zinc-400">
+                                        {{ $destination->region ?? '—' }}
+                                    </span>
+                                </flux:table.cell>
+                                <flux:table.cell>
+                                    <span class="font-mono text-xs text-zinc-500 dark:text-zinc-400">
+                                        {{ $destination->repository ?? '—' }}
+                                    </span>
+                                </flux:table.cell>
+                                <flux:table.cell align="end">
+                                    <div class="flex items-center gap-2 justify-end">
+                                        <flux:button variant="ghost" size="sm" wire:click="edit({{ $destination->id }})" data-test="edit-destination-{{ $destination->id }}">
+                                            {{ __('Edit') }}
+                                        </flux:button>
+                                        <flux:button variant="ghost" size="sm" color="danger" wire:click="confirmDelete({{ $destination->id }})" data-test="delete-destination-{{ $destination->id }}">
+                                            {{ __('Delete') }}
+                                        </flux:button>
+                                    </div>
+                                </flux:table.cell>
+                            </flux:table.row>
+                        @endforeach
+                    </flux:table.rows>
+                </flux:table>
+            </div>
+
+            {{ $this->destinations->links() }}
+        @endif
+
+        {{-- Create Modal --}}
+        <flux:modal name="create-destination" wire:model="showCreateModal" @close="closeCreateModal" class="max-w-2xl">
+            <form wire:submit="store" class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Add Backup Destination') }}</flux:heading>
+                    <flux:subheading>{{ __('Configure a new S3-compatible backup destination') }}</flux:subheading>
+                </div>
+
+                @include('pages.backups.partials.destination-form', ['drivers' => $this->drivers, 'editingDestination' => null, 'keepSecrets' => false])
+
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:modal.close>
+                        <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
+
+                    <flux:button variant="primary" type="submit" loading="store" data-test="confirm-create-destination">
+                        {{ __('Create destination') }}
+                    </flux:button>
+                </div>
+            </form>
+        </flux:modal>
+
+        {{-- Edit Modal --}}
+        <flux:modal name="edit-destination" wire:model="showEditModal" @close="closeEditModal" class="max-w-2xl">
+            <form wire:submit="update" class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Edit Backup Destination') }}</flux:heading>
+                    <flux:subheading>{{ __('Update destination configuration') }}</flux:subheading>
+                </div>
+
+                @include('pages.backups.partials.destination-form', ['drivers' => $this->drivers, 'editingDestination' => $this->editingDestination, 'keepSecrets' => $this->keepSecrets])
+
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:modal.close>
+                        <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
+
+                    <flux:button variant="primary" type="submit" loading="update" data-test="confirm-update-destination">
+                        {{ __('Save changes') }}
+                    </flux:button>
+                </div>
+            </form>
+        </flux:modal>
+
+        {{-- Delete Modal --}}
+        <flux:modal name="delete-destination" wire:model="showDeleteModal" @close="closeDeleteModal" class="max-w-md">
+            <form wire:submit="delete" class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Delete destination?') }}</flux:heading>
+                    <flux:subheading>
+                        {{ __('Are you sure you want to delete <strong>:name</strong>? This action cannot be undone.', ['name' => $deletingDestination?->name ?? '']) }}
+                    </flux:subheading>
+                </div>
+
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:modal.close>
+                        <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
+
+                    <flux:button variant="danger" type="submit" loading="delete" data-test="confirm-delete-destination">
+                        {{ __('Delete') }}
+                    </flux:button>
+                </div>
+            </form>
+        </flux:modal>
+    @endif
+
+    {{-- Run History Panel --}}
+    @if ($activeTab === 'history')
+        <div class="mb-4 flex items-center gap-4">
+            <flux:input
+                wire:model.live.debounce.300ms="historySearch"
+                placeholder="{{ __('Search history...') }}"
+                icon="magnifying-glass"
+                class="max-w-md"
+            />
+            <flux:select wire:model="historyPerPage" class="w-32">
+                <flux:select.option value="10">10 per page</flux:select.option>
+                <flux:select.option value="25">25 per page</flux:select.option>
+                <flux:select.option value="50">50 per page</flux:select.option>
+            </flux:select>
+        </div>
+
+        @if ($this->backupHistory->isEmpty())
+            <div class="mt-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">
+                <flux:icon.clock variant="solid" class="size-10 text-zinc-400 dark:text-zinc-500" />
+                <flux:heading level="2" class="mt-4">{{ __('No backup runs yet') }}</flux:heading>
+                <flux:text class="mt-2 max-w-sm">
+                    {{ __('Run a backup to see history here.') }}
+                </flux:text>
+            </div>
+        @else
+            <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
+                <flux:table>
+                    <flux:table.columns>
+                        <flux:table.column>{{ __('Status') }}</flux:table.column>
+                        <flux:table.column>{{ __('Server') }}</flux:table.column>
+                        <flux:table.column>{{ __('Destination') }}</flux:table.column>
+                        <flux:table.column>{{ __('Plan') }}</flux:table.column>
+                        <flux:table.column>{{ __('Size') }}</flux:table.column>
+                        <flux:table.column>{{ __('Started') }}</flux:table.column>
+                        <flux:table.column>{{ __('Completed') }}</flux:table.column>
+                        <flux:table.column>{{ __('Snapshot ID') }}</flux:table.column>
+                        <flux:table.column align="end">{{ __('Details') }}</flux:table.column>
+                    </flux:table.columns>
+
+                    <flux:table.rows>
+                        @foreach ($this->backupHistory as $backup)
+                            <flux:table.row :key="$backup->id" class="cursor-pointer" wire:click="toggleDetails({{ $backup->id }})">
+                                <flux:table.cell>
+                                    <flux:badge :color="$this->getStatusBadgeColor($backup->status)">
+                                        {{ $backup->status->label() }}
+                                    </flux:badge>
+                                </flux:table.cell>
+                                <flux:table.cell>{{ $backup->server?->name ?? '—' }}</flux:table.cell>
+                                <flux:table.cell>{{ $backup->destination?->name ?? '—' }}</flux:table.cell>
+                                <flux:table.cell>
+                                    <span class="font-mono text-xs text-zinc-500 dark:text-zinc-400">
+                                        {{ $backup->plan?->id ? 'Plan #'.$backup->plan->id : '—' }}
+                                    </span>
+                                </flux:table.cell>
+                                <flux:table.cell align="end">
+                                    <span class="font-mono text-sm">{{ $this->getManifestSize($backup) }}</span>
+                                </flux:table.cell>
+                                <flux:table.cell>
+                                    <span class="font-mono text-xs">{{ $backup->started_at?->diffForHumans() ?? '—' }}</span>
+                                </flux:table.cell>
+                                <flux:table.cell>
+                                    <span class="font-mono text-xs">{{ $backup->completed_at?->diffForHumans() ?? '—' }}</span>
+                                </flux:table.cell>
+                                <flux:table.cell>
+                                    <span class="font-mono text-xs">
+                                        {{ $backup->snapshot_id ? substr($backup->snapshot_id, 0, 12).'...' : '—' }}
+                                    </span>
+                                </flux:table.cell>
+                                <flux:table.cell align="end">
+                                    <flux:icon.chevron-down class="size-5 text-zinc-400" />
+                                </flux:table.cell>
+                            </flux:table.row>
+
+                            {{-- Expandable Details Row --}}
+                            <tr wire:show="$expandedBackupId === {{ $backup->id }}" class="bg-zinc-50 dark:bg-zinc-800/50">
+                                <td colspan="9" class="px-4 py-4">
+                                    <div class="space-y-4">
+                                        {{-- Manifest Summary --}}
+                                        @if ($backup->manifest && isset($backup->manifest['snapshot']))
+                                            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 p-4 rounded-lg bg-white dark:bg-zinc-900 ring-1 ring-zinc-200 dark:ring-zinc-700">
+                                                <div>
+                                                    <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Snapshot ID') }}</flux:text>
+                                                    <div class="font-mono text-sm break-all">{{ $backup->manifest['snapshot']['snapshot_id'] ?? '—' }}</div>
+                                                </div>
+                                                <div>
+                                                    <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Files New') }}</flux:text>
+                                                    <div class="font-mono text-sm">{{ number_format($backup->manifest['snapshot']['files_new'] ?? 0) }}</div>
+                                                </div>
+                                                <div>
+                                                    <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Bytes Added') }}</flux:text>
+                                                    <div class="font-mono text-sm">{{ ByteSize::from($backup->manifest['snapshot']['bytes_added'] ?? 0)->toNullableHuman() }}</div>
+                                                </div>
+                                                <div>
+                                                    <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Total Files') }}</flux:text>
+                                                    <div class="font-mono text-sm">{{ number_format($backup->manifest['snapshot']['total_files'] ?? 0) }}</div>
+                                                </div>
+                                                <div class="md:col-span-2">
+                                                    <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Total Size') }}</flux:text>
+                                                    <div class="font-mono text-sm">{{ ByteSize::from($backup->manifest['snapshot']['total_bytes'] ?? 0)->toNullableHuman() }}</div>
+                                                </div>
+                                                <div class="md:col-span-2">
+                                                    @if (isset($backup->manifest['error']))
+                                                        <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Error') }}</flux:text>
+                                                        <div class="font-mono text-sm text-red-600 dark:text-red-400 max-h-24 overflow-auto">{{ $backup->manifest['error'] }}</div>
+                                                    @endif
+                                                </div>
+                                            </div>
+                                        @endif
+
+                                        {{-- DB Dumps --}}
+                                        @php
+                                            $dbDumps = $this->getDbDumpStatus($backup);
+                                        @endphp
+                                        @if (! empty($dbDumps))
+                                            <div>
+                                                <flux:heading level="4" class="text-sm font-medium text-zinc-500 dark:text-zinc-400 mb-2">{{ __('Database Dumps') }}</flux:heading>
+                                                <div class="overflow-hidden rounded-lg ring-1 ring-zinc-200 dark:ring-zinc-700">
+                                                    <table class="w-full text-sm">
+                                                        <thead class="bg-zinc-50 dark:bg-zinc-800">
+                                                            <tr>
+                                                                <th class="px-4 py-2 text-left font-medium">{{ __('Container') }}</th>
+                                                                <th class="px-4 py-2 text-left font-medium">{{ __('Engine') }}</th>
+                                                                <th class="px-4 py-2 text-left font-medium">{{ __('Status') }}</th>
+                                                                <th class="px-4 py-2 text-left font-medium">{{ __('Reason') }}</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            @foreach ($dbDumps as $dump)
+                                                                <tr class="border-t border-zinc-200 dark:border-zinc-700">
+                                                                    <td class="px-4 py-2 font-mono">{{ $dump['container'] ?? $dump['slug'] ?? '—' }}</td>
+                                                                    <td class="px-4 py-2 font-mono">{{ $dump['engine'] ?? '—' }}</td>
+                                                                    <td class="px-4 py-2">
+                                                                        <flux:badge :color="$this->getDbDumpStatusColor($dump['status'] ?? 'failed')">
+                                                                            {{ ucfirst($dump['status'] ?? 'failed') }}
+                                                                        </flux:badge>
+                                                                    </td>
+                                                                    <td class="px-4 py-2 text-zinc-600 dark:text-zinc-400">{{ $dump['reason'] ?? '—' }}</td>
+                                                                </tr>
+                                                            @endforeach
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                        @endif
+                                    </div>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </flux:table.rows>
+                </flux:table>
+            </div>
+
+            {{ $this->backupHistory->links() }}
+        @endif
+    @endif
+</section>

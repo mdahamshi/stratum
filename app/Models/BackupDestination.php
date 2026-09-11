@@ -2,16 +2,19 @@
 
 namespace App\Models;
 
+use App\Enums\BackupDriver;
 use Database\Factories\BackupDestinationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
  * @property int $id
+ * @property int $user_id
  * @property string $name
  * @property string $driver
  * @property string|null $endpoint
@@ -25,6 +28,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  */
 #[Fillable([
+    'user_id',
     'name',
     'driver',
     'endpoint',
@@ -41,9 +45,20 @@ class BackupDestination extends Model
     /** @use HasFactory<BackupDestinationFactory> */
     use HasFactory;
 
+    /** @return BelongsTo<User, $this> */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
     /** @return HasMany<Backup, $this> */
     public function backups(): HasMany
     {
         return $this->hasMany(Backup::class);
+    }
+
+    public function getDriverEnum(): BackupDriver
+    {
+        return BackupDriver::tryFrom($this->driver) ?? BackupDriver::S3;
     }
 }

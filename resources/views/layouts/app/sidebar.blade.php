@@ -30,6 +30,10 @@
                         {{ __('Backup Plans') }}
                     </flux:sidebar.item>
 
+                    <flux:sidebar.item icon="archive-box" :href="route('backups.destinations')" :current="request()->routeIs('backups.destinations')" wire:navigate>
+                        {{ __('Backup Destinations') }}
+                    </flux:sidebar.item>
+
                     <flux:sidebar.item icon="cog-6-tooth" :href="route('profile.edit')" :current="request()->routeIs('profile.edit')" wire:navigate>
                         {{ __('Settings') }}
                     </flux:sidebar.item>

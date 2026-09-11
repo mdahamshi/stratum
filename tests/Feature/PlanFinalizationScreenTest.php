@@ -1,13 +1,19 @@
 <?php
 
+use App\Enums\BackupStatus;
 use App\Enums\DataNature;
 use App\Enums\Tier;
+use App\Jobs\RunBackupPlanJob;
 use App\Models\Application;
+use App\Models\Backup;
+use App\Models\BackupDestination;
 use App\Models\Classification;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
 use App\Services\BackupPlanBuilder;
+use App\Services\PlanFinalization;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 
 beforeEach(function (): void {
@@ -250,4 +256,230 @@ test('confirm modal renders for finalizable plan', function (): void {
         ->assertSee('Finalize this plan?')
         ->assertSee($this->server->name)
         ->assertSee('lock the manifest in');
+});
+
+// ===== Run Backup Now Modal Tests =====
+
+test('run backup now: finalized plan + owned destination dispatches RunBackupPlanJob', function (): void {
+    Queue::fake();
+
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    // Finalize the plan
+    app(PlanFinalization::class)->finalize($plan);
+
+    // Create owned destination
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'driver' => 's3',
+        'bucket' => 'my-bucket',
+        'region' => 'us-east-1',
+    ]);
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::plans.index')
+        ->call('openRunBackupModal', $plan)
+        ->set('selectedDestinationId', $destination->id)
+        ->call('runBackupNow');
+
+    // Modal should close after successful dispatch
+    expect($component->get('showRunBackupModal'))->toBeFalse();
+
+    Queue::assertPushed(RunBackupPlanJob::class, function ($job) use ($plan, $destination) {
+        return $job->planId === $plan->id && $job->destinationId === $destination->id;
+    });
+});
+
+test('run backup now: non-finalized plan shows error toast and does not dispatch job', function (): void {
+    Queue::fake();
+
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $unknownItem = StorageItem::factory()->forApplication($jellyfin, 'custom_data', '/data/custom')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 1073741824]);
+
+    Classification::factory()->unresolved()->create([
+        'storage_item_id' => $unknownItem->id,
+        'reason' => 'UNKNOWN: no signal matched',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'driver' => 's3',
+        'bucket' => 'my-bucket',
+        'region' => 'us-east-1',
+    ]);
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::plans.index')
+        ->call('openRunBackupModal', $plan);
+
+    // Modal should not open (showRunBackupModal stays false)
+    expect($component->get('showRunBackupModal'))->toBeFalse();
+
+    // Error toast should be dispatched
+    $component->assertDispatched('toast', variant: 'error');
+
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+});
+
+test('run backup now: destination owned by another user shows error toast and does not dispatch job', function (): void {
+    Queue::fake();
+
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    app(PlanFinalization::class)->finalize($plan);
+
+    // Create a destination owned by the acting user (so openRunBackupModal doesn't return early)
+    $userDestination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'driver' => 's3',
+        'bucket' => 'my-bucket',
+        'region' => 'us-east-1',
+    ]);
+
+    // Destination owned by another user
+    $otherDestination = BackupDestination::factory()->create([
+        'user_id' => $this->otherUser->id,
+        'driver' => 's3',
+        'bucket' => 'other-bucket',
+        'region' => 'eu-central-1',
+    ]);
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::plans.index');
+    $component->call('openRunBackupModal', $plan);
+    $component->set('selectedDestinationId', $otherDestination->id);
+    $component->call('runBackupNow');
+
+    // Modal should stay open (error occurred)
+    expect($component->get('showRunBackupModal'))->toBeTrue();
+
+    // Error toast should be dispatched
+    $component->assertDispatched('toast', variant: 'error');
+
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+});
+
+test('run backup now: existing RUNNING backup for same server/destination shows error and does not dispatch job', function (): void {
+    Queue::fake();
+
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    app(PlanFinalization::class)->finalize($plan);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'driver' => 's3',
+        'bucket' => 'my-bucket',
+        'region' => 'us-east-1',
+    ]);
+
+    // Create a RUNNING backup for the same server/destination
+    Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now(),
+    ]);
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::plans.index')
+        ->call('openRunBackupModal', $plan)
+        ->set('selectedDestinationId', $destination->id)
+        ->call('runBackupNow');
+
+    // Modal should stay open (error occurred)
+    expect($component->get('showRunBackupModal'))->toBeTrue();
+
+    // Error toast should be dispatched
+    $component->assertDispatched('toast', variant: 'error');
+
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+});
+
+test('run backup now: no destinations configured shows error toast and modal stays closed', function (): void {
+    Queue::fake();
+
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    app(PlanFinalization::class)->finalize($plan);
+
+    // No destinations created
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::plans.index')
+        ->call('openRunBackupModal', $plan);
+
+    // Modal should not open (showRunBackupModal stays false)
+    expect($component->get('showRunBackupModal'))->toBeFalse();
+
+    // Error toast should be dispatched
+    $component->assertDispatched('toast', variant: 'error');
+
+    Queue::assertNotPushed(RunBackupPlanJob::class);
 });
