@@ -221,3 +221,125 @@ it('renders edit and delete buttons with data-test attributes', function (): voi
         ->assertSeeHtml("data-test=\"edit-destination-{$destination->id}\"")
         ->assertSeeHtml("data-test=\"delete-destination-{$destination->id}\"");
 });
+
+it('creates a destination with default retention values', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('name', 'Retention Destination')
+        ->set('driver', 's3')
+        ->set('bucket', 'retention-bucket')
+        ->set('region', 'us-east-1')
+        ->set('accessKey', 'AKIA123')
+        ->set('secretKey', 'secret123')
+        ->set('repositoryPassword', 'repo-pass')
+        ->call('store')
+        ->assertSet('showCreateModal', false);
+
+    $destination = BackupDestination::first();
+    expect($destination->keep_daily)->toBe(7)
+        ->and($destination->keep_weekly)->toBe(4)
+        ->and($destination->keep_monthly)->toBe(12);
+});
+
+it('creates a destination with custom retention values', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('name', 'Custom Retention Destination')
+        ->set('driver', 's3')
+        ->set('bucket', 'retention-bucket')
+        ->set('region', 'us-east-1')
+        ->set('accessKey', 'AKIA123')
+        ->set('secretKey', 'secret123')
+        ->set('repositoryPassword', 'repo-pass')
+        ->set('keep_daily', 14)
+        ->set('keep_weekly', 6)
+        ->set('keep_monthly', 10)
+        ->call('store')
+        ->assertSet('showCreateModal', false);
+
+    $destination = BackupDestination::first();
+    expect($destination->keep_daily)->toBe(14)
+        ->and($destination->keep_weekly)->toBe(6)
+        ->and($destination->keep_monthly)->toBe(10);
+});
+
+it('validates retention values on create', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('name', 'Bad Retention')
+        ->set('driver', 's3')
+        ->set('bucket', 'bucket')
+        ->set('accessKey', 'AKIA123')
+        ->set('secretKey', 'secret123')
+        ->set('repositoryPassword', 'repo-pass')
+        ->set('keep_daily', -1)
+        ->set('keep_weekly', 53) // > max weekly retention
+        ->set('keep_monthly', 'abc')
+        ->call('store')
+        ->assertHasErrors(['keep_daily', 'keep_weekly', 'keep_monthly']);
+
+    expect(BackupDestination::count())->toBe(0);
+});
+
+it('loads retention values into the edit modal', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Editable Destination',
+        'driver' => 's3',
+        'bucket' => 'bucket',
+        'region' => 'us-east-1',
+        'access_key' => 'AKIA123',
+        'secret_key' => 'secret123',
+        'repository_password' => 'pass',
+        'keep_daily' => 3,
+        'keep_weekly' => 2,
+        'keep_monthly' => 5,
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->assertSet('keep_daily', 3)
+        ->assertSet('keep_weekly', 2)
+        ->assertSet('keep_monthly', 5);
+});
+
+it('updates retention values via edit', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Retention Edit',
+        'driver' => 's3',
+        'bucket' => 'bucket',
+        'region' => 'us-east-1',
+        'keep_daily' => 7,
+        'keep_weekly' => 4,
+        'keep_monthly' => 12,
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->set('keep_daily', 21)
+        ->set('keep_weekly', 8)
+        ->set('keep_monthly', 11)
+        ->call('update')
+        ->assertSet('showEditModal', false);
+
+    $destination->refresh();
+    expect($destination->keep_daily)->toBe(21)
+        ->and($destination->keep_weekly)->toBe(8)
+        ->and($destination->keep_monthly)->toBe(11);
+});

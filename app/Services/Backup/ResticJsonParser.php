@@ -50,6 +50,106 @@ class ResticJsonParser
     }
 
     /**
+     * Parse restic forget --json output and return pruned snapshot IDs.
+     *
+     * restic forget --json prints a SINGLE JSON document: an array of
+     * ForgetGroup objects, e.g.
+     *
+     *     [{"tags":[],"host":"x","paths":["..."], "keep":[{...}], "remove":[{...}]}]
+     *
+     * where each Snapshot object carries "id"/"short_id". With --prune, that
+     * forget document is followed by a mixture of prune text and JSON-lines, so
+     * we extract only the leading JSON array and collect every remove[].id.
+     *
+     * @param  string  $rawOutput  Raw stdout from `docker logs` (may mix JSON document + prune output)
+     * @return list<string> Pruned snapshot IDs
+     */
+    public static function parseForgetOutput(string $rawOutput): array
+    {
+        $document = self::extractFirstJsonArray($rawOutput);
+        $groups = $document === null ? [] : json_decode($document, true);
+
+        if (! is_array($groups)) {
+            return [];
+        }
+
+        $pruned = [];
+
+        foreach ($groups as $group) {
+            if (! is_array($group) || ! isset($group['remove']) || ! is_array($group['remove'])) {
+                continue;
+            }
+
+            foreach ($group['remove'] as $snapshot) {
+                if (! is_array($snapshot)) {
+                    continue;
+                }
+
+                $id = $snapshot['id'] ?? $snapshot['short_id'] ?? null;
+                if (is_string($id) && $id !== '') {
+                    $pruned[] = $id;
+                }
+            }
+        }
+
+        return array_values(array_unique($pruned));
+    }
+
+    /**
+     * Extract the first top-level JSON array from a string that may contain
+     * trailing non-JSON content (e.g. prune progress after a forget document).
+     *
+     * Bracket-depth scan, honoring quoted strings so [ ] inside keys/values
+     * don't confuse matching. Returns null when no balanced array is found.
+     */
+    private static function extractFirstJsonArray(string $rawOutput): ?string
+    {
+        $start = strpos($rawOutput, '[');
+
+        if ($start === false) {
+            return null;
+        }
+
+        $depth = 0;
+        $inString = false;
+        $escaped = false;
+        $length = strlen($rawOutput);
+
+        for ($i = $start; $i < $length; $i++) {
+            $char = $rawOutput[$i];
+
+            if ($inString) {
+                if ($escaped) {
+                    $escaped = false;
+                } elseif ($char === '\\') {
+                    $escaped = true;
+                } elseif ($char === '"') {
+                    $inString = false;
+                }
+
+                continue;
+            }
+
+            switch ($char) {
+                case '"':
+                    $inString = true;
+                    break;
+                case '[':
+                    $depth++;
+                    break;
+                case ']':
+                    $depth--;
+                    if ($depth === 0) {
+                        return substr($rawOutput, $start, $i - $start + 1);
+                    }
+                    break;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Parse docker inspect --format '{{json .State}}' output.
      *
      * @param  string  $rawOutput  Raw stdout from docker inspect

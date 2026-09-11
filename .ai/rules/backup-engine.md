@@ -64,3 +64,14 @@ Container names are deterministic: `stratum-restic-<serverId>-<backupId>` / `str
 ## Tracked gap
 
 - `repository_password` is stored plaintext at rest; encryption is explicitly deferred to Phase 12 (Security & hardening). Do not add encryption in this phase — flag clearly in docs and report.
+
+## D8 — Schedules & retention (str-017)
+
+- **Schedule lives on the Plan** — `backup_plans` table has `schedule_enabled` (bool, default true), `schedule_cron` (string, default `'0 2 * * *'`), `schedule_timezone` (string, nullable). No separate Schedule model/table.
+- **Retention lives on the Destination** — `backup_destinations` table has `keep_daily` (uint, default 7), `keep_weekly` (uint, default 4), `keep_monthly` (uint, default 12).
+- **Preferred destination per server** — `servers.preferred_backup_destination_id` nullable FK → `backup_destinations`, nullOnDelete. Only the user's own destinations are offered.
+- **Two scheduled jobs via Laravel Scheduler (`bootstrap/app.php` `withSchedule`)**:
+  - `CreateBackupJob` every minute: iterates user's finalized plans, checks cron due, once-per-day guard, requires server to have preferred destination, dispatches `RunBackupPlanJob`.
+  - `CleanupOldBackupsJob` daily at 03:30: for each destination with retention set, finds most recent backing server, runs `restic forget --keep-daily --keep-weekly --keep-monthly --prune` via `BackupRunner::forget()` (ephemeral container, detached + poll).
+- **CronSchedule helper** — `App\Support\CronSchedule::nextRun(string $cron, ?string $tz, ?CarbonInterface $from)` computes next run; used by Plans UI for next-run display and by `CreateBackupJob` for due-gating.
+- **Queue connection** — `QUEUE_CONNECTION=redis` in `.env` for Horizon; `phpunit.xml` keeps `QUEUE_CONNECTION=sync` for deterministic tests.

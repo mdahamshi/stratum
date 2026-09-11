@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Requests\StoreServerRequest;
+use App\Models\BackupDestination;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\UserSshKey;
@@ -20,6 +21,7 @@ new #[Title('Add Server')] class extends Component {
     public int $ssh_port = 22;
     public string $ssh_user = '';
     public string $ssh_key_id = '';
+    public string $preferred_backup_destination_id = '';
 
     public function mount(): void
     {
@@ -48,6 +50,20 @@ new #[Title('Add Server')] class extends Component {
             ->get();
     }
 
+    /**
+     * The currently authenticated user's backup destinations.
+     *
+     * @return Collection<int, BackupDestination>
+     */
+    #[Computed]
+    public function userDestinations(): Collection
+    {
+        /** @var User $user */
+        $user = Auth::user();
+
+        return $user->backupDestinations()->orderBy('name')->get();
+    }
+
     public function save(
         HostConnectionTester $tester,
         ConnectionProbe $probe,
@@ -59,6 +75,11 @@ new #[Title('Add Server')] class extends Component {
             (new StoreServerRequest())->rules(),
             (new StoreServerRequest())->messages(),
         );
+
+        // Convert empty string to null for nullable FK
+        if (empty($validated['preferred_backup_destination_id'])) {
+            $validated['preferred_backup_destination_id'] = null;
+        }
 
         // Build a transient (unsaved) Server carrying the submitted credentials so
         // the connectivity check runs against exactly what the user typed. The row
@@ -119,6 +140,21 @@ new #[Title('Add Server')] class extends Component {
 
         <flux:text>
             {{ __('Your public key will be used to authenticate. Ensure it is added to the target server\'s authorized_keys.') }}
+        </flux:text>
+
+        <flux:select wire:model="preferred_backup_destination_id" :label="__('Preferred Backup Destination')" data-test="server-preferred-destination">
+            <flux:select.option value="">{{ __('— none —') }}</flux:select.option>
+            @forelse ($this->userDestinations as $destination)
+                <flux:select.option value="{{ $destination->id }}" data-test="server-destination-option">
+                    {{ $destination->name }} ({{ $destination->driver }})
+                </flux:select.option>
+            @empty
+                <flux:select.option value="">{{ __('No destinations configured') }}</flux:select.option>
+            @endforelse
+        </flux:select>
+
+        <flux:text>
+            {{ __('Used by the daily scheduled backup. Only your own destinations are shown.') }}
         </flux:text>
 
         <div class="flex items-center gap-4">

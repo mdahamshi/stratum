@@ -125,6 +125,66 @@ class ResticWrapper
     }
 
     /**
+     * Run restic forget --prune with the given retention policy.
+     *
+     * @param  array<string, string>  $env  Environment variables from ResticRepository
+     * @return list<string> Pruned snapshot IDs
+     *
+     * @throws \RuntimeException If forget fails or times out
+     */
+    public function forget(
+        Server $server,
+        array $env,
+        int $keepDaily,
+        int $keepWeekly,
+        int $keepMonthly,
+    ): array {
+        $resticImage = Config::get('backup.restic_image', 'restic/restic:latest');
+        $containerName = 'stratum-restic-forget-'.uniqid();
+
+        // Clean up any leftover container
+        $this->executor->execute($server, "docker rm -f {$containerName} 2>/dev/null || true");
+
+        // Build restic forget command
+        $resticCmd = "forget --keep-daily {$keepDaily} --keep-weekly {$keepWeekly} --keep-monthly {$keepMonthly} --prune --json";
+
+        $cmd = $this->buildResticCommand($containerName, $env, $resticCmd, $resticImage);
+
+        // Launch detached
+        $launchResult = $this->executor->execute($server, $cmd);
+
+        if ($launchResult->failed()) {
+            throw new \RuntimeException("Failed to launch restic forget container: {$launchResult->stderr}");
+        }
+
+        $containerId = trim($launchResult->stdout);
+
+        // Poll until completion
+        $pollResult = $this->pollContainer($server, $containerId, $containerName);
+
+        // Get logs for parsing
+        $logsResult = $this->executor->execute($server, "docker logs {$containerName} 2>&1");
+        $rawLogs = $logsResult->stdout;
+
+        // Cleanup
+        $this->executor->execute($server, "docker rm -f {$containerName} 2>/dev/null || true");
+
+        if ($pollResult['timed_out']) {
+            throw new \RuntimeException('Restic forget timed out after max run time');
+        }
+
+        if ($pollResult['exit_code'] !== 0) {
+            $errorTail = ResticJsonParser::tailErrorOutput($rawLogs);
+            throw new \RuntimeException("Restic forget failed with exit code {$pollResult['exit_code']}: {$errorTail}");
+        }
+
+        // Parse forget output to get pruned snapshot IDs
+        $prunedSnapshots = ResticJsonParser::parseForgetOutput($rawLogs);
+
+        return $prunedSnapshots;
+    }
+
+    /**
      * Build the docker run command for restic.
      *
      * @param  array<string, string>  $env

@@ -143,6 +143,31 @@ class BackupRunner
     }
 
     /**
+     * Run restic forget --prune on the destination's repository.
+     *
+     * @return list<string> Pruned snapshot IDs
+     *
+     * @throws \RuntimeException If forget fails or times out
+     */
+    public function forget(
+        Server $server,
+        BackupDestination $destination,
+        int $keepDaily,
+        int $keepWeekly,
+        int $keepMonthly,
+    ): array {
+        $repoConfig = $this->resticRepository->build($destination);
+
+        return $this->resticWrapper->forget(
+            $server,
+            $repoConfig['env'],
+            $keepDaily,
+            $keepWeekly,
+            $keepMonthly,
+        );
+    }
+
+    /**
      * Get included mount paths from the plan.
      *
      * @return list<string>

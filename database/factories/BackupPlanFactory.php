@@ -28,6 +28,9 @@ class BackupPlanFactory extends Factory
             'review_size_bytes' => fake()->numberBetween(0, 50_000_000_000),
             'unknown_size_bytes' => fake()->numberBetween(0, 50_000_000_000),
             'generated_at' => now(),
+            'schedule_enabled' => true,
+            'schedule_cron' => '0 2 * * *',
+            'schedule_timezone' => null,
         ];
     }
 

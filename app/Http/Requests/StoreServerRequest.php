@@ -72,6 +72,13 @@ class StoreServerRequest extends FormRequest
                         ->where('is_active', true);
                 }),
             ],
+            'preferred_backup_destination_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('backup_destinations', 'id')->where(function ($query): void {
+                    $query->where('user_id', Auth::id());
+                }),
+            ],
         ];
     }
 }

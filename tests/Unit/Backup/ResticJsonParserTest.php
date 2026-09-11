@@ -126,4 +126,59 @@ JSON;
         $this->assertStringStartsWith('...', $result);
         $this->assertStringEndsWith(substr($output, -4096), $result);
     }
+
+    public function test_parse_forget_output_from_real_restic_json_document(): void
+    {
+        // restic forget --json prints a SINGLE JSON document (array of
+        // ForgetGroup objects), not a line stream.
+        $rawOutput = <<<'JSON'
+[{"tags":["daily"],"host":"web01","paths":["/data"],"keep":[{"time":"2026-09-09T02:00:00Z","tree":"abcd","paths":["/data"],"hostname":"web01","id":"1111111111111111111111111111111111111111111111111111111111111111","short_id":"11111111"}],"remove":[{"time":"2026-09-01T02:00:00Z","tree":"efgh","paths":["/data"],"hostname":"web01","id":"2222222222222222222222222222222222222222222222222222222222222222","short_id":"22222222"},{"time":"2026-08-25T02:00:00Z","tree":"ijkl","paths":["/data"],"hostname":"web01","id":"3333333333333333333333333333333333333333333333333333333333333333","short_id":"33333333"}]}]
+JSON;
+
+        $pruned = ResticJsonParser::parseForgetOutput($rawOutput);
+
+        $this->assertSame([
+            '2222222222222222222222222222222222222222222222222222222222222222',
+            '3333333333333333333333333333333333333333333333333333333333333333',
+        ], $pruned);
+    }
+
+    public function test_parse_forget_output_ignores_prune_progress_appended_after(): void
+    {
+        // With --prune, the forget document is followed by mixed text/JSON lines.
+        $rawOutput = <<<'RAW'
+[{"tags":[],"host":"web01","paths":["/data"],"keep":[],"remove":[{"time":"2026-08-10T02:00:00Z","tree":"mnop","paths":["/data"],"hostname":"web01","id":"4444444444444444444444444444444444444444444444444444444444444444","short_id":"44444444"}]}]
+processing 2 snapshots
+"count": 0
+{"message_type":"prune_started"} not-a-real-json-line
+removed 1 snapshots
+RAW;
+
+        $pruned = ResticJsonParser::parseForgetOutput($rawOutput);
+
+        $this->assertSame([
+            '4444444444444444444444444444444444444444444444444444444444444444',
+        ], $pruned);
+    }
+
+    public function test_parse_forget_output_empty_when_no_removals(): void
+    {
+        $rawOutput = '[{"tags":[],"host":"web01","paths":["/data"],"keep":[{"id":"5555555555555555555555555555555555555555555555555555555555555555"}],"remove":[]}]';
+
+        $this->assertSame([], ResticJsonParser::parseForgetOutput($rawOutput));
+    }
+
+    public function test_parse_forget_output_empty_for_garbage(): void
+    {
+        $this->assertSame([], ResticJsonParser::parseForgetOutput(''));
+        $this->assertSame([], ResticJsonParser::parseForgetOutput('not json'));
+        $this->assertSame([], ResticJsonParser::parseForgetOutput('{"message_type":"forget_summary"}'));
+    }
+
+    public function test_parse_forget_output_falls_back_to_short_id(): void
+    {
+        $rawOutput = '[{"tags":[],"host":"web01","paths":["/data"],"keep":[],"remove":[{"short_id":"66666666"}]}]';
+
+        $this->assertSame(['66666666'], ResticJsonParser::parseForgetOutput($rawOutput));
+    }
 }

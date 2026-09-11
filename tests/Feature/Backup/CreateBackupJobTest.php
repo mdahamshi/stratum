@@ -1,0 +1,162 @@
+<?php
+
+use App\Enums\BackupStatus;
+use App\Jobs\CreateBackupJob;
+use App\Jobs\RunBackupPlanJob;
+use App\Models\Backup;
+use App\Models\BackupDestination;
+use App\Models\BackupPlan;
+use App\Models\Server;
+use App\Models\User;
+use Carbon\Carbon;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+
+uses(RefreshDatabase::class);
+
+/**
+ * Feature tests for CreateBackupJob (scheduled dispatch of RunBackupPlanJob).
+ *
+ * Time is pinned with Carbon::setTestNow so cron due-gating is deterministic.
+ */
+beforeEach(function (): void {
+    Carbon::setTestNow(Carbon::create(2026, 9, 11, 5, 0, 0, 'UTC'));
+    $this->user = User::factory()->create();
+});
+
+afterEach(function (): void {
+    Carbon::setTestNow();
+});
+
+function dueBackupSetup(array $overrides = []): array
+{
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server->update(['preferred_backup_destination_id' => $destination->id]);
+    $plan = BackupPlan::factory()->create(array_merge([
+        'server_id' => $server->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+        'schedule_enabled' => true,
+        'schedule_cron' => '0 2 * * *',
+        'schedule_timezone' => null,
+    ], $overrides));
+
+    return compact('user', 'server', 'destination', 'plan');
+}
+
+it('dispatches RunBackupPlanJob for a due finalized enabled plan', function (): void {
+    Queue::fake();
+    ['user' => $user, 'plan' => $plan, 'destination' => $destination] = dueBackupSetup();
+
+    (new CreateBackupJob($user->id))->handle();
+
+    Queue::assertPushed(RunBackupPlanJob::class, function (RunBackupPlanJob $job) use ($plan, $destination): bool {
+        return $job->planId === $plan->id && $job->destinationId === $destination->id;
+    });
+});
+
+it('does not dispatch when plan is not finalized', function (): void {
+    Queue::fake();
+    ['user' => $user] = dueBackupSetup(['finalized_at' => null]);
+
+    (new CreateBackupJob($user->id))->handle();
+
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+});
+
+it('does not dispatch when plan is blocked', function (): void {
+    Queue::fake();
+    ['user' => $user] = dueBackupSetup(['blocked_reason' => 'UNKNOWN paths pending classification']);
+
+    (new CreateBackupJob($user->id))->handle();
+
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+});
+
+it('does not dispatch when schedule is disabled', function (): void {
+    Queue::fake();
+    ['user' => $user] = dueBackupSetup(['schedule_enabled' => false]);
+
+    (new CreateBackupJob($user->id))->handle();
+
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+});
+
+it('does not dispatch when cron is not due yet today', function (): void {
+    Queue::fake();
+    ['user' => $user] = dueBackupSetup(['schedule_cron' => '0 23 * * *']); // 23:00, now is 05:00
+
+    (new CreateBackupJob($user->id))->handle();
+
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+});
+
+it('does not dispatch when server has no preferred destination', function (): void {
+    Queue::fake();
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+        'schedule_cron' => '0 2 * * *',
+    ]);
+
+    (new CreateBackupJob($user->id))->handle();
+
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+});
+
+it('does not dispatch twice on the same calendar day', function (): void {
+    Queue::fake();
+    ['user' => $user, 'plan' => $plan, 'destination' => $destination] = dueBackupSetup();
+
+    // An earlier run today already exists (cron is 02:00; one run happened at 03:00).
+    Backup::factory()->create([
+        'server_id' => $plan->server_id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'started_at' => Carbon::create(2026, 9, 11, 3, 0, 0, 'UTC'),
+    ]);
+
+    (new CreateBackupJob($user->id))->handle();
+
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+});
+
+it('iterates every user when no userId is given (scheduler context)', function (): void {
+    Queue::fake();
+    ['user' => $first] = dueBackupSetup();
+    ['user' => $second] = dueBackupSetup();
+
+    (new CreateBackupJob)->handle();
+
+    Queue::assertPushed(RunBackupPlanJob::class, 2);
+});
+
+it('handles invalid cron expressions without dispatching', function (): void {
+    Queue::fake();
+    ['user' => $user] = dueBackupSetup(['schedule_cron' => 'bogus']);
+
+    (new CreateBackupJob($user->id))->handle();
+
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+});
+
+it('uses the plan timezone for due-gating when set', function (): void {
+    Queue::fake();
+    // 2026-09-10 23:00 UTC == 2026-09-11 01:00 in Europe/Berlin. With cron at
+    // 02:00 Berlin, the run at 01:00 Berlin is NOT yet due.
+    Carbon::setTestNow(Carbon::create(2026, 9, 10, 23, 0, 0, 'UTC'));
+    ['user' => $user] = dueBackupSetup([
+        'schedule_cron' => '0 2 * * *',
+        'schedule_timezone' => 'Europe/Berlin',
+    ]);
+
+    (new CreateBackupJob($user->id))->handle();
+
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+});

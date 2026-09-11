@@ -107,4 +107,49 @@
             <flux:error name="repositoryPassword" />
         </flux:field>
     @endif
+
+    <hr class="border-zinc-200 dark:border-zinc-700" />
+
+    <flux:heading level="4" class="mb-2">{{ __('Retention Policy') }}</flux:heading>
+
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <flux:field>
+            <flux:label>{{ __('Keep daily') }}</flux:label>
+            <flux:input
+                wire:model="keep_daily"
+                type="number"
+                min="0"
+                max="366"
+                placeholder="7"
+            />
+            <flux:text class="text-xs text-zinc-500 dark:text-zinc-400 mt-1">{{ __('Number of daily snapshots to keep') }}</flux:text>
+            <flux:error name="keep_daily" />
+        </flux:field>
+
+        <flux:field>
+            <flux:label>{{ __('Keep weekly') }}</flux:label>
+            <flux:input
+                wire:model="keep_weekly"
+                type="number"
+                min="0"
+                max="52"
+                placeholder="4"
+            />
+            <flux:text class="text-xs text-zinc-500 dark:text-zinc-400 mt-1">{{ __('Number of weekly snapshots to keep') }}</flux:text>
+            <flux:error name="keep_weekly" />
+        </flux:field>
+
+        <flux:field>
+            <flux:label>{{ __('Keep monthly') }}</flux:label>
+            <flux:input
+                wire:model="keep_monthly"
+                type="number"
+                min="0"
+                max="12"
+                placeholder="12"
+            />
+            <flux:text class="text-xs text-zinc-500 dark:text-zinc-400 mt-1">{{ __('Number of monthly snapshots to keep') }}</flux:text>
+            <flux:error name="keep_monthly" />
+        </flux:field>
+    </div>
 </div>

@@ -23,6 +23,9 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $generated_at
  * @property Carbon|null $finalized_at
  * @property string|null $blocked_reason
+ * @property bool $schedule_enabled
+ * @property string $schedule_cron
+ * @property string|null $schedule_timezone
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -38,6 +41,9 @@ use Illuminate\Support\Carbon;
     'generated_at',
     'finalized_at',
     'blocked_reason',
+    'schedule_enabled',
+    'schedule_cron',
+    'schedule_timezone',
 ])]
 class BackupPlan extends Model
 {
@@ -84,6 +90,9 @@ class BackupPlan extends Model
             'generated_at' => 'datetime',
             'finalized_at' => 'datetime',
             'blocked_reason' => 'string',
+            'schedule_enabled' => 'boolean',
+            'schedule_cron' => 'string',
+            'schedule_timezone' => 'string',
         ];
     }
 }

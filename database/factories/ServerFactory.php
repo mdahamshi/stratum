@@ -25,6 +25,7 @@ class ServerFactory extends Factory
             'hostname' => fake()->unique()->ipv4(),
             'ssh_port' => 22,
             'ssh_user' => 'stratum',
+            'preferred_backup_destination_id' => null,
         ];
     }
 

@@ -34,6 +34,9 @@ class StoreBackupDestinationRequest extends FormRequest
             'secret_key' => ['nullable', 'string'],
             'repository' => ['nullable', 'string', 'max:255'],
             'repository_password' => ['nullable', 'string'],
+            'keep_daily' => ['nullable', 'integer', 'min:0', 'max:366'],
+            'keep_weekly' => ['nullable', 'integer', 'min:0', 'max:52'],
+            'keep_monthly' => ['nullable', 'integer', 'min:0', 'max:12'],
         ];
     }
 
@@ -54,6 +57,9 @@ class StoreBackupDestinationRequest extends FormRequest
             'secret_key' => 'secret key',
             'repository' => 'repository',
             'repository_password' => 'repository password',
+            'keep_daily' => 'keep daily',
+            'keep_weekly' => 'keep weekly',
+            'keep_monthly' => 'keep monthly',
         ];
     }
 }

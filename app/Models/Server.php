@@ -18,10 +18,11 @@ use Illuminate\Support\Carbon;
  * @property int $ssh_port
  * @property string $ssh_user
  * @property int|null $ssh_key_id
+ * @property int|null $preferred_backup_destination_id
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['user_id', 'name', 'hostname', 'ssh_port', 'ssh_user', 'ssh_key_id'])]
+#[Fillable(['user_id', 'name', 'hostname', 'ssh_port', 'ssh_user', 'ssh_key_id', 'preferred_backup_destination_id'])]
 class Server extends Model
 {
     /** @use HasFactory<ServerFactory> */
@@ -37,6 +38,12 @@ class Server extends Model
     public function sshKey(): BelongsTo
     {
         return $this->belongsTo(UserSshKey::class, 'ssh_key_id');
+    }
+
+    /** @return BelongsTo<BackupDestination, $this> */
+    public function preferredBackupDestination(): BelongsTo
+    {
+        return $this->belongsTo(BackupDestination::class, 'preferred_backup_destination_id');
     }
 
     /** @return HasMany<HostFact, $this> */
@@ -78,6 +85,7 @@ class Server extends Model
     {
         return [
             'ssh_port' => 'integer',
+            'preferred_backup_destination_id' => 'integer',
         ];
     }
 }

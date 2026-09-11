@@ -39,6 +39,9 @@ public $activeTab = 'destinations';
     public $repository = '';
     public $repositoryPassword = '';
     public $keepSecrets = false;
+    public $keep_daily = 7;
+    public $keep_weekly = 4;
+    public $keep_monthly = 12;
     public $expandedBackupId = null;
 
     protected function rules(): array
@@ -105,6 +108,9 @@ public $activeTab = 'destinations';
             'secretKey' => 'nullable|string',
             'repository' => 'nullable|string|max:255',
             'repositoryPassword' => 'nullable|string',
+            'keep_daily' => 'nullable|integer|min:0|max:366',
+            'keep_weekly' => 'nullable|integer|min:0|max:52',
+            'keep_monthly' => 'nullable|integer|min:0|max:12',
         ]);
 
         BackupDestination::create([
@@ -118,6 +124,9 @@ public $activeTab = 'destinations';
             'secret_key' => $validated['secretKey'] ?? null,
             'repository' => $validated['repository'] ?? null,
             'repository_password' => $validated['repositoryPassword'] ?? null,
+            'keep_daily' => $validated['keep_daily'] ?? 7,
+            'keep_weekly' => $validated['keep_weekly'] ?? 4,
+            'keep_monthly' => $validated['keep_monthly'] ?? 12,
         ]);
 
         $this->dispatch('toast', text: 'Backup destination created', variant: 'success');
@@ -138,6 +147,9 @@ public $activeTab = 'destinations';
         $this->secretKey = '';
         $this->repository = $destination->repository ?? '';
         $this->repositoryPassword = '';
+        $this->keep_daily = $destination->keep_daily ?? 7;
+        $this->keep_weekly = $destination->keep_weekly ?? 4;
+        $this->keep_monthly = $destination->keep_monthly ?? 12;
         $this->keepSecrets = true;
         $this->showEditModal = true;
     }
@@ -156,6 +168,9 @@ public $activeTab = 'destinations';
             'secretKey' => 'nullable|string',
             'repository' => 'nullable|string|max:255',
             'repositoryPassword' => 'nullable|string',
+            'keep_daily' => 'nullable|integer|min:0|max:366',
+            'keep_weekly' => 'nullable|integer|min:0|max:52',
+            'keep_monthly' => 'nullable|integer|min:0|max:12',
         ]);
 
         $updateData = [
@@ -165,6 +180,9 @@ public $activeTab = 'destinations';
             'bucket' => $validated['bucket'] ?? null,
             'region' => $validated['region'] ?? null,
             'repository' => $validated['repository'] ?? null,
+            'keep_daily' => $validated['keep_daily'] ?? 7,
+            'keep_weekly' => $validated['keep_weekly'] ?? 4,
+            'keep_monthly' => $validated['keep_monthly'] ?? 12,
         ];
 
         if (! $this->keepSecrets) {
@@ -242,6 +260,9 @@ public $activeTab = 'destinations';
         $this->repository = '';
         $this->repositoryPassword = '';
         $this->keepSecrets = false;
+        $this->keep_daily = 7;
+        $this->keep_weekly = 4;
+        $this->keep_monthly = 12;
         $this->editingDestination = null;
         $this->resetValidation();
     }

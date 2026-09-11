@@ -24,6 +24,9 @@ use Illuminate\Support\Carbon;
  * @property string|null $secret_key
  * @property string|null $repository
  * @property string|null $repository_password
+ * @property int $keep_daily
+ * @property int $keep_weekly
+ * @property int $keep_monthly
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -38,6 +41,9 @@ use Illuminate\Support\Carbon;
     'secret_key',
     'repository',
     'repository_password',
+    'keep_daily',
+    'keep_weekly',
+    'keep_monthly',
 ])]
 #[Hidden(['access_key', 'secret_key', 'repository_password'])]
 class BackupDestination extends Model
@@ -60,5 +66,19 @@ class BackupDestination extends Model
     public function getDriverEnum(): BackupDriver
     {
         return BackupDriver::tryFrom($this->driver) ?? BackupDriver::S3;
+    }
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'keep_daily' => 'integer',
+            'keep_weekly' => 'integer',
+            'keep_monthly' => 'integer',
+        ];
     }
 }

@@ -9,6 +9,7 @@ use App\Models\Server;
 use App\Services\PlanDiffService;
 use App\Services\PlanFinalization;
 use App\Support\ByteSize;
+use App\Support\CronSchedule;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
@@ -189,6 +190,28 @@ new #[Title('Backup Plans')] class extends Component {
             ? array_values(array_diff($this->expandedServerIds, [$id]))
             : [...$this->expandedServerIds, $id];
     }
+
+    /**
+     * Update a schedule field on a backup plan.
+     */
+    public function updatePlanSchedule(int $planId, string $field, mixed $value): void
+    {
+        $plan = BackupPlan::findOrFail($planId);
+        $this->authorize('update', $plan);
+
+        // Validate cron expression if updating schedule_cron
+        if ($field === 'schedule_cron' && $value !== '' && ! CronSchedule::isValid($value)) {
+            $this->addError('plan.schedule_cron', __('Invalid cron expression'));
+            return;
+        }
+
+        $plan->update([$field => $value]);
+
+        // Clear error if validation passed
+        $this->resetErrorBag('plan.schedule_cron');
+
+        unset($this->servers);
+    }
 }
 ?>
 
@@ -366,6 +389,77 @@ new #[Title('Backup Plans')] class extends Component {
                         </div>
                     </div>
 </div>
+
+                    {{-- Schedule Card --}}
+                    <div class="mt-4 rounded-lg bg-zinc-50 p-4 dark:bg-zinc-800/50 ring-1 ring-zinc-200 dark:ring-zinc-700">
+                        <flux:heading level="4" class="text-sm font-medium text-zinc-500 dark:text-zinc-400 mb-3 flex items-center gap-2">
+                            <flux:icon.clock variant="mini" class="size-5" />
+                            {{ __('Schedule') }}
+                        </flux:heading>
+
+                        <div class="space-y-3">
+                            <flux:field>
+                                <flux:label>{{ __('Enabled') }}</flux:label>
+                                <div class="flex items-center gap-3">
+                                    <flux:checkbox
+                                        :checked="$plan->schedule_enabled"
+                                        wire:change="$wire.updatePlanSchedule({{ $plan->id }}, 'schedule_enabled', $event.target.checked)"
+                                        data-test="schedule-enabled-{{ $plan->id }}"
+                                    />
+                                    <flux:text class="text-sm text-zinc-600 dark:text-zinc-400">
+                                        {{ $plan->schedule_enabled ? __('Scheduled backups are active') : __('Scheduled backups are disabled') }}
+                                    </flux:text>
+                                </div>
+                            </flux:field>
+
+                            <flux:field>
+                                <flux:label>{{ __('Cron expression') }}</flux:label>
+                                <flux:input
+                                    :value="$plan->schedule_cron"
+                                    wire:change="$wire.updatePlanSchedule({{ $plan->id }}, 'schedule_cron', $event.target.value)"
+                                    placeholder="0 2 * * *"
+                                    class="font-mono text-sm max-w-xs"
+                                    data-test="schedule-cron-{{ $plan->id }}"
+                                />
+                                <flux:text class="text-xs text-zinc-500 dark:text-zinc-400 mt-1">{{ __('Standard cron format. Default: daily at 02:00 (0 2 * * *)') }}</flux:text>
+                                <flux:error name="plan.schedule_cron" />
+                            </flux:field>
+
+                            <flux:field>
+                                <flux:label>{{ __('Timezone') }}</flux:label>
+                                <flux:input
+                                    :value="$plan->schedule_timezone"
+                                    wire:change="$wire.updatePlanSchedule({{ $plan->id }}, 'schedule_timezone', $event.target.value)"
+                                    placeholder="{{ config('app.timezone') }}"
+                                    class="max-w-xs"
+                                    data-test="schedule-timezone-{{ $plan->id }}"
+                                />
+                                <flux:text class="text-xs text-zinc-500 dark:text-zinc-400 mt-1">{{ __('Optional. Uses server/app timezone when empty.') }}</flux:text>
+                                <flux:error name="plan.schedule_timezone" />
+                            </flux:field>
+
+                            <div class="flex items-center gap-3 pt-2 border-t border-zinc-200 dark:border-zinc-700">
+                                @php
+                                    $nextRun = null;
+                                    if ($plan->schedule_enabled && $plan->schedule_cron) {
+                                        $tz = $plan->schedule_timezone ?? config('app.timezone', 'UTC');
+                                        $nextRun = \App\Support\CronSchedule::nextRun($plan->schedule_cron, $tz);
+                                    }
+                                @endphp
+                                <flux:text class="text-sm text-zinc-500 dark:text-zinc-400 shrink-0">
+                                    {{ __('Next run:') }}
+                                </flux:text>
+                                <span class="font-mono text-sm text-zinc-700 dark:text-zinc-300" data-test="schedule-next-run-{{ $plan->id }}">
+                                    {{ $nextRun ? $nextRun->diffForHumans() . ' (' . $nextRun->format('Y-m-d H:i') . ')' : '—' }}
+                                </span>
+                                @if (! $plan->schedule_enabled || ! $plan->schedule_cron)
+                                    <flux:badge color="slate" class="text-xs">
+                                        {{ $plan->schedule_enabled ? __('Invalid or empty cron') : __('Disabled') }}
+                                    </flux:badge>
+                                @endif
+                            </div>
+                        </div>
+                    </div>
 
                     @if ($reviewItems->isNotEmpty())
                         <flux:callout variant="warning" class="w-full mt-2" data-test="review-items">

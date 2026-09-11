@@ -111,6 +111,50 @@ Retention: 7 daily / 4 weekly / 12 monthly
 
 Standard Horizon job queue: `CreateBackupJob`, `CleanupOldBackupsJob`. Nothing classification-specific here — this is plumbing.
 
+### 3.1 Per-plan schedule
+
+Each `BackupPlan` carries its own schedule configuration:
+
+- `schedule_enabled` (bool, default `true`) — master on/off switch
+- `schedule_cron` (string, default `'0 2 * * *'`) — standard cron expression
+- `schedule_timezone` (string, nullable) — timezone for the cron; when null, inherits the app timezone (`config('app.timezone')`)
+
+The Plans page shows a **Schedule card** with:
+- Enable/disable toggle
+- Cron expression input (pre-filled with default)
+- Timezone input (optional)
+- **Next scheduled run** line computed from the cron via `CronSchedule::nextRun()` — shows "—" when disabled or cron is invalid
+
+The `CreateBackupJob` runs every minute via Laravel Scheduler and:
+- Iterates the user(s)' finalized plans (`finalized_at` set, `blocked_reason` null) — there is no authenticated
+  user in the scheduler/CLI context, so the job iterates every user (an explicit `userId` constructor argument
+  restricts it to one)
+- Checks if the plan's cron is due (using `CronSchedule::nextRun()` against today's start in the plan's timezone)
+- Enforces once-per-day guard: skips if a `Backup` row already exists for the current calendar day
+- Requires the plan's server to have a `preferred_backup_destination_id` set
+- Dispatches `RunBackupPlanJob(planId, destinationId)` for eligible plans
+- Plans without a preferred destination are skipped (logged at info level)
+
+### 3.2 Per-destination retention
+
+Each `BackupDestination` has its own retention policy:
+
+- `keep_daily` (unsigned int, default `7`)
+- `keep_weekly` (unsigned int, default `4`)
+- `keep_monthly` (unsigned int, default `12`)
+
+The Destination create/edit form includes a **Retention card** with three number inputs (daily/weekly/monthly) with defaults prefilled. Validation: integer, min 0, max 366 for daily / max 52 for weekly / max 12 for monthly.
+
+The `CleanupOldBackupsJob` runs daily at 03:30 via Laravel Scheduler and:
+- For each destination the user owns with retention values set
+- Finds the most recent server with backups for that destination
+- Runs `restic forget --keep-daily N --keep-weekly N --keep-monthly N --prune` via the `BackupRunner`'s restic wrapper (ephemeral container, detached + poll pattern)
+- Logs pruned snapshot IDs
+
+### 3.3 Preferred destination per server
+
+Each `Server` has a nullable `preferred_backup_destination_id` FK → `backup_destinations` (nullOnDelete). The Server create/edit form includes a dropdown of the user's own destinations (scoped to `user_id`), labeled "Preferred backup destination (used by the daily schedule)", with a "— none —" option. A server with no preferred destination simply has its scheduled jobs skipped.
+
 ## 4. Restore (Phase 8)
 
 Selective and always into a fresh location alongside the original — never in-place:

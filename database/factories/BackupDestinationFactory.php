@@ -29,6 +29,9 @@ class BackupDestinationFactory extends Factory
             'secret_key' => fake()->bothify('???###???###'),
             'repository' => 'rest:'.fake()->domainName(),
             'repository_password' => fake()->optional()->password(32),
+            'keep_daily' => 7,
+            'keep_weekly' => 4,
+            'keep_monthly' => 12,
         ];
     }
 }
