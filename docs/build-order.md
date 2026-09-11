@@ -655,9 +655,12 @@ conventions (Flux, badge colors, list/detail layout patterns) rather than improv
       for cached host facts. **done** (show page `reScan` action) — authorizes
       `update`, flips the server back to `CONNECTING` (clearing `last_scan_error`),
       dispatches `ServerDiscoveryJob` (async — same loading/polling state as Add
-      Server), and refuses to double-scan while a connection status is active. The
-      queued job upserts the existing HostFact (never duplicates) and re-discovers
-      (stales vanished items); a FAILED scan renders `last_scan_error` + retry.
+      Server), and refuses to double-scan while a connection status is active*.
+      The queued job upserts the existing HostFact (never duplicates) and
+      re-discovers (stales vanished items); a FAILED scan renders
+      `last_scan_error` + retry. *unless the active status is stale — older than
+      `ServerDiscoveryJob::MAX_SCAN_WINDOW_SECONDS` without a status touch, i.e.
+      the worker died; reScan reclaims it.
 - [x] Server delete/edit — confirm cascade behavior matches the `cascadeOnDelete()`
       decision from the Phase 0 patch session (deleting a Server should cascade
       through everything owned by it) and that the UI warns clearly before this

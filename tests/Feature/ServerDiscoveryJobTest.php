@@ -120,6 +120,58 @@ test('a discovery failure marks the server FAILED and still disconnects the sess
         ->and($server->last_scan_error)->toBe('Could not connect to the host. Check the hostname and SSH port.');
 });
 
+test('an unexpected PHP-level failure marks the server FAILED with the real message so the UI is not stuck in DISCOVERING', function (): void {
+    Log::spy();
+
+    $server = Server::factory()->create(['connection_status' => 'connecting']);
+
+    $probe = Mockery::mock(ConnectionProbe::class);
+    $probe->shouldReceive('probe')->once()->with($server);
+
+    $discovery = Mockery::mock(StorageDiscoveryService::class);
+    $discovery->shouldReceive('discover')->once()->with($server)->andThrow(new RuntimeException('sprintf(): Argument #1 must be of type string, array given'));
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    runScanJob($server, $probe, $discovery, $executor);
+
+    expect($server->refresh()->connection_status)->toBe(ServerConnectionStatus::FAILED)
+        ->and($server->last_scan_error)->toBe('Scan failed unexpectedly: sprintf(): Argument #1 must be of type string, array given');
+
+    Log::shouldHaveReceived('error')
+        ->once()
+        ->with(Mockery::type('string'), Mockery::on(fn (array $context): bool => ($context['server_id'] ?? null) === $server->id));
+});
+
+test('a disconnect failure never masks the persisted FAILED state', function (): void {
+    Log::spy();
+
+    $server = Server::factory()->create(['connection_status' => 'connecting']);
+
+    $probe = Mockery::mock(ConnectionProbe::class);
+    $probe->shouldReceive('probe')->once()->with($server)->andThrow(new ConnectionException('refused'));
+
+    $discovery = Mockery::mock(StorageDiscoveryService::class);
+    $discovery->shouldNotReceive('discover');
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('disconnect')->once()->with($server)->andThrow(new RuntimeException('dead session'));
+
+    runScanJob($server, $probe, $discovery, $executor);
+
+    expect($server->refresh()->connection_status)->toBe(ServerConnectionStatus::FAILED)
+        ->and($server->last_scan_error)->toBe('Could not connect to the host. Check the hostname and SSH port.');
+
+    Log::shouldHaveReceived('error')
+        ->with('ServerDiscoveryJob: scan failed', Mockery::on(fn (array $context): bool => ($context['server_id'] ?? null) === $server->id))
+        ->once();
+
+    Log::shouldHaveReceived('error')
+        ->with('ServerDiscoveryJob: disconnect failed', Mockery::on(fn (array $context): bool => ($context['server_id'] ?? null) === $server->id))
+        ->once();
+});
+
 test('the job is a no-op for a server that is already CONNECTED', function (): void {
     $server = Server::factory()->create(['connection_status' => 'connected']);
 

@@ -134,6 +134,26 @@ test('re-scan is a no-op while a scan is already in progress', function (): void
     Queue::assertNothingPushed();
 });
 
+test('re-scan reclaims a stuck active status older than the max scan window', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'connection_status' => 'discovering']);
+
+    $server->forceFill(['updated_at' => now()->subSeconds(ServerDiscoveryJob::MAX_SCAN_WINDOW_SECONDS + 60)])->save();
+
+    $this->actingAs($user);
+
+    Queue::fake();
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('reScan')
+        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
+            && str_contains($params['slots']['text'], 'started'));
+
+    expect($server->refresh()->connection_status)->toBe(ServerConnectionStatus::CONNECTING);
+
+    Queue::assertPushed(ServerDiscoveryJob::class, fn (ServerDiscoveryJob $job): bool => $job->server->is($server));
+});
+
 test('a server mid-scan renders the live scanning panel that polls for progress', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id, 'connection_status' => 'discovering']);

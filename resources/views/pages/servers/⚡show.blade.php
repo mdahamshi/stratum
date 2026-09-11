@@ -376,7 +376,7 @@ new #[Title('Server')] class extends Component {
     {
         $this->authorize('update', $this->server);
 
-        if ($this->server->connection_status?->isActive()) {
+        if ($this->isScanActive()) {
             Flux::toast(variant: 'info', text: __('A scan is already in progress.'));
 
             return;
@@ -385,6 +385,24 @@ new #[Title('Server')] class extends Component {
         $this->startScan();
 
         Flux::toast(variant: 'success', text: __('Server scan started. This page updates automatically.'));
+    }
+
+    /**
+     * True while a scan is plausibly running on a worker.
+     *
+     * An active status alone isn't proof of a live job: if the worker died
+     * mid-flight (OOM, Horizon down, hive kill) the row can sit in DISCOVERING
+     * with nothing consuming the queue. Allow reScan to reclaim any status that
+     * hasn't been touched within ServerDiscoveryJob's max scan window.
+     */
+    private function isScanActive(): bool
+    {
+        if (! $this->server->connection_status?->isActive()) {
+            return false;
+        }
+
+        return $this->server->updated_at !== null
+            && $this->server->updated_at->gte(now()->subSeconds(ServerDiscoveryJob::MAX_SCAN_WINDOW_SECONDS));
     }
 
     /**

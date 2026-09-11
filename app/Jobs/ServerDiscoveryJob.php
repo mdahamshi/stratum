@@ -40,6 +40,14 @@ class ServerDiscoveryJob implements ShouldQueue
 
     public bool $deleteWhenMissingModels = true;
 
+    /**
+     * Upper bound on how long a scan may legitimately run before the UI may
+     * assume the worker died (OOM, Horizon down) and reclaim a stuck
+     * CONNECTING/DISCOVERING row via reScan. No status touch for this long
+     * means no live worker; a real scan updates the row at every step.
+     */
+    public const MAX_SCAN_WINDOW_SECONDS = 7200;
+
     public function __construct(public Server $server) {}
 
     public function handle(
@@ -71,18 +79,31 @@ class ServerDiscoveryJob implements ShouldQueue
                 'connection_status' => ServerConnectionStatus::CONNECTED,
                 'last_scan_error' => null,
             ]);
-        } catch (ConnectionException) {
-            $this->failScan('Could not connect to the host. Check the hostname and SSH port.');
-        } catch (AuthenticationException) {
-            $this->failScan('SSH authentication failed. Check the SSH user and private key.');
-        } catch (TimeoutException) {
-            $this->failScan('A command on the host timed out. The host may be slow or unreachable; try again.');
+        } catch (ConnectionException $e) {
+            $this->failScan('Could not connect to the host. Check the hostname and SSH port.', $e);
+        } catch (AuthenticationException $e) {
+            $this->failScan('SSH authentication failed. Check the SSH user and private key.', $e);
+        } catch (TimeoutException $e) {
+            $this->failScan('A command on the host timed out. The host may be slow or unreachable; try again.', $e);
+        } catch (\Throwable $e) {
+            // A PHP-level failure (phpseclib internals, unexpected parse output,
+            // TypeError, ...) is still data about the host's scan, not a queue
+            // bug to retry forever — persist FAILED so the UI isn't stuck in
+            // DISCOVERING, and surface the real message for diagnosis.
+            $this->failScan('Scan failed unexpectedly: '.$e->getMessage(), $e);
         } finally {
-            $executor->disconnect($this->server);
+            try {
+                $executor->disconnect($this->server);
+            } catch (\Throwable $e) {
+                Log::error('ServerDiscoveryJob: disconnect failed', [
+                    'server_id' => $this->server->getKey(),
+                    'exception' => $e,
+                ]);
+            }
         }
     }
 
-    private function failScan(string $message): void
+    private function failScan(string $message, ?\Throwable $exception = null): void
     {
         $this->server->update([
             'connection_status' => ServerConnectionStatus::FAILED,
@@ -92,6 +113,7 @@ class ServerDiscoveryJob implements ShouldQueue
         Log::error('ServerDiscoveryJob: scan failed', [
             'server_id' => $this->server->getKey(),
             'error' => $message,
+            'exception' => $exception,
         ]);
     }
 }
