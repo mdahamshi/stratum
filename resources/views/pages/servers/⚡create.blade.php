@@ -1,13 +1,13 @@
 <?php
 
+use App\Enums\ServerConnectionStatus;
 use App\Http\Requests\StoreServerRequest;
+use App\Jobs\ServerDiscoveryJob;
 use App\Models\BackupDestination;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\UserSshKey;
-use App\Services\ConnectionProbe;
 use App\Services\HostConnectionTester;
-use App\Services\StorageDiscoveryService;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -64,11 +64,8 @@ new #[Title('Add Server')] class extends Component {
         return $user->backupDestinations()->orderBy('name')->get();
     }
 
-    public function save(
-        HostConnectionTester $tester,
-        ConnectionProbe $probe,
-        StorageDiscoveryService $discovery,
-    ): void {
+    public function save(HostConnectionTester $tester): void
+    {
         $this->authorize('create', Server::class);
 
         $validated = $this->validate(
@@ -94,15 +91,20 @@ new #[Title('Add Server')] class extends Component {
             return;
         }
 
-        $server = Server::create($validated + ['user_id' => Auth::id()]);
+        // Probe + storage discovery are moved off the request cycle onto a
+        // Horizon worker (the probe alone is 8 SSH round trips, discovery 4N+).
+        // The row is created already marked CONNECTING, and the show page the
+        // user lands on polls for progress until the job flips it to CONNECTED
+        // or FAILED (build-order.md §1.7 — resolved to a queued job + loading
+        // state; see ui-foundations.md "Add Server").
+        $server = Server::create($validated + [
+            'user_id' => Auth::id(),
+            'connection_status' => ServerConnectionStatus::CONNECTING,
+        ]);
 
-        // Synchronous for a first-time add: the user sees "connected", then the
-        // facts land on the detail page immediately. Both services disconnect
-        // their own session at the end of the batch (N+1-safe, no leak).
-        $probe->probe($server);
-        $discovery->discover($server);
+        ServerDiscoveryJob::dispatch($server);
 
-        Flux::toast(variant: 'success', text: __('Server connected and scanned.'));
+        Flux::toast(variant: 'success', text: __('Server connection works. Scanning its storage in the background.'));
 
         $this->redirectRoute('servers.show', ['server' => $server], navigate: true);
     }

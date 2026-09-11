@@ -1,44 +1,15 @@
 <?php
 
-use App\Contracts\CommandResult;
-use App\Contracts\ServerExecutor;
+use App\Enums\ServerConnectionStatus;
 use App\Enums\SizeUnresolvedReason;
+use App\Jobs\ServerDiscoveryJob;
 use App\Models\Application;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
-use App\Services\ConnectionProbe;
-use App\Services\SshServerExecutor;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
-use Mockery\MockInterface;
-
-function bindShowExecutor(): MockInterface
-{
-    $executor = Mockery::mock(ServerExecutor::class);
-
-    $executor->shouldReceive('execute')->andReturnUsing(function ($srv, $command): CommandResult {
-        return match ($command) {
-            'uname -a' => new CommandResult(0, "Linux stratum 6.8.0-51-generic #52-Ubuntu SMP PREEMPT_DYNAMIC Thu Jul 18 16:08:18 UTC 2024 x86_64 x86_64 x86_64 GNU/Linux\n"),
-            "docker version --format '{{json .}}'" => new CommandResult(0, '{"Client":{"Version":"27.1.1"},"Server":{"Version":"27.1.1"}}'),
-            "docker info --format '{{json .}}'" => new CommandResult(0, '{"ID":"XXXX","Driver":"overlay2"}'),
-            'df -h' => new CommandResult(0, "Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda1       488G  120G  348G  26% /\n"),
-            'lsblk -J' => new CommandResult(0, '{"blockdevices":[{"name":"sda","maj:min":"8:0","rm":false,"size":"512.1G","ro":false,"type":"disk","mountpoints":[]}]}'),
-            'findmnt -J' => new CommandResult(0, '{"filesystems":[{"target":"/","source":"/dev/sda1","fstype":"ext4","options":"rw,relatime"}]}'),
-            ConnectionProbe::CONTAINER_SIGNAL_COMMAND => new CommandResult(0, ''),
-            ConnectionProbe::DMI_VENDOR_COMMAND => new CommandResult(0, ''),
-            'docker ps -q' => new CommandResult(0, ''),
-            default => new CommandResult(0, ''),
-        };
-    });
-
-    $executor->shouldReceive('disconnect');
-    $executor->shouldReceive('disconnectAll');
-
-    app()->instance(SshServerExecutor::class, $executor);
-
-    return $executor;
-}
 
 test('the server detail page renders host facts and storage items', function (): void {
     $user = User::factory()->create();
@@ -114,31 +85,99 @@ test('a non-owner gets a 403 on the server detail page, not a silent empty resul
         ->assertForbidden();
 });
 
-test('an owner can re-scan and it updates the existing HostFact rather than duplicating', function (): void {
+test('an owner can re-scan and it flips the server to CONNECTING and queues discovery rather than scanning inline', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
 
-    $fact = HostFact::factory()->create([
+    HostFact::factory()->create([
         'server_id' => $server->id,
         'os' => 'Linux',
         'kernel' => 'old-kernel',
         'probed_at' => now()->subDays(5),
     ]);
 
-    $item = StorageItem::factory()->create(['server_id' => $server->id, 'mount_path' => '/config']);
+    StorageItem::factory()->create(['server_id' => $server->id, 'mount_path' => '/config']);
 
     $this->actingAs($user);
 
-    bindShowExecutor();
+    Queue::fake();
 
     Livewire::test('pages::servers.show', ['server' => $server])
         ->call('reScan')
         ->assertHasNoErrors();
 
-    expect(HostFact::where('server_id', $server->id)->count())->toBe(1)
-        ->and($fact->refresh()->kernel)->toBe('6.8.0-51-generic')
-        ->and($fact->refresh()->probed_at)->not->toBe($fact->probed_at)
-        ->and($item->refresh()->is_stale)->toBeTrue();
+    expect($server->refresh()->connection_status)->toBe(ServerConnectionStatus::CONNECTING)
+        ->and($server->last_scan_error)->toBeNull()
+        // Nothing ran in the request: the old HostFact and its probe timestamps
+        // are untouched until the queued job does its work.
+        ->and(HostFact::where('server_id', $server->id)->count())->toBe(1)
+        ->and(HostFact::query()->first()->kernel)->toBe('old-kernel');
+
+    Queue::assertPushed(ServerDiscoveryJob::class, fn (ServerDiscoveryJob $job): bool => $job->server->is($server));
+});
+
+test('re-scan is a no-op while a scan is already in progress', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'connection_status' => 'connecting']);
+
+    $this->actingAs($user);
+
+    Queue::fake();
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('reScan')
+        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'info'
+            && str_contains($params['slots']['text'], 'already in progress'));
+
+    expect($server->refresh()->connection_status)->toBe(ServerConnectionStatus::CONNECTING);
+
+    Queue::assertNothingPushed();
+});
+
+test('a server mid-scan renders the live scanning panel that polls for progress', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'connection_status' => 'discovering']);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->assertSee('scan-progress-panel')
+        ->assertSee('Discovering storage…')
+        ->assertSee('wire:poll');
+
+    $connecting = Server::factory()->create(['user_id' => $user->id, 'connection_status' => 'connecting']);
+
+    Livewire::test('pages::servers.show', ['server' => $connecting])
+        ->assertSee('Connecting to host…')
+        ->assertDontSee('Scan failed');
+});
+
+test('a failed scan renders the error callout and retry button, and retryScan re-queues discovery', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'connection_status' => 'failed',
+        'last_scan_error' => 'SSH handshake failed: connection refused',
+    ]);
+
+    $this->actingAs($user);
+
+    Queue::fake();
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->assertSee('scan-failed')
+        ->assertSee('SSH handshake failed: connection refused')
+        ->assertSee('retry-scan')
+        ->assertDontSee('scan-progress-panel');
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('retryScan')
+        ->assertHasNoErrors();
+
+    expect($server->refresh()->connection_status)->toBe(ServerConnectionStatus::CONNECTING)
+        ->and($server->last_scan_error)->toBeNull();
+
+    Queue::assertPushed(ServerDiscoveryJob::class, fn (ServerDiscoveryJob $job): bool => $job->server->is($server));
 });
 
 test('a non-owner cannot re-scan another user\'s server', function (): void {

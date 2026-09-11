@@ -9,11 +9,23 @@ use App\Models\Application;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Services\StorageDiscovery\MountTypeDetector;
 use App\Services\StorageDiscoveryService;
 
 /**
  * Build a canned ServerExecutor whose execute() is dispatched on the exact
- * commands StorageDiscoveryService emits for the given host paths.
+ * batched commands StorageDiscoveryService emits for the given host paths.
+ *
+ * Discovery now batches: one `du -sb`, one cache-dir `find`, one file-count
+ * `find` and one `.backup-policy` for-loop replace the old per-item round trips.
+ * The helper reassembles the per-path fixtures below into those batched payloads:
+ *   - $sizes (bind-only) → the single multi-path du payload, one line per path
+ *   - $cacheHits (relative names) → prefixed with each path, as `-printf '%p'` emits
+ *   - $counts (label format) → expanded into `%T@|%p` file records; the
+ *     "recently_modified" count gets a fresh mtime, the rest an old one, so the
+ *     PHP-side grouping/counting yields the same per-item numbers as the old
+ *     remote `wc -l` pairs
+ *   - $backupPolicies → wrapped in the loop's `[P:<path>]` sentinels
  *
  * Outputs are read from by-reference maps at call time, so a test can mutate
  * du / find / .backup-policy / df output between two discover() runs and observe
@@ -35,41 +47,126 @@ function cannedDiscoveryExecutor(
     string &$inspectOutput,
     array &$executed,
     int $disconnectCount = 1,
+    bool $expectsDf = true,
 ): array {
-    $cmd = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
+    $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
+    $join = static fn (array $paths): string => implode(' ', array_map($quote, $paths));
 
     $psCmd = 'docker ps -q';
     $inspectCmd = "docker inspect --format '{{json .}}' ".implode(' ', preg_split('/\s+/', trim($dockerPs)) ?: []);
     $dfCmd = 'docker system df -v';
 
-    // Named volumes are sized by df-v (not du), so the du commands come from the
-    // bind-only $sizes map. cache/count/.backup-policy still run for every
+    // Named volumes are sized by df-v (not du), so the du batch covers the
+    // bind-only $sizes keys. cache/count/.backup-policy batches run for every
     // non-tmpfs, host_path-present item — volume items included.
-    $duCommands = [];
-    $cacheCommands = [];
-    $countCommands = [];
-    $backupPolicyCommands = [];
+    //
+    // Those signal batches re-derive their target paths from the *current*
+    // $inspectOutput on every call, mirroring the service's item filter
+    // (host_path set, not tmpfs). That keeps output correct when a test shrinks
+    // $dockerPs/$inspectOutput mid-sequence: the service stops asking about the
+    // vanished container's paths, and the helper stops answering for them.
+    $duCmd = $sizes === [] ? null : str_replace('{paths}', $join(array_keys($sizes)), StorageDiscoveryService::BATCHED_DU_COMMAND);
+    $cacheCmd = $paths === [] ? null : str_replace('{paths}', $join($paths), StorageDiscoveryService::BATCHED_CACHE_DIR_FIND_COMMAND);
+    $countCmd = $paths === [] ? null : str_replace('{paths}', $join($paths), StorageDiscoveryService::BATCHED_SIGNAL_COUNTS_COMMAND);
+    $policyCmd = $paths === [] ? null : str_replace('{paths}', $join($paths), StorageDiscoveryService::BATCHED_POLICY_FILE_COMMAND);
 
-    foreach (array_keys($sizes) as $path) {
-        $duCommands[$path] = 'du -sb '.$cmd($path);
+    $expectedCommands = [$psCmd, $inspectCmd];
+
+    if ($expectsDf) {
+        $expectedCommands[] = $dfCmd;
     }
 
-    foreach ($paths as $path) {
-        $cacheCommands[$path] = str_replace('{path}', $cmd($path), StorageDiscoveryService::CACHE_DIR_FIND_COMMAND);
-        $countCommands[$path] = str_replace('{path}', $cmd($path), StorageDiscoveryService::SIGNAL_COUNTS_COMMAND);
-        $backupPolicyCommands[$path] = str_replace('{path}', $cmd($path), StorageDiscoveryService::BACKUP_POLICY_FILE_COMMAND);
+    foreach ([$duCmd, $cacheCmd, $countCmd, $policyCmd] as $cmd) {
+        if ($cmd !== null) {
+            $expectedCommands[] = $cmd;
+        }
     }
 
-    $expectedCommands = [$psCmd, $inspectCmd, $dfCmd, ...array_values($duCommands)];
+    // Re-derive the signal/policy path set from the current inspect payload.
+    // The 'source === ""' entries are Docker tmpfs mounts (no host path) and the
+    // MountTypeDetector catches bind mounts of a host tmpfs (e.g. /dev/shm) the
+    // same way StorageDiscoveryService filters items before batching.
+    $currentMountPaths = static function (Server $srv) use (&$inspectOutput): array {
+        $findmnt = HostFact::where('server_id', $srv->id)->first()?->disk_layout['findmnt'] ?? null;
+        $paths = [];
+        $seen = [];
 
-    foreach ($paths as $path) {
-        $expectedCommands[] = $cacheCommands[$path];
-        $expectedCommands[] = $countCommands[$path];
-    }
+        foreach (preg_split('/\r?\n/', trim($inspectOutput)) ?: [] as $line) {
+            $json = json_decode($line, true);
+            if (! is_array($json)) {
+                continue;
+            }
 
-    foreach ($paths as $path) {
-        $expectedCommands[] = $backupPolicyCommands[$path];
-    }
+            foreach ($json['Mounts'] ?? [] as $mount) {
+                $source = (string) ($mount['Source'] ?? '');
+
+                if ($source === '' || MountTypeDetector::detect((string) ($mount['Type'] ?? ''), $source, $findmnt)) {
+                    continue;
+                }
+
+                if (! isset($seen[$source])) {
+                    $seen[$source] = true;
+                    $paths[] = $source;
+                }
+            }
+        }
+
+        return $paths;
+    };
+
+    $cacheDirsOutput = static function (array $currentPaths) use (&$cacheHits): string {
+        $lines = [];
+
+        foreach ($currentPaths as $path) {
+            foreach (preg_split('/\r?\n/', trim($cacheHits[$path] ?? '')) ?: [] as $hit) {
+                if ($hit !== '') {
+                    $lines[] = $path.'/'.$hit;
+                }
+            }
+        }
+
+        return $lines === [] ? '' : implode("\n", $lines)."\n";
+    };
+
+    $countsOutput = static function (array $currentPaths) use (&$counts): string {
+        $recentMtime = time() - 3600;
+        $oldMtime = time() - 3 * 86400;
+        $lines = [];
+
+        foreach ($currentPaths as $path) {
+            $total = 0;
+            $recent = 0;
+
+            foreach (preg_split('/\r?\n/', $counts[$path] ?? '') ?: [] as $line) {
+                $parts = explode('=', trim($line), 2);
+
+                if (count($parts) === 2 && ctype_digit(trim($parts[1]))) {
+                    match ($parts[0]) {
+                        'file_count' => $total = (int) trim($parts[1]),
+                        'recently_modified' => $recent = (int) trim($parts[1]),
+                        default => null,
+                    };
+                }
+            }
+
+            for ($i = 0; $i < $total; $i++) {
+                $lines[] = ($i < $recent ? $recentMtime : $oldMtime).'|'.$path.'/f'.$i;
+            }
+        }
+
+        return $lines === [] ? '' : implode("\n", $lines)."\n";
+    };
+
+    $policiesOutput = static function (array $currentPaths) use (&$backupPolicies): string {
+        $parts = [];
+
+        foreach ($currentPaths as $path) {
+            $parts[] = '[P:'.$path.']';
+            $parts[] = $backupPolicies[$path] ?? '';
+        }
+
+        return implode("\n", $parts)."\n";
+    };
 
     $executor = Mockery::mock(ServerExecutor::class);
 
@@ -77,10 +174,11 @@ function cannedDiscoveryExecutor(
         ->andReturnUsing(function ($srv, $command) use (
             $psCmd,
             $dfCmd,
-            $duCommands,
-            $cacheCommands,
-            $countCommands,
-            $backupPolicyCommands,
+            $duCmd,
+            $currentMountPaths,
+            $cacheDirsOutput,
+            $countsOutput,
+            $policiesOutput,
             &$dfOutput,
             &$dockerPs,
             &$inspectOutput,
@@ -92,43 +190,50 @@ function cannedDiscoveryExecutor(
         ): CommandResult {
             $executed[] = $command;
 
-            if ($command === $dfCmd) {
-                return new CommandResult(0, $dfOutput);
-            }
-
-            foreach ($duCommands as $path => $expected) {
-                if ($command === $expected) {
-                    return new CommandResult(0, $sizes[$path]);
-                }
-            }
-
-            foreach ($cacheCommands as $path => $expected) {
-                if ($command === $expected) {
-                    return new CommandResult(0, $cacheHits[$path]);
-                }
-            }
-
-            foreach ($countCommands as $path => $expected) {
-                if ($command === $expected) {
-                    return new CommandResult(0, $counts[$path]);
-                }
-            }
-
-            foreach ($backupPolicyCommands as $path => $expected) {
-                if ($command === $expected) {
-                    return new CommandResult(0, $backupPolicies[$path]);
-                }
-            }
-
             if ($command === $psCmd) {
                 return new CommandResult(0, $dockerPs);
             }
 
-            $containerIds = preg_split('/\s+/', trim($dockerPs)) ?: [];
-            $inspectCmd = "docker inspect --format '{{json .}}' ".implode(' ', $containerIds);
+            if ($command === $dfCmd) {
+                return new CommandResult(0, $dfOutput);
+            }
 
-            if ($command === $inspectCmd) {
+            if ($command === $duCmd) {
+                $output = '';
+
+                foreach (array_keys($sizes) as $path) {
+                    $output .= $sizes[$path];
+                }
+
+                return new CommandResult(0, $output);
+            }
+
+            // Current-path refs always follow du/df: a container may vanish
+            // between runs, so $inspectOutput drives the command targets.
+            $currentInspectCmd = "docker inspect --format '{{json .}}' ".implode(' ', preg_split('/\s+/', trim($dockerPs)) ?: []);
+
+            if ($command === $currentInspectCmd) {
                 return new CommandResult(0, $inspectOutput);
+            }
+
+            $currentPaths = $currentMountPaths($srv);
+            $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
+            $currentJoined = implode(' ', array_map($quote, $currentPaths));
+
+            $currentCacheCmd = $currentPaths === [] ? null : str_replace('{paths}', $currentJoined, StorageDiscoveryService::BATCHED_CACHE_DIR_FIND_COMMAND);
+            $currentCountCmd = $currentPaths === [] ? null : str_replace('{paths}', $currentJoined, StorageDiscoveryService::BATCHED_SIGNAL_COUNTS_COMMAND);
+            $currentPolicyCmd = $currentPaths === [] ? null : str_replace('{paths}', $currentJoined, StorageDiscoveryService::BATCHED_POLICY_FILE_COMMAND);
+
+            if ($command === $currentCacheCmd) {
+                return new CommandResult(0, $cacheDirsOutput($currentPaths));
+            }
+
+            if ($command === $currentCountCmd) {
+                return new CommandResult(0, $countsOutput($currentPaths));
+            }
+
+            if ($command === $currentPolicyCmd) {
+                return new CommandResult(0, $policiesOutput($currentPaths));
             }
 
             throw new RuntimeException("Unexpected command: {$command}");
@@ -562,9 +667,11 @@ TXT;
         ->and(StorageItem::where('server_id', $this->server->id)->count())->toBe(2);
 });
 
-it('leaves an item unresolved when its per-item command times out and continues with the rest', function (): void {
-    // Bind mounts — the per-item du path (named volumes are sized by df-v, which
-    // is once-per-run and has its own fail-soft handling).
+it('falls back to per-item du when the batched du times out, isolating the slow path', function (): void {
+    // A single enormous host path (e.g. a multi-GB database dir) can exceed the
+    // SSH read deadline for the whole batched du. Fail-soft: the batch falls back
+    // to per-item du so only the offending path is left unresolved — never the
+    // whole run, and never a guessed size.
     $alphaPath = '/srv/data/alpha';
     $betaPath = '/srv/data/beta';
 
@@ -576,15 +683,22 @@ it('leaves an item unresolved when its per-item command times out and continues 
 TXT;
 
     $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
+
+    // The batched du covers both paths; the per-item fallback then re-runs
+    // alpha (still slow → DU_TIMED_OUT) and beta (fast → sized).
+    $batchedDu = str_replace('{paths}', $quote($alphaPath).' '.$quote($betaPath), StorageDiscoveryService::BATCHED_DU_COMMAND);
     $alphaDu = 'du -sb '.$quote($alphaPath);
     $betaDu = 'du -sb '.$quote($betaPath);
+    $executed = [];
 
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($server, $command) use ($alphaDu, $betaDu, $betaPath, $dockerPs, $inspectOutput): CommandResult {
-            if ($command === $alphaDu) {
-                throw new TimeoutException("SSH command timed out: {$alphaDu}");
+        ->andReturnUsing(function ($server, $command) use ($batchedDu, $alphaDu, $betaDu, $betaPath, $dockerPs, $inspectOutput, &$executed): CommandResult {
+            $executed[] = $command;
+
+            if ($command === $batchedDu || $command === $alphaDu) {
+                throw new TimeoutException('SSH command timed out: '.$command);
             }
 
             if ($command === $betaDu) {
@@ -615,6 +729,11 @@ TXT;
         ->and($alphaItem->size_unresolved_reason)->toBe(SizeUnresolvedReason::DU_TIMED_OUT)
         ->and($betaItem->size_bytes)->toBe(200)
         ->and($betaItem->size_unresolved_reason)->toBeNull();
+
+    // Exactly one batched attempt, then one per-path fallback each.
+    expect(collect($executed)->filter(fn (string $c): bool => $c === $batchedDu)->count())->toBe(1)
+        ->and(collect($executed)->filter(fn (string $c): bool => $c === $alphaDu)->count())->toBe(1)
+        ->and(collect($executed)->filter(fn (string $c): bool => $c === $betaDu)->count())->toBe(1);
 });
 
 it('sizes a null-mount_type legacy mount via du, never via df-v', function (): void {
@@ -630,7 +749,7 @@ it('sizes a null-mount_type legacy mount via du, never via df-v', function (): v
 TXT;
 
     $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
-    $legacyDu = 'du -sb '.$quote($legacyPath);
+    $legacyDu = str_replace('{paths}', $quote($legacyPath), StorageDiscoveryService::BATCHED_DU_COMMAND);
     $executed = [];
 
     $executor = Mockery::mock(ServerExecutor::class);
@@ -686,7 +805,7 @@ it('leaves volume sizes unresolved for a run when docker system df -v times out,
 TXT;
 
     $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
-    $mediaDu = 'du -sb '.$quote($mediaPath);
+    $mediaDu = str_replace('{paths}', $quote($mediaPath), StorageDiscoveryService::BATCHED_DU_COMMAND);
     $executed = [];
 
     $executor = Mockery::mock(ServerExecutor::class);
@@ -747,19 +866,18 @@ it('marks a path-style bind under /var/lib/docker/volumes/ as DOCKER_INTERNAL_PA
 TXT;
 
     $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
-    $dbDu = 'du -sb '.$quote($dbPath);
     $redisPath = '/var/lib/docker/volumes/immich_redis';
-    $redisDu = 'du -sb '.$quote($redisPath);
+    $batchedDu = str_replace('{paths}', $quote($dbPath).' '.$quote($redisPath), StorageDiscoveryService::BATCHED_DU_COMMAND);
     $executed = [];
 
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($server, $command) use ($dbDu, $redisDu, $dockerPs, $inspectOutput, &$executed): CommandResult {
+        ->andReturnUsing(function ($server, $command) use ($batchedDu, $dockerPs, $inspectOutput, &$executed): CommandResult {
             $executed[] = $command;
 
-            if ($command === $dbDu || $command === $redisDu) {
-                // Root-owned dir: only stderr gets "Permission denied", stdout stays empty.
+            if ($command === $batchedDu) {
+                // Root-owned dir: only stderr gets "Permission denied", stdout stays empty for both paths.
                 return new CommandResult(0, '');
             }
 
@@ -885,4 +1003,148 @@ TXT;
         ->and($item->size_unresolved_reason)->toBe(SizeUnresolvedReason::VOLUME_NAME_NULL);
 
     expect(collect($executed)->doesntContain('docker system df -v'))->toBeTrue();
+});
+
+it('attributes each batched signal hit to the longest matching mount prefix in a single round trip', function (): void {
+    // Two containers bind overlapping host paths: one mounts /mnt/media, the
+    // other mounts /mnt/media/jellyfin (deeper). Batching must assign each hit
+    // to ITS OWN mount by longest host-path prefix — never to the shorter
+    // parent — with ONE cache-find, ONE count-find and ONE policy loop for the
+    // whole run.
+    $dockerPs = "m\nj\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"m","Name":"/media-host","Config":{"Hostname":"media-host","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"bind","Name":"","Source":"/mnt/media","Destination":"/media","Mode":"","RW":true,"Propagation":"rprivate"}]}
+{"Id":"j","Name":"/jellyfin","Config":{"Hostname":"jellyfin","Image":"lscr.io/linuxserver/jellyfin:latest","Labels":{}},"Mounts":[{"Type":"bind","Name":"","Source":"/mnt/media/jellyfin","Destination":"/library","Mode":"","RW":true,"Propagation":"rprivate"}]}
+TXT;
+
+    $paths = [
+        'media' => '/mnt/media',
+        'jellyfin' => '/mnt/media/jellyfin',
+    ];
+
+    $sizes = [
+        $paths['media'] => "900\t{$paths['media']}\n",
+        $paths['jellyfin'] => "500\t{$paths['jellyfin']}\n",
+    ];
+    $cacheHits = [
+        $paths['media'] => "tv\n",
+        $paths['jellyfin'] => "cache\n",
+    ];
+    $counts = [
+        $paths['media'] => "file_count=2\nrecently_modified=1\n",
+        $paths['jellyfin'] => "file_count=1\nrecently_modified=0\n",
+    ];
+    $backupPolicies = [
+        $paths['media'] => "persistent\n",
+        $paths['jellyfin'] => "cache\n",
+    ];
+    $dfOutput = '';
+    $executed = [];
+
+    [$executor, $expectedCommands] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, expectsDf: false,
+    );
+
+    (new StorageDiscoveryService($executor))->discover($this->server);
+
+    // ps + inspect + du + cache + counts + policy = six round trips in total,
+    // even though the two mounts share a prefix.
+    expect($executed)->toBe($expectedCommands)
+        ->and(count($executed))->toBe(6);
+
+    $media = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/media')->firstOrFail();
+    $jellyfin = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/library')->firstOrFail();
+
+    expect($media->size_bytes)->toBe(900)
+        ->and($media->cache_dir_hits)->toBe(['tv'])
+        ->and($media->file_count)->toBe(2)
+        ->and($media->recently_modified_file_count)->toBe(1)
+        ->and($media->backup_policy_declaration)->toBe('persistent')
+        ->and($jellyfin->size_bytes)->toBe(500)
+        ->and($jellyfin->cache_dir_hits)->toBe(['cache'])
+        ->and($jellyfin->file_count)->toBe(1)
+        ->and($jellyfin->recently_modified_file_count)->toBe(0)
+        ->and($jellyfin->backup_policy_declaration)->toBe('cache');
+});
+
+it('falls back to per-item signal discovery when the batched find times out', function (): void {
+    // A single huge mount can push the batched cache/count finds (and the policy
+    // loop) past the SSH deadline. Fail-soft: per-item fallback, so the other
+    // mounts still get their signals and nothing aborts.
+    $alphaPath = '/srv/data/alpha';
+    $betaPath = '/srv/data/beta';
+
+    $dockerPs = "alpha\nbeta\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"alpha","Name":"/alpha","Config":{"Hostname":"alpha","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"bind","Name":"","Source":"/srv/data/alpha","Destination":"/opt/data","Mode":"","RW":true,"Propagation":"rprivate"}]}
+{"Id":"beta","Name":"/beta","Config":{"Hostname":"beta","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"bind","Name":"","Source":"/srv/data/beta","Destination":"/var/lib/beta","Mode":"","RW":true,"Propagation":"rprivate"}]}
+TXT;
+
+    $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
+
+    $batchedCache = str_replace('{paths}', $quote($alphaPath).' '.$quote($betaPath), StorageDiscoveryService::BATCHED_CACHE_DIR_FIND_COMMAND);
+    $batchedCount = str_replace('{paths}', $quote($alphaPath).' '.$quote($betaPath), StorageDiscoveryService::BATCHED_SIGNAL_COUNTS_COMMAND);
+    $batchedPolicy = str_replace('{paths}', $quote($alphaPath).' '.$quote($betaPath), StorageDiscoveryService::BATCHED_POLICY_FILE_COMMAND);
+    $batchedDu = str_replace('{paths}', $quote($alphaPath).' '.$quote($betaPath), StorageDiscoveryService::BATCHED_DU_COMMAND);
+
+    $alphaCache = str_replace('{path}', $quote($alphaPath), StorageDiscoveryService::CACHE_DIR_FIND_COMMAND);
+    $alphaCount = str_replace('{path}', $quote($alphaPath), StorageDiscoveryService::SIGNAL_COUNTS_COMMAND);
+    $alphaPolicy = str_replace('{path}', $quote($alphaPath), StorageDiscoveryService::BACKUP_POLICY_FILE_COMMAND);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($server, $command) use ($batchedCache, $batchedCount, $batchedPolicy, $batchedDu, $alphaCache, $alphaCount, $alphaPolicy, $alphaPath, $dockerPs, $inspectOutput): CommandResult {
+            if (in_array($command, [$batchedCache, $batchedCount, $batchedPolicy], true)) {
+                throw new TimeoutException('SSH command timed out: '.$command);
+            }
+
+            if ($command === $alphaCache) {
+                return new CommandResult(0, "cache\n");
+            }
+
+            if ($command === $alphaCount) {
+                return new CommandResult(0, "file_count=1\nrecently_modified=0\n");
+            }
+
+            if ($command === $alphaPolicy) {
+                return new CommandResult(0, "persistent\n");
+            }
+
+            if ($command === $batchedDu) {
+                return new CommandResult(0, "1337\t{$alphaPath}\n");
+            }
+
+            if ($command === 'docker ps -q') {
+                return new CommandResult(0, $dockerPs);
+            }
+
+            if (str_starts_with($command, 'docker inspect --format')) {
+                return new CommandResult(0, $inspectOutput);
+            }
+
+            return new CommandResult(0, '');
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->once()
+        ->with($this->server);
+
+    (new StorageDiscoveryService($executor))->discover($this->server);
+
+    $alpha = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/opt/data')->firstOrFail();
+    $beta = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/var/lib/beta')->firstOrFail();
+
+    expect($alpha->cache_dir_hits)->toBe(['cache'])
+        ->and($alpha->file_count)->toBe(1)
+        ->and($alpha->recently_modified_file_count)->toBe(0)
+        ->and($alpha->backup_policy_declaration)->toBe('persistent')
+        // The empty per-item stdout for beta leaves its signals untouched (null),
+        // matching the pre-batching per-item semantics — never a fabricated zero.
+        ->and($beta->cache_dir_hits)->toBe([])
+        ->and($beta->file_count)->toBeNull()
+        ->and($beta->recently_modified_file_count)->toBeNull()
+        ->and($beta->backup_policy_declaration)->toBeNull();
 });

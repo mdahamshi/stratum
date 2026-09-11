@@ -144,12 +144,14 @@ Negative inputs clamped to 0.
 The Server management flow follows the conventions above and adds three decisions the
 next phase should not re-litigate:
 
-- **Add Server is synchronous.** `save()` runs `HostConnectionTester` (pre-save
-  connectivity) → inserts the row → `ConnectionProbe::probe()` →
-  `StorageDiscoveryService::discover()`, all in the same request, so the user lands on
-  a detail page with facts already present. A first-time add wants immediate feedback,
-  not a background job. Both services disconnect their own session at batch end, so
-  no leak.
+- **Add Server probes synchronously, then scans async.** `save()` runs
+  `HostConnectionTester` (one benign `'true'` over SSH) to catch hostname/key typos
+  before the row exists, then creates the server as `CONNECTING` and dispatches a
+  `ServerDiscoveryJob`. The probe alone is 8 SSH round trips; discovery is 4N+ — both
+  are long-running, so the request returns immediately and the show page polls until
+  the worker flips the status to `CONNECTED` or `FAILED` (resolved in §1.7; the
+  previous synchronous approach is overridden). Both services disconnect their session
+  at batch end, so no leak.
 - **Connectivity check = `execute($server, 'true')`, not a new contract method.**
   `HostConnectionTester` closes the Phase 1.1 probe-only gap *without widening the
   frozen `ServerExecutor` contract* — see `.ai/rules/services.md`. The three SSH

@@ -599,11 +599,16 @@ conventions (Flux, badge colors, list/detail layout patterns) rather than improv
       a first-time add probably wants synchronous feedback ("connecting...",
       then success/failure), not a silent background job the user has to refresh
       to see. **done** (`resources/views/pages/servers/*.blade.php`,
-      `app/Http/Requests/StoreServerRequest.php`) — synchronous add decided:
-      `save()` runs the connectivity check, saves, then runs `ConnectionProbe`
-      and `StorageDiscoveryService` in the same request so the detail page shows
-      facts immediately. Both services disconnect their own session at batch end
-      (N+1/leak-safe). See `.ai/rules/ui.md` for the toast/table conventions.
+      `app/Http/Requests/StoreServerRequest.php`) — **resolved 2026-09-11 to a
+      queued job + loading state** (ui-foundations.md "Server pages"): `save()`
+      runs the pre-save connectivity check (`true`), saves the server as
+      `ServerConnectionStatus::CONNECTING`, and dispatches `ServerDiscoveryJob`
+      (probe + discovery are 8+ SSH round trips — not for the request cycle). The
+      show page polls (`wire:poll.2s`) a scanning panel until the worker flips
+      CONNECTED/FAILED; FAILED renders the `last_scan_error` + a retry button.
+      Both services disconnect their own session at batch end, and the job
+      disconnects in `finally` (workers don't fire `terminating`). See
+      `.ai/rules/ui.md` for the toast/table conventions.
 - [x] Connectivity validation before save — this was flagged as a real gap back
       in Phase 1.1's review (no probe-only connectivity check existed on
       `ServerExecutor`/`SshServerExecutor` at that time). Confirm whether that gap
@@ -648,8 +653,11 @@ conventions (Flux, badge colors, list/detail layout patterns) rather than improv
 - [x] Manual "re-scan" action — re-runs `ConnectionProbe` + `StorageDiscoveryService`
       on demand, per `architecture.md`'s "re-checked only on manual re-scan" framing
       for cached host facts. **done** (show page `reScan` action) — authorizes
-      `update`, re-probes (upserts the existing HostFact, never duplicates) and
-      re-discoveries (stales vanished items).
+      `update`, flips the server back to `CONNECTING` (clearing `last_scan_error`),
+      dispatches `ServerDiscoveryJob` (async — same loading/polling state as Add
+      Server), and refuses to double-scan while a connection status is active. The
+      queued job upserts the existing HostFact (never duplicates) and re-discovers
+      (stales vanished items); a FAILED scan renders `last_scan_error` + retry.
 - [x] Server delete/edit — confirm cascade behavior matches the `cascadeOnDelete()`
       decision from the Phase 0 patch session (deleting a Server should cascade
       through everything owned by it) and that the UI warns clearly before this

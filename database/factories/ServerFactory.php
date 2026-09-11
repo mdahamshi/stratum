@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Enums\ServerConnectionStatus;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\UserSshKey;
@@ -26,6 +27,7 @@ class ServerFactory extends Factory
             'ssh_port' => 22,
             'ssh_user' => 'stratum',
             'preferred_backup_destination_id' => null,
+            'connection_status' => ServerConnectionStatus::CONNECTED,
         ];
     }
 

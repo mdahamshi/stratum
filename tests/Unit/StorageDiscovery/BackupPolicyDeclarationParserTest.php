@@ -27,3 +27,26 @@ it('keeps unrecognized content verbatim for the engine to judge', function (): v
     // (`persistent` / `cache`) is a classification-time judgement (§2.1).
     expect(BackupPolicyDeclarationParser::parse("keep everything\n"))->toBe('keep everything');
 });
+
+it('parses a batched sentinel-framed stream into per-path sections', function (): void {
+    $raw = "[P:/mnt/media/jellyfin]\npersistent\n[P:/srv/cache]\ncache\n[P:/srv/empty]\n[P:/srv/plain]\n";
+
+    expect(BackupPolicyDeclarationParser::parseBatched($raw))->toBe([
+        ['path' => '/mnt/media/jellyfin', 'declaration' => 'persistent'],
+        ['path' => '/srv/cache', 'declaration' => 'cache'],
+        ['path' => '/srv/empty', 'declaration' => null],
+        ['path' => '/srv/plain', 'declaration' => null],
+    ]);
+});
+
+it('keeps multi-line declarations verbatim and preserves the parse() trim semantics', function (): void {
+    $raw = "[P:/data]\n  keep everything\n  second line  \n";
+
+    expect(BackupPolicyDeclarationParser::parseBatched($raw))->toBe([
+        ['path' => '/data', 'declaration' => "keep everything\n  second line"],
+    ]);
+});
+
+it('returns no sections for empty output', function (): void {
+    expect(BackupPolicyDeclarationParser::parseBatched(''))->toBe([]);
+});

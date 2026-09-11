@@ -2,15 +2,15 @@
 
 use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\ProxmoxGuestType;
+use App\Enums\ServerConnectionStatus;
+use App\Jobs\ServerDiscoveryJob;
 use App\Models\DiskLayoutAdvisory;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
-use App\Services\ConnectionProbe;
 use App\Services\DiskLayout\EscalationResolver;
 use App\Services\DiskLayout\ScriptGenerator;
-use App\Services\StorageDiscoveryService;
 use Flux\Flux;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -368,29 +368,46 @@ new #[Title('Server')] class extends Component {
      * Re-run connection probe + storage discovery on demand (item 5).
      *
      * Mutates the server's HostFact and StorageItem rows, so it authorizes
-     * `update` rather than `view. Both services disconnect their own session
-     * at the end of the batch.
+     * `update` rather than `view`. The scan itself runs off the request cycle
+     * on a Horizon worker (ServerDiscoveryJob); this page polls for progress
+     * while the server is CONNECTING/DISCOVERING (see the scanning panel below).
      */
-    public function reScan(
-        ConnectionProbe $probe,
-        StorageDiscoveryService $discovery,
-    ): void {
+    public function reScan(): void
+    {
         $this->authorize('update', $this->server);
 
-        try {
-            $probe->probe($this->server);
-            $discovery->discover($this->server);
+        if ($this->server->connection_status?->isActive()) {
+            Flux::toast(variant: 'info', text: __('A scan is already in progress.'));
 
-            Flux::toast(variant: 'success', text: __('Server re-scanned.'));
-        } catch (\App\Exceptions\ConnectionException) {
-            Flux::toast(variant: 'danger', text: __('Could not connect to the host during re-scan.'));
-        } catch (\App\Exceptions\AuthenticationException) {
-            Flux::toast(variant: 'danger', text: __('SSH authentication failed during re-scan.'));
-        } catch (\App\Exceptions\TimeoutException) {
-            Flux::toast(variant: 'danger', text: __('Connecting to the host timed out during re-scan.'));
+            return;
         }
 
-        $this->syncAdvisories();
+        $this->startScan();
+
+        Flux::toast(variant: 'success', text: __('Server scan started. This page updates automatically.'));
+    }
+
+    /**
+     * Retry after a FAILED scan — same as reScan, minus the guard (a FAILED
+     * server was never left scanning).
+     */
+    public function retryScan(): void
+    {
+        $this->authorize('update', $this->server);
+
+        $this->startScan();
+
+        Flux::toast(variant: 'success', text: __('Retrying the server scan.'));
+    }
+
+    private function startScan(): void
+    {
+        $this->server->update([
+            'connection_status' => ServerConnectionStatus::CONNECTING,
+            'last_scan_error' => null,
+        ]);
+
+        ServerDiscoveryJob::dispatch($this->server);
 
         unset($this->hostFact, $this->storageItems, $this->flaggedItems, $this->diskLayoutAdvisories);
     }
@@ -448,6 +465,40 @@ new #[Title('Server')] class extends Component {
             </flux:modal.trigger>
         </div>
     </div>
+
+    @if ($server->connection_status?->isActive())
+        <div wire:poll.2s data-test="scan-progress">
+            <flux:card class="mt-8 p-4" data-test="scan-progress-panel">
+                <div class="flex items-center gap-3">
+                    <flux:icon.arrow-path variant="mini" class="animate-spin text-zinc-400" />
+                    <div>
+                        <flux:heading level="3" class="mb-0">
+                            {{ $server->connection_status === \App\Enums\ServerConnectionStatus::DISCOVERING
+                                ? __('Discovering storage…')
+                                : __('Connecting to host…') }}
+                        </flux:heading>
+                        <flux:text class="text-sm">
+                            {{ __('This page refreshes itself while the scan runs.') }}
+                        </flux:text>
+                    </div>
+                </div>
+            </flux:card>
+        </div>
+    @endif
+
+    @if ($server->connection_status === \App\Enums\ServerConnectionStatus::FAILED)
+        <flux:callout variant="danger" icon="exclamation-triangle" class="mt-8" data-test="scan-failed">
+            <flux:callout.heading>{{ __('Scan failed') }}</flux:callout.heading>
+            <flux:callout.text class="mb-3">
+                {{ $server->last_scan_error ?? __('The scan could not complete.') }}
+            </flux:callout.text>
+
+            <flux:button wire:click="retryScan" variant="danger" size="sm" data-test="retry-scan">
+                <flux:icon.arrow-path variant="mini" />
+                {{ __('Retry scan') }}
+            </flux:button>
+        </flux:callout>
+    @endif
 
     @if ($this->hostFact)
         <div class="mt-8">

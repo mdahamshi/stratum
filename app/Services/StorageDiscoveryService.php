@@ -83,6 +83,39 @@ class StorageDiscoveryService
      */
     public const BACKUP_POLICY_FILE_COMMAND = 'cat {path}/.backup-policy 2>/dev/null || true';
 
+    /**
+     * Batched du: one `du -sb` over every bind-mount host path instead of one
+     * round trip per path. GNU du emits one `<bytes>\t<path>` line per argument,
+     * so stdout regroups by path in PHP (DuSizeParser::parseAll).
+     */
+    public const BATCHED_DU_COMMAND = 'du -sb {paths} 2>/dev/null';
+
+    /**
+     * Batched version of CACHE_DIR_FIND_COMMAND: one find over every
+     * signal-scanned mount root. `-printf '%p'` (full paths, not the per-item
+     * `'%P'` relative form) because "relative" means something different per
+     * root; StorageDiscoveryService regroups hits back onto mounts by longest
+     * host-path prefix and strips each mount's root.
+     */
+    public const BATCHED_CACHE_DIR_FIND_COMMAND = "find {paths} -maxdepth 2 -type d \\( -name cache -o -name .cache -o -name tmp \\) -printf '%p\\n'";
+
+    /**
+     * Batched replacement for SIGNAL_COUNTS_COMMAND: one find over every mount
+     * root emitting `%T@|%p` (epoch mtime | full path) per file. The per-mount
+     * file_count / recently-modified counts are derived in PHP per mount (recent
+     * = modified within the last day, matching the old `-mtime -1` semantics)
+     * — so the batched pass never needs a second remote scan.
+     */
+    public const BATCHED_SIGNAL_COUNTS_COMMAND = "find {paths} -maxdepth 2 -type f -printf '%T@|%p\\n'";
+
+    /**
+     * Batched version of BACKUP_POLICY_FILE_COMMAND: a for-loop echoing a
+     * `[P:<path>]` sentinel before each `cat "$p/.backup-policy" 2>/dev/null || true`.
+     * BackupPolicyDeclarationParser::parseBatched re-splits the stream by
+     * sentinel, keeping file-absence (empty section) the normal case.
+     */
+    public const BATCHED_POLICY_FILE_COMMAND = 'for p in {paths}; do echo "[P:$p]"; cat "$p/.backup-policy" 2>/dev/null || true; done';
+
     public function __construct(protected ServerExecutor $executor) {}
 
     /**
@@ -133,17 +166,9 @@ class StorageDiscoveryService
 
         $volumeSizes = $this->volumeSizesFor($server, $items);
 
-        foreach ($items as $item) {
-            $this->populateSize($server, $item, $volumeSizes);
-        }
-
-        foreach ($items as $item) {
-            $this->populateSignals($server, $item);
-        }
-
-        foreach ($items as $item) {
-            $this->populateBackupPolicy($server, $item);
-        }
+        $this->batchSizes($server, $items, $volumeSizes);
+        $this->batchSignals($server, $items);
+        $this->batchPolicies($server, $items);
 
         return $this->disconnectAndReturn($server, $items);
     }
@@ -271,25 +296,73 @@ class StorageDiscoveryService
     }
 
     /**
+     * Size every item in as few round trips as the data allows.
+     *
+     * Named volumes take their size from the once-per-run `docker system df -v`
+     * map (populateVolumeSize); bind mounts take ONE batched `du -sb <p1> <p2> ...`
+     * instead of one round trip per mount — the old loop cost 4N+ SSH trips per
+     * run at N mounts, dominated by per-item du/find/cat calls (the documented
+     * batching order in .ai/rules/services.md, only now actually batched).
+     *
+     * If the batched du exceeds the SSH read deadline (a single enormous host
+     * path poisons the whole batch, e.g. a multi-GB database dir), fall back to
+     * per-item du so only that offending path is left unresolved — never resolve
+     * a slow dir by guessing, and never let it abort the run.
+     *
+     * @param  Collection<int, StorageItem>  $items
      * @param  array<string, int>|null  $volumeSizes  volume-name → bytes from this run's df-v, or null if df-v timed out
      */
-    private function populateSize(Server $server, StorageItem $item, ?array $volumeSizes): void
+    private function batchSizes(Server $server, Collection $items, ?array $volumeSizes): void
     {
-        if ($item->mount_type === MountType::VOLUME) {
-            $this->populateVolumeSize($item, $volumeSizes);
+        foreach ($items as $item) {
+            if ($item->mount_type === MountType::VOLUME) {
+                $this->populateVolumeSize($item, $volumeSizes);
+            } elseif ($item->host_path === null || $item->is_tmpfs) {
+                if ($item->size_bytes === null) {
+                    $item->size_unresolved_reason = SizeUnresolvedReason::TMPFS;
+                    $item->save();
+                }
+            }
+        }
 
+        $bindItems = $items->filter(
+            fn (StorageItem $item): bool => $item->mount_type !== MountType::VOLUME && $item->host_path !== null && ! $item->is_tmpfs,
+        );
+
+        if ($bindItems->isEmpty()) {
             return;
         }
 
-        if ($item->host_path === null || $item->is_tmpfs) {
-            if ($item->size_bytes === null) {
-                $item->size_unresolved_reason = SizeUnresolvedReason::TMPFS;
-                $item->save();
+        /** @var list<string> $paths */
+        $paths = $bindItems->pluck('host_path')->all();
+
+        try {
+            $result = $this->executor->execute(
+                $server,
+                str_replace('{paths}', self::shellQuotedPaths($paths), self::BATCHED_DU_COMMAND),
+            );
+        } catch (TimeoutException) {
+            foreach ($bindItems as $item) {
+                $this->populateBasePathDu($server, $item);
             }
 
             return;
         }
 
+        $sizesByPath = collect(DuSizeParser::parseAll($result->stdout))
+            ->mapWithKeys(fn (array $row): array => [$row['path'] => $row['size_bytes']]);
+
+        foreach ($bindItems as $item) {
+            $this->applyDuSize($item, $sizesByPath[$item->host_path] ?? null);
+        }
+    }
+
+    /**
+     * Per-item `du -sb` fallback, used only when the batched du timed out so the
+     * offending path can be isolated (see batchSizes).
+     */
+    private function populateBasePathDu(Server $server, StorageItem $item): void
+    {
         try {
             $result = $this->executor->execute($server, 'du -sb '.self::shellQuote($item->host_path));
         } catch (TimeoutException) {
@@ -303,8 +376,15 @@ class StorageDiscoveryService
             return;
         }
 
-        $sizeBytes = DuSizeParser::parse($result->stdout);
+        $this->applyDuSize($item, DuSizeParser::parse($result->stdout));
+    }
 
+    /**
+     * Record a bind-mount size from either the batched du map or a per-item du,
+     * or leave it unresolved (same reasons as the pre-batching du branch).
+     */
+    private function applyDuSize(StorageItem $item, ?int $sizeBytes): void
+    {
         if ($sizeBytes !== null) {
             $item->size_bytes = $sizeBytes;
             $item->save();
@@ -312,7 +392,7 @@ class StorageDiscoveryService
             return;
         }
 
-        $item->size_unresolved_reason = str_starts_with($item->host_path, '/var/lib/docker/volumes/')
+        $item->size_unresolved_reason = str_starts_with($item->host_path ?? '', '/var/lib/docker/volumes/')
             ? SizeUnresolvedReason::DOCKER_INTERNAL_PATH
             : SizeUnresolvedReason::DU_NO_DATA;
         $item->save();
@@ -362,6 +442,198 @@ class StorageDiscoveryService
 
         $item->size_unresolved_reason = SizeUnresolvedReason::VOLUME_MISSING_FROM_DF;
         $item->save();
+    }
+
+    /**
+     * Run the cache-dir and file-count `find`s for every signal-scanned mount in
+     * ONE round trip each (previously one find pair per mount), then regroup the
+     * full-path output back onto mounts by longest-host-path-prefix match — so
+     * adjacent/overlapping mounts like `/mnt/media` and `/mnt/media/jellyfin`
+     * each receive only their own files.
+     *
+     * On a TimeoutException (one huge mount poisoning the batch) fall back to the
+     * per-item find pair, which can still resolve every other mount.
+     *
+     * @param  Collection<int, StorageItem>  $items
+     */
+    private function batchSignals(Server $server, Collection $items): void
+    {
+        $signalItems = $items->filter(
+            fn (StorageItem $item): bool => $item->host_path !== null && ! $item->is_tmpfs,
+        )->values();
+
+        if ($signalItems->isEmpty()) {
+            return;
+        }
+
+        /** @var list<string> $paths */
+        $paths = $signalItems->pluck('host_path')->all();
+        $quotedPaths = self::shellQuotedPaths($paths);
+
+        try {
+            $cacheDirs = $this->executor->execute(
+                $server,
+                str_replace('{paths}', $quotedPaths, self::BATCHED_CACHE_DIR_FIND_COMMAND),
+            );
+            $counts = $this->executor->execute(
+                $server,
+                str_replace('{paths}', $quotedPaths, self::BATCHED_SIGNAL_COUNTS_COMMAND),
+            );
+        } catch (TimeoutException) {
+            foreach ($signalItems as $item) {
+                $this->populateSignals($server, $item);
+            }
+
+            return;
+        }
+
+        $dirHitsByPath = $this->groupByLongestPrefix($paths, StorageSignalParser::parseCacheDirHits($cacheDirs->stdout));
+        $recordsByPath = $this->groupRecordsByLongestPrefix($paths, StorageSignalParser::parseFileRecords($counts->stdout));
+        $recentThreshold = now()->subDay()->getTimestamp();
+
+        foreach ($signalItems as $item) {
+            $mountPath = (string) $item->host_path;
+
+            $item->cache_dir_hits = array_map(
+                fn (string $fullPath): string => self::stripRoot($mountPath, $fullPath),
+                $dirHitsByPath[$mountPath] ?? [],
+            );
+
+            $itemRecords = $recordsByPath[$mountPath] ?? [];
+            $item->file_count = count($itemRecords);
+            $item->recently_modified_file_count = count(
+                array_filter($itemRecords, fn (array $record): bool => $record['modified_at'] >= $recentThreshold),
+            );
+
+            $item->save();
+        }
+    }
+
+    /**
+     * Reads every mount's `.backup-policy` in ONE round trip (sentinel-framed
+     * for-loop — see BATCHED_POLICY_FILE_COMMAND), with the same fail-soft
+     * TimeoutException fallback to the per-item read as batchSignals.
+     *
+     * @param  Collection<int, StorageItem>  $items
+     */
+    private function batchPolicies(Server $server, Collection $items): void
+    {
+        $policyItems = $items->filter(
+            fn (StorageItem $item): bool => $item->host_path !== null && ! $item->is_tmpfs,
+        );
+
+        if ($policyItems->isEmpty()) {
+            return;
+        }
+
+        /** @var list<string> $paths */
+        $paths = $policyItems->pluck('host_path')->all();
+
+        try {
+            $result = $this->executor->execute(
+                $server,
+                str_replace('{paths}', self::shellQuotedPaths($paths), self::BATCHED_POLICY_FILE_COMMAND),
+            );
+        } catch (TimeoutException) {
+            foreach ($policyItems as $item) {
+                $this->populateBackupPolicy($server, $item);
+            }
+
+            return;
+        }
+
+        $declarationsByPath = collect(BackupPolicyDeclarationParser::parseBatched($result->stdout))
+            ->mapWithKeys(fn (array $section): array => [$section['path'] => $section['declaration']]);
+
+        foreach ($policyItems as $item) {
+            $item->backup_policy_declaration = $declarationsByPath[$item->host_path] ?? null;
+            $item->save();
+        }
+    }
+
+    /**
+     * Assign each full-path hit to the host path with the longest matching
+     * prefix, so each mount receives exactly its own files. Hits attributed to
+     * no path are dropped.
+     *
+     * @param  list<string>  $hostPaths
+     * @param  list<string>  $hits
+     * @return array<string, list<string>>
+     */
+    private function groupByLongestPrefix(array $hostPaths, array $hits): array
+    {
+        $groups = array_fill_keys($hostPaths, []);
+
+        foreach ($hits as $hit) {
+            foreach (self::longestFirst($hostPaths) as $path) {
+                if (self::matchesRoot($path, $hit)) {
+                    $groups[$path][] = $hit;
+
+                    break;
+                }
+            }
+        }
+
+        return $groups;
+    }
+
+    /**
+     * Variant of groupByLongestPrefix for `{path, modified_at}` file records.
+     *
+     * @param  list<string>  $hostPaths
+     * @param  list<array{path: string, modified_at: float}>  $records
+     * @return array<string, list<array{path: string, modified_at: float}>>
+     */
+    private function groupRecordsByLongestPrefix(array $hostPaths, array $records): array
+    {
+        $groups = [];
+
+        foreach ($records as $record) {
+            foreach (self::longestFirst($hostPaths) as $path) {
+                if (self::matchesRoot($path, $record['path'])) {
+                    $groups[$path][] = $record;
+
+                    break;
+                }
+            }
+        }
+
+        return $groups;
+    }
+
+    /**
+     * Host paths ordered longest-first so the first match wins for the deepest
+     * mount.
+     *
+     * @param  list<string>  $hostPaths
+     * @return list<string>
+     */
+    private static function longestFirst(array $hostPaths): array
+    {
+        $sorted = $hostPaths;
+        usort($sorted, fn (string $a, string $b): int => strlen($b) <=> strlen($a));
+
+        return $sorted;
+    }
+
+    /**
+     * True when a full path belongs to a host path's subtree (or is the root
+     * itself).
+     */
+    private static function matchesRoot(string $hostPath, string $fullPath): bool
+    {
+        $root = rtrim($hostPath, '/');
+
+        return $fullPath === $hostPath || ($root !== '' && str_starts_with($fullPath, $root.'/'));
+    }
+
+    /**
+     * Make a full path relative to a mount root — recreates the per-item
+     * `-printf '%P'` behaviour from a batched `'%p'` stream.
+     */
+    private static function stripRoot(string $hostPath, string $fullPath): string
+    {
+        return ltrim(substr($fullPath, strlen(rtrim($hostPath, '/'))), '/');
     }
 
     private function populateSignals(Server $server, StorageItem $item): void
@@ -449,5 +721,16 @@ class StorageDiscoveryService
     private static function shellQuote(string $path): string
     {
         return "'".str_replace("'", "'\\''", $path)."'";
+    }
+
+    /**
+     * Space-joined, individually single-quoted host paths — safe to inline into
+     * a remote shell command (one batch argument list).
+     *
+     * @param  list<string>  $paths
+     */
+    private static function shellQuotedPaths(array $paths): string
+    {
+        return implode(' ', array_map([self::class, 'shellQuote'], $paths));
     }
 }

@@ -41,3 +41,17 @@ it('leaves missing or non-numeric counts null', function (): void {
             'recently_modified_file_count' => 3,
         ]);
 });
+
+it('parses batched file records from epoch|path lines', function (): void {
+    $raw = "1678898231.123456\t/premature\n1678899000.00000|/path/one\nnot-a-line\n|empty\n123|/path/two\nbad.record /no\n";
+
+    expect(StorageSignalParser::parseFileRecords($raw))->toHaveCount(2)
+        ->and(StorageSignalParser::parseFileRecords($raw))->toContainEqual(['path' => '/path/one', 'modified_at' => 1678899000.0])
+        ->and(StorageSignalParser::parseFileRecords($raw))->toContainEqual(['path' => '/path/two', 'modified_at' => 123.0]);
+});
+
+it('returns an empty record set for empty or unparseable output', function (): void {
+    expect(StorageSignalParser::parseFileRecords(''))->toBe([])
+        ->and(StorageSignalParser::parseFileRecords("\n\n  \n"))->toBe([])
+        ->and(StorageSignalParser::parseFileRecords("no separator here\n"))->toBe([]);
+});

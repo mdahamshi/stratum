@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ServerConnectionStatus;
 use Database\Factories\ServerFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -19,10 +20,12 @@ use Illuminate\Support\Carbon;
  * @property string $ssh_user
  * @property int|null $ssh_key_id
  * @property int|null $preferred_backup_destination_id
+ * @property ServerConnectionStatus $connection_status
+ * @property string|null $last_scan_error
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['user_id', 'name', 'hostname', 'ssh_port', 'ssh_user', 'ssh_key_id', 'preferred_backup_destination_id'])]
+#[Fillable(['user_id', 'name', 'hostname', 'ssh_port', 'ssh_user', 'ssh_key_id', 'preferred_backup_destination_id', 'connection_status', 'last_scan_error'])]
 class Server extends Model
 {
     /** @use HasFactory<ServerFactory> */
@@ -86,6 +89,7 @@ class Server extends Model
         return [
             'ssh_port' => 'integer',
             'preferred_backup_destination_id' => 'integer',
+            'connection_status' => ServerConnectionStatus::class,
         ];
     }
 }

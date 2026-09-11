@@ -23,4 +23,52 @@ class BackupPolicyDeclarationParser
 
         return $declaration === '' ? null : $declaration;
     }
+
+    /**
+     * Parse the batched stream from `BATCHED_POLICY_FILE_COMMAND` — a for-loop
+     * that echoes a `[P:<path>]` sentinel before each `cat` — back into one
+     * section per path, in loop order. Each section's declaration follows the
+     * exact semantics of parse() (trimmed, null when absent/empty).
+     *
+     * @return list<array{path: string, declaration: string|null}>
+     */
+    public static function parseBatched(string $rawOutput): array
+    {
+        $sections = [];
+        $currentPath = null;
+        $buffer = [];
+
+        foreach (preg_split('/\r?\n/', $rawOutput) ?: [] as $line) {
+            $matches = [];
+
+            if (preg_match('/^\[P:(.*)\]$/', $line, $matches) === 1 && $matches[1] !== '') {
+                if ($currentPath !== null) {
+                    $sections[] = self::section($currentPath, implode("\n", $buffer));
+                }
+
+                $currentPath = $matches[1];
+                $buffer = [];
+
+                continue;
+            }
+
+            if ($currentPath !== null) {
+                $buffer[] = $line;
+            }
+        }
+
+        if ($currentPath !== null) {
+            $sections[] = self::section($currentPath, implode("\n", $buffer));
+        }
+
+        return $sections;
+    }
+
+    /**
+     * @return array{path: string, declaration: string|null}
+     */
+    private static function section(string $path, string $rawContent): array
+    {
+        return ['path' => $path, 'declaration' => self::parse($rawContent)];
+    }
 }

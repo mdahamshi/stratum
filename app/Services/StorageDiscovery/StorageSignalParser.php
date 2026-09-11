@@ -67,4 +67,29 @@ class StorageSignalParser
 
         return $counts;
     }
+
+    /**
+     * Parse the batched file-count stream (`BATCHED_SIGNAL_COUNTS_COMMAND`, one
+     * `%T@|%p` line per file) into per-file records. The epoch mtime keeps the
+     * "modified within a day" judgment in PHP, matching the per-item `-mtime -1`
+     * semantics without a second remote pass.
+     *
+     * @return list<array{path: string, modified_at: float}>
+     */
+    public static function parseFileRecords(string $rawOutput): array
+    {
+        $records = [];
+
+        foreach (preg_split('/\r?\n/', $rawOutput) ?: [] as $line) {
+            $parts = explode('|', trim($line), 2);
+
+            if (count($parts) !== 2 || ! is_numeric($parts[0]) || $parts[1] === '') {
+                continue;
+            }
+
+            $records[] = ['path' => $parts[1], 'modified_at' => (float) $parts[0]];
+        }
+
+        return $records;
+    }
 }

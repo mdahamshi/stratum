@@ -6,6 +6,9 @@ paths:
 
 # Feature
 
+## Server add/re-scan tests run on QUEUE_CONNECTION=sync — Queue::fake() or the job runs inline
+phpunit's `QUEUE_CONNECTION=sync` means a dispatched ServerDiscoveryJob executes inline the moment a create/reScan test calls `save()`/`reScan()` — that would hit the real (mocked) probe + discovery paths mid-request. Any test that triggers an async scan must call `Queue::fake()` first, then assert with `Queue::assertPushed(ServerDiscoveryJob::class, fn ($job) => $job->server->is($server))`, and assert the row's `connection_status` is `CONNECTING`. Guard/no-op behaviors (reScan while already scanning, FAILED retry via retryScan) assert `Queue::assertNothingPushed()`. The pre-save connectivity check stays synchronous: exactly ONE `'true'` executor round trip per saved server (assert via a captured `$executed` array).
+
 ## Executor mocks in fixtures need disconnectAll, toast asserts use dataset/slots keys
 Every Mockery mock of ServerExecutor in these feature tests must stub disconnectAll() too: AppServiceProvider's terminating listener calls app(SshServerExecutor::class)->disconnectAll(), and an unstubbed method throws. When asserting Flux::toast dispatch, use assertDispatched('toast-show', callback) and read $params['dataset']['variant'] and $params['slots']['text'] — the associative keys, NOT numeric indexes (dispatch splats an assoc array, so params arrive keyed).
 

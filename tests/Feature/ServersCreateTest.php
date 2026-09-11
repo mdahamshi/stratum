@@ -2,23 +2,28 @@
 
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
+use App\Enums\ServerConnectionStatus;
 use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
 use App\Exceptions\TimeoutException;
+use App\Jobs\ServerDiscoveryJob;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\UserSshKey;
 use App\Services\ConnectionProbe;
 use App\Services\SshServerExecutor;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 use Mockery\MockInterface;
 
-function bindServingExecutor(): MockInterface
+function bindServingExecutor(array &$executed = []): MockInterface
 {
     $executor = Mockery::mock(ServerExecutor::class);
 
-    $executor->shouldReceive('execute')->andReturnUsing(function ($srv, $command): CommandResult {
+    $executor->shouldReceive('execute')->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
+        $executed[] = $command;
+
         return match ($command) {
             'uname -a' => new CommandResult(0, "Linux stratum 6.8.0-51-generic #52-Ubuntu SMP PREEMPT_DYNAMIC Thu Jul 18 16:08:18 UTC 2024 x86_64 x86_64 x86_64 GNU/Linux\n"),
             "docker version --format '{{json .}}'" => new CommandResult(0, '{"Client":{"Version":"27.1.1"},"Server":{"Version":"27.1.1","ApiVersion":"1.46","Os":"linux","Arch":"amd64"}}'),
@@ -70,6 +75,7 @@ test('an authenticated user can add a server with valid fields and it lands with
     $this->actingAs($user);
 
     bindServingExecutor();
+    Queue::fake();
 
     $response = setValidServerPayload(Livewire::test('pages::servers.create'), $key->id)->call('save');
 
@@ -83,7 +89,10 @@ test('an authenticated user can add a server with valid fields and it lands with
         ->and($server->hostname)->toBe('web.example.com')
         ->and($server->ssh_port)->toBe(2222)
         ->and($server->ssh_user)->toBe('deploy')
-        ->and($server->ssh_key_id)->toBe($key->id);
+        ->and($server->ssh_key_id)->toBe($key->id)
+        ->and($server->connection_status)->toBe(ServerConnectionStatus::CONNECTING);
+
+    Queue::assertPushed(ServerDiscoveryJob::class, fn (ServerDiscoveryJob $job): bool => $job->server->is($server));
 });
 
 test('the ssh port defaults to 22 and the server is blocked from saving when validation fails', function (): void {
@@ -104,11 +113,13 @@ test('the ssh port defaults to 22 and the server is blocked from saving when val
     expect(Server::count())->toBe(0);
 });
 
-test('add runs the connection probe synchronously and lands a HostFact in the same request', function (): void {
+test('save probes the connection synchronously but queues discovery instead of running it inline', function (): void {
     [$user, $key] = createUserWithKey();
     $this->actingAs($user);
 
-    bindServingExecutor();
+    $executed = [];
+    bindServingExecutor($executed);
+    Queue::fake();
 
     setValidServerPayload(Livewire::test('pages::servers.create'), $key->id)
         ->set('ssh_port', 22)
@@ -116,13 +127,14 @@ test('add runs the connection probe synchronously and lands a HostFact in the sa
 
     $server = Server::query()->where('name', 'Web Host')->firstOrFail();
 
-    $fact = HostFact::query()->where('server_id', $server->id)->first();
+    expect(HostFact::where('server_id', $server->id)->count())->toBe(0)
+        ->and($server->connection_status)->toBe(ServerConnectionStatus::CONNECTING);
 
-    expect($fact)->not->toBeNull()
-        ->and($fact->os)->toBe('Linux')
-        ->and($fact->kernel)->toBe('6.8.0-51-generic')
-        ->and($fact->docker_version)->toBe('27.1.1')
-        ->and($fact->probed_at)->not->toBeNull();
+    Queue::assertPushed(ServerDiscoveryJob::class, fn (ServerDiscoveryJob $job): bool => $job->server->is($server));
+
+    // HostConnectionTester sends a single 'true' command over SSH to verify the
+    // connection before saving — exactly one, no more.
+    expect(array_filter($executed, fn ($cmd): bool => $cmd === 'true'))->toHaveCount(1);
 });
 
 test('a connection failure prevents saving and surfaces a connection-specific message', function (): void {
