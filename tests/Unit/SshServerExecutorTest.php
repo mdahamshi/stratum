@@ -59,6 +59,8 @@ function boundUserSshKey(string $privateKey): UserSshKey
 beforeEach(function (): void {
     $this->server = serverBoundToKey();
     $this->ssh = Mockery::mock(SshConnection::class);
+    $this->ssh->shouldIgnoreMissing();
+    $this->ssh->shouldReceive('getTimeout')->andReturn(30);
     $this->executor = new SshServerExecutor($this->ssh);
 });
 
@@ -97,6 +99,35 @@ it('returns a CommandResult on successful execution', function (): void {
         ->and($result->stdout)->toBe("Linux stratum 6.8.0\n")
         ->and($result->stderr)->toBe('')
         ->and($result->successful())->toBeTrue();
+});
+
+it('applies a per-command timeout override and resets the default window for the next command', function (): void {
+    $connectionResource = fopen('php://memory', 'r');
+    $streamResource = fopen('php://memory', 'r+');
+
+    $this->ssh->shouldReceive('connect')
+        ->with($this->server->hostname, $this->server->ssh_port)
+        ->andReturn($connectionResource);
+
+    $this->ssh->shouldReceive('authPublicKey')->andReturnTrue();
+
+    // Long window for the batched du batch...
+    $this->ssh->shouldReceive('setTimeout')->with($connectionResource, 600);
+    $this->ssh->shouldReceive('exec')->with($connectionResource, 'du -sb /big')->andReturn($streamResource);
+
+    // ...then the default 30s window is restored for the ordinary command.
+    $this->ssh->shouldReceive('setTimeout')->with($connectionResource, 30);
+    $this->ssh->shouldReceive('exec')->with($connectionResource, 'echo hi')->andReturn($streamResource);
+
+    $this->ssh->shouldReceive('readStream')->andReturn(['stdout' => '', 'stderr' => '']);
+    $this->ssh->shouldReceive('getExitStatus')->andReturn(0);
+
+    $this->executor->execute($this->server, 'du -sb /big', 600);
+
+    // The second command runs fine on the same session under the default window.
+    $result = $this->executor->execute($this->server, 'echo hi');
+
+    expect($result)->toBeInstanceOf(CommandResult::class);
 });
 
 it('preserves non-zero exit codes without treating them as SSH failures', function (): void {

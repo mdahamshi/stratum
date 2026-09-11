@@ -91,6 +91,19 @@ class StorageDiscoveryService
     public const BATCHED_DU_COMMAND = 'du -sb {paths} 2>/dev/null';
 
     /**
+     * Read window for the single batched du. A filesystem walk over every bind
+     * mount on a real host (big media dirs, database trees) routinely exceeds
+     * the executor's default 30s command window, and the whole point of the
+     * batch is to amortize slow paths into one round trip — so give it a wide
+     * window and let the worker wait. The per-item fallback gets a tighter
+     * window so a genuinely slow path is isolated without babysitting it
+     * for ten minutes each.
+     */
+    public const DU_TIMEOUT_SECONDS = 600;
+
+    public const DU_FALLBACK_TIMEOUT_SECONDS = 120;
+
+    /**
      * Batched version of CACHE_DIR_FIND_COMMAND: one find over every
      * signal-scanned mount root. `-printf '%p'` (full paths, not the per-item
      * `'%P'` relative form) because "relative" means something different per
@@ -340,6 +353,7 @@ class StorageDiscoveryService
             $result = $this->executor->execute(
                 $server,
                 str_replace('{paths}', self::shellQuotedPaths($paths), self::BATCHED_DU_COMMAND),
+                self::DU_TIMEOUT_SECONDS,
             );
         } catch (TimeoutException) {
             foreach ($bindItems as $item) {
@@ -364,7 +378,11 @@ class StorageDiscoveryService
     private function populateBasePathDu(Server $server, StorageItem $item): void
     {
         try {
-            $result = $this->executor->execute($server, 'du -sb '.self::shellQuote($item->host_path));
+            $result = $this->executor->execute(
+                $server,
+                'du -sb '.self::shellQuote($item->host_path),
+                self::DU_FALLBACK_TIMEOUT_SECONDS,
+            );
         } catch (TimeoutException) {
             // A slow host path (e.g. a multi-GB database volume) may exceed the
             // SSH read deadline. The executor already dropped the poisoned

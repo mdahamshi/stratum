@@ -48,6 +48,7 @@ function cannedDiscoveryExecutor(
     array &$executed,
     int $disconnectCount = 1,
     bool $expectsDf = true,
+    array &$executedTimeouts = [],
 ): array {
     $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
     $join = static fn (array $paths): string => implode(' ', array_map($quote, $paths));
@@ -171,7 +172,7 @@ function cannedDiscoveryExecutor(
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use (
+        ->andReturnUsing(function ($srv, $command, $timeout = null) use (
             $psCmd,
             $dfCmd,
             $duCmd,
@@ -187,8 +188,10 @@ function cannedDiscoveryExecutor(
             &$counts,
             &$backupPolicies,
             &$executed,
+            &$executedTimeouts,
         ): CommandResult {
             $executed[] = $command;
+            $executedTimeouts[] = [$command, $timeout];
 
             if ($command === $psCmd) {
                 return new CommandResult(0, $dockerPs);
@@ -323,15 +326,24 @@ it('discovers applications and storage items end to end', function () use ($path
         $paths['pgdata'] => '',
     ];
     $executed = [];
+    $executedTimeouts = [];
 
     [$executor, $expectedCommands] = cannedDiscoveryExecutor(
-        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed,
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, executedTimeouts: $executedTimeouts,
     );
 
     $items = (new StorageDiscoveryService($executor))->discover($this->server);
 
     expect($items)->toHaveCount(7)
         ->and($executed)->toBe($expectedCommands);
+
+    // Every command runs in the default window except the batched du, which gets
+    // the wide 10-minute filesystem-walk window.
+    expect(collect($executedTimeouts)->every(
+        fn (array $entry): bool => str_starts_with($entry[0], 'du -sb')
+            ? $entry[1] === StorageDiscoveryService::DU_TIMEOUT_SECONDS
+            : $entry[1] === null,
+    ))->toBeTrue();
 
     $jellyfin = Application::where('server_id', $this->server->id)->where('container_name', 'jellyfin')->firstOrFail();
     $postgres = Application::where('server_id', $this->server->id)->where('container_name', 'postgres')->firstOrFail();
@@ -690,12 +702,14 @@ TXT;
     $alphaDu = 'du -sb '.$quote($alphaPath);
     $betaDu = 'du -sb '.$quote($betaPath);
     $executed = [];
+    $executedTimeouts = [];
 
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($server, $command) use ($batchedDu, $alphaDu, $betaDu, $betaPath, $dockerPs, $inspectOutput, &$executed): CommandResult {
+        ->andReturnUsing(function ($server, $command, $timeout = null) use ($batchedDu, $alphaDu, $betaDu, $betaPath, $dockerPs, $inspectOutput, &$executed, &$executedTimeouts): CommandResult {
             $executed[] = $command;
+            $executedTimeouts[] = [$command, $timeout];
 
             if ($command === $batchedDu || $command === $alphaDu) {
                 throw new TimeoutException('SSH command timed out: '.$command);
@@ -734,6 +748,13 @@ TXT;
     expect(collect($executed)->filter(fn (string $c): bool => $c === $batchedDu)->count())->toBe(1)
         ->and(collect($executed)->filter(fn (string $c): bool => $c === $alphaDu)->count())->toBe(1)
         ->and(collect($executed)->filter(fn (string $c): bool => $c === $betaDu)->count())->toBe(1);
+
+    // The batched du gets the wide 10-minute window; the per-item fallbacks a
+    // tighter 2 minutes each, so a slow straggler is isolated without being
+    // babysat for ten minutes per item.
+    expect(collect($executedTimeouts)->firstWhere('0', $batchedDu)[1])->toBe(StorageDiscoveryService::DU_TIMEOUT_SECONDS)
+        ->and(collect($executedTimeouts)->firstWhere('0', $alphaDu)[1])->toBe(StorageDiscoveryService::DU_FALLBACK_TIMEOUT_SECONDS)
+        ->and(collect($executedTimeouts)->firstWhere('0', $betaDu)[1])->toBe(StorageDiscoveryService::DU_FALLBACK_TIMEOUT_SECONDS);
 });
 
 it('sizes a null-mount_type legacy mount via du, never via df-v', function (): void {

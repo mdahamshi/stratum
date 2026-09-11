@@ -44,6 +44,18 @@ class SshConnection
     }
 
     /**
+     * Adjust the read timeout applied to the next exec() on an established
+     * session. phpseclib's setTimeout() changes the running SSH2 instance, so
+     * this works on an already-authenticated connection without reconnecting.
+     * SshServerExecutor calls it before every command, restoring the default
+     * window for ordinary commands so a long read never leaks onto later ones.
+     */
+    public function setTimeout(mixed $connection, int $seconds): void
+    {
+        $connection->setTimeout($seconds);
+    }
+
+    /**
      * Establish an SSH connection to the given host and port.
      *
      * The timeout is passed to phpseclib's SSH2 constructor, which seeds a

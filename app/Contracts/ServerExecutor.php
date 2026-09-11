@@ -16,11 +16,18 @@ interface ServerExecutor
     /**
      * Execute a shell command on the given server.
      *
+     * $timeoutSeconds overrides the executor's default per-command window for
+     * this single call. It exists for genuinely long-running reads — a batched
+     * `du` over many bind mounts routinely exceeds the 30s default while the
+     * worker waits for the filesystem walk. Ordinary discovery/backup/restore
+     * commands keep the default. Every execute() resets the window for its
+     * command: a long read never leaks a wide timeout onto later commands.
+     *
      * @return CommandResult Exit code, stdout, and stderr from the command.
      *
      * @throws \RuntimeException If the connection or execution fails (not on non-zero exit code).
      */
-    public function execute(Server $server, string $command): CommandResult;
+    public function execute(Server $server, string $command, ?int $timeoutSeconds = null): CommandResult;
 
     /**
      * Close and evict the cached connection for a single server.

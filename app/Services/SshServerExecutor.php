@@ -26,17 +26,22 @@ class SshServerExecutor implements ServerExecutor
     ) {}
 
     /**
-     * Execute a shell command on the given server over SSH.
+     * Execute a shell command on the given server.
      *
      * Reuses an already-authenticated connection for the same server across
      * calls within the current request/job, so discovery and probe commands
      * run against a single SSH session rather than one connection per command.
      *
+     * $timeoutSeconds overrides the per-command read window for this call only
+     * (default: the connection's own 30s). The window is reset for every
+     * command so a long-running batched `du` never widens the deadline for the
+     * commands that follow it in the same session.
+     *
      * @throws ConnectionException Host unreachable or connection refused
      * @throws AuthenticationException Public key authentication failed
      * @throws TimeoutException SSH operation timed out
      */
-    public function execute(Server $server, string $command): CommandResult
+    public function execute(Server $server, string $command, ?int $timeoutSeconds = null): CommandResult
     {
         $key = $this->identity($server);
         $connection = $this->connections[$key] ?? null;
@@ -55,6 +60,8 @@ class SshServerExecutor implements ServerExecutor
 
             $this->connections[$key] = $connection;
         }
+
+        $this->ssh->setTimeout($connection, $timeoutSeconds ?? $this->ssh->getTimeout());
 
         try {
             $stream = $this->ssh->exec($connection, $command);
