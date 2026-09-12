@@ -231,9 +231,6 @@ return [
         ],
     ],
 
-    // TODO: remaining ~14 curated apps per roadmap.md Phase 4 list
-    // (MySQL/MariaDB, MongoDB, Redis, Plex, Nextcloud, Vaultwarden,
-    //  Ghost, WordPress, n8n, Gitea, Sonarr, Radarr, Prowlarr,
-    //  qBittorrent, node_modules/.cache, .next/cache, build caches...)
+    // Corpus current as of GF-1f. Additions follow the reviewed, curated-only discipline (classification-model.md §6).
 
 ];
