@@ -148,11 +148,13 @@ If a task seems to require one of these, flag it instead of implementing it.
 
 ## Testing & quality gates
 
-Run before considering any task done:
+Run before considering any task done. In a worker/master session run them via the detached
+runner (`~/opencode/bin/gates.sh <task-id>`, results in `rounds/<n>/gates.json`) — the full
+`pest` suite is ~156s and a single bash call is capped at 120s:
 
 ```bash
 ./vendor/bin/pint              # code style — fix, don't just report
-./vendor/bin/phpstan analyse   # Larastan — must pass at configured level, no baseline growth
+php -d memory_limit=1G ./vendor/bin/phpstan analyse   # Larastan — must pass; default 128M crashes
 ./vendor/bin/pest              # tests — new logic needs new tests, not just green CI
 ```
 
