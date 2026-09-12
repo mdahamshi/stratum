@@ -1391,6 +1391,112 @@ convention too, since restore destination confirmation is exactly that case.
 - Verification phase (§8) builds on this: the fresh target is exactly what the
   scratch-container restore test exercises.
 
+## 7.5 — Gap-fill rounds (2026-09-12)
+
+Deep doc-vs-code audit (build-order × classification/backup/verification specs ×
+roadmap/ui-foundations × git history). These are spec-promised capabilities that
+were never scheduled, plus follow-ups on half-done items. Approved by the user
+2026-09-12; A2 = implement, A10 = formally deferred, corpus = spec-guided and
+worker-authored.
+
+- [x] **GF-1 — Curated CONFIDENT corpus, remaining ~22 apps** (`classification-model.md`
+      §2.2). Matcher ships but the table has only jellyfin/immich/postgres and an
+      explicit `TODO` (config/classification_rules.php:63). Author the rest
+      spec-guided: PostgreSQL/MySQL/MariaDB/MongoDB/Redis; Jellyfin/Plex/Immich
+      already in; Nextcloud/Vaultwarden/Ghost/WordPress/n8n/Gitea;
+      Sonarr/Radarr/Prowlarr/qBittorrent; `node_modules/.cache`, `.next/cache`,
+      build caches. **Every rule names `data_nature` explicitly per path** and
+      carries the doc's confidence band (95–99 exact known path, 85–94 partial /
+      pattern). App-group → separate atomic tasks; each extends the
+      `CuratedRuleMatcherTest` table. Remove the TODO when done.
+- [x] **GF-2 — UNKNOWN-resolution audit fields** (`classification-model.md` §5:
+      "the schema should support it from day one"). Migration + capture of
+      resolution context on the correction record: size, mount type, host OS/app
+      context, chosen data_nature, engine tier before correction. UI display-only.
+- [x] **GF-3 — Within-tier corroborating confidence nudge** (§3). LIKELY paths gain
+      \*display\* confidence from `file_count` / `recently_modified_file_count` /
+      `cache_dir_hits` (already gathered). Display-only: **never changes tier or
+      behavior** (AGENTS rule 5); only a real rule match promotes a tier.
+- [x] **GF-4 — Resolution-log → rule growth loop** (§6 + roadmap Phase 13). Surface
+      `user_classification_corrections` to the operator with a reviewed "promote
+      to curated rule" action that writes `config/classification_rules.php` —
+      manual, in-repo, per-account review. No crowdsourcing/external rules repo
+      (AGENTS rule 8).
+- [x] **GF-5 — LXC persistent-mounting warning in guest script** (`backup-model.md`
+      §5.1 follow-up fix). Audit the emitted guest script and add a regression test:
+      it must flag `pct set <id> --mp0 …` for persistent LXC mounting and never
+      invent an fstab/guest-internal mechanism.
+- [ ] **GF-6 — Backup fail-closed regression tests for D1–D7** (`backup-model.md` §2).
+      One test per decision, focused on the invariants that have no checklist line:
+      D2 detached+poll with 2h budget; D3 idempotent `restic cat config`→`init`;
+      D4 **ALL detected DB dumps failed/skipped → backup FAILED**; env-only
+      `RESTIC_PASSWORD` (never in argv); manifest/`--json` parse fail-close;
+      one-RUNNING guard; finalized-plan requirement.
+- [ ] **GF-7 — Verification cadence** (`verification-model.md` §6 + §4). Weekly
+      verified-restore schedule + more-frequent integrity checks; this defines the
+      "2× scheduled test interval" input for the §4 staleness cap. Run-now trigger
+      already itemized in §8.
+- [ ] **GF-8 — Restore-safety fold-back branch** (§2). Deferred: no
+      `RecoveryScoreCalculator` exists until Phase 8. Parked below — revisit at Phase 8.
+- [ ] **GF-9 — Drop legacy `servers.ssh_key` via a real migration.** The column was
+      removed by rewriting the create migration in-place (b8fe2a4); dev DBs from
+      before 2026-09-06 keep a dead column (migration numbering even skips
+      000018). Add the drop migration so every DB converges.
+- [ ] **GF-10 — `⚡` SFC convention fix.** `resources/views/pages/backups/destinations.blade.php`
+      is the only Livewire page missing the `⚡` prefix. Rename to
+      `⚡destinations.blade.php` (class-based component unchanged, `pages::backups.destinations`).
+- [ ] **GF-11 — Remove dead `config/restore.php` poll keys.** `ResticWrapper` reads
+      `backup.poll_interval_ms` / `backup.max_run_seconds` (config/backup.php:28,34);
+      restore.php's own `poll_interval_ms`/`max_run_seconds` (lines 16,22) are
+      never read. Delete them so the polling contract lives in exactly one place.
+
+Gap-fill round 2 (2026-09-12, from the live Home.l discovery failure + user design
+pre-approval). Root cause found in production: Horizon's supervisor-1 `timeout => 60`
+kills `ServerDiscoveryJob` mid-`du` (du window is 600s), and the worker-level kill is
+un-catchable inside the job's `catch (\Throwable)` → no `failScan`, server stuck in
+`connection_status=discovering` for the full 2h staleness window. Fixes below.
+
+- [ ] **GF-12 — Discovery on a dedicated long-timeout Horizon queue.** Add a
+      `discovery` supervisor to `config/horizon.php` (`timeout => 7200`, `tries => 1`,
+      mirroring supervisor-1 shape) and route every `ServerDiscoveryJob` dispatch to
+      the `discovery` queue. `ServerDiscoveryJob::MAX_SCAN_WINDOW_SECONDS` (7200)
+      stays the UI's staleness bound; the supervisor must never kill the job before
+      it. Routing discovery off `default` also removes it from the
+      Horizon/multiplex `queue:listen` contention.
+- [ ] **GF-13 — `NOT_BACKABLE` data nature for never-backable paths.** New
+      `DataNature::NOT_BACKABLE` (+ `Tier::EXPLICIT`) for mount roots that hold no
+      copyable content: sockets/fifos/char/block devices (`/var/run/docker.sock`) and
+      single-file bind mounts (`/etc/localtime`). Detected during discovery via a
+      batched `stat -c %F` probe (GNU coreutils, parsed on the Laravel side — AGENTS
+      rule 2), recorded as a StorageItem host fact, resolved to
+      `NOT_BACKABLE`×`EXPLICIT` by a new early-step matcher, `EXCLUDE` in the policy
+      matrix, and hidden from the results list. Spec rows added to
+      `classification-model.md` §0.1 and `backup-model.md` §1.
+- [ ] **GF-14 — Long-running backup/restore/verification job supervision.** After
+      GF-12 lands, audit `BackupRunner`/restore/verification jobs against Horizon's
+      per-supervisor `timeout` and give each long-running job class a dedicated
+      queue+supervisor the same way discovery gets one. Split into per-job tasks
+      during implementation.
+
+Deferred / parked (2026-09-12, recorded here so they don't resurface as drift):
+
+- **Deferred: PostgreSQL production switch.** Dev stays sqlite (Phase 0.1 decision,
+  `config/database.php:20-21` TODO is load-bearing). roadmap topology assumes
+  postgres; a real conversion is parked — revisit before Phase 13 Beta prep.
+- **Deferred: time-to-first-backup metric** (roadmap beta metrics). Instrument
+  first-BACKCOMPLETED timestamp when the beta metrics dashboard is built.
+- **Parked: charts vehicle decision** (ui-foundations: Flux Pro vs standalone lib
+  vs custom). Must be resolved before the Phase-8 Recovery Score trend and Phase-13
+  dashboard. No code until then.
+- **Parked: spec-doc reconciliations (C1–C7).** Known contradictions between spec
+  prose and shipped behavior (UNKNOWN 0-vs-42% confidence example, §0.1 "always
+  REVIEW"/§1 REGENERATABLE blanket wording vs the ASK-blocking matrix, "global
+  schedules in v1" vs per-plan, `ClassificationResolution` model named but FK
+  rerouted to `classifications.id`, the three phase-numbering schemes, lowercase
+  `unknown` / "CACHE" leftovers, loose §5 worked-example arithmetic). Frozen-model
+  files — reconcile deliberately, one doc per session, after the implementation
+  gaps above.
+
 ## 8 — Verified restore + Recovery Score
  Read `docs/ui-foundations.md` first if this is a fresh session — the Recovery
  Score card is explicitly called out there as worth its own real design pass, not
