@@ -26,6 +26,7 @@ class BackupPolicyResolver
      *   REGENERATABLE + CONFIDENT  → REVIEW
      *   REGENERATABLE + LIKELY     → ASK
      *   UNRESOLVED    + any tier   → ASK
+     *   NOT_BACKABLE  + any tier   → EXCLUDE
      *
      * Inferred rows (see backup-model.md §1 for rationale):
      *   DERIVED       + EXPLICIT   → EXCLUDE  (user declared disposable — respects intent)
@@ -79,6 +80,13 @@ class BackupPolicyResolver
             [DataNature::UNRESOLVED, Tier::CONFIDENT] => Policy::ASK,
             [DataNature::UNRESOLVED, Tier::LIKELY] => Policy::ASK,
             [DataNature::UNRESOLVED, Tier::UNKNOWN] => Policy::ASK,
+
+            // NOT_BACKABLE: never copyable (device nodes, sockets, single-file bind mounts)
+            // — always EXCLUDE regardless of tier (backup-model.md §1)
+            [DataNature::NOT_BACKABLE, Tier::EXPLICIT] => Policy::EXCLUDE,
+            [DataNature::NOT_BACKABLE, Tier::CONFIDENT] => Policy::EXCLUDE,
+            [DataNature::NOT_BACKABLE, Tier::LIKELY] => Policy::EXCLUDE,
+            [DataNature::NOT_BACKABLE, Tier::UNKNOWN] => Policy::EXCLUDE,
         };
     }
 }

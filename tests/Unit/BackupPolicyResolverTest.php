@@ -18,6 +18,7 @@ beforeEach(function (): void {
  *   DERIVED       + LIKELY     → ASK
  *   REGENERATABLE + CONFIDENT  → REVIEW
  *   UNRESOLVED    + any tier   → ASK
+ *   NOT_BACKABLE  + any tier   → EXCLUDE
  *
  * Inferred rows:
  *   DERIVED       + EXPLICIT   → EXCLUDE  (user declared disposable — respects intent)
@@ -114,4 +115,26 @@ it('returns ASK for UNRESOLVED + LIKELY', function (): void {
 it('returns ASK for UNRESOLVED + UNKNOWN', function (): void {
     expect($this->resolver->resolve(DataNature::UNRESOLVED, Tier::UNKNOWN))
         ->toBe(Policy::ASK);
+});
+
+// --- NOT_BACKABLE: always EXCLUDE ---
+
+it('returns EXCLUDE for NOT_BACKABLE + EXPLICIT', function (): void {
+    expect($this->resolver->resolve(DataNature::NOT_BACKABLE, Tier::EXPLICIT))
+        ->toBe(Policy::EXCLUDE);
+});
+
+it('returns EXCLUDE for NOT_BACKABLE + CONFIDENT', function (): void {
+    expect($this->resolver->resolve(DataNature::NOT_BACKABLE, Tier::CONFIDENT))
+        ->toBe(Policy::EXCLUDE);
+});
+
+it('returns EXCLUDE for NOT_BACKABLE + LIKELY', function (): void {
+    expect($this->resolver->resolve(DataNature::NOT_BACKABLE, Tier::LIKELY))
+        ->toBe(Policy::EXCLUDE);
+});
+
+it('returns EXCLUDE for NOT_BACKABLE + UNKNOWN', function (): void {
+    expect($this->resolver->resolve(DataNature::NOT_BACKABLE, Tier::UNKNOWN))
+        ->toBe(Policy::EXCLUDE);
 });

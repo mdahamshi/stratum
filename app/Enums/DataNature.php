@@ -7,6 +7,7 @@ enum DataNature: string
     case PERSISTENT = 'persistent';
     case REGENERATABLE = 'regeneratable';
     case DERIVED = 'derived';
+    case NOT_BACKABLE = 'not_backable';
     case UNRESOLVED = 'unresolved';
 
     public function label(): string
@@ -15,6 +16,7 @@ enum DataNature: string
             self::PERSISTENT => 'Persistent',
             self::REGENERATABLE => 'Regeneratable',
             self::DERIVED => 'Derived',
+            self::NOT_BACKABLE => 'Not backable',
             self::UNRESOLVED => 'Unresolved',
         };
     }
@@ -25,6 +27,7 @@ enum DataNature: string
             self::PERSISTENT => 'blue',
             self::REGENERATABLE => 'amber',
             self::DERIVED => 'zinc',
+            self::NOT_BACKABLE => 'zinc',
             self::UNRESOLVED => 'red',
         };
     }

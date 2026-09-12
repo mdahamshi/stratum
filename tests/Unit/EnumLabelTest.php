@@ -9,6 +9,7 @@ test('data_nature enum returns correct labels', function (DataNature $nature, st
     [DataNature::PERSISTENT, 'Persistent'],
     [DataNature::REGENERATABLE, 'Regeneratable'],
     [DataNature::DERIVED, 'Derived'],
+    [DataNature::NOT_BACKABLE, 'Not backable'],
     [DataNature::UNRESOLVED, 'Unresolved'],
 ]);
 
@@ -18,6 +19,7 @@ test('data_nature enum returns correct badge colors', function (DataNature $natu
     [DataNature::PERSISTENT, 'blue'],
     [DataNature::REGENERATABLE, 'amber'],
     [DataNature::DERIVED, 'zinc'],
+    [DataNature::NOT_BACKABLE, 'zinc'],
     [DataNature::UNRESOLVED, 'red'],
 ]);
 
