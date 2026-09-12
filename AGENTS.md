@@ -16,10 +16,37 @@ docs/verification-model.md      Recovery Score formula
 docs/roadmap.md                 phase-by-phase build order
 ```
 
+**For codebase questions, the knowledge graph is the first stop** — `graphify query "<question>"`
+returns a scoped subgraph instead of a raw grep (see §graphify at the end of this file).
+Prefer it over reading files blindly.
+
 **Read the relevant doc before touching code in that area.** If a task seems to require
 a design decision not covered in `docs/`, stop and ask rather than inventing one — these
 docs are the product's actual IP and inconsistency between code and spec is the main risk
 on a solo project like this.
+
+## Working process (master/worker pipeline)
+
+Work is driven from `docs/build-order.md` through a file-based master/worker protocol that
+lives **outside this repo** in `~/opencode`. Read `~/opencode/README.md` — it is the source
+of truth for the protocol, state machine, and escalation rules. `.ai/rules/index.md` maps
+the rule files whose globs cover the paths in scope; read those before editing anything.
+
+- **Plan.** Pick the next `docs/build-order.md` item. If it is bigger than one session,
+  decompose it into atomic taskwarrior tasks first (`project:stratum.<phase>`, `+atomic`
+  plus exactly one of `+mechanical` / `+judgment`) using the **`taskwarrior-atomic`**
+  skill — never hand a worker a "go implement §X"-shaped task.
+- **Execute.** Launch a headless worker with `~/opencode/bin/launch-worker.sh <task-id>`
+  and watch it with `~/opencode/bin/watch-task.sh <task-id>` (instant status via inotify;
+  never poll-sleep in a loop). Workers read only `~/opencode/tasks/<id>/prompt.md` (plus
+  `gaps.md` on a revision round), write `report.md`, and **never commit until `gaps.md`
+  explicitly says to**.
+- **Close.** Review `report.md` + the diff, run the gates below, tick the
+  `docs/build-order.md` item in the **same commit** as the work, and record the commit in
+  `~/opencode/tasks.json`. Commit only with the user's explicit go; never push.
+- **Master takeover** is allowed only when the scope collapses to a trivial diff, a worker
+  died on a bad spec, or a gate is red from an obvious fixture bug — and `report.md` must
+  say so (e.g. str-031). Otherwise keep the worker/master split.
 
 ## Stack
 
@@ -341,3 +368,5 @@ Rules:
 - If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
 - Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
 - After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+- The regenerated `graphify-out/` artifacts ship in their **own `chore(graphify)` commit** —
+  never mixed into a code change, so code diffs stay reviewable.
