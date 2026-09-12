@@ -23,6 +23,7 @@ interface ServerExecutor {
   purpose of the interface.
 - v1 implementation: `SshServerExecutor`.
 - `AgentServerExecutor` only gets built once continuous monitoring or SSH latency is a proven, not hypothetical, problem (deferred — see roadmap Phase 13 note).
+- Implementation: `app/Contracts/ServerExecutor.php`, `app/Contracts/CommandResult.php`, `app/Services/SshServerExecutor.php`.
 - Every phase below (discovery, classification signal-gathering, backup, restore, verification) calls `ServerExecutor::execute()` — none of them know or care whether it's SSH or an agent underneath.
 
 ## Host connection & discovery flow (Phases 2–3)
@@ -44,6 +45,8 @@ Storage discovery:  docker inspect (mounts) → du (sizes) → find/stat (signal
 Classification engine (see classification-model.md)
 ```
 
+Implementation: `app/Jobs/ServerDiscoveryJob.php` (orchestration), `app/Services/HostConnectionTester.php` + `app/Services/ConnectionProbe/*` (probe parsers), `app/Models/HostFact.php` (facts), `app/Services/StorageDiscoveryService.php` + `app/Services/StorageDiscovery/*` (parsers), `app/Services/ClassificationEngine.php`.
+
 ### Where Proxmox detection fits (Phase 4.5 dependency)
 
 Proxmox-guest detection is a **host-level fact**, gathered once during the initial connection probe alongside `uname`/`docker version` — not a per-classification-run check. It belongs in the same fact table as OS and kernel version:
@@ -55,6 +58,8 @@ Connection probe adds:
   → host.proxmox_guest_type: vm | lxc | null
   → host.proxmox_storage_pools: string[] | null
 ```
+
+Implementation: `app/Services/ConnectionProbe/ProxmoxGuestDetector.php`, `app/Enums/ProxmoxGuestType.php`.
 
 This runs once per host (cached, re-checked only on manual re-scan), because it doesn't change between backups. The classification engine reads this fact — it never re-derives it — when deciding whether a CACHE-classified path needs to be escalated to the Disk Layout Advisor (see `classification-model.md` §4.3).
 
@@ -74,6 +79,8 @@ This means `StorageDiscoveryService`'s sizing step cannot use one strategy for e
 - `Type: "bind"` → `du -sb <host_path>` (unchanged — works today).
 - `Type: "volume"` → `docker system df -v`, parsed for the matching volume **name**, never the filesystem path. `docker system df -v` runs through the same `ServerExecutor`/Docker-daemon path already proven to work (no new permission surface, no elevated SSH access) and reports Docker's own internal size accounting per named volume. Named-volume sizing is therefore keyed by volume name, not `host_path` — persisted during discovery as `StorageItem.docker_volume_name` (nullable string, the raw `Name` fact from the `docker inspect` mount entry; populated for `Type: "volume"` mounts only), so the sizing branch never reads the overloaded display `name`. Because the command is resource-intensive (Docker traverses the filesystem of every image, container, and volume), it is issued **once per discovery run** (only when the run has at least one named-volume mount) and its parsed name→bytes map is shared by every volume row — never once per volume item.
 - `Type: "tmpfs"` → unsized, `size_bytes` stays `null` (unchanged) — no filesystem or Docker-API measurement is meaningful for ephemeral RAM-backed storage.
+
+Implementation: `app/Enums/MountType.php`, `app/Services/StorageDiscovery/MountTypeDetector.php`, `app/Services/StorageDiscovery/DockerVolumeSizeParser.php`, `app/Services/StorageDiscovery/ContainerMountParser.php`, `app/Services/StorageDiscovery/DuSizeParser.php`.
 
 ## Data flow summary
 
@@ -102,6 +109,8 @@ BACKUP         BackupPlan, BackupPlanItem, BackupDestination, Backup
 RECOVERY       Restore, VerificationRun, RecoveryScore
 OPTIMIZATION   DiskLayoutAdvisory (carries proxmox_guest_type — see below)
 ```
+
+Implementation: `app/Models/` — one Eloquent model per entity (`User`, `Server`, `HostFact`, `StorageItem`, `Classification`, `BackupPlanItem`, `DiskLayoutAdvisory`, …). Enums in `app/Enums/` (`DataNature`, `Tier`, `Policy`, …).
 
 Three hard boundaries, each with its own model layer and its own question — no layer answers a question that belongs to another:
 

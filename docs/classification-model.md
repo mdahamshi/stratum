@@ -12,6 +12,8 @@ tier         →  HOW did we determine it,
                 and how sure are we?         (explicit / confident / likely / unknown)
 ```
 
+Implementation: `app/Enums/DataNature.php`, `app/Enums/Tier.php`, `app/Enums/Policy.php`. Engine entry points `app/Services/ClassificationEngine.php` / `app/Services/ClassificationRunner.php`.
+
 A path can be `DERIVED` + `CONFIDENT` (a Jellyfin transcode cache, matched by a curated rule) or `DERIVED` + `LIKELY` (something that merely looks cache-shaped). Same nature, different tier — and the tier alone still governs whether the user gets asked. `data_nature` is what the backup-policy step (see `backup-model.md`) reads to decide *how* to treat a match, not just *whether* to trust it.
 
 ### 0.1 Data nature values
@@ -54,6 +56,8 @@ Note that `data_nature`'s value is unaffected by whether a host is a Proxmox gue
 > never merged toward the curated rule table (§6).
 
 A confidence *number* is only ever a display detail within a tier — it never changes what the tier does. An adjustment can move a path from 85% to 95% LIKELY; it can't promote LIKELY to CONFIDENT. Only an actual rule match does that.
+
+Implementation: confidence nudges within a tier live in `app/Services/Classification/WithinTierConfidenceAdjuster.php`.
 
 ## 2. Signal sources, in priority order
 
@@ -201,6 +205,8 @@ Resolution order becomes:
 5. UNKNOWN    — no signal, always ask                                        §2.4
 ```
 
+Implementation: one matcher class per resolution step, in resolution order — `app/Services/Classification/ExplicitMetadataMatcher.php` (§2.1), `app/Services/Classification/UserClassificationCorrectionLookupMatcher.php` (§3.1), `app/Services/Classification/CuratedRuleMatcher.php` (§2.2), `app/Services/Classification/HeuristicPatternMatcher.php` (§2.3), `app/Services/Classification/UnknownFallbackMatcher.php` (§2.4). `app/Services/ClassificationRunner.php` wires them in order; `app/Services/PathSignatureBuilder.php` builds `path_signature`.
+
 A personal correction sits at EXPLICIT tier once matched — the user already resolved this exact shape of path once, so it isn't re-asked — but it is never merged into, or promoted toward, the shared curated table automatically. Promotion from logged corrections into `config/classification_rules.php` (§6) stays a manual, reviewed step you take across accounts, not something the app does on its own; if that stopped being true, personal corrections would function as backdoor crowdsourcing, which is explicitly deferred (see roadmap backlog).
 
 ## 4. Host-context escalation (Phase 4.5 dependency)
@@ -218,6 +224,8 @@ THEN flag path for Disk Layout Advisor
 
 Important distinction: neither a path's `data_nature` nor its tier/confidence is affected by whether the host happens to be a Proxmox guest — a `DERIVED` path is exactly as confidently `DERIVED` either way. What changes is only whether the classification *triggers a downstream advisory*. Keep this as a separate escalation check, not a new confidence tier and not a new `data_nature` value — conflating either would make the classification model harder to reason about and harder for a competitor... and for you, six months from now... to audit. The escalation condition in v1 reads on `data_nature IN (DERIVED, REGENERATABLE)`, not on a single collapsed CACHE value.
 
+Implementation: `app/Services/DiskLayout/EscalationResolver.php` evaluates the §4 flag; `app/Services/DiskLayout/ScriptGenerator.php` produces the reviewable scripts (see `backup-model.md` §5).
+
 ## 5. What gets logged
 
 Every UNKNOWN resolution (user picks persistent / regeneratable / derived) is logged with: path, size, mount type, host OS/app context, the `data_nature` the user chose, and the tier the engine assigned before the user corrected it. This log is the raw material for expanding the curated rule table over time — not a v1 dependency, but the schema should support it from day one so nothing is lost during beta.
@@ -225,3 +233,5 @@ Every UNKNOWN resolution (user picks persistent / regeneratable / derived) is lo
 ## 6. Where the rule table lives (v1)
 
 The curated ~25-app rule table is a versioned config/seeder shipped inside the Laravel app (e.g. `config/classification_rules.php`), not an externally-published knowledge base with its own schema and contribution pipeline. Externalizing it — separate repo, YAML schema, community PR flow — is exactly the kind of infrastructure the roadmap says to defer until a concrete need forces it (same standard applied to the Go agent in `architecture.md`). Revisit only once community contribution is a real, active need, not before.
+
+Implementation: `config/classification_rules.php` (curated table) + `app/Services/Classification/CuratedRuleMatcher.php` (§2.2 lookup), `app/Models/ClassificationRule.php`. Personal corrections: `app/Models/UserClassificationCorrection.php`.

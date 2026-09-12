@@ -70,6 +70,8 @@ BackupPlan:     add previous_plan_id  (nullable FK → BackupPlan)
 
 A diff between the current plan and its predecessor is then a join on `storage_item_id` between `current_plan.items` and `previous_plan.items`, comparing `policy`/`included`/`reason` per row — no separate diff table, no snapshot duplication. This also gives UNKNOWN-path inspection over time for free: querying every `BackupPlanItem` with `policy = ASK` across a chain of `previous_plan_id` links shows how the UNKNOWN pile has moved (or hasn't) between plan runs, which is one of the beta metrics in `roadmap.md` ("Classification accuracy — UNKNOWN rate trending down over time"). The diff is implemented as `PlanDiffService::diff()` returning `PlanItemChange` rows joined on `storage_item_id`, and `unknownPileOverTime()` gives per-plan UNKNOWN counts/sizes along the `previous_plan_id` chain.
 
+Implementation: `app/Services/BackupPlanBuilder.php` (§1), `app/Services/BackupPolicyResolver.php` (the `(data_nature, tier)` → policy pure function), `app/Services/PlanFinalization.php` (finalization + UNKNOWN blocking), `app/Services/PlanDiffService.php` (§1.2), `app/Services/PlanItemChange.php` / `app/Services/PlanItemSnapshot.php` (diff DTOs).
+
 ## 2. Backup engine (Phase 6)
 
 Wrap restic; don't reinvent dedup/encryption/destination handling:
@@ -102,6 +104,8 @@ The following decisions (D1–D6 from str-013) govern the backup engine's execut
 
 **Tracked gap:** `repository_password` is stored plaintext at rest; encryption is explicitly deferred to Phase 12 (Security & hardening).
 
+Implementation: `app/Services/Backup/BackupRunner.php`, `app/Services/Backup/ResticWrapper.php`, `app/Services/Backup/ResticJsonParser.php`, `app/Services/Backup/DatabaseDumpEngine.php`, `app/Services/Backup/DatabaseContainerDetector.php`, `app/Services/Backup/ResticRepository.php`, `app/Jobs/RunBackupPlanJob.php`, `app/Enums/BackupDriver.php`, `config/backup.php`.
+
 ## 3. Schedules & retention (Phase 7)
 
 ```
@@ -110,6 +114,8 @@ Retention: 7 daily / 4 weekly / 12 monthly
 ```
 
 Standard Horizon job queue: `CreateBackupJob`, `CleanupOldBackupsJob`. Nothing classification-specific here — this is plumbing.
+
+Implementation (scheduling, §3.1–§3.3): `app/Jobs/CreateBackupJob.php`, `app/Jobs/CleanupOldBackupsJob.php`, `app/Support/CronSchedule.php` (`nextRun()`), `app/Enums/BackupStatus.php`.
 
 ### 3.1 Per-plan schedule
 
@@ -165,6 +171,8 @@ Selective and always into a fresh location alongside the original — never in-p
 
 "Cache" is greyed out / unavailable by design, not just unchecked — reinforces to the user that excluded data was never a restore option, which matters for the Proxmox restore-safety conversation below.
 
+Implementation: `app/Services/Restore/RestoreRunner.php`, `app/Jobs/RunRestoreJob.php`, `app/Enums/RestoreStatus.php`.
+
 ## 5. Relationship to the Disk Layout Advisor (Phase 4.5)
  
 The Disk Layout Advisor is not a separate backup path — it's a **script generator** that acts on classification output to change where cache data physically lives, so restic/vzdump never sees it in the first place:
@@ -215,6 +223,8 @@ Two values in the hypervisor script can't be placeholder constants:
 - **Storage pool name** — Proxmox pool naming varies (`local-lvm`, `local-zfs`, custom). This must come from a host fact gathered during Proxmox-guest detection (see `architecture.md`'s `host.proxmox_storage_pools` fact) or be asked of the user at Advisor-generation time — never hardcoded to `local-lvm`.
 
 **Pool sourcing rule (follow-up fix, 2026-09-11):** When `host.proxmox_storage_pools` returns a non-empty list (ZFS- or LVM-backed guests), the UI presents a dropdown (`<flux:select>`) seeded with those pools. When the list is empty (VM guests whose disks are not LVM-VG/ZFS-backed, so no pool is visible from inside the guest), the UI renders a required free-text input (placeholder "Enter the zfs or lvm pool name on which we can create new volume here") and the **Generate** button stays disabled until the user enters a value. No fallback to `local-zfs` or `local-lvm` is ever used. The selected/typed pool name flows into `ScriptGenerator::generate()` and appears verbatim in the emitted commands.
+
+Implementation: §5 is `app/Services/DiskLayout/ScriptGenerator.php`; pool sourcing reads the host fact from `app/Models/HostFact.php`.
 
 ### 5.3 Restore-safety warning placement
  

@@ -30,6 +30,8 @@ Keep these separate internally even though they roll into one score — a backup
 
 Sums to 100 before the modifiers in §4. For hosts where the restore-safety row doesn't apply (no Proxmox, no escalated cache path), its 10 points fold back into "verified restore test passed" so the denominator stays 100 without a separate scoring path.
 
+Implementation: persistable state owned by `app/Models/RecoveryScore.php` and `app/Models/VerificationRun.php`; run-kind/status tracked via `app/Enums/VerificationRunKind.php` / `app/Enums/VerificationRunStatus.php`. The scoring calculator (`RecoveryScoreCalculator`) is Phase 8 — deferred, see `build-order.md`.
+
 ## 3. Restore-safety procedure check (Proxmox-specific)
 
 This exists because the roadmap is explicit that the restore-safety documentation matters more than the migration script itself: an excluded disk is not recreated from an empty state automatically or consistently across VM vs. LXC, and LXC mount points can be wiped on restore. A user should never rediscover this the hard way through your product.
@@ -46,6 +48,8 @@ IF host.proxmox_guest_type == lxc:
 ```
 
 This check only runs as part of a verified restore test on a host that has an escalated cache path — it isn't a standing daily check, since it exercises the same expensive scratch-restore machinery as the main verified restore test.
+
+Implementation: `app/Services/Restore/RestoreRunner.php` (scratch restore), `app/Models/DiskLayoutAdvisory.php` (its `last_restore_safety_result_id` is the persisted hook §3 reads).
 
 ## 4. Modifiers (applied after the weighted sum)
 
