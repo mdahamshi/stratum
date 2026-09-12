@@ -60,6 +60,53 @@ return [
         ],
     ],
 
+    'mysql' => [
+        [
+            'match' => '/var/lib/mysql',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 99,
+            'reason' => 'Primary database data directory',
+        ],
+    ],
+
+    'mariadb' => [
+        [
+            'match' => '/var/lib/mysql',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 99,
+            'reason' => 'Primary database data directory',
+        ],
+    ],
+
+    'mongo' => [
+        [
+            'match' => '/data/db',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 99,
+            'reason' => 'Primary database data directory',
+        ],
+        [
+            'match' => '/data/configdb',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 99,
+            'reason' => 'Config server / sharding metadata directory',
+        ],
+    ],
+
+    'redis' => [
+        [
+            'match' => '/data*',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 99,
+            'reason' => 'AOF/RDB persistence directory',
+        ],
+    ],
+
     // TODO: remaining ~22 curated apps per roadmap.md Phase 4 list
     // (MySQL/MariaDB, MongoDB, Redis, Plex, Nextcloud, Vaultwarden,
     //  Ghost, WordPress, n8n, Gitea, Sonarr, Radarr, Prowlarr,
