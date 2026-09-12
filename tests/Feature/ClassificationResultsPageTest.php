@@ -1,9 +1,11 @@
 <?php
 
 use App\Enums\DataNature;
+use App\Enums\MountType;
 use App\Enums\Tier;
 use App\Models\Application;
 use App\Models\Classification;
+use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
@@ -291,6 +293,62 @@ test('marking an UNKNOWN classification creates a correction and flips the row t
         ->and($correction->data_nature)->toBe(DataNature::PERSISTENT)
         ->and($correction->original_tier)->toBe(Tier::UNKNOWN)
         ->and($correction->source_classification_resolution_id)->toBe($classification->id);
+});
+
+test('resolving an UNKNOWN classification populates audit fields (size_bytes, mount_type, host_os, host_application)', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    HostFact::factory()->create(['server_id' => $server->id, 'os' => 'Ubuntu 24.04 LTS']);
+    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'jellyfin', 'name' => 'Jellyfin']);
+    $item = StorageItem::factory()->forApplication($application, 'jellyfin_cache', '/cache/transcodes')
+        ->create([
+            'server_id' => $server->id,
+            'size_bytes' => 10_000_000_000,
+            'mount_type' => MountType::BIND,
+        ]);
+    $classification = Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        ->call('resolveUnknown', $classification->id, 'persistent');
+
+    $correction = UserClassificationCorrection::where('user_id', $user->id)->first();
+
+    expect($correction)->not->toBeNull()
+        ->and($correction->size_bytes)->toBe(10_000_000_000)
+        ->and($correction->mount_type)->toBe(MountType::BIND)
+        ->and($correction->host_os)->toBe('Ubuntu 24.04 LTS')
+        ->and($correction->host_application)->toBe('Jellyfin');
+});
+
+test('confirming a LIKELY classification populates audit fields (size_bytes, mount_type, host_os, host_application)', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    HostFact::factory()->create(['server_id' => $server->id, 'os' => 'Debian 12']);
+    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'custom-app', 'name' => 'Custom App']);
+    $item = StorageItem::factory()->forApplication($application, 'cache_volume', '/data/cache')
+        ->create([
+            'server_id' => $server->id,
+            'size_bytes' => 5_000_000_000,
+            'mount_type' => MountType::VOLUME,
+        ]);
+    $classification = Classification::factory()->likely()->create(['storage_item_id' => $item->id]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        ->call('confirmLikely', $classification->id);
+
+    $correction = UserClassificationCorrection::where('user_id', $user->id)->first();
+
+    expect($correction)->not->toBeNull()
+        ->and($correction->size_bytes)->toBe(5_000_000_000)
+        ->and($correction->mount_type)->toBe(MountType::VOLUME)
+        ->and($correction->host_os)->toBe('Debian 12')
+        ->and($correction->host_application)->toBe('Custom App');
 });
 
 test('a resolved-derived path appears under dataNatureFilter=derived despite raw UNRESOLVED row', function (): void {

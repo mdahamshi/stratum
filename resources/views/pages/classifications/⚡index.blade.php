@@ -101,11 +101,14 @@ new #[Title('Classification Results')] class extends Component {
                 'user_id' => Auth::id(),
                 'path_signature' => $signature,
             ],
-            [
-                'data_nature' => $nature,
-                'original_tier' => $classification->tier,
-                'source_classification_resolution_id' => $classification->id,
-            ],
+            array_merge(
+                [
+                    'data_nature' => $nature,
+                    'original_tier' => $classification->tier,
+                    'source_classification_resolution_id' => $classification->id,
+                ],
+                $this->correctionAuditContext($item),
+            ),
         );
 
         // Drop the cached corrections so the row flips to its resolved state
@@ -173,11 +176,14 @@ new #[Title('Classification Results')] class extends Component {
                 'user_id' => Auth::id(),
                 'path_signature' => $signature,
             ],
-            [
-                'data_nature' => $classification->data_nature,
-                'original_tier' => $classification->tier,
-                'source_classification_resolution_id' => $classification->id,
-            ],
+            array_merge(
+                [
+                    'data_nature' => $classification->data_nature,
+                    'original_tier' => $classification->tier,
+                    'source_classification_resolution_id' => $classification->id,
+                ],
+                $this->correctionAuditContext($item),
+            ),
         );
 
         // Drop the cached corrections so the row flips to its confirmed state
@@ -235,11 +241,14 @@ new #[Title('Classification Results')] class extends Component {
                 'user_id' => Auth::id(),
                 'path_signature' => $signature,
             ],
-            [
-                'data_nature' => $nature,
-                'original_tier' => $classification->tier,
-                'source_classification_resolution_id' => $classification->id,
-            ],
+            array_merge(
+                [
+                    'data_nature' => $nature,
+                    'original_tier' => $classification->tier,
+                    'source_classification_resolution_id' => $classification->id,
+                ],
+                $this->correctionAuditContext($item),
+            ),
         );
 
         // Drop the cached corrections so the row flips to its resolved state
@@ -294,11 +303,14 @@ new #[Title('Classification Results')] class extends Component {
                 'user_id' => Auth::id(),
                 'path_signature' => $signature,
             ],
-            [
-                'data_nature' => $nature,
-                'original_tier' => $classification->tier,
-                'source_classification_resolution_id' => $classification->id,
-            ],
+            array_merge(
+                [
+                    'data_nature' => $nature,
+                    'original_tier' => $classification->tier,
+                    'source_classification_resolution_id' => $classification->id,
+                ],
+                $this->correctionAuditContext($item),
+            ),
         );
 
         // Drop the cached corrections so the row flips to its resolved state
@@ -441,6 +453,27 @@ new #[Title('Classification Results')] class extends Component {
     public function latestClassificationFor($storageItem): ?Classification
     {
         return $storageItem->classifications()->latest('id')->first();
+    }
+
+    /**
+     * Build the audit context for a UserClassificationCorrection.
+     *
+     * Captures size, mount type, host OS, and application name at the moment
+     * a resolution is written (classification-model.md §5).
+     *
+     * @param  StorageItem  $item
+     * @return array{size_bytes: int|null, mount_type: MountType|null, host_os: string|null, host_application: string|null}
+     */
+    private function correctionAuditContext(StorageItem $item): array
+    {
+        $hostOs = $item->server?->hostFacts()->latest('id')->value('os');
+
+        return [
+            'size_bytes' => $item->size_bytes,
+            'mount_type' => $item->mount_type,
+            'host_os' => $hostOs,
+            'host_application' => $item->application?->name,
+        ];
     }
 };
 ?>
