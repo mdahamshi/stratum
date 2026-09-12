@@ -845,3 +845,91 @@ test('CONFIDENT classification is never nudged by corroborating signals', functi
         ->assertSee('98%')  // unchanged, CONFIDENT is never touched
         ->assertSee('CONFIDENT via curated rule: jellyfin:/cache*');
 });
+
+test('resolution log renders user corrections with all audit fields, newest first', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    HostFact::factory()->create(['server_id' => $server->id, 'os' => 'Ubuntu 24.04 LTS']);
+    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'jellyfin', 'name' => 'Jellyfin']);
+    $item1 = StorageItem::factory()->forApplication($application, 'jellyfin_cache', '/cache/transcodes')
+        ->create([
+            'server_id' => $server->id,
+            'size_bytes' => 10_000_000_000,
+            'mount_type' => MountType::BIND,
+        ]);
+    $item2 = StorageItem::factory()->forApplication($application, 'jellyfin_config', '/config')
+        ->create([
+            'server_id' => $server->id,
+            'size_bytes' => 500_000_000,
+            'mount_type' => null,
+        ]);
+    $classification1 = Classification::factory()->unresolved()->create(['storage_item_id' => $item1->id]);
+    $classification2 = Classification::factory()->likely()->create(['storage_item_id' => $item2->id]);
+
+    // Create two corrections: older one first, newer one second
+    $olderCorrection = UserClassificationCorrection::create([
+        'user_id' => $user->id,
+        'path_signature' => 'jellyfin:/cache/transcodes',
+        'data_nature' => DataNature::PERSISTENT,
+        'original_tier' => Tier::UNKNOWN,
+        'source_classification_resolution_id' => $classification1->id,
+        'size_bytes' => 10_000_000_000,
+        'mount_type' => MountType::BIND,
+        'host_os' => 'Ubuntu 24.04 LTS',
+        'host_application' => 'Jellyfin',
+        'created_at' => now()->subDay(),
+    ]);
+    $newerCorrection = UserClassificationCorrection::create([
+        'user_id' => $user->id,
+        'path_signature' => 'jellyfin:/config',
+        'data_nature' => DataNature::REGENERATABLE,
+        'original_tier' => Tier::LIKELY,
+        'source_classification_resolution_id' => $classification2->id,
+        'size_bytes' => 500_000_000,
+        'mount_type' => null,
+        'host_os' => 'Ubuntu 24.04 LTS',
+        'host_application' => 'Jellyfin',
+        'created_at' => now(),
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->assertSee('Resolution log')
+        ->assertSee('feeds curated-rule growth')
+        ->assertSee($newerCorrection->path_signature)
+        ->assertSee($olderCorrection->path_signature)
+        ->assertSee('Persistent')
+        ->assertSee('Regeneratable')
+        ->assertSee('Unknown')
+        ->assertSee('Likely')
+        ->assertSee('9 GB')  // 10_000_000_000 bytes humanized
+        ->assertSee('477 MB')  // 500_000_000 bytes humanized
+        ->assertSee('Bind')
+        ->assertSee('—')  // null mount_type rendered as —
+        ->assertSee('Ubuntu 24.04 LTS')
+        ->assertSee('Jellyfin')
+        // Newest first: jellyfin:/config should appear before jellyfin:/cache/transcodes
+        ->assertSeeInOrder(['jellyfin:/config', 'jellyfin:/cache/transcodes']);
+});
+
+test('resolution log shows empty state when user has no corrections', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $application = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin']);
+    $item = StorageItem::factory()->forApplication($application, 'jellyfin_config', '/config')
+        ->create(['server_id' => $server->id]);
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->assertSee('Resolution log')
+        ->assertSee('No corrections yet')
+        ->assertSee('Resolve an UNKNOWN classification');
+});

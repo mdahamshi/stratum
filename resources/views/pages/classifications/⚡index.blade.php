@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\DataNature;
+use App\Enums\MountType;
 use App\Enums\Tier;
 use App\Models\Classification;
 use App\Models\Server;
@@ -13,6 +14,7 @@ use Flux\Flux;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Number;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -63,6 +65,25 @@ new #[Title('Classification Results')] class extends Component {
             ->mapWithKeys(fn (UserClassificationCorrection $correction): array => [
                 $correction->path_signature => $correction->data_nature,
             ]);
+    }
+
+    /**
+     * The authenticated user's resolution log — all their corrections with full
+     * audit context, ordered newest first (classification-model.md §5).
+     *
+     * This is the read-side surfacing for GF-4a. The write/promote half is
+     * str-028 and not implemented here.
+     *
+     * @return Collection<int, UserClassificationCorrection>
+     */
+    #[Computed]
+    public function resolutionLog(): Collection
+    {
+        return UserClassificationCorrection::query()
+            ->where('user_id', Auth::id())
+            ->with('sourceClassificationResolution')
+            ->latest('id')
+            ->get();
     }
 
     /**
@@ -919,5 +940,69 @@ new #[Title('Classification Results')] class extends Component {
                 {{ __('Add a server') }}
             </flux:button>
         </div>
-    @endforelse
-</section>
+@endforelse
+
+    <section class="w-full mt-16">
+        <div class="flex items-center justify-between">
+            <div>
+                <flux:heading level="2" class="mb-2">{{ __('Resolution log') }}</flux:heading>
+                <flux:subheading>{{ __('Your personal classification corrections. This log feeds curated-rule growth over time (spec §5); promote-to-rule arrives separately.') }}</flux:subheading>
+            </div>
+        </div>
+
+        @if ($this->resolutionLog->isEmpty())
+            <div class="mt-6 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">
+                <flux:icon.clipboard class="size-10 text-zinc-400 dark:text-zinc-500" />
+                <flux:heading level="3" class="mt-4">{{ __('No corrections yet') }}</flux:heading>
+                <flux:text class="mt-2 max-w-sm">
+                    {{ __('Resolve an UNKNOWN classification, confirm a LIKELY one, or override a CONFIDENT/LIKELY row to populate your resolution log.') }}
+                </flux:text>
+            </div>
+        @else
+            <div class="mt-6 overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
+                <flux:table>
+                    <flux:table.columns>
+                        <flux:table.column>{{ __('Path signature') }}</flux:table.column>
+                        <flux:table.column>{{ __('Data nature') }}</flux:table.column>
+                        <flux:table.column>{{ __('Original tier') }}</flux:table.column>
+                        <flux:table.column align="end">{{ __('Size') }}</flux:table.column>
+                        <flux:table.column>{{ __('Mount type') }}</flux:table.column>
+                        <flux:table.column>{{ __('Host OS') }}</flux:table.column>
+                        <flux:table.column>{{ __('Application') }}</flux:table.column>
+                        <flux:table.column>{{ __('Created') }}</flux:table.column>
+                    </flux:table.columns>
+
+                    <flux:table.rows>
+                        @foreach ($this->resolutionLog as $correction)
+                            <flux:table.row :key="$correction->id">
+                                <flux:table.cell>
+                                    <span class="font-mono text-xs">{{ $correction->path_signature }}</span>
+                                </flux:table.cell>
+                                <flux:table.cell>
+                                    <flux:badge :color="$correction->data_nature->badgeColor()">
+                                        {{ $correction->data_nature->label() }}
+                                    </flux:badge>
+                                </flux:table.cell>
+                                <flux:table.cell>
+                                    <flux:badge :color="$correction->original_tier->badgeColor()">
+                                        {{ $correction->original_tier->label() }}
+                                    </flux:badge>
+                                </flux:table.cell>
+                                <flux:table.cell align="end">
+                                    {{ $correction->size_bytes !== null ? Number::fileSize($correction->size_bytes) : '—' }}
+                                </flux:table.cell>
+                                <flux:table.cell>
+                                    {{ $correction->mount_type?->label() ?? '—' }}
+                                </flux:table.cell>
+                                <flux:table.cell>{{ $correction->host_os ?? '—' }}</flux:table.cell>
+                                <flux:table.cell>{{ $correction->host_application ?? '—' }}</flux:table.cell>
+                                <flux:table.cell>
+                                    {{ $correction->created_at->diffForHumans() }}
+                                </flux:table.cell>
+                            </flux:table.row>
+                        @endforeach
+                    </flux:table.rows>
+                </flux:table>
+            </div>
+        @endif
+    </section>

@@ -14,3 +14,9 @@ it('maps ContainerMountParser lowercase type strings losslessly and nulls unknow
         ->and(MountType::tryFrom('tmpfs'))->toBe(MountType::TMPFS)
         ->and(MountType::tryFrom('nfs'))->toBeNull();
 });
+
+it('exposes human labels for each mount type', function (): void {
+    expect(MountType::BIND->label())->toBe('Bind')
+        ->and(MountType::VOLUME->label())->toBe('Volume')
+        ->and(MountType::TMPFS->label())->toBe('Tmpfs');
+});

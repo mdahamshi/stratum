@@ -16,4 +16,13 @@ enum MountType: string
     case BIND = 'bind';
     case VOLUME = 'volume';
     case TMPFS = 'tmpfs';
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::BIND => 'Bind',
+            self::VOLUME => 'Volume',
+            self::TMPFS => 'Tmpfs',
+        };
+    }
 }
