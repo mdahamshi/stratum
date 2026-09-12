@@ -124,6 +124,33 @@ return [
         ],
     ],
 
+    'nextcloud' => [
+        [
+            'match' => '/data',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 99,
+            'reason' => 'Nextcloud user data (files/) — canonical mounted user-data volume',
+        ],
+        [
+            'match' => '/var/www/html/data*',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 95,
+            'reason' => 'Nextcloud default in-container data directory when not separately mounted',
+        ],
+    ],
+
+    'vaultwarden' => [
+        [
+            'match' => '/data',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 99,
+            'reason' => 'SQLite database + config backup source — no disposable path in standard image',
+        ],
+    ],
+
     // TODO: remaining ~22 curated apps per roadmap.md Phase 4 list
     // (MySQL/MariaDB, MongoDB, Redis, Plex, Nextcloud, Vaultwarden,
     //  Ghost, WordPress, n8n, Gitea, Sonarr, Radarr, Prowlarr,
