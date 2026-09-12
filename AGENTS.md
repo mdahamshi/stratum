@@ -314,3 +314,17 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 - After the feature tests pass, ask the user to run the complete suite with `php artisan test --compact`.
 
 </laravel-boost-guidelines>
+
+## Agent skills
+
+### Issue tracker
+
+Gitea issues at `https://git.l` (repo `mdahamshi/stratum`), via REST API token or `tea` CLI; new tickets fall back to `.scratch/` while the git.l API returns 503. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five canonical `mattpocock/skills` labels, names unchanged. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context; `CONTEXT.md` + `docs/adr/` created lazily. Stratum's frozen spec lives in `docs/` (architecture, classification-model, backup-model, verification-model); read the relevant one before touching code. See `docs/agents/domain.md`.
