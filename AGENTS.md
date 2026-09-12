@@ -27,30 +27,35 @@ on a solo project like this.
 
 ## Working process (master/worker pipeline)
 
-Work is driven from `docs/build-order.md` through a file-based master/worker protocol that
+Work is driven from `docs/build-order.md` (an index; per-phase detail lives in
+`docs/build-order/<phase>.md`) through a file-based master/worker protocol that
 lives **outside this repo** in `~/opencode`. Read `~/opencode/README.md` — it is the source
 of truth for the protocol, state machine, and escalation rules. `.ai/rules/index.md` maps
 the rule files whose globs cover the paths in scope; read those before editing anything.
 
-- **Plan.** Pick the next `docs/build-order.md` item. If it is bigger than one session,
-  decompose it into atomic taskwarrior tasks first (`project:stratum.<phase>`, `+atomic`
-  plus exactly one of `+mechanical` / `+judgment`) using the **`taskwarrior-atomic`**
-  skill — never hand a worker a "go implement §X"-shaped task. Record each task's uuid in
-  the worker's `prompt.md` as a `task_uuid:` header line, so the str-<n> ↔ taskwarrior
-  mapping survives a session restart.
+- **Plan.** Pick the next item. Run `~/opencode/bin/next-task.sh` (or `orch_next`) for the
+  READY atomic tasks — do **not** explore by hand (no `cat tasks.json`, no `grep` over
+  `~/opencode`, no `sed` ranges over build-order). If an item is bigger than one session,
+  decompose it into atomic taskwarrior tasks using the **`taskwarrior-atomic`** skill
+  (`project:stratum.<phase>`, `+atomic` + exactly one of `+mechanical`/`+judgment` +
+  `+gf<NN>` umbrella [+ `+gf<NN><x>`]); read only the current `docs/build-order/<phase>.md`.
+  **Never** hand a worker a "go implement §X"-shaped task. Record each task's uuid in the
+  worker's `prompt.md` as a `task_uuid:` header line and a `str: str-<n>` annotation.
 - **Execute.** Launch a headless worker with `~/opencode/bin/launch-worker.sh <task-id>`.
   It returns immediately; the supervised `run-worker.sh` owns the run and sends one Telegram
   message per terminal state (REPORTED / STUCK / CRASHED / BLOCKED). Check on it with
   `orch_status` (never poll-sleep in a loop) — there is no `watch-task.sh`. Workers read only
   `~/opencode/tasks/<id>/prompt.md` (plus `gaps.md` on a revision round), write `report.md`,
   and **never commit until `gaps.md` explicitly says to**.
-- **Close.** Review `report.md` + the diff, run the gates below, tick the
-  `docs/build-order.md` item in the **same commit** as the work, and record the commit in
+- **Close.** Review `report.md` + the diff, run the gates below, and record the commit in
   `~/opencode/tasks.json`. When the atomic task's stated "done when" is met, close it with
   `task <uuid> done` (uuid from the prompt's `task_uuid:` line) — leaving it pending blocks
-  its dependents. Prefer sending corrections through `gaps.md`; if you edit `report.md`
-  directly, leave an explicit inline marker so the worker's substance stays traceable.
-  Commit only with the user's explicit go; never push.
+  its dependents. Tick the phase's umbrella item in `docs/build-order/<phase>.md` **only
+  when all its atomic tasks are done** (taskwarrior is execution truth; `next-task.sh`
+  flags it) — no per-item checkbox churn, and completed phases stay frozen. Prefer sending
+  corrections through `gaps.md`; if you edit `report.md` directly, leave an explicit inline
+  marker so the worker's substance stays traceable. Commit only with the user's explicit
+  go; never push.
 - **Master takeover** is allowed only when the scope collapses to a trivial diff, a worker
   died on a bad spec, or a gate is red from an obvious fixture bug — and `report.md` must
   say so (e.g. str-031). Otherwise keep the worker/master split.

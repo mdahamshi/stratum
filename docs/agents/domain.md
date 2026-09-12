@@ -20,7 +20,7 @@ before touching code in that area (AGENTS.md rule):
 - `docs/backup-model.md` — policy resolution, plan diffing
 - `docs/verification-model.md` — Recovery Score formula
 - `docs/roadmap.md` — phased build order
-- `docs/build-order.md` — current §7.5 gap-fill tracking
+- `docs/build-order/phase-7.5-gap-fill.md` — current gap-fill tracking (index: `docs/build-order.md`)
 
 `CONTEXT.md` / `docs/adr/` will be created lazily by `/domain-modeling` when terms or
 decisions actually get resolved; don't create them upfront.
