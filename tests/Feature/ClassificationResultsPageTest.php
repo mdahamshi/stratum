@@ -933,3 +933,77 @@ test('resolution log shows empty state when user has no corrections', function (
         ->assertSee('No corrections yet')
         ->assertSee('Resolve an UNKNOWN classification');
 });
+
+test('resolution log shows promote-to-rule button for correction with resolvable chain', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    HostFact::factory()->create(['server_id' => $server->id, 'os' => 'Ubuntu 24.04 LTS']);
+    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'jellyfin', 'name' => 'Jellyfin']);
+    $item = StorageItem::factory()->forApplication($application, 'jellyfin_cache', '/cache/transcodes')
+        ->create([
+            'server_id' => $server->id,
+            'size_bytes' => 10_000_000_000,
+            'mount_type' => MountType::BIND,
+        ]);
+    $classification = Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
+
+    $correction = UserClassificationCorrection::create([
+        'user_id' => $user->id,
+        'path_signature' => 'jellyfin:/cache/transcodes',
+        'data_nature' => DataNature::PERSISTENT,
+        'original_tier' => Tier::UNKNOWN,
+        'source_classification_resolution_id' => $classification->id,
+        'size_bytes' => 10_000_000_000,
+        'mount_type' => MountType::BIND,
+        'host_os' => 'Ubuntu 24.04 LTS',
+        'host_application' => 'Jellyfin',
+    ]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::classifications.index')
+        ->assertSee('Resolution log')
+        ->assertSee($correction->path_signature)
+        ->assertSee('Review as curated rule')
+        // Initial state: snippet row should be hidden
+        ->assertSeeHtml('class="hidden"');
+
+    // Toggle the snippet
+    $component->call('togglePromote', $correction->id)
+        ->assertSee('Hide snippet')
+        // The snippet is HTML-escaped in the <pre> tag
+        ->assertSeeHtml('&#039;jellyfin&#039; =&gt; [')
+        ->assertSeeHtml('&#039;match&#039; =&gt; &#039;/cache/transcodes&#039;')
+        ->assertSee('DataNature::PERSISTENT')
+        ->assertSee('Tier::CONFIDENT')
+        ->assertSeeHtml('&#039;confidence&#039; =&gt; 98')
+        ->assertSeeHtml('&#039;reason&#039; =&gt; &#039;Promoted from user resolution (Unknown) for /cache/transcodes&#039;');
+
+    // Toggle back - the snippet row should have 'hidden' class
+    $component->call('togglePromote', $correction->id)
+        ->assertSee('Review as curated rule')
+        ->assertSeeHtml('class="hidden"');
+});
+
+test('resolution log shows empty state text for correction without resolvable chain', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $item = StorageItem::factory()->create(['server_id' => $server->id, 'mount_path' => '/var/lib/postgresql/data']);
+    $classification = Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
+
+    $correction = UserClassificationCorrection::create([
+        'user_id' => $user->id,
+        'path_signature' => '/var/lib/postgresql/data',
+        'data_nature' => DataNature::PERSISTENT,
+        'original_tier' => Tier::UNKNOWN,
+        'source_classification_resolution_id' => $classification->id,
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->assertSee('Resolution log')
+        ->assertSee($correction->path_signature)
+        ->assertSee('Resolve a path from a live scan to enable promotion')
+        ->assertDontSee('Review as curated rule');
+});

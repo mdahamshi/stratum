@@ -7,6 +7,7 @@ use App\Models\Classification;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
+use App\Services\Classification\CuratedRuleSnippetGenerator;
 use App\Services\Classification\WithinTierConfidenceAdjuster;
 use App\Services\ClassificationRunner;
 use App\Services\PathSignatureBuilder;
@@ -24,6 +25,12 @@ new #[Title('Classification Results')] class extends Component {
     public ?string $tierFilter = null;
     public array $expandedServerIds = [];
     public ?string $editingSignature = null;
+    public array $promotingCorrectionIds = [];
+
+    public function mount(): void
+    {
+        $this->promotingCorrectionIds = [];
+    }
 
     /**
      * The authenticated user's servers, each with its storage items and
@@ -74,6 +81,9 @@ new #[Title('Classification Results')] class extends Component {
      * This is the read-side surfacing for GF-4a. The write/promote half is
      * str-028 and not implemented here.
      *
+     * Eager-loads the full chain needed for promote-to-rule snippet generation:
+     * sourceClassificationResolution -> storageItem -> application
+     *
      * @return Collection<int, UserClassificationCorrection>
      */
     #[Computed]
@@ -81,9 +91,31 @@ new #[Title('Classification Results')] class extends Component {
     {
         return UserClassificationCorrection::query()
             ->where('user_id', Auth::id())
-            ->with('sourceClassificationResolution')
+            ->with('sourceClassificationResolution.storageItem.application')
             ->latest('id')
             ->get();
+    }
+
+    /**
+     * Curated rule promotion snippets for the resolution log, keyed by correction id.
+     *
+     * Returns null when the correction's chain cannot resolve an application slug
+     * (bare mount_path, missing source classification, etc.). This is memoized
+     * per-request via the Computed attribute — display only, never writes config.
+     *
+     * @return array<int, string|null>
+     */
+    #[Computed]
+    public function promoteSnippet(): array
+    {
+        $generator = new CuratedRuleSnippetGenerator();
+        $snippets = [];
+
+        foreach ($this->resolutionLog as $correction) {
+            $snippets[$correction->id] = $generator->generate($correction);
+        }
+
+        return $snippets;
     }
 
     /**
@@ -376,6 +408,24 @@ new #[Title('Classification Results')] class extends Component {
     public function toggleEdit(string $signature): void
     {
         $this->editingSignature = $this->editingSignature === $signature ? null : $signature;
+    }
+
+    /**
+     * Toggle the curated rule snippet display for a resolution log entry.
+     */
+    public function togglePromote(int $correctionId): void
+    {
+        $this->promotingCorrectionIds = in_array($correctionId, $this->promotingCorrectionIds, true)
+            ? array_values(array_diff($this->promotingCorrectionIds, [$correctionId]))
+            : [...$this->promotingCorrectionIds, $correctionId];
+    }
+
+    /**
+     * Check if a correction's snippet is currently being promoted (visible).
+     */
+    public function isPromoting(int $correctionId): bool
+    {
+        return in_array($correctionId, $this->promotingCorrectionIds, true);
     }
 
     /**
@@ -970,6 +1020,7 @@ new #[Title('Classification Results')] class extends Component {
                         <flux:table.column>{{ __('Host OS') }}</flux:table.column>
                         <flux:table.column>{{ __('Application') }}</flux:table.column>
                         <flux:table.column>{{ __('Created') }}</flux:table.column>
+                        <flux:table.column>{{ __('Promote') }}</flux:table.column>
                     </flux:table.columns>
 
                     <flux:table.rows>
@@ -999,7 +1050,33 @@ new #[Title('Classification Results')] class extends Component {
                                 <flux:table.cell>
                                     {{ $correction->created_at->diffForHumans() }}
                                 </flux:table.cell>
+                                <flux:table.cell>
+                                    @php
+                                        $snippet = $this->promoteSnippet[$correction->id] ?? null;
+                                    @endphp
+                                    @if ($snippet !== null)
+                                        <flux:button
+                                            size="xs"
+                                            variant="outline"
+                                            wire:click="togglePromote({{ $correction->id }})"
+                                            data-test="promote-button"
+                                        >
+                                            {{ $this->isPromoting($correction->id) ? __('Hide snippet') : __('Review as curated rule') }}
+                                        </flux:button>
+                                    @else
+                                        <flux:text class="text-zinc-400 text-xs">
+                                            {{ __('Resolve a path from a live scan to enable promotion') }}
+                                        </flux:text>
+                                    @endif
+                                </flux:table.cell>
                             </flux:table.row>
+                            @if (($this->promoteSnippet[$correction->id] ?? null) !== null)
+                                <flux:table.row :key="'promote-'.$correction->id" class="{{ $this->isPromoting($correction->id) ? '' : 'hidden' }}">
+                                    <flux:table.cell :colspan="9">
+                                        <pre class="bg-zinc-900 text-zinc-100 text-xs p-3 rounded overflow-x-auto font-mono whitespace-pre-wrap break-words">{{ $this->promoteSnippet[$correction->id] }}</pre>
+                                    </flux:table.cell>
+                                </flux:table.row>
+                            @endif
                         @endforeach
                     </flux:table.rows>
                 </flux:table>
