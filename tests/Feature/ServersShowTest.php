@@ -253,3 +253,30 @@ test('guests are redirected to login when visiting a server detail page', functi
 
     $this->get(route('servers.show', $server))->assertRedirect(route('login'));
 });
+
+test('not_backable storage items are hidden from the storage table', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'app_data',
+        'mount_path' => '/data',
+        'is_not_backable' => false,
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'docker_sock',
+        'mount_path' => '/var/run/docker.sock',
+        'is_not_backable' => true,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk()
+        ->assertSeeText('app_data')
+        ->assertSeeText('/data')
+        ->assertDontSeeText('docker_sock')
+        ->assertDontSeeText('/var/run/docker.sock');
+});

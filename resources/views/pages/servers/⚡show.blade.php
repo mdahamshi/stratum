@@ -129,6 +129,8 @@ new #[Title('Server')] class extends Component {
      * The server's discovered storage items, with the mounting application.
      *
      * Raw discovery facts only — no classification surface in this phase.
+     * NOT_BACKABLE items (e.g. docker.sock, /etc/localtime) are filtered out
+     * as they are not data the user decides on.
      *
      * @return Collection<int, StorageItem>
      */
@@ -138,7 +140,9 @@ new #[Title('Server')] class extends Component {
         return $this->server->storageItems()
             ->with('application')
             ->orderBy('mount_path')
-            ->get();
+            ->get()
+            ->reject(fn (StorageItem $item): bool => $item->is_not_backable)
+            ->values();
     }
 
     /**
