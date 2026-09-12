@@ -48,7 +48,9 @@ the rule files whose globs cover the paths in scope; read those before editing a
   `docs/build-order.md` item in the **same commit** as the work, and record the commit in
   `~/opencode/tasks.json`. When the atomic task's stated "done when" is met, close it with
   `task <uuid> done` (uuid from the prompt's `task_uuid:` line) — leaving it pending blocks
-  its dependents. Commit only with the user's explicit go; never push.
+  its dependents. Prefer sending corrections through `gaps.md`; if you edit `report.md`
+  directly, leave an explicit inline marker so the worker's substance stays traceable.
+  Commit only with the user's explicit go; never push.
 - **Master takeover** is allowed only when the scope collapses to a trivial diff, a worker
   died on a bad spec, or a gate is red from an obvious fixture bug — and `report.md` must
   say so (e.g. str-031). Otherwise keep the worker/master split.
