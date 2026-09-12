@@ -35,7 +35,9 @@ the rule files whose globs cover the paths in scope; read those before editing a
 - **Plan.** Pick the next `docs/build-order.md` item. If it is bigger than one session,
   decompose it into atomic taskwarrior tasks first (`project:stratum.<phase>`, `+atomic`
   plus exactly one of `+mechanical` / `+judgment`) using the **`taskwarrior-atomic`**
-  skill — never hand a worker a "go implement §X"-shaped task.
+  skill — never hand a worker a "go implement §X"-shaped task. Record each task's uuid in
+  the worker's `prompt.md` as a `task_uuid:` header line, so the str-<n> ↔ taskwarrior
+  mapping survives a session restart.
 - **Execute.** Launch a headless worker with `~/opencode/bin/launch-worker.sh <task-id>`.
   It returns immediately; the supervised `run-worker.sh` owns the run and sends one Telegram
   message per terminal state (REPORTED / STUCK / CRASHED / BLOCKED). Check on it with
@@ -44,7 +46,9 @@ the rule files whose globs cover the paths in scope; read those before editing a
   and **never commit until `gaps.md` explicitly says to**.
 - **Close.** Review `report.md` + the diff, run the gates below, tick the
   `docs/build-order.md` item in the **same commit** as the work, and record the commit in
-  `~/opencode/tasks.json`. Commit only with the user's explicit go; never push.
+  `~/opencode/tasks.json`. When the atomic task's stated "done when" is met, close it with
+  `task <uuid> done` (uuid from the prompt's `task_uuid:` line) — leaving it pending blocks
+  its dependents. Commit only with the user's explicit go; never push.
 - **Master takeover** is allowed only when the scope collapses to a trivial diff, a worker
   died on a bad spec, or a gate is red from an obvious fixture bug — and `report.md` must
   say so (e.g. str-031). Otherwise keep the worker/master split.
