@@ -10,6 +10,7 @@ use App\Models\UserClassificationCorrection;
 use App\Services\Classification\CuratedRuleMatcher;
 use App\Services\Classification\ExplicitMetadataMatcher;
 use App\Services\Classification\HeuristicPatternMatcher;
+use App\Services\Classification\NotBackablePathMatcher;
 use App\Services\Classification\UnknownFallbackMatcher;
 use App\Services\Classification\UserClassificationCorrectionLookupMatcher;
 use App\Services\ClassificationEngine;
@@ -58,6 +59,7 @@ beforeEach(function (): void {
     ];
 
     $this->engine = new ClassificationEngine(
+        new NotBackablePathMatcher,
         new ExplicitMetadataMatcher,
         new UserClassificationCorrectionLookupMatcher,
         new CuratedRuleMatcher($curatedRules),
@@ -316,6 +318,87 @@ it('resolves UNKNOWN + UNRESOLVED when no signal fires', function (): void {
         ->and($classification->data_nature)->toBe(DataNature::UNRESOLVED)
         ->and($classification->confidence)->toBe(0)
         ->and($classification->reason)->toBe('UNKNOWN: no signal matched');
+});
+
+// ---------------------------------------------------------------------------
+// Step 0 — NOT_BACKABLE host fact (is_not_backable)
+// ---------------------------------------------------------------------------
+
+// is_not_backable = true → NOT_BACKABLE × EXPLICIT × 100, regardless of other signals
+
+it('resolves NOT_BACKABLE EXPLICIT when is_not_backable is true', function (): void {
+    $item = storageItemFor(
+        ['mount_path' => '/var/run/docker.sock', 'host_path' => '/var/run/docker.sock', 'is_not_backable' => true],
+        ['slug' => null, 'metadata' => []],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::EXPLICIT)
+        ->and($classification->data_nature)->toBe(DataNature::NOT_BACKABLE)
+        ->and($classification->confidence)->toBe(100)
+        ->and($classification->reason)->toBe('EXPLICIT via host fact: mount root is not a directory (device/socket/pipe/single-file bind mount)');
+});
+
+// Precedence: is_not_backable = true beats EXPLICIT docker label (step 1)
+// A socket with backup: daily label still resolves NOT_BACKABLE — host fact wins
+
+it('prefers NOT_BACKABLE host fact over EXPLICIT docker label', function (): void {
+    $item = storageItemFor(
+        ['mount_path' => '/var/run/docker.sock', 'host_path' => '/var/run/docker.sock', 'is_not_backable' => true],
+        ['slug' => 'custom', 'metadata' => ['labels' => ['backup' => 'daily']]],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::EXPLICIT)
+        ->and($classification->data_nature)->toBe(DataNature::NOT_BACKABLE);
+});
+
+// Precedence: is_not_backable = true beats heuristic LIKELY match (step 4)
+// A tmpfs that is also not_backable (device bind mount) resolves NOT_BACKABLE
+
+it('prefers NOT_BACKABLE host fact over LIKELY tmpfs heuristic', function (): void {
+    $item = storageItemFor(
+        ['mount_path' => '/dev/sda1', 'host_path' => '/dev/sda1', 'is_not_backable' => true, 'is_tmpfs' => true],
+        ['slug' => 'someapp', 'metadata' => []],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::EXPLICIT)
+        ->and($classification->data_nature)->toBe(DataNature::NOT_BACKABLE);
+});
+
+// Bypass: is_not_backable = true beats heuristic cache-shaped path (step 4)
+// /cache path that would be DERIVED via heuristic still resolves NOT_BACKABLE
+
+it('prefers NOT_BACKABLE host fact over LIKELY cache-shaped heuristic', function (): void {
+    $item = storageItemFor(
+        ['mount_path' => '/cache/transcodes', 'host_path' => '/some/device', 'is_not_backable' => true],
+        ['slug' => null, 'metadata' => []],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::EXPLICIT)
+        ->and($classification->data_nature)->toBe(DataNature::NOT_BACKABLE);
+});
+
+// is_not_backable = false → existing behavior unchanged (normal PERSISTENT still resolves)
+
+it('resolves PERSISTENT when is_not_backable is false and docker label declares daily', function (): void {
+    $item = storageItemFor(
+        ['mount_path' => '/data', 'host_path' => '/var/lib/docker/volumes/data/_data', 'is_not_backable' => false],
+        ['slug' => 'postgres', 'metadata' => ['labels' => ['backup' => 'daily']]],
+    );
+
+    $classification = $this->engine->resolve($item, emptyCorrections());
+
+    expect($classification->tier)->toBe(Tier::EXPLICIT)
+        ->and($classification->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($classification->confidence)->toBe(100)
+        ->and($classification->reason)->toBe('EXPLICIT via docker label: daily');
 });
 
 // ---------------------------------------------------------------------------

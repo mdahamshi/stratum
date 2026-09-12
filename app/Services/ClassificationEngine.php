@@ -8,6 +8,7 @@ use App\Models\UserClassificationCorrection;
 use App\Services\Classification\CuratedRuleMatcher;
 use App\Services\Classification\ExplicitMetadataMatcher;
 use App\Services\Classification\HeuristicPatternMatcher;
+use App\Services\Classification\NotBackablePathMatcher;
 use App\Services\Classification\UnknownFallbackMatcher;
 use App\Services\Classification\UserClassificationCorrectionLookupMatcher;
 use Illuminate\Support\Collection;
@@ -18,20 +19,21 @@ use Illuminate\Support\Collection;
  * This is the product's core IP. Resolution order is exactly §3.1 of
  * classification-model.md:
  *
+ *   0. EXPLICIT  — NOT_BACKABLE host fact (is_not_backable: device/socket/pipe/single-file bind mount)
  *   1. EXPLICIT  — app-declared metadata (docker label / .backup-policy file)
  *   2. EXPLICIT  — this user's own UserClassificationCorrection (path_signature match)
- * 3. CONFIDENT — curated rule table (config/classification_rules.php)
- * 4. LIKELY    — generic heuristic pattern (cache/tmp/tmpfs, etc.)
- * 5. UNKNOWN   — no signal, always ask
+ *   3. CONFIDENT — curated rule table (config/classification_rules.php)
+ *   4. LIKELY    — generic heuristic pattern (cache/tmp/tmpfs, etc.)
+ *   5. UNKNOWN   — no signal, always ask
  *
  * A higher-priority signal always wins over a lower one for the same path.
  * The returned Classification models the resolution; it is not persisted here —
  * persisting a Classification row is a separate concern.
  *
  * Phase 2's matchers are all landed (docs/build-order.md §2). §3.1's order is
- * structural: each of the five steps is a real matcher call in resolve() in
- * its proper position (step 1, then step 2, then step 3, then step 4, then
- * step 5), and resolve() has no throwing seams left — step 5 (the UNKNOWN
+ * structural: each of the six steps is a real matcher call in resolve() in
+ * its proper position (step 0, then step 1, then step 2, then step 3, then
+ * step 4, then step 5), and resolve() has no throwing seams left — step 5 (the UNKNOWN
  * fallback) is the terminal case, an unconditional return that never returns
  * null. Each matcher is its own class under App\Services\Classification,
  * following the ConnectionProbe/StorageDiscovery one-concern-per-class
@@ -40,6 +42,7 @@ use Illuminate\Support\Collection;
 class ClassificationEngine
 {
     public function __construct(
+        protected NotBackablePathMatcher $notBackablePathMatcher,
         protected ExplicitMetadataMatcher $explicitMetadataMatcher,
         protected UserClassificationCorrectionLookupMatcher $userClassificationCorrectionLookupMatcher,
         protected CuratedRuleMatcher $curatedRuleMatcher,
@@ -60,6 +63,16 @@ class ClassificationEngine
                 'Cannot classify a stale StorageItem — its mount is no longer '
                 .'present; re-run discovery before classifying.'
             );
+        }
+
+        // Step 0 — NOT_BACKABLE via host fact (is_not_backable). A device node /
+        // socket / single-file bind-mount root can never be copied, so it must
+        // win over an app-declared docker label or .backup-policy declaration.
+        // Resolves at EXPLICIT tier — same tier as step 1, but higher precedence.
+        $classification = $this->notBackablePathMatcher->resolve($item);
+
+        if ($classification !== null) {
+            return $classification;
         }
 
         // Step 1 — EXPLICIT via app-declared metadata (docker label /
