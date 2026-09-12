@@ -99,7 +99,7 @@ class StorageDiscoveryService
      * window so a genuinely slow path is isolated without babysitting it
      * for ten minutes each.
      */
-    public const DU_TIMEOUT_SECONDS = 600;
+    public const DU_TIMEOUT_SECONDS = 1200;
 
     public const DU_FALLBACK_TIMEOUT_SECONDS = 120;
 
