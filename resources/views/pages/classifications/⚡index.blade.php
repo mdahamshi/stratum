@@ -6,6 +6,7 @@ use App\Models\Classification;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
+use App\Services\Classification\WithinTierConfidenceAdjuster;
 use App\Services\ClassificationRunner;
 use App\Services\PathSignatureBuilder;
 use Flux\Flux;
@@ -475,6 +476,20 @@ new #[Title('Classification Results')] class extends Component {
             'host_application' => $item->application?->name,
         ];
     }
+
+    /**
+     * Get the display confidence for a classification, applying the within-tier
+     * corroboration nudge for LIKELY items with disposable-path corroboration.
+     *
+     * This is a display-only adjustment — the underlying Classification.confidence
+     * column is never modified.
+     */
+    private function displayConfidence(StorageItem $item, Classification $classification): int
+    {
+        $adjuster = new WithinTierConfidenceAdjuster;
+
+        return $adjuster->adjust($item, $classification->tier, $classification->confidence ?? 0);
+    }
 };
 ?>
 
@@ -576,6 +591,7 @@ new #[Title('Classification Results')] class extends Component {
                                         $isEditing = $this->editingSignature === $signature;
                                         $effectiveNature = $this->effectiveNatureFor($item, $classification);
                                         $effectiveTier = $this->effectiveTierFor($item, $classification);
+                                        $displayConfidence = $this->displayConfidence($item, $classification);
                                     @endphp
                                     <flux:table.row :key="$classification->id">
                                             <flux:table.cell>{{ $item->application?->name ?? '—' }}</flux:table.cell>
@@ -594,7 +610,7 @@ new #[Title('Classification Results')] class extends Component {
                                                 @if ($isResolved)
                                                     100%
                                                 @elseif ($classification->confidence !== null)
-                                                    {{ $classification->confidence }}%
+                                                    {{ $displayConfidence }}%
                                                 @else
                                                     —
                                                 @endif

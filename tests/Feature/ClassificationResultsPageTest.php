@@ -685,3 +685,163 @@ test('server accordion: filters apply only within expanded server section', func
     $component->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
         ->assertSee('No classifications match the current filters for this server.');
 });
+
+test('LIKELY classification with corroborating signals renders nudged confidence while tier stays LIKELY', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Cache Host']);
+    $application = Application::factory()->create(['server_id' => $server->id, 'name' => 'TestApp']);
+    $item = StorageItem::factory()->forApplication($application, 'cache_volume', '/app/cache')
+        ->create([
+            'server_id' => $server->id,
+            'file_count' => 100,
+            'recently_modified_file_count' => 20,
+            'cache_dir_hits' => ['cache', 'transcodes'],
+        ]);
+
+    // Base LIKELY confidence 60 (pattern only), nudged +10 = 70 (both signals)
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::LIKELY,
+        'confidence' => 60,
+        'reason' => 'LIKELY via heuristic pattern: cache',
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        ->assertSee('TestApp')
+        ->assertSee('/app/cache')
+        ->assertSee('Derived')
+        ->assertSee('Likely')
+        ->assertSee('70%')  // 60 + 10 nudge (both cache_dir_hits and file-count pair)
+        ->assertSee('LIKELY via heuristic pattern: cache');
+});
+
+test('LIKELY classification with only cache_dir_hits renders +5 nudged confidence', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Cache Host']);
+    $application = Application::factory()->create(['server_id' => $server->id, 'name' => 'TestApp']);
+    $item = StorageItem::factory()->forApplication($application, 'cache_volume', '/var/tmp')
+        ->create([
+            'server_id' => $server->id,
+            'cache_dir_hits' => ['tmp'],
+        ]);
+
+    // Base LIKELY confidence 65 (tmpfs would be 65, pattern-only is 60; let's use pattern-only tmp)
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::LIKELY,
+        'confidence' => 60,
+        'reason' => 'LIKELY via heuristic pattern: tmp',
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        ->assertSee('TestApp')
+        ->assertSee('/var/tmp')
+        ->assertSee('Derived')
+        ->assertSee('Likely')
+        ->assertSee('65%')  // 60 + 5 nudge (cache_dir_hits only)
+        ->assertSee('LIKELY via heuristic pattern: tmp');
+});
+
+test('LIKELY classification with only file-count pair renders +5 nudged confidence', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Cache Host']);
+    $application = Application::factory()->create(['server_id' => $server->id, 'name' => 'TestApp']);
+    $item = StorageItem::factory()->forApplication($application, 'cache_volume', '/home/user/.cache')
+        ->create([
+            'server_id' => $server->id,
+            'file_count' => 75,
+            'recently_modified_file_count' => 15,
+        ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::LIKELY,
+        'confidence' => 60,
+        'reason' => 'LIKELY via heuristic pattern: .cache',
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        ->assertSee('TestApp')
+        ->assertSee('/home/user/.cache')
+        ->assertSee('Derived')
+        ->assertSee('Likely')
+        ->assertSee('65%')  // 60 + 5 nudge (file-count pair only)
+        ->assertSee('LIKELY via heuristic pattern: .cache');
+});
+
+test('LIKELY classification at 75 base confidence stays 75 with corroboration (cap)', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Cache Host']);
+    $application = Application::factory()->create(['server_id' => $server->id, 'name' => 'TestApp']);
+    $item = StorageItem::factory()->forApplication($application, 'cache_volume', '/app/cache')
+        ->create([
+            'server_id' => $server->id,
+            'file_count' => 100,
+            'recently_modified_file_count' => 20,
+            'cache_dir_hits' => ['cache'],
+        ]);
+
+    // Base LIKELY confidence 75 (pattern + tmpfs), already at cap
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::LIKELY,
+        'confidence' => 75,
+        'reason' => 'LIKELY via heuristic pattern: cache; tmpfs mount type',
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        ->assertSee('TestApp')
+        ->assertSee('/app/cache')
+        ->assertSee('Derived')
+        ->assertSee('Likely')
+        ->assertSee('75%')  // capped at 75
+        ->assertSee('LIKELY via heuristic pattern: cache; tmpfs mount type');
+});
+
+test('CONFIDENT classification is never nudged by corroborating signals', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'App Host']);
+    $application = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin']);
+    $item = StorageItem::factory()->forApplication($application, 'jellyfin_cache', '/cache/transcodes')
+        ->create([
+            'server_id' => $server->id,
+            'file_count' => 100,
+            'recently_modified_file_count' => 20,
+            'cache_dir_hits' => ['cache', 'transcodes'],
+        ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 98,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/cache*',
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        ->assertSee('Jellyfin')
+        ->assertSee('/cache/transcodes')
+        ->assertSee('Derived')
+        ->assertSee('Confident')
+        ->assertSee('98%')  // unchanged, CONFIDENT is never touched
+        ->assertSee('CONFIDENT via curated rule: jellyfin:/cache*');
+});
