@@ -8,6 +8,7 @@ Consumes classification output directly — the planner has no classification lo
                         EXPLICIT     CONFIDENT     LIKELY        UNKNOWN
 PERSISTENT              REQUIRED     REQUIRED      REQUIRED      REQUIRED
 DERIVED                 EXCLUDE      EXCLUDE       ASK           ASK
+NOT_BACKABLE            EXCLUDE      EXCLUDE       EXCLUDE       EXCLUDE
 REGENERATABLE           REVIEW       REVIEW        ASK           ASK
 UNRESOLVED              — *          ASK           ASK           ASK
 ```
@@ -26,6 +27,7 @@ The originally documented rows and the inferred additions:
 | UNRESOLVED + any tier (except EXPLICIT) | ASK | No signal on what the data is — always ask |
 | DERIVED + EXPLICIT | EXCLUDE | User declared disposable via label/file — respect intent |
 | DERIVED + UNKNOWN | ASK | No rule, no confirmation |
+| NOT_BACKABLE + any tier | EXCLUDE | Never copyable (device nodes, sockets, single-file bind mounts) — an EXPLICIT host fact, nothing to copy (`classification-model.md` §0.1) |
 | REGENERATABLE + EXPLICIT | REVIEW | EXPLICIT doesn't override the rebuild-cost argument — REVIEW is why REGENERATABLE exists separately from DERIVED |
 | REGENERATABLE + UNKNOWN | ASK | No rule, no confirmation |
 

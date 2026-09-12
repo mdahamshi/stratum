@@ -7,7 +7,7 @@ This is the core IP. Deterministic rules only — no ML in v1. Every classificat
 `data_nature` and `tier` answer different questions and neither one promotes or demotes the other:
 
 ```
-data_nature  →  WHAT is this data?          (persistent / regeneratable / derived / unknown)
+data_nature  →  WHAT is this data?          (persistent / regeneratable / derived / not_backable / unknown)
 tier         →  HOW did we determine it,
                 and how sure are we?         (explicit / confident / likely / unknown)
 ```
@@ -23,11 +23,14 @@ A path can be `DERIVED` + `CONFIDENT` (a Jellyfin transcode cache, matched by a 
 | **PERSISTENT** | Original user data. Cannot be regenerated. | Always backed up, regardless of tier. |
 | **REGENERATABLE** | Derived data that's genuinely costly to rebuild (CPU-hours, re-scan time, re-encoding). | Excludable, but the recommendation step should surface the rebuild cost rather than silently dropping it. |
 | **DERIVED** | Derived data that's cheap and fast to rebuild. | Safe to exclude by default once tier allows it. |
+| **NOT_BACKABLE** | Data that can never be backed up: device nodes, sockets, pipes, or single-file bind mounts (e.g. `/var/run/docker.sock`, `/etc/localtime`). Nothing copyable; including it would fail or waste the run. | Always EXCLUDE. |
 | **UNRESOLVED** | No signal on what the data actually is. | Never defaults to any policy — always REVIEW. |
+
+`NOT_BACKABLE` comes from a host fact gathered during discovery — a batched `stat -c %F` probe (GNU coreutils) parsed on the Laravel side, never on the target host (`AGENTS.md` rule 2) — not from a curated app rule or a heuristic. It is a fact about the mount root's filesystem object type, recorded on the `StorageItem`.
 
 This replaces treating everything disposable as a single undifferentiated "CACHE" bucket. A Jellyfin `/cache/transcodes` directory and an Immich thumbnail cache both *look* like cache, but one regenerates in seconds and the other can cost real time on a large library — collapsing them into one category loses that distinction right when it matters for the backup decision. `data_nature` is deliberately not called a fifth tier, and not merged into the tier enum — see §4 for why keeping escalation-style distinctions as separate fields rather than new tiers matters architecturally.
 
-> **Naming note:** `DataNature::UNRESOLVED` is deliberately not named `UNKNOWN`, even though `Tier::UNKNOWN` exists. The two answer different questions — tier-`UNKNOWN` means "we don't know how confident to be," `data_nature`-`UNRESOLVED` means "we don't know what this is" — and giving them different names removes a bug surface (string comparisons, JSON payloads, log greps, enum casts) before any code is written against either one.
+> **Naming note:** `DataNature::UNRESOLVED` is deliberately not named `UNKNOWN`, even though `Tier::UNKNOWN` exists. The two answer different questions — tier-`UNKNOWN` means "we don't know how confident to be," `data_nature`-`UNRESOLVED` means "we don't know what this is" — and giving them different names removes a bug surface (string comparisons, JSON payloads, log greps, enum casts) before any code is written against either one. `NOT_BACKABLE` is not `UNRESOLVED` — `UNRESOLVED` means *"we don't know what this is"* (a knowledge gap → REVIEW), while `NOT_BACKABLE` means *"we know exactly what this is, and it cannot be copied"* (a certainty → EXCLUDE).
 
 Note that `data_nature`'s value is unaffected by whether a host is a Proxmox guest or anything else host-specific — see §4.
 
