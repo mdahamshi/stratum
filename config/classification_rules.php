@@ -151,7 +151,47 @@ return [
         ],
     ],
 
-    // TODO: remaining ~22 curated apps per roadmap.md Phase 4 list
+    'ghost' => [
+        [
+            'match' => '/var/lib/ghost/content',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 99,
+            'reason' => 'Ghost content volume — themes, posts, images, and sqlite database',
+        ],
+    ],
+
+    'wordpress' => [
+        [
+            'match' => '/var/www/html*',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 95,
+            'reason' => 'WordPress web root — user uploads, themes, and core in mounted volume',
+        ],
+    ],
+
+    'n8n' => [
+        [
+            'match' => '/home/node/.n8n*',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 95,
+            'reason' => 'n8n config, sqlite database, and encrypted credentials',
+        ],
+    ],
+
+    'gitea' => [
+        [
+            'match' => '/data*',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 95,
+            'reason' => 'Gitea data volume — git repositories, config, and database',
+        ],
+    ],
+
+    // TODO: remaining ~18 curated apps per roadmap.md Phase 4 list
     // (MySQL/MariaDB, MongoDB, Redis, Plex, Nextcloud, Vaultwarden,
     //  Ghost, WordPress, n8n, Gitea, Sonarr, Radarr, Prowlarr,
     //  qBittorrent, node_modules/.cache, .next/cache, build caches...)
