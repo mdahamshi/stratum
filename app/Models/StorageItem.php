@@ -28,6 +28,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $file_count
  * @property int|null $recently_modified_file_count
  * @property bool $is_tmpfs
+ * @property bool $is_not_backable
  * @property bool $is_stale
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -47,6 +48,7 @@ use Illuminate\Support\Carbon;
     'file_count',
     'recently_modified_file_count',
     'is_tmpfs',
+    'is_not_backable',
     'is_stale',
 ])]
 class StorageItem extends Model
@@ -99,6 +101,7 @@ class StorageItem extends Model
             'file_count' => 'integer',
             'recently_modified_file_count' => 'integer',
             'is_tmpfs' => 'boolean',
+            'is_not_backable' => 'boolean',
             'is_stale' => 'boolean',
         ];
     }
