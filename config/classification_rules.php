@@ -191,7 +191,47 @@ return [
         ],
     ],
 
-    // TODO: remaining ~18 curated apps per roadmap.md Phase 4 list
+    'sonarr' => [
+        [
+            'match' => '/config',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 99,
+            'reason' => 'Sonarr app config + sqlite DB',
+        ],
+    ],
+
+    'radarr' => [
+        [
+            'match' => '/config',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 99,
+            'reason' => 'Radarr app config + sqlite DB',
+        ],
+    ],
+
+    'prowlarr' => [
+        [
+            'match' => '/config',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 99,
+            'reason' => 'Prowlarr indexer config + DB',
+        ],
+    ],
+
+    'qbittorrent' => [
+        [
+            'match' => '/config',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 99,
+            'reason' => 'qBittorrent settings + resume data (BT_backup, torrent state) — not cheaply rebuilt',
+        ],
+    ],
+
+    // TODO: remaining ~14 curated apps per roadmap.md Phase 4 list
     // (MySQL/MariaDB, MongoDB, Redis, Plex, Nextcloud, Vaultwarden,
     //  Ghost, WordPress, n8n, Gitea, Sonarr, Radarr, Prowlarr,
     //  qBittorrent, node_modules/.cache, .next/cache, build caches...)
