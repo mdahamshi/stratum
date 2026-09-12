@@ -368,5 +368,13 @@ Rules:
 - If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
 - Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
 - After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
-- The regenerated `graphify-out/` artifacts ship in their **own `chore(graphify)` commit** —
+- **Committed vs. ignored.** Cache keys can embed absolute paths or local machine state, so
+  they are non-portable and only bloat the repo:
+  - **Commit** — `graph.json`, `GRAPH_REPORT.md`, `graph.html`, `.graphify_labels.json`: the
+    shared source of truth other contributors and CI read without regenerating LLM output.
+  - **Ignore** (`.gitignore`d) — `graphify-out/cache/` (content-hash AST + semantic caches),
+    `manifest.json` (incremental-detection cache), `cost.json` (local cost logs),
+    `.graphify_python` / `.graphify_root` (machine paths), `.graphify_labels.json.sig`,
+    `.graphify_chunklist_*.json`, and date-stamped backup dirs.
+- The regenerated committed artifacts ship in their **own `chore(graphify)` commit** —
   never mixed into a code change, so code diffs stay reviewable.

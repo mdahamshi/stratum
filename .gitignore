@@ -69,5 +69,15 @@ id_rsa*
 # Local Docker Compose overrides
 docker-compose.override.yml
 
-# graphify transient runtime files
-/graphify-out/cache/last_query_stamp
+# graphify transient/runtime files
+# Commit only the shared artifacts (graph.json, GRAPH_REPORT.md, graph.html,
+# .graphify_labels.json). Everything below is non-portable (content-hash cache
+# keys, machine paths) or a local cost log — never commit it.
+/graphify-out/cache/
+/graphify-out/manifest.json
+/graphify-out/cost.json
+/graphify-out/.graphify_python
+/graphify-out/.graphify_root
+/graphify-out/.graphify_labels.json.sig
+/graphify-out/.graphify_chunklist_*.json
+/graphify-out/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/
