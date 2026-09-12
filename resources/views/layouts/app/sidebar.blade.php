@@ -34,6 +34,10 @@
                         {{ __('Backup Destinations') }}
                     </flux:sidebar.item>
 
+                    <flux:sidebar.item icon="arrow-down-tray" :href="route('restores.create')" :current="request()->routeIs('restores.create')" wire:navigate>
+                        {{ __('Restore') }}
+                    </flux:sidebar.item>
+
                     <flux:sidebar.item icon="cog-6-tooth" :href="route('profile.edit')" :current="request()->routeIs('profile.edit')" wire:navigate>
                         {{ __('Settings') }}
                     </flux:sidebar.item>

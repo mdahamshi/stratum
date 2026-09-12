@@ -150,6 +150,30 @@ class ResticJsonParser
     }
 
     /**
+     * Parse `restic snapshots [id] --json` output and return the snapshot's paths.
+     *
+     * restic snapshots --json prints a JSON ARRAY of snapshot objects, each with
+     * a `paths` array (e.g. ["/srv/jellyfin", "/var/tmp/stratum/1/2/dumps"]).
+     * For `restic snapshots <id> --json` the array has a single element.
+     *
+     * @param  string  $rawOutput  Raw stdout from `docker logs`
+     * @return list<string> Restored path roots, in snapshot order.
+     */
+    public static function parseSnapshotPaths(string $rawOutput): array
+    {
+        $data = json_decode(trim($rawOutput), true);
+
+        if (! is_array($data) || ! isset($data[0]['paths']) || ! is_array($data[0]['paths'])) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            array_map('strval', $data[0]['paths']),
+            fn (string $path): bool => $path !== '',
+        ));
+    }
+
+    /**
      * Parse docker inspect --format '{{json .State}}' output.
      *
      * @param  string  $rawOutput  Raw stdout from docker inspect

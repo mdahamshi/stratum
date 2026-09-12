@@ -17,6 +17,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('plans', 'pages::plans.index')->name('plans.index');
 
     Route::livewire('backups/destinations', 'pages::backups.destinations')->name('backups.destinations');
+
+    Route::livewire('restores/create', 'pages::restores.create')->name('restores.create');
 });
 
 require __DIR__.'/settings.php';

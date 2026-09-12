@@ -15,13 +15,26 @@ use Illuminate\Support\Carbon;
  * @property int $server_id
  * @property int $backup_id
  * @property RestoreStatus $status
+ * @property bool $restore_databases
+ * @property bool $restore_persistent
  * @property string|null $target_path
+ * @property string|null $error
  * @property Carbon|null $started_at
  * @property Carbon|null $completed_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['server_id', 'backup_id', 'status', 'target_path', 'started_at', 'completed_at'])]
+#[Fillable([
+    'server_id',
+    'backup_id',
+    'status',
+    'restore_databases',
+    'restore_persistent',
+    'target_path',
+    'error',
+    'started_at',
+    'completed_at',
+])]
 class Restore extends Model
 {
     /** @use HasFactory<RestoreFactory> */
@@ -48,6 +61,8 @@ class Restore extends Model
     {
         return [
             'status' => RestoreStatus::class,
+            'restore_databases' => 'boolean',
+            'restore_persistent' => 'boolean',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
         ];

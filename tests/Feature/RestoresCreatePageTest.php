@@ -1,0 +1,264 @@
+<?php
+
+use App\Enums\BackupStatus;
+use App\Enums\RestoreStatus;
+use App\Jobs\RunRestoreJob;
+use App\Models\Backup;
+use App\Models\BackupDestination;
+use App\Models\Restore;
+use App\Models\Server;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+use Livewire\Livewire;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    $this->user = User::factory()->create();
+    $this->server = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Home',
+    ]);
+    $this->destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'driver' => 's3',
+        'bucket' => 'my-bucket',
+        'region' => 'us-east-1',
+    ]);
+    $this->backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'abc123',
+        'manifest' => ['db_dumps' => [['status' => 'ok']]],
+    ]);
+    $this->actingAs($this->user);
+});
+
+test('empty state: no restorable backups', function (): void {
+    Server::query()->delete();
+
+    Livewire::test('pages::restores.create')
+        ->assertSee('No restorable backups')
+        ->assertSee('Add your first server');
+});
+
+test('page lists only restorable servers owned by the user', function (): void {
+    $otherUser = User::factory()->create();
+    $foreignServer = Server::factory()->create([
+        'user_id' => $otherUser->id,
+        'name' => 'Foreign',
+    ]);
+    $foreignBackup = Backup::factory()->create([
+        'server_id' => $foreignServer->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'zzz999',
+    ]);
+
+    $component = Livewire::test('pages::restores.create');
+
+    // Owned restorable server surfaces as an option
+    $component->assertSee('Home');
+
+    // Foreign server (and its snapshot) must never surface as an option
+    $this->assertStringNotContainsString('Foreign', $component->html());
+    $this->assertStringNotContainsString('zzz999', $component->html());
+});
+
+test('selecting a server shows only completed backups with snapshots', function (): void {
+    $failed = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::FAILED,
+        'snapshot_id' => null,
+    ]);
+    $noSnapshot = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => null,
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    // The restorable snapshot is offered; failed/snapshot-less backups are not
+    $component->assertSee('abc123', escape: false)
+        ->assertDontSee('#'.$failed->id, escape: false)
+        ->assertDontSee('#'.$noSnapshot->id, escape: false);
+});
+
+test('component selection: database enabled only when the snapshot holds dumps', function (): void {
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id);
+
+    expect($component->get('backupHasDumps'))->toBeTrue()
+        ->and($component->get('restoreDatabases'))->toBeTrue()
+        ->and($component->get('restorePersistent'))->toBeTrue();
+
+    $noDumpBackup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'no-dump-snap',
+        'manifest' => [],
+    ]);
+
+    $component->set('backupId', $noDumpBackup->id);
+
+    expect($component->get('backupHasDumps'))->toBeFalse()
+        ->and($component->get('restoreDatabases'))->toBeFalse();
+
+    $component->assertSee('This backup contains no database dumps');
+});
+
+test('cache component is shown but disabled by design', function (): void {
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id);
+
+    $component->assertSee('Never backed up — excluded data is not a restore option')
+        ->assertSee('restore-component-cache', escape: false)
+        ->assertSeeHtml('disabled');
+});
+
+test('openConfirm stages a QUEUED restore without dispatching', function (): void {
+    Queue::fake();
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('openConfirm');
+
+    expect($component->get('showConfirmModal'))->toBeTrue();
+
+    $staged = Restore::where('backup_id', $this->backup->id)->firstOrFail();
+    expect($staged->status)->toBe(RestoreStatus::QUEUED)
+        ->and($staged->restore_databases)->toBeTrue()
+        ->and($staged->restore_persistent)->toBeTrue();
+
+    $component->assertSee("/var/tmp/stratum/restores/{$this->server->id}/{$this->backup->id}/{$staged->id}");
+
+    Queue::assertNotPushed(RunRestoreJob::class);
+});
+
+test('openConfirm: expired selection errors and never stages', function (): void {
+    Queue::fake();
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->set('restoreDatabases', false)
+        ->set('restorePersistent', false)
+        ->call('openConfirm');
+
+    $component->assertDispatched('toast', variant: 'error');
+
+    expect(Restore::count())->toBe(0);
+    Queue::assertNotPushed(RunRestoreJob::class);
+});
+
+test('openConfirm: database selected but snapshot has no dumps errors', function (): void {
+    Queue::fake();
+
+    $noDumpBackup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'no-dump-snap',
+        'manifest' => [],
+    ]);
+
+    Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $noDumpBackup->id)
+        ->set('restoreDatabases', true)
+        ->set('restorePersistent', false)
+        ->call('openConfirm')
+        ->assertDispatched('toast', variant: 'error');
+
+    expect(Restore::count())->toBe(0);
+    Queue::assertNotPushed(RunRestoreJob::class);
+});
+
+test('confirmRestore: stages target path and dispatches the job', function (): void {
+    Queue::fake();
+
+    Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('openConfirm')
+        ->call('confirmRestore')
+        ->assertDispatched('toast', text: 'Restore started — files land in a fresh folder, originals untouched', variant: 'success');
+
+    $restore = Restore::where('backup_id', $this->backup->id)->firstOrFail();
+
+    expect($restore->target_path)
+        ->toBe("/var/tmp/stratum/restores/{$this->server->id}/{$this->backup->id}/{$restore->id}");
+
+    Queue::assertPushed(RunRestoreJob::class, fn (RunRestoreJob $job): bool => $job->restoreId === $restore->id);
+});
+
+test('confirmRestore: wizard resets after dispatch', function (): void {
+    Queue::fake();
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('openConfirm')
+        ->call('confirmRestore');
+
+    expect($component->get('showConfirmModal'))->toBeFalse()
+        ->and($component->get('serverId'))->toBeNull()
+        ->and($component->get('stagedRestore'))->toBeNull();
+});
+
+test('D6: an active restore blocks a second one on the same server', function (): void {
+    Queue::fake();
+
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::RUNNING,
+    ]);
+
+    Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('openConfirm')
+        ->assertDispatched('toast', text: 'A restore is already running for this server', variant: 'error');
+
+    expect(Restore::where('status', RestoreStatus::QUEUED)->count())->toBe(0);
+    Queue::assertNotPushed(RunRestoreJob::class);
+});
+
+test('closeConfirm: cancel deletes the staged row', function (): void {
+    Queue::fake();
+
+    Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('openConfirm')
+        ->call('closeConfirm');
+
+    expect(Restore::count())->toBe(0);
+    Queue::assertNotPushed(RunRestoreJob::class);
+});
+
+test('recent restores list renders with status colors', function (): void {
+    $failed = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::FAILED,
+        'error' => 'Fatal: permission denied',
+    ]);
+
+    Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->assertSee("#{$failed->id} · backup #{$this->backup->id}", escape: false)
+        ->assertSee('FAILED', escape: false)
+        ->assertSee('Fatal: permission denied');
+});

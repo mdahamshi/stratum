@@ -1,0 +1,471 @@
+<?php
+
+use App\Enums\BackupStatus;
+use App\Enums\RestoreStatus;
+use App\Jobs\RunRestoreJob;
+use App\Models\Backup;
+use App\Models\Restore;
+use App\Models\Server;
+use App\Services\Restore\RestoreRunner;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Title;
+use Livewire\Component;
+
+new #[Title('Restore')] class extends Component {
+    public ?int $serverId = null;
+    public ?int $backupId = null;
+    public bool $restoreDatabases = false;
+    public bool $restorePersistent = true;
+    public bool $showConfirmModal = false;
+
+    /** The QUEUED Restore row staged while the confirmation modal is open. */
+    public ?Restore $stagedRestore = null;
+
+    /**
+     * The authenticated user's servers that have at least one restorable
+     * backup, ordered by name.
+     *
+     * @return Collection<int, Server>
+     */
+    #[Computed]
+    public function servers(): Collection
+    {
+        return Server::query()
+            ->where('user_id', Auth::id())
+            ->whereHas('backups', fn ($q) => $q->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id'))
+            ->with('backups')
+            ->orderBy('name')
+            ->get()
+            ->each(function (Server $server): void {
+                $this->authorize('view', $server);
+            });
+    }
+
+    /**
+     * Completed backups for the selected server that have a snapshot id,
+     * latest first.
+     *
+     * @return Collection<int, Backup>
+     */
+    #[Computed]
+    public function backups(): Collection
+    {
+        if ($this->serverId === null) {
+            return collect();
+        }
+
+        return Backup::query()
+            ->where('server_id', $this->serverId)
+            ->where('status', BackupStatus::COMPLETED)
+            ->whereNotNull('snapshot_id')
+            ->with('destination')
+            ->orderByDesc('id')
+            ->get();
+    }
+
+    #[Computed]
+    public function selectedServer(): ?Server
+    {
+        if ($this->serverId === null) {
+            return null;
+        }
+
+        return $this->servers->firstWhere('id', $this->serverId);
+    }
+
+    #[Computed]
+    public function selectedBackup(): ?Backup
+    {
+        if ($this->backupId === null) {
+            return null;
+        }
+
+        return $this->backups->firstWhere('id', $this->backupId);
+    }
+
+    /**
+     * Whether the selected backup actually contains DB dumps in its snapshot.
+     * The Database component is enabled only when a dump exists.
+     */
+    #[Computed]
+    public function backupHasDumps(): bool
+    {
+        $backup = $this->selectedBackup;
+
+        return $backup !== null
+            && is_array($backup->manifest['db_dumps'] ?? null)
+            && count($backup->manifest['db_dumps']) > 0;
+    }
+
+    /**
+     * The target root the staged restore will land in. Before a run is
+     * staged it shows the stable base (base/server/backup); once the QUEUED
+     * row exists it resolves to the exact deterministic path from
+     * RestoreRunner::buildTargetPath().
+     */
+    #[Computed]
+    public function targetPreview(): string
+    {
+        if ($this->stagedRestore !== null) {
+            return app(RestoreRunner::class)->buildTargetPath($this->stagedRestore);
+        }
+
+        $selectedServer = $this->selectedServer;
+        $base = config('restore.base_dir');
+
+        if ($selectedServer === null) {
+            return $base;
+        }
+
+        return "{$base}/{$selectedServer->id}/".($this->backupId ?? '…');
+    }
+
+    public function updatedServerId(): void
+    {
+        $this->backupId = null;
+        $this->restoreDatabases = false;
+        $this->restorePersistent = true;
+        $this->stagedRestore = null;
+    }
+
+    public function updatedBackupId(): void
+    {
+        $this->restoreDatabases = $this->backupHasDumps;
+        $this->restorePersistent = true;
+        $this->stagedRestore = null;
+    }
+
+    /**
+     * D6: at most one QUEUED/RUNNING restore per server.
+     */
+    public function serverHasActiveRestore(int $serverId): bool
+    {
+        return Restore::where('server_id', $serverId)
+            ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
+            ->exists();
+    }
+
+    /**
+     * Recent restores for the selected server, newest first.
+     *
+     * @return Collection<int, Restore>
+     */
+    #[Computed]
+    public function recentRestores(): Collection
+    {
+        if ($this->serverId === null) {
+            return collect();
+        }
+
+        return Restore::where('server_id', $this->serverId)
+            ->with('backup')
+            ->orderByDesc('id')
+            ->limit(10)
+            ->get();
+    }
+
+    #[Computed]
+    public function hasRunningRestore(): bool
+    {
+        return $this->recentRestores
+            ->contains(fn (Restore $restore): bool => in_array($restore->status, [RestoreStatus::QUEUED, RestoreStatus::RUNNING], true));
+    }
+
+    /**
+     * Validate the selection and stage the QUEUED Restore row so the shipment
+     * confirmation can show the exact target path.
+     */
+    public function openConfirm(): void
+    {
+        $server = $this->selectedServer;
+        $backup = $this->selectedBackup;
+
+        if ($server === null || $backup === null) {
+            $this->dispatch('toast', text: 'Select a server and a backup to restore', variant: 'error');
+
+            return;
+        }
+
+        $this->authorize('update', $server);
+
+        if ($this->serverHasActiveRestore($server->id)) {
+            $this->dispatch('toast', text: 'A restore is already running for this server', variant: 'error');
+
+            return;
+        }
+
+        if (! $this->restoreDatabases && ! $this->restorePersistent) {
+            $this->dispatch('toast', text: 'Select at least one component to restore', variant: 'error');
+
+            return;
+        }
+
+        if ($this->restoreDatabases && ! $this->backupHasDumps) {
+            $this->dispatch('toast', text: 'This backup contains no database dumps', variant: 'error');
+
+            return;
+        }
+
+        $this->stagedRestore = Restore::create([
+            'server_id' => $server->id,
+            'backup_id' => $backup->id,
+            'status' => RestoreStatus::QUEUED,
+            'restore_databases' => $this->restoreDatabases,
+            'restore_persistent' => $this->restorePersistent,
+        ]);
+
+        $this->showConfirmModal = true;
+    }
+
+    public function confirmRestore(): void
+    {
+        $restore = $this->stagedRestore;
+
+        if ($restore === null || $restore->status !== RestoreStatus::QUEUED) {
+            $this->dispatch('toast', text: 'Nothing staged to restore', variant: 'error');
+
+            return;
+        }
+
+        $server = $this->servers->firstWhere('id', $restore->server_id);
+
+        if ($server === null) {
+            $this->dispatch('toast', text: 'Server not found', variant: 'error');
+
+            return;
+        }
+
+        $this->authorize('update', $server);
+
+        $runner = app(RestoreRunner::class);
+        $targetPath = $runner->buildTargetPath($restore);
+
+        $restore->update(['target_path' => $targetPath]);
+
+        RunRestoreJob::dispatch($restore->id);
+
+        $this->dispatch('toast', text: 'Restore started — files land in a fresh folder, originals untouched', variant: 'success');
+
+        $this->resetWizard();
+    }
+
+    /**
+     * Cancel the staged restore without dispatching anything.
+     */
+    public function closeConfirm(): void
+    {
+        if ($this->stagedRestore !== null && $this->stagedRestore->status === RestoreStatus::QUEUED) {
+            $this->stagedRestore->delete();
+        }
+
+        $this->stagedRestore = null;
+        $this->showConfirmModal = false;
+    }
+
+    public function getStatusColor(RestoreStatus $status): string
+    {
+        return match ($status) {
+            RestoreStatus::QUEUED => 'gray',
+            RestoreStatus::RUNNING => 'blue',
+            RestoreStatus::COMPLETED => 'green',
+            RestoreStatus::FAILED => 'red',
+        };
+    }
+
+    private function resetWizard(): void
+    {
+        $this->showConfirmModal = false;
+        $this->stagedRestore = null;
+        $this->backupId = null;
+        $this->serverId = null;
+        $this->restoreDatabases = false;
+        $this->restorePersistent = true;
+    }
+}
+?>
+
+<x-slot name="title">{{ __('Restore') }}</x-slot>
+
+<section class="w-full">
+    <div class="flex max-w-7xl flex-col gap-6">
+        <div>
+            <flux:heading size="xl">{{ __('Restore backups') }}</flux:heading>
+            <flux:subheading>
+                {{ __('Select a backup, choose what to restore, and keep your running data untouched.') }}
+            </flux:subheading>
+        </div>
+
+        @if ($this->servers->isEmpty())
+            <div class="mt-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">
+                <flux:icon.archive-box variant="solid" class="size-10 text-zinc-400 dark:text-zinc-500" />
+
+                <flux:heading level="2" class="mt-4">{{ __('No restorable backups') }}</flux:heading>
+
+                <flux:text class="mt-2 max-w-sm">
+                    {{ __('Connect a server and run a backup before you can restore.') }}
+                </flux:text>
+
+                <flux:button :href="route('servers.create')" variant="primary" class="mt-6" wire:navigate data-test="add-first-server">
+                    <flux:icon.plus variant="mini" />
+                    {{ __('Add your first server') }}
+                </flux:button>
+            </div>
+        @else
+            <flux:card>
+                <div class="grid gap-6 sm:grid-cols-2">
+                    <flux:field>
+                        <flux:label>{{ __('Server') }}</flux:label>
+                        <flux:select wire:model.live="serverId" searchable data-test="restore-server-select">
+                            <flux:select.option value="">—</flux:select.option>
+                            @foreach ($this->servers as $serverOption)
+                                <flux:select.option :value="$serverOption->id" :selected="$serverOption->id === (int) $this->serverId">
+                                    {{ $serverOption->name }}
+                                </flux:select.option>
+                            @endforeach
+                        </flux:select>
+                    </flux:field>
+
+                    <flux:field>
+                        <flux:label>{{ __('Backup snapshot') }}</flux:label>
+                        <flux:select wire:model.live="backupId" searchable data-test="restore-backup-select" :disabled="$this->serverId === null">
+                            <flux:select.option value="">—</flux:select.option>
+                            @foreach ($this->backups as $backupOption)
+                                <flux:select.option :value="$backupOption->id">
+                                    #{{ $backupOption->id }} · {{ $backupOption->created_at?->format('Y-m-d H:i') }} · {{ \Illuminate\Support\Str::limit($backupOption->snapshot_id, 16) }}
+                                </flux:select.option>
+                            @endforeach
+                        </flux:select>
+                    </flux:field>
+                </flux:grid>
+            </flux:card>
+
+            @if ($this->selectedBackup !== null)
+                <flux:card>
+                    <flux:heading size="sm">{{ __('Choose what to restore') }}</flux:heading>
+
+                    <div class="mt-4 grid gap-3 sm:grid-cols-3">
+                        <div class="space-y-3">
+                            <div class="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">
+                                <div>
+                                    <flux:text class="font-medium">{{ __('Database') }}</flux:text>
+                                    <flux:text size="sm" class="text-zinc-500">
+                                        {{ $this->backupHasDumps ? __('Restores the pg_dump/mysqldump output from the snapshot') : __('This backup contains no database dumps') }}
+                                    </flux:text>
+                                </div>
+                                <flux:checkbox
+                                    wire:model="restoreDatabases"
+                                    :disabled="! $this->backupHasDumps"
+                                    data-test="restore-component-databases"
+                                />
+                            </div>
+
+                            <div class="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">
+                                <div>
+                                    <flux:text class="font-medium">{{ __('Persistent files') }}</flux:text>
+                                    <flux:text size="sm" class="text-zinc-500">
+                                        {{ __('Every persistent path in the snapshot') }}
+                                    </flux:text>
+                                </div>
+                                <flux:checkbox
+                                    wire:model="restorePersistent"
+                                    data-test="restore-component-persistent"
+                                />
+                            </div>
+
+                            {{-- Cache: deliberately unavailable/greyed out, never just an unchecked box --}}
+                            <div class="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-3 opacity-60 dark:border-zinc-700 dark:bg-zinc-800/50">
+                                <div>
+                                    <flux:text class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Cache') }}</flux:text>
+                                    <flux:text size="sm" class="text-zinc-400">
+                                        {{ __('Never backed up — excluded data is not a restore option') }}
+                                    </flux:text>
+                                </div>
+                                <flux:checkbox disabled data-test="restore-component-cache" />
+                            </div>
+                        </div>
+
+                        <flux:card class="sm:col-span-2">
+                            <flux:heading size="sm">{{ __('Destination') }}</flux:heading>
+                            <flux:text size="sm">
+                                {{ __('Data always lands in a fresh folder; your running data is never overwritten.') }}
+                            </flux:text>
+                            <div class="mt-3 rounded-lg bg-zinc-100 px-3 py-2 font-mono text-sm dark:bg-zinc-800">
+                                {{ $this->targetPreview }}<span class="text-zinc-400">/…</span>
+                            </div>
+
+                            <div class="mt-4 flex justify-end">
+                                <flux:button variant="primary" wire:click="openConfirm" data-test="open-restore-confirm">
+                                    {{ __('Review restore + destination') }}
+                                </flux:button>
+                            </div>
+                        </flux:card>
+                    </div>
+                </flux:card>
+            @endif
+
+            <flux:card>
+                <flux:heading size="sm">{{ __('Recent restores') }}</flux:heading>
+                <div class="mt-3" @if ($this->hasRunningRestore) wire:poll.3s @endif data-test="restore-history">
+                    @forelse ($this->recentRestores as $restore)
+                        <div class="flex items-center justify-between gap-4 border-b border-zinc-100 py-2 last:border-0 dark:border-zinc-800">
+                            <div class="min-w-0">
+                                <flux:text class="font-medium">
+                                    #{{ $restore->id }} · backup #{{ $restore->backup_id }}
+                                    <flux:badge :color="$this->getStatusColor($restore->status)" class="ml-2">
+                                        {{ strtoupper($restore->status->value) }}
+                                    </flux:badge>
+                                </flux:text>
+                                <flux:text size="sm" class="block truncate font-mono text-zinc-500">
+                                    {{ $restore->target_path ?? '—' }}
+                                </flux:text>
+                                @if ($restore->status === RestoreStatus::FAILED && $restore->error)
+                                    <flux:text size="sm" class="block truncate text-red-600 dark:text-red-400">
+                                        {{ $restore->error }}
+                                    </flux:text>
+                                @endif
+                            </div>
+                            <flux:text size="sm" class="shrink-0 text-zinc-500">
+                                {{ $restore->started_at?->diffForHumans() ?? 'queued' }}
+                            </flux:text>
+                        </div>
+                    @empty
+                        <flux:text size="sm" class="text-zinc-500">{{ __('No restores for this server yet.') }}</flux:text>
+                    @endforelse
+                </div>
+            </flux:card>
+        @endif
+
+        {{-- Destination confirmation --}}
+        <flux:modal name="restore-confirm" wire:model="showConfirmModal" @close="closeConfirm" class="max-w-lg">
+            <div class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Restore into a fresh location?') }}</flux:heading>
+                    <flux:subheading>
+                        {{ __('The snapshot will be restored into a NEW folder on the server. Nothing at the original paths is touched — a bad restore can never destroy your working data.') }}
+                    </flux:subheading>
+                </div>
+
+                @if ($this->stagedRestore !== null)
+                    <div>
+                        <flux:label>{{ __('Restore destination') }}</flux:label>
+                        <div class="rounded-lg bg-zinc-100 px-3 py-2 font-mono text-sm break-all dark:bg-zinc-800">
+                            {{ $this->targetPreview }}
+                        </div>
+                        <flux:text size="sm" class="mt-2">
+                            {{ __('A fresh numbered folder under this base is created for this run.') }}
+                        </flux:text>
+                    </div>
+
+                    <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                        <flux:button variant="filled" wire:click="closeConfirm">{{ __('Cancel') }}</flux:button>
+                        <flux:button variant="primary" wire:click="confirmRestore" data-test="confirm-restore">
+                            {{ __('Start restore') }}
+                        </flux:button>
+                    </div>
+                @endif
+            </div>
+        </flux:modal>
+    </div>
+</section>

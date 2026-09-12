@@ -181,4 +181,48 @@ RAW;
 
         $this->assertSame(['66666666'], ResticJsonParser::parseForgetOutput($rawOutput));
     }
+
+    public function test_parse_snapshot_paths_from_json_array(): void
+    {
+        // restic snapshots <id> --json prints a JSON ARRAY of snapshot
+        // objects, each carrying its own `paths` array.
+        $rawOutput = <<<'JSON'
+[{"time":"2026-09-10T02:00:00Z","tree":"abcd","paths":["/srv/jellyfin","/srv/nzbget","/var/tmp/stratum/3/12/dumps"],"hostname":"home","id":"abc123","short_id":"abc123"}]
+JSON;
+
+        $paths = ResticJsonParser::parseSnapshotPaths($rawOutput);
+
+        $this->assertSame([
+            '/srv/jellyfin',
+            '/srv/nzbget',
+            '/var/tmp/stratum/3/12/dumps',
+        ], $paths);
+    }
+
+    public function test_parse_snapshot_paths_multiple_snapshots_takes_first(): void
+    {
+        // Restore concerns only the requested snapshot (single-element array);
+        // when multiple snapshots are present the first element wins.
+        $rawOutput = <<<'JSON'
+[{"paths":["/a","/b"]},{"paths":["/c"]}]
+JSON;
+
+        $this->assertSame(['/a', '/b'], ResticJsonParser::parseSnapshotPaths($rawOutput));
+    }
+
+    public function test_parse_snapshot_paths_returns_empty_for_garbage(): void
+    {
+        $this->assertSame([], ResticJsonParser::parseSnapshotPaths(''));
+        $this->assertSame([], ResticJsonParser::parseSnapshotPaths('not json'));
+        $this->assertSame([], ResticJsonParser::parseSnapshotPaths('[]'));
+        $this->assertSame([], ResticJsonParser::parseSnapshotPaths('[{"id":"abc"}]'));
+        $this->assertSame([], ResticJsonParser::parseSnapshotPaths('{"message_type":"snapshot"}'));
+    }
+
+    public function test_parse_snapshot_paths_strips_empty_entries(): void
+    {
+        $rawOutput = '[{"paths":["/a","","/b"]}]';
+
+        $this->assertSame(['/a', '/b'], ResticJsonParser::parseSnapshotPaths($rawOutput));
+    }
 }

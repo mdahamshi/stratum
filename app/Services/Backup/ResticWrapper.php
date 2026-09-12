@@ -125,6 +125,115 @@ class ResticWrapper
     }
 
     /**
+     * List the path roots stored in a given snapshot.
+     *
+     * The backup snapshot stores each backed-up ABSOLUTE mount path (e.g.
+     * `/srv/jellyfin`) plus the staging db-dump dir (e.g.
+     * `/var/tmp/stratum/<server>/<backup>/dumps`). Restore include filters
+     * are built from these in PHP, never on the remote host.
+     *
+     * @param  array<string, string>  $env  Environment variables from ResticRepository
+     * @return list<string> Snapshot path roots.
+     *
+     * @throws \RuntimeException If restic snapshots fails or times out
+     */
+    public function snapshotPaths(Server $server, string $snapshotId, array $env): array
+    {
+        $resticImage = Config::get('backup.restic_image', 'restic/restic:latest');
+        $containerName = 'stratum-restic-snap-'.uniqid();
+
+        // Clean up any leftover container
+        $this->executor->execute($server, "docker rm -f {$containerName} 2>/dev/null || true");
+
+        $cmd = $this->buildResticCommand($containerName, $env, "snapshots {$snapshotId} --json", $resticImage);
+
+        $launchResult = $this->executor->execute($server, $cmd);
+
+        if ($launchResult->failed()) {
+            throw new \RuntimeException("Failed to launch restic snapshots container: {$launchResult->stderr}");
+        }
+
+        $containerId = trim($launchResult->stdout);
+
+        $pollResult = $this->pollContainer($server, $containerId, $containerName);
+
+        $logsResult = $this->executor->execute($server, "docker logs {$containerName} 2>&1");
+        $rawLogs = $logsResult->stdout;
+
+        $this->executor->execute($server, "docker rm -f {$containerName} 2>/dev/null || true");
+
+        if ($pollResult['timed_out']) {
+            throw new \RuntimeException('restic snapshots timed out after max run time');
+        }
+
+        if ($pollResult['exit_code'] !== 0) {
+            $errorTail = ResticJsonParser::tailErrorOutput($rawLogs);
+            throw new \RuntimeException("restic snapshots failed with exit code {$pollResult['exit_code']}: {$errorTail}");
+        }
+
+        return ResticJsonParser::parseSnapshotPaths($rawLogs);
+    }
+
+    /**
+     * Restore a snapshot's selected paths into a fresh target directory.
+     *
+     * Never in-place (architecture rule 9): `--target` always points at a
+     * fresh, collision-proof directory. `--include` filters restrict the
+     * restore to the requested components (persistent paths and/or the db-dump
+     * staging dir); an empty include list restores the whole snapshot.
+     *
+     * @param  array<string, string>  $env  Environment variables from ResticRepository
+     * @param  list<string>  $includes  Absolute path roots to restore (may be empty → entire snapshot)
+     *
+     * @throws \RuntimeException If restore fails or times out
+     */
+    public function restore(
+        Server $server,
+        string $snapshotId,
+        string $target,
+        array $env,
+        array $includes = [],
+    ): void {
+        $resticImage = Config::get('backup.restic_image', 'restic/restic:latest');
+        $containerName = 'stratum-restic-restore-'.uniqid();
+
+        $this->executor->execute($server, "docker rm -f {$containerName} 2>/dev/null || true");
+
+        $targetMount = '-v '.self::shellQuote($target).':'.self::shellQuote($target);
+
+        $restoreArgs = "restore {$snapshotId} --target ".self::shellQuote($target);
+        foreach ($includes as $include) {
+            $restoreArgs .= ' --include '.self::shellQuote($include);
+        }
+
+        $cmd = $this->buildResticCommand($containerName, $env, $restoreArgs, $resticImage, $targetMount);
+
+        $launchResult = $this->executor->execute($server, $cmd);
+
+        if ($launchResult->failed()) {
+            throw new \RuntimeException("Failed to launch restic restore container: {$launchResult->stderr}");
+        }
+
+        $containerId = trim($launchResult->stdout);
+
+        $pollResult = $this->pollContainer($server, $containerId, $containerName);
+
+        $logsResult = $this->executor->execute($server, "docker logs {$containerName} 2>&1");
+        $rawLogs = $logsResult->stdout;
+
+        $this->executor->execute($server, "docker rm -f {$containerName} 2>/dev/null || true");
+
+        if ($pollResult['timed_out']) {
+            throw new \RuntimeException('Restic restore timed out after max run time');
+        }
+
+        if ($pollResult['exit_code'] !== 0) {
+            $errorTail = ResticJsonParser::tailErrorOutput($rawLogs);
+            throw new \RuntimeException("Restic restore failed with exit code {$pollResult['exit_code']}: {$errorTail}");
+        }
+    }
+
+    /**
      * Run restic forget --prune with the given retention policy.
      *
      * @param  array<string, string>  $env  Environment variables from ResticRepository

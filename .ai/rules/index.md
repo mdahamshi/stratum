@@ -17,6 +17,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/DiskLayout/**,app/Support/DiskLayoutDiskMapper.php,resources/views/pages/servers/** | .ai/rules/pages-servers.md |
 | resources/views/pages/** | .ai/rules/pages.md |
 | resources/views/pages/plans/** | .ai/rules/plans-ui.md |
+| app/Services/Restore/** | .ai/rules/restore.md |
 | resources/views/pages/servers/** | .ai/rules/servers.md |
 | app/Services/SshConnection.php, app/Services/SshServerExecutor.php, app/Services/ConnectionProbe.php, app/Services/StorageDiscoveryService.php, app/Services/ClassificationEngine.php, app/Services/HostConnectionTester.php | .ai/rules/services.md |
 | app/Services/StorageDiscovery/** | .ai/rules/storage-discovery.md |
