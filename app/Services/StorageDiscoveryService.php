@@ -14,6 +14,7 @@ use App\Services\StorageDiscovery\BackupPolicyDeclarationParser;
 use App\Services\StorageDiscovery\ContainerMountParser;
 use App\Services\StorageDiscovery\DockerVolumeSizeParser;
 use App\Services\StorageDiscovery\DuSizeParser;
+use App\Services\StorageDiscovery\FileTypeProbeParser;
 use App\Services\StorageDiscovery\MountTypeDetector;
 use App\Services\StorageDiscovery\StorageSignalParser;
 use Illuminate\Support\Collection;
@@ -21,7 +22,7 @@ use Illuminate\Support\Collection;
 /**
  * Discovers what actually exists on a server's storage — nothing more.
  *
- * Three steps, all over ServerExecutor, all parsing raw output in PHP:
+ * Five steps, all over ServerExecutor, all parsing raw output in PHP:
  *   1. `docker inspect` running containers into Application + StorageItem rows,
  *   2. `docker system df -v` once per run for named volumes + `du -sb
  *      <host-path>` per bind mount into size_bytes (volume paths are root-locked
@@ -33,6 +34,9 @@ use Illuminate\Support\Collection;
  *      StorageItem.backup_policy_declaration — an EXPLICIT-tier signal for the
  *      Phase 2 engine (classification-model.md §2.1), recorded here as a fact,
  *      not interpreted.
+ *   5. a batched `stat -c '%F|%n'` file-type probe over the bind-mount
+ *      candidate roots, recording `is_not_backable` for a root that is not a
+ *      directory (sockets, device nodes, single-file binds),
  *
  * Step 4 is part of discovery because the `.backup-policy` file is host-side
  * state ("what exists"), not something classification can derive on its own.
@@ -135,6 +139,20 @@ class StorageDiscoveryService
      */
     public const BATCHED_POLICY_FILE_COMMAND = 'for p in {paths}; do echo "[P:$p]"; cat "$p/.backup-policy" 2>/dev/null || true; done';
 
+    /**
+     * Batched file-type probe for the bind-mount candidate roots (the same
+     * non-volume, non-tmpfs, host-path-present set the batched du walks). GNU
+     * `stat -c %F` prints one file-type line per argument — "directory",
+     * "regular file", "regular empty file", "symbolic link", "socket", "fifo",
+     * "character special file", "block special file". `%n` is included so stdout
+     * regroups by path in PHP: a path that errors writes only to stderr (which is
+     * suppressed) and emits no line, so argument order alone is not reliable.
+     */
+    public const BATCHED_FILE_TYPE_COMMAND = "stat -c '%F|%n' {paths} 2>/dev/null";
+
+    /** Per-item fallback for the batched file-type probe (same format, one path). */
+    public const FILE_TYPE_COMMAND = "stat -c '%F|%n' {path} 2>/dev/null";
+
     public function __construct(protected ServerExecutor $executor) {}
 
     /**
@@ -188,6 +206,7 @@ class StorageDiscoveryService
         $this->batchSizes($server, $items, $volumeSizes);
         $this->batchSignals($server, $items);
         $this->batchPolicies($server, $items);
+        $this->batchFileTypes($server, $items);
 
         return $this->disconnectAndReturn($server, $items);
     }
@@ -267,6 +286,7 @@ class StorageDiscoveryService
                 'file_count' => null,
                 'recently_modified_file_count' => null,
                 'is_tmpfs' => MountTypeDetector::detect($mount['type'], $hostPath ?? '', $findmnt),
+                'is_not_backable' => false,
                 'is_stale' => false,
             ],
         );
@@ -705,6 +725,78 @@ class StorageDiscoveryService
         }
 
         $item->backup_policy_declaration = BackupPolicyDeclarationParser::parse($result->stdout);
+        $item->save();
+    }
+
+    /**
+     * Probe every bind-mount candidate root's filesystem object type in ONE round
+     * trip (`stat -c '%F|%n'`), marking is_not_backable when the root is anything
+     * but a directory. VOLUME roots are always directories and tmpfs is ephemeral,
+     * so candidates are the same non-volume / non-tmpfs / host_path-present set
+     * batchSizes walks. A missing/skipped line leaves the fact false — never claim
+     * NOT_BACKABLE without the probe confirming it.
+     *
+     * On a batched TimeoutException fall back per-item (same fail-soft contract as
+     * batchSignals/batchPolicies) so one slow path cannot lose the fact for every
+     * mount.
+     *
+     * @param  Collection<int, StorageItem>  $items
+     */
+    private function batchFileTypes(Server $server, Collection $items): void
+    {
+        $probeItems = $items->filter(
+            fn (StorageItem $item): bool => $item->mount_type !== MountType::VOLUME && $item->host_path !== null && ! $item->is_tmpfs,
+        )->values();
+
+        if ($probeItems->isEmpty()) {
+            return;
+        }
+
+        /** @var list<string> $paths */
+        $paths = $probeItems->pluck('host_path')->all();
+
+        try {
+            $result = $this->executor->execute(
+                $server,
+                str_replace('{paths}', self::shellQuotedPaths($paths), self::BATCHED_FILE_TYPE_COMMAND),
+            );
+        } catch (TimeoutException) {
+            foreach ($probeItems as $item) {
+                $this->populateFileType($server, $item);
+            }
+
+            return;
+        }
+
+        $typesByPath = FileTypeProbeParser::parseAll($result->stdout);
+        foreach ($probeItems as $item) {
+            $type = $typesByPath[$item->host_path] ?? null;
+            $item->is_not_backable = $type !== null && $type !== 'directory';
+            $item->save();
+        }
+    }
+
+    /**
+     * Per-item fallback for the batched file-type probe.
+     */
+    private function populateFileType(Server $server, StorageItem $item): void
+    {
+        if ($item->host_path === null || $item->is_tmpfs) {
+            return;
+        }
+
+        try {
+            $result = $this->executor->execute(
+                $server,
+                str_replace('{path}', self::shellQuote($item->host_path), self::FILE_TYPE_COMMAND),
+            );
+        } catch (TimeoutException) {
+            return;
+        }
+
+        $typesByPath = FileTypeProbeParser::parseAll($result->stdout);
+        $type = $typesByPath[$item->host_path] ?? null;
+        $item->is_not_backable = $type !== null && $type !== 'directory';
         $item->save();
     }
 

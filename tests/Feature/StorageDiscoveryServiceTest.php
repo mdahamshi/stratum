@@ -17,8 +17,9 @@ use App\Services\StorageDiscoveryService;
  * batched commands StorageDiscoveryService emits for the given host paths.
  *
  * Discovery now batches: one `du -sb`, one cache-dir `find`, one file-count
- * `find` and one `.backup-policy` for-loop replace the old per-item round trips.
- * The helper reassembles the per-path fixtures below into those batched payloads:
+ * `find`, one `.backup-policy` for-loop, and one `stat -c '%F|%n'` file-type
+ * probe replace the old per-item round trips. The helper reassembles the
+ * per-path fixtures below into those batched payloads:
  *   - $sizes (bind-only) → the single multi-path du payload, one line per path
  *   - $cacheHits (relative names) → prefixed with each path, as `-printf '%p'` emits
  *   - $counts (label format) → expanded into `%T@|%p` file records; the
@@ -26,9 +27,11 @@ use App\Services\StorageDiscoveryService;
  *     PHP-side grouping/counting yields the same per-item numbers as the old
  *     remote `wc -l` pairs
  *   - $backupPolicies → wrapped in the loop's `[P:<path>]` sentinels
+ *   - $fileTypes (bind candidates only) → batched `stat` output, one
+ *     `<type>|<path>` line per path
  *
  * Outputs are read from by-reference maps at call time, so a test can mutate
- * du / find / .backup-policy / df output between two discover() runs and observe
+ * du / find / .backup-policy / stat / df output between two discover() runs and observe
  * the update path. $dockerPs and $inspectOutput are by-reference too, so a test
  * can "remove" a container mid-sequence and observe stale handling.
  *
@@ -49,6 +52,7 @@ function cannedDiscoveryExecutor(
     int $disconnectCount = 1,
     bool $expectsDf = true,
     array &$executedTimeouts = [],
+    array $fileTypes = [],
 ): array {
     $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
     $join = static fn (array $paths): string => implode(' ', array_map($quote, $paths));
@@ -70,6 +74,8 @@ function cannedDiscoveryExecutor(
     $cacheCmd = $paths === [] ? null : str_replace('{paths}', $join($paths), StorageDiscoveryService::BATCHED_CACHE_DIR_FIND_COMMAND);
     $countCmd = $paths === [] ? null : str_replace('{paths}', $join($paths), StorageDiscoveryService::BATCHED_SIGNAL_COUNTS_COMMAND);
     $policyCmd = $paths === [] ? null : str_replace('{paths}', $join($paths), StorageDiscoveryService::BATCHED_POLICY_FILE_COMMAND);
+    // stat batch uses the same bind candidate set as du ($sizes keys)
+    $statCmd = $sizes === [] ? null : str_replace('{paths}', $join(array_keys($sizes)), StorageDiscoveryService::BATCHED_FILE_TYPE_COMMAND);
 
     $expectedCommands = [$psCmd, $inspectCmd];
 
@@ -77,7 +83,7 @@ function cannedDiscoveryExecutor(
         $expectedCommands[] = $dfCmd;
     }
 
-    foreach ([$duCmd, $cacheCmd, $countCmd, $policyCmd] as $cmd) {
+    foreach ([$duCmd, $cacheCmd, $countCmd, $policyCmd, $statCmd] as $cmd) {
         if ($cmd !== null) {
             $expectedCommands[] = $cmd;
         }
@@ -176,6 +182,7 @@ function cannedDiscoveryExecutor(
             $psCmd,
             $dfCmd,
             $duCmd,
+            $statCmd,
             $currentMountPaths,
             $cacheDirsOutput,
             $countsOutput,
@@ -187,6 +194,7 @@ function cannedDiscoveryExecutor(
             &$cacheHits,
             &$counts,
             &$backupPolicies,
+            &$fileTypes,
             &$executed,
             &$executedTimeouts,
         ): CommandResult {
@@ -237,6 +245,17 @@ function cannedDiscoveryExecutor(
 
             if ($command === $currentPolicyCmd) {
                 return new CommandResult(0, $policiesOutput($currentPaths));
+            }
+
+            // stat command uses the bind-only $sizes keys, same as du
+            if ($command === $statCmd) {
+                $output = '';
+
+                foreach (array_keys($sizes) as $path) {
+                    $output .= ($fileTypes[$path] ?? 'directory').'|'.$path."\n";
+                }
+
+                return new CommandResult(0, $output);
             }
 
             throw new RuntimeException("Unexpected command: {$command}");
@@ -757,6 +776,72 @@ TXT;
         ->and(collect($executedTimeouts)->firstWhere('0', $betaDu)[1])->toBe(StorageDiscoveryService::DU_FALLBACK_TIMEOUT_SECONDS);
 });
 
+it('falls back to per-item stat when the batched stat times out', function (): void {
+    // A batched stat timeout should fall back to per-item stat commands so each
+    // mount still gets its file type probed — fail-soft like the du fallback.
+    $sockPath = '/var/run/docker.sock';
+    $dataPath = '/srv/app/data';
+
+    $dockerPs = "app\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"app","Name":"/app","Config":{"Hostname":"app","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"bind","Name":"","Source":"/var/run/docker.sock","Destination":"/var/run/docker.sock","Mode":"","RW":true,"Propagation":"rprivate"},{"Type":"bind","Name":"","Source":"/srv/app/data","Destination":"/data","Mode":"","RW":true,"Propagation":"rprivate"}]}
+TXT;
+
+    $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
+
+    $batchedStat = str_replace('{paths}', $quote($sockPath).' '.$quote($dataPath), StorageDiscoveryService::BATCHED_FILE_TYPE_COMMAND);
+    $sockStat = str_replace('{path}', $quote($sockPath), StorageDiscoveryService::FILE_TYPE_COMMAND);
+    $dataStat = str_replace('{path}', $quote($dataPath), StorageDiscoveryService::FILE_TYPE_COMMAND);
+    $executed = [];
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($server, $command) use ($batchedStat, $sockStat, $dataStat, $sockPath, $dataPath, $dockerPs, $inspectOutput, &$executed): CommandResult {
+            $executed[] = $command;
+
+            if ($command === $batchedStat) {
+                throw new TimeoutException('SSH command timed out: '.$command);
+            }
+
+            if ($command === $sockStat) {
+                return new CommandResult(0, "socket|{$sockPath}\n");
+            }
+
+            if ($command === $dataStat) {
+                return new CommandResult(0, "directory|{$dataPath}\n");
+            }
+
+            if ($command === 'docker ps -q') {
+                return new CommandResult(0, $dockerPs);
+            }
+
+            if (str_starts_with($command, 'docker inspect --format')) {
+                return new CommandResult(0, $inspectOutput);
+            }
+
+            return new CommandResult(0, '');
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->once()
+        ->with($this->server);
+
+    (new StorageDiscoveryService($executor))->discover($this->server);
+
+    $sockItem = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/var/run/docker.sock')->firstOrFail();
+    $dataItem = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/data')->firstOrFail();
+
+    expect($sockItem->is_not_backable)->toBeTrue()
+        ->and($dataItem->is_not_backable)->toBeFalse();
+
+    // Exactly one batched attempt, then one per-item fallback each.
+    expect(collect($executed)->filter(fn (string $c): bool => $c === $batchedStat)->count())->toBe(1)
+        ->and(collect($executed)->filter(fn (string $c): bool => $c === $sockStat)->count())->toBe(1)
+        ->and(collect($executed)->filter(fn (string $c): bool => $c === $dataStat)->count())->toBe(1);
+});
+
 it('sizes a null-mount_type legacy mount via du, never via df-v', function (): void {
     // A Docker mount Type that MountType::tryFrom can't map (e.g. Windows-style
     // "npipe") lands as mount_type = null — the analog of a pre-column legacy
@@ -1069,10 +1154,10 @@ TXT;
 
     (new StorageDiscoveryService($executor))->discover($this->server);
 
-    // ps + inspect + du + cache + counts + policy = six round trips in total,
+    // ps + inspect + du + cache + counts + policy + stat = seven round trips in total,
     // even though the two mounts share a prefix.
     expect($executed)->toBe($expectedCommands)
-        ->and(count($executed))->toBe(6);
+        ->and(count($executed))->toBe(7);
 
     $media = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/media')->firstOrFail();
     $jellyfin = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/library')->firstOrFail();
@@ -1168,4 +1253,55 @@ TXT;
         ->and($beta->file_count)->toBeNull()
         ->and($beta->recently_modified_file_count)->toBeNull()
         ->and($beta->backup_policy_declaration)->toBeNull();
+});
+
+it('records is_not_backable from batched stat probe: socket, symlink, and directory', function (): void {
+    // Regression test for GF-13d: batched stat -c '%F|%n' probe marks
+    // non-directory bind-mount roots as is_not_backable = true.
+    $dockerPs = "app\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"app","Name":"/app","Config":{"Hostname":"app","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"bind","Name":"","Source":"/var/run/docker.sock","Destination":"/var/run/docker.sock","Mode":"","RW":true,"Propagation":"rprivate"},{"Type":"bind","Name":"","Source":"/etc/localtime","Destination":"/etc/localtime","Mode":"","RW":true,"Propagation":"rprivate"},{"Type":"bind","Name":"","Source":"/srv/app/data","Destination":"/data","Mode":"","RW":true,"Propagation":"rprivate"}]}
+TXT;
+
+    $paths = [
+        'sock' => '/var/run/docker.sock',
+        'localtime' => '/etc/localtime',
+        'data' => '/srv/app/data',
+    ];
+
+    $sizes = [
+        $paths['sock'] => "0\t{$paths['sock']}\n",
+        $paths['localtime'] => "0\t{$paths['localtime']}\n",
+        $paths['data'] => "1024\t{$paths['data']}\n",
+    ];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $dfOutput = '';
+    $executed = [];
+
+    $fileTypes = [
+        $paths['sock'] => 'socket',
+        $paths['localtime'] => 'symbolic link',
+        $paths['data'] => 'directory',
+    ];
+
+    [$executor, $expectedCommands] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, expectsDf: false, fileTypes: $fileTypes,
+    );
+
+    $items = (new StorageDiscoveryService($executor))->discover($this->server);
+
+    // ps + inspect + du + cache + counts + policy + stat = 7 round trips
+    expect($executed)->toBe($expectedCommands)
+        ->and(count($executed))->toBe(7);
+
+    $sock = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/var/run/docker.sock')->firstOrFail();
+    $localtime = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/etc/localtime')->firstOrFail();
+    $data = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/data')->firstOrFail();
+
+    expect($sock->is_not_backable)->toBeTrue()
+        ->and($localtime->is_not_backable)->toBeTrue()
+        ->and($data->is_not_backable)->toBeFalse();
 });
