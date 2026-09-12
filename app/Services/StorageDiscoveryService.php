@@ -95,9 +95,15 @@ class StorageDiscoveryService
      * mount on a real host (big media dirs, database trees) routinely exceeds
      * the executor's default 30s command window, and the whole point of the
      * batch is to amortize slow paths into one round trip — so give it a wide
-     * window and let the worker wait. The per-item fallback gets a tighter
-     * window so a genuinely slow path is isolated without babysitting it
-     * for ten minutes each.
+     * window and let the worker wait.
+     *
+     * Raised 600 → 1200s for large volumes: multi-hundred-GB media/photo trees
+     * (e.g. Immich's photo library, a Jellyfin `/data` union) can need more than
+     * ten minutes for a cold full traversal — an on-Homelab incident. The
+     * discovery supervisor's 7200s timeout still bounds the whole scan, so a
+     * wider per-command window does not risk an out-of-band worker kill. The
+     * per-item fallback gets a tighter window so a genuinely slow path is
+     * isolated without babysitting it for ten minutes each.
      */
     public const DU_TIMEOUT_SECONDS = 1200;
 

@@ -114,6 +114,8 @@ test('an owner can re-scan and it flips the server to CONNECTING and queues disc
         ->and(HostFact::query()->first()->kernel)->toBe('old-kernel');
 
     Queue::assertPushed(ServerDiscoveryJob::class, fn (ServerDiscoveryJob $job): bool => $job->server->is($server));
+
+    Queue::assertPushedOn('discovery', ServerDiscoveryJob::class, fn (ServerDiscoveryJob $job): bool => $job->server->is($server));
 });
 
 test('re-scan is a no-op while a scan is already in progress', function (): void {
@@ -152,6 +154,8 @@ test('re-scan reclaims a stuck active status older than the max scan window', fu
     expect($server->refresh()->connection_status)->toBe(ServerConnectionStatus::CONNECTING);
 
     Queue::assertPushed(ServerDiscoveryJob::class, fn (ServerDiscoveryJob $job): bool => $job->server->is($server));
+
+    Queue::assertPushedOn('discovery', ServerDiscoveryJob::class, fn (ServerDiscoveryJob $job): bool => $job->server->is($server));
 });
 
 test('a server mid-scan renders the live scanning panel that polls for progress', function (): void {
@@ -198,6 +202,8 @@ test('a failed scan renders the error callout and retry button, and retryScan re
         ->and($server->last_scan_error)->toBeNull();
 
     Queue::assertPushed(ServerDiscoveryJob::class, fn (ServerDiscoveryJob $job): bool => $job->server->is($server));
+
+    Queue::assertPushedOn('discovery', ServerDiscoveryJob::class, fn (ServerDiscoveryJob $job): bool => $job->server->is($server));
 });
 
 test('a non-owner cannot re-scan another user\'s server', function (): void {

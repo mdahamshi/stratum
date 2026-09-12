@@ -1452,17 +1452,27 @@ worker-authored.
 
 Gap-fill round 2 (2026-09-12, from the live Home.l discovery failure + user design
 pre-approval). Root cause found in production: Horizon's supervisor-1 `timeout => 60`
-kills `ServerDiscoveryJob` mid-`du` (du window is 600s), and the worker-level kill is
+kills `ServerDiscoveryJob` mid-`du`, and the worker-level kill is
 un-catchable inside the job's `catch (\Throwable)` → no `failScan`, server stuck in
 `connection_status=discovering` for the full 2h staleness window. Fixes below.
 
-- [ ] **GF-12 — Discovery on a dedicated long-timeout Horizon queue.** Add a
+- [x] **GF-12 — Discovery on a dedicated long-timeout Horizon queue.** Add a
       `discovery` supervisor to `config/horizon.php` (`timeout => 7200`, `tries => 1`,
       mirroring supervisor-1 shape) and route every `ServerDiscoveryJob` dispatch to
       the `discovery` queue. `ServerDiscoveryJob::MAX_SCAN_WINDOW_SECONDS` (7200)
       stays the UI's staleness bound; the supervisor must never kill the job before
       it. Routing discovery off `default` also removes it from the
       Horizon/multiplex `queue:listen` contention.
+      — **GF-12a done** (`str-030`, `bc1edb8`, supervisor config). **GF-12b done**
+      (`str-031`): routed via `$this->onQueue('discovery')` in the constructor. The
+      prompt's originally-prescribed `public string $queue = 'discovery';` is
+      impossible on PHP 8.5 — `Illuminate\Bus\Queueable` declares `public $queue;`
+      and a differing class-level default is an incompatible trait-property override
+      (compile-time fatal). `onQueue()` is the correct single routing point; the
+      regression guard `public bool $deleteWhenMissingModels = true;` was restored in
+      the same round. `DU_TIMEOUT_SECONDS` raised 600 → 1200s for large-volume
+      (multi-hundred-GB media/photo) full traversals — still bounded by the 7200s
+      supervisor, so no out-of-band kill risk.
 - [ ] **GF-13 — `NOT_BACKABLE` data nature for never-backable paths.** New
       `DataNature::NOT_BACKABLE` (+ `Tier::EXPLICIT`) for mount roots that hold no
       copyable content: sockets/fifos/char/block devices (`/var/run/docker.sock`) and

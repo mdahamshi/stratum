@@ -38,6 +38,13 @@ class ServerDiscoveryJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    /**
+     * A scan whose Server was deleted before the worker dequeued it is discarded
+     * rather than failed. Without this guard, SerializesModels' restoreModel()
+     * firstOrFail() throws ModelNotFoundException (seen in failed_jobs for a
+     * server the user had already removed) and strands a permanent corpse for a
+     * host that no longer exists.
+     */
     public bool $deleteWhenMissingModels = true;
 
     /**
@@ -48,7 +55,19 @@ class ServerDiscoveryJob implements ShouldQueue
      */
     public const MAX_SCAN_WINDOW_SECONDS = 7200;
 
-    public function __construct(public Server $server) {}
+    public function __construct(public Server $server)
+    {
+        // Dedicated long-timeout Horizon queue (GF-12): the discovery supervisor
+        // in config/horizon.php allows up to MAX_SCAN_WINDOW_SECONDS (7200s), so
+        // a scan is never killed mid-`du` by supervisor-1's 60s default timeout.
+        //
+        // Set via onQueue() rather than redeclaring $queue: Illuminate\Bus\Queueable
+        // already declares `public $queue;` (untyped, no default). PHP 8.5 fatals
+        // on a using-class property redeclaration whose type/default is
+        // incompatible with the trait's — `public string $queue = 'discovery';`
+        // was exactly that.
+        $this->onQueue('discovery');
+    }
 
     public function handle(
         ConnectionProbe $probe,
