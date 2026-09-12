@@ -68,3 +68,6 @@ id_rsa*
 
 # Local Docker Compose overrides
 docker-compose.override.yml
+
+# graphify transient runtime files
+/graphify-out/cache/last_query_stamp
