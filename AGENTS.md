@@ -36,11 +36,12 @@ the rule files whose globs cover the paths in scope; read those before editing a
   decompose it into atomic taskwarrior tasks first (`project:stratum.<phase>`, `+atomic`
   plus exactly one of `+mechanical` / `+judgment`) using the **`taskwarrior-atomic`**
   skill — never hand a worker a "go implement §X"-shaped task.
-- **Execute.** Launch a headless worker with `~/opencode/bin/launch-worker.sh <task-id>`
-  and watch it with `~/opencode/bin/watch-task.sh <task-id>` (instant status via inotify;
-  never poll-sleep in a loop). Workers read only `~/opencode/tasks/<id>/prompt.md` (plus
-  `gaps.md` on a revision round), write `report.md`, and **never commit until `gaps.md`
-  explicitly says to**.
+- **Execute.** Launch a headless worker with `~/opencode/bin/launch-worker.sh <task-id>`.
+  It returns immediately; the supervised `run-worker.sh` owns the run and sends one Telegram
+  message per terminal state (REPORTED / STUCK / CRASHED / BLOCKED). Check on it with
+  `orch_status` (never poll-sleep in a loop) — there is no `watch-task.sh`. Workers read only
+  `~/opencode/tasks/<id>/prompt.md` (plus `gaps.md` on a revision round), write `report.md`,
+  and **never commit until `gaps.md` explicitly says to**.
 - **Close.** Review `report.md` + the diff, run the gates below, tick the
   `docs/build-order.md` item in the **same commit** as the work, and record the commit in
   `~/opencode/tasks.json`. Commit only with the user's explicit go; never push.

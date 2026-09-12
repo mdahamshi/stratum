@@ -6,8 +6,8 @@ paths:
 
 # Bin
 
-## watch-task.sh for instant worker status
-Use ~/opencode/bin/watch-task.sh <task-id> (inotify-tools) for instant worker completion/exit awareness: it fires on status close_write when the worker flips to REPORTED/COMMITTED/DONE, tails report.md, Telegram-notifies, and a 30s companion poller flags a worker that died without REPORTED. Start via: setsid nohup ~/opencode/bin/watch-task.sh <id> > tasks/<id>/watch.log 2>&1 &. Do not poll-then-sleep in loops for this — inotify makes it instant.
+## Supervision lives in run-worker.sh (no watch-task.sh)
+`launch-worker.sh` only prepares a round and detaches `run-worker.sh`; it does not poll. `run-worker.sh` runs `opencode run` in its own process group, heartbeats, captures the session id into `continuing.md`, detects stall (no `run.log` growth for 300s) / wall (2700s), writes `STUCK`/`CRASHED` + `outcome.json`, runs `task-preflight.sh` on REPORTED, self-heals mechanical gaps up to 2 auto-continues, and sends exactly one Telegram message per terminal state. There is no `watch-task.sh` anymore — use `orch_status` to inspect (run id, heartbeat age, pid alive, round, model). Never re-introduce a second poller/notifier (it duplicates messages).
 
-## Worker model default: never local qwen3-8b except truly tiny tasks
-launch-worker.sh defaults to opencode/nemotron-3-ultra-free (free cloud, good at code). The local llama.cpp/qwen3-8b has an 8192-token context and killed worker str-029 with an un-catchable context overflow; it is a last resort for very small mechanical tasks only and must be picked explicitly via TASK_MODEL. Route any task with judgment/multiple files to a cloud model.
+## Worker model routing is free-only via models.json
+`model_class:` (judgment|mechanical|docs) in prompt.md selects the route in `~/opencode/models.json`; `launch-worker.sh` filters to `*-free`/`:free`/`/free` and refuses to run a non-free model. CRASHED advances the route; substance gaps do not. Exhaustion → BLOCKED, never a paid fallback. Local llama.cpp/qwen3-8b (8192 ctx, killed worker str-029) is last resort via explicit `TASK_MODEL`.

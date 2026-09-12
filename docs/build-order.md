@@ -8,7 +8,8 @@ Start every session with: *"Read AGENTS.md, then docs/README.md, then whichever 
 points you to for this task."* Then name the specific item below. Implementation runs
 through the master/worker pipeline (AGENTS.md "Working process", `~/opencode/README.md`):
 decompose with the `taskwarrior-atomic` skill if the item exceeds one session → launch a
-worker (`~/opencode/bin/launch-worker.sh`) and watch it (`watch-task.sh`) → review the
+worker (`~/opencode/bin/launch-worker.sh`; the supervised `run-worker.sh` reports one Telegram
+message per terminal state) → review the
 report, run the gates, and tick the item here **in the same commit as the work**.
 
 ---

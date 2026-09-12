@@ -12,7 +12,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/ConnectionProbe/** | .ai/rules/connection-probe.md |
 | app/Contracts/ServerExecutor.php | .ai/rules/contracts.md |
 | tests/Feature/Servers*Test.php, tests/Feature/** | .ai/rules/feature.md |
-| **, .env.example | .ai/rules/general.md |
+| **, .env.example, AGENTS.md | .ai/rules/general.md |
 | app/Models/**, app/Models/UserClassificationCorrection.php | .ai/rules/models.md |
 | app/Services/DiskLayout/**,app/Support/DiskLayoutDiskMapper.php,resources/views/pages/servers/** | .ai/rules/pages-servers.md |
 | resources/views/pages/** | .ai/rules/pages.md |
