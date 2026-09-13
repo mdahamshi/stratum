@@ -43,7 +43,7 @@ worker-authored.
       verified-restore schedule + more-frequent integrity checks; this defines the
       "2× scheduled test interval" input for the §4 staleness cap. Run-now trigger
       already itemized in §8.
-- [ ] **GF-8 — Restore-safety fold-back branch** (§2). Deferred: no
+- [x] **GF-8 — Restore-safety fold-back branch** (§2). Deferred: no
       `RecoveryScoreCalculator` exists until Phase 8. Parked below — revisit at Phase 8.
 - [x] **GF-9 — Drop legacy `servers.ssh_key` via a real migration.** The column was
       removed by rewriting the create migration in-place (b8fe2a4); dev DBs from
