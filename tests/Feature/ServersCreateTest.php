@@ -95,6 +95,8 @@ test('an authenticated user can add a server with valid fields and it lands with
     Queue::assertPushed(ServerDiscoveryJob::class, fn (ServerDiscoveryJob $job): bool => $job->server->is($server));
 
     Queue::assertPushedOn('discovery', ServerDiscoveryJob::class, fn (ServerDiscoveryJob $job): bool => $job->server->is($server));
+
+    Queue::assertPushed(ServerDiscoveryJob::class, fn (ServerDiscoveryJob $job): bool => $job->connection === 'redis-long');
 });
 
 test('the ssh port defaults to 22 and the server is blocked from saving when validation fails', function (): void {
@@ -135,6 +137,8 @@ test('save probes the connection synchronously but queues discovery instead of r
     Queue::assertPushed(ServerDiscoveryJob::class, fn (ServerDiscoveryJob $job): bool => $job->server->is($server));
 
     Queue::assertPushedOn('discovery', ServerDiscoveryJob::class, fn (ServerDiscoveryJob $job): bool => $job->server->is($server));
+
+    Queue::assertPushed(ServerDiscoveryJob::class, fn (ServerDiscoveryJob $job): bool => $job->connection === 'redis-long');
 
     // HostConnectionTester sends a single 'true' command over SSH to verify the
     // connection before saving — exactly one, no more.

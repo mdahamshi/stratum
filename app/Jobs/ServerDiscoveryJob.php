@@ -66,6 +66,11 @@ class ServerDiscoveryJob implements ShouldQueue
         // on a using-class property redeclaration whose type/default is
         // incompatible with the trait's — `public string $queue = 'discovery';`
         // was exactly that.
+        //
+        // Route onto the redis-long connection (GF-14b): retry_after 7500s matches
+        // the supervisor's 7200s max scan window, so a long discovery run is never
+        // re-reserved/duplicated by the default 90s retry_after on the redis connection.
+        $this->onConnection('redis-long');
         $this->onQueue('discovery');
     }
 
