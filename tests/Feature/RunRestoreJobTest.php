@@ -152,3 +152,13 @@ it('can be dispatched with Queue::fake', function (): void {
 
     Queue::assertPushed(RunRestoreJob::class, fn (RunRestoreJob $job): bool => $job->restoreId === $this->restore->id);
 });
+
+it('routes onto the redis-long connection and restore queue', function (): void {
+    Queue::fake();
+
+    RunRestoreJob::dispatch($this->restore->id);
+
+    Queue::assertPushedOn('restore', RunRestoreJob::class, fn (RunRestoreJob $job): bool => $job->restoreId === $this->restore->id);
+
+    Queue::assertPushed(RunRestoreJob::class, fn (RunRestoreJob $job): bool => $job->connection === 'redis-long');
+});

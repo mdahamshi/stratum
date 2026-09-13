@@ -25,7 +25,10 @@ class RunRestoreJob implements ShouldQueue
 
     public function __construct(
         public int $restoreId,
-    ) {}
+    ) {
+        $this->onConnection('redis-long');
+        $this->onQueue('restore');
+    }
 
     public function handle(RestoreRunner $runner): void
     {
