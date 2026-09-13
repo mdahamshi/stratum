@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\ServerConnectionStatus;
 use Database\Factories\ServerFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -24,6 +25,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $last_scan_error
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
+ * @property-read Collection<int, VerificationRun> $verificationRuns
+ * @property-read Collection<int, RecoveryScore> $recoveryScores
  */
 #[Fillable(['user_id', 'name', 'hostname', 'ssh_port', 'ssh_user', 'ssh_key_id', 'preferred_backup_destination_id', 'connection_status', 'last_scan_error'])]
 class Server extends Model
@@ -77,6 +80,18 @@ class Server extends Model
     public function backups(): HasMany
     {
         return $this->hasMany(Backup::class);
+    }
+
+    /** @return HasMany<VerificationRun, $this> */
+    public function verificationRuns(): HasMany
+    {
+        return $this->hasMany(VerificationRun::class);
+    }
+
+    /** @return HasMany<RecoveryScore, $this> */
+    public function recoveryScores(): HasMany
+    {
+        return $this->hasMany(RecoveryScore::class);
     }
 
     /**

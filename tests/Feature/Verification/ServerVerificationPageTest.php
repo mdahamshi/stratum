@@ -1,0 +1,325 @@
+<?php
+
+use App\Enums\DataNature;
+use App\Enums\DiskLayoutAdvisoryStatus;
+use App\Enums\ProxmoxGuestType;
+use App\Enums\Tier;
+use App\Enums\VerificationRunKind;
+use App\Enums\VerificationRunStatus;
+use App\Models\BackupPlan;
+use App\Models\Classification;
+use App\Models\DiskLayoutAdvisory;
+use App\Models\HostFact;
+use App\Models\RecoveryScore;
+use App\Models\Server;
+use App\Models\StorageItem;
+use App\Models\User;
+use App\Models\VerificationRun;
+
+uses()->group('verification');
+
+function makeVerificationPageServer(array $overrides = []): array
+{
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $hostFact = HostFact::factory()->proxmoxGuest(ProxmoxGuestType::VM)->create([
+        'server_id' => $server->id,
+        'proxmox_storage_pools' => ['local-zfs'],
+        'disk_layout' => [
+            'lsblk' => [
+                ['name' => 'sda', 'size' => '512G', 'type' => 'disk', 'children' => [
+                    ['name' => 'sda1', 'size' => '512G', 'type' => 'part'],
+                ]],
+            ],
+            'findmnt' => [
+                ['target' => '/', 'source' => '/dev/sda1', 'fstype' => 'ext4', 'children' => [
+                    ['target' => '/var/lib/docker', 'source' => '/dev/sda1', 'fstype' => 'ext4'],
+                ]],
+            ],
+        ],
+    ]);
+
+    $item = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'jellyfin_cache',
+        'host_path' => '/var/lib/docker/cache',
+        'mount_path' => '/cache',
+        'size_bytes' => 10 * 1024 ** 3,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::CONFIDENT,
+    ]);
+
+    return ['user' => $user, 'server' => $server, 'hostFact' => $hostFact, 'item' => $item];
+}
+
+it('owner sees the score card, run history, and restore-safety branch display', function (): void {
+    $f = makeVerificationPageServer();
+
+    // Create a recovery score with a verification run
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'rto_seconds' => 272, // 4m32s
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+    ]);
+
+    $score = RecoveryScore::factory()->create([
+        'server_id' => $f['server']->id,
+        'verification_run_id' => $run->id,
+        'total' => 94,
+    ]);
+
+    // Create additional verification runs for history
+    VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::INTEGRITY,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now()->subDays(7),
+        'completed_at' => now()->subDays(7)->addMinutes(2),
+    ]);
+
+    VerificationRun::factory()->failed()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'started_at' => now()->subDays(14),
+        'completed_at' => now()->subDays(14)->addMinutes(5),
+    ]);
+
+    // Create a DiskLayoutAdvisory with restore-safety result
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN,
+        'last_restore_safety_result_id' => $run->id,
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.verification', $f['server']))
+        ->assertOk()
+        ->assertSee('Recovery Score')
+        ->assertSee('94')
+        ->assertSee('Verification History')
+        ->assertSee('Restore-Safety Check')
+        ->assertSee('VM')
+        ->assertSee('Passed');
+});
+
+it('non-owner gets HTTP 403 at render', function (): void {
+    $owner = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $owner->id]);
+
+    $this->actingAs(User::factory()->create())
+        ->get(route('servers.verification', $server))
+        ->assertForbidden();
+});
+
+it('empty states render when server has no score, no runs, no advisories', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'is_proxmox_guest' => false,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('servers.verification', $server))
+        ->assertOk()
+        ->assertSee('No Recovery Score available')
+        ->assertSee('No verification runs recorded')
+        ->assertSee('No restore-safety checks available');
+});
+
+it('restore-safety shows LXC branch outcome correctly', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $hostFact = HostFact::factory()->proxmoxGuest(ProxmoxGuestType::LXC)->create([
+        'server_id' => $server->id,
+        'proxmox_storage_pools' => ['local-zfs'],
+    ]);
+
+    $item = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'redis_cache',
+        'host_path' => '/var/lib/redis',
+        'mount_path' => '/data',
+        'size_bytes' => 5 * 1024 ** 3,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::REGENERATABLE,
+        'tier' => Tier::CONFIDENT,
+    ]);
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_SAFETY,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now()->subMinutes(5),
+        'completed_at' => now(),
+    ]);
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $item->id,
+        'proxmox_guest_type' => ProxmoxGuestType::LXC,
+        'status' => DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN,
+        'last_restore_safety_result_id' => $run->id,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('servers.verification', $server))
+        ->assertOk()
+        ->assertSee('LXC')
+        ->assertSee('Passed');
+});
+
+it('run history table shows kind, status badge, RTO, started/completed', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run1 = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'rto_seconds' => 272,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+    ]);
+
+    $run2 = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::INTEGRITY,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now()->subDays(7),
+        'completed_at' => now()->subDays(7)->addMinutes(2),
+    ]);
+
+    $run3 = VerificationRun::factory()->failed()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'started_at' => now()->subDays(14),
+        'completed_at' => now()->subDays(14)->addMinutes(5),
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.verification', $f['server']))
+        ->assertOk()
+        ->assertSee('Restore test')
+        ->assertSee('Integrity')
+        ->assertSee('4m32s')
+        ->assertSee('Passed')
+        ->assertSee('Failed');
+});
+
+it('score card shows unknown data penalty when present', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+    ]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $f['server']->id,
+        'unknown_size_bytes' => 32 * 1024 ** 3, // 32 GB
+        'finalized_at' => now(),
+    ]);
+
+    $score = RecoveryScore::factory()->create([
+        'server_id' => $f['server']->id,
+        'verification_run_id' => $run->id,
+        'unknown_data_penalty' => 6,
+        'total' => 88,
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.verification', $f['server']))
+        ->assertOk()
+        ->assertSee('32 GB unknown data')
+        ->assertSee('−6');
+});
+
+it('score card shows staleness cap banner when capped', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+    ]);
+
+    $score = RecoveryScore::factory()->create([
+        'server_id' => $f['server']->id,
+        'verification_run_id' => $run->id,
+        'staleness_capped' => true,
+        'total' => 50,
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.verification', $f['server']))
+        ->assertOk()
+        ->assertSee('Capped at 50')
+        ->assertSee('restore not verified within');
+});
+
+it('restore-safety section shows multiple advisories', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_SAFETY,
+        'status' => VerificationRunStatus::PASSED,
+    ]);
+
+    // Create a second storage item with advisory
+    $item2 = StorageItem::factory()->create([
+        'server_id' => $f['server']->id,
+        'name' => 'prometheus_data',
+        'host_path' => '/var/lib/prometheus',
+        'mount_path' => '/metrics',
+        'size_bytes' => 20 * 1024 ** 3,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $item2->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::CONFIDENT,
+    ]);
+
+    $advisory1 = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN,
+        'last_restore_safety_result_id' => $run->id,
+    ]);
+
+    $advisory2 = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $item2->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN,
+        'last_restore_safety_result_id' => $run->id,
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.verification', $f['server']))
+        ->assertOk()
+        ->assertSee('jellyfin_cache')
+        ->assertSee('prometheus_data')
+        ->assertSee('VM', 2); // both advisories are VM type
+});
+
+it('guest users are redirected to login', function (): void {
+    $server = Server::factory()->create();
+
+    $this->get(route('servers.verification', $server))
+        ->assertRedirect(route('login'));
+});

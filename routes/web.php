@@ -11,6 +11,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('servers/create', 'pages::servers.create')->name('servers.create');
     Route::livewire('servers/{server}', 'pages::servers.show')->name('servers.show');
     Route::livewire('servers/{server}/edit', 'pages::servers.edit')->name('servers.edit');
+    Route::livewire('servers/{server}/verification', 'pages::servers.verification')->name('servers.verification');
 
     Route::livewire('classifications', 'pages::classifications.index')->name('classifications.index');
 
