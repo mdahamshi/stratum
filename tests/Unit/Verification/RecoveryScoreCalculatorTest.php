@@ -1,0 +1,991 @@
+<?php
+
+use App\Enums\BackupStatus;
+use App\Enums\DataNature;
+use App\Enums\Policy;
+use App\Enums\Tier;
+use App\Enums\VerificationRunKind;
+use App\Enums\VerificationRunStatus;
+use App\Models\Backup;
+use App\Models\BackupPlan;
+use App\Models\BackupPlanItem;
+use App\Models\Classification;
+use App\Models\DiskLayoutAdvisory;
+use App\Models\RecoveryScore;
+use App\Models\Server;
+use App\Models\StorageItem;
+use App\Models\User;
+use App\Models\VerificationRun;
+use App\Services\Verification\RecoveryScoreCalculator;
+use App\Services\Verification\VerificationCadence;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+uses(TestCase::class, RefreshDatabase::class);
+
+beforeEach(function (): void {
+    $this->cadence = new VerificationCadence;
+    $this->calculator = new RecoveryScoreCalculator($this->cadence);
+    $this->user = User::factory()->create();
+    $this->server = Server::factory()->create(['user_id' => $this->user->id]);
+});
+
+describe('backupCompletedScore', function (): void {
+    it('returns 20 when latest backup is COMPLETED', function (): void {
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+        ]);
+
+        expect($this->calculator->backupCompletedScore($this->server))->toBe(20);
+    });
+
+    it('returns 0 when no completed backup exists', function (): void {
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::FAILED,
+            'completed_at' => now(),
+        ]);
+
+        expect($this->calculator->backupCompletedScore($this->server))->toBe(0);
+    });
+
+    it('returns 0 when no backup exists at all', function (): void {
+        expect($this->calculator->backupCompletedScore($this->server))->toBe(0);
+    });
+
+    it('uses the latest completed backup', function (): void {
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now()->subDay(),
+        ]);
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::FAILED,
+            'completed_at' => now(),
+        ]);
+
+        expect($this->calculator->backupCompletedScore($this->server))->toBe(20);
+    });
+});
+
+describe('dbDumpIntegrityScore', function (): void {
+    it('returns null when no completed backup exists', function (): void {
+        expect($this->calculator->dbDumpIntegrityScore($this->server))->toBeNull();
+    });
+
+    it('returns null when backup has no db_dumps in manifest', function (): void {
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['included' => 1],
+        ]);
+
+        expect($this->calculator->dbDumpIntegrityScore($this->server))->toBeNull();
+    });
+
+    it('returns null when db_dumps array is empty', function (): void {
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['db_dumps' => []],
+        ]);
+
+        expect($this->calculator->dbDumpIntegrityScore($this->server))->toBeNull();
+    });
+
+    it('returns 20 when all db_dumps have status ok', function (): void {
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => [
+                'db_dumps' => [
+                    ['engine' => 'postgresql', 'status' => 'ok'],
+                    ['engine' => 'mysql', 'status' => 'ok'],
+                ],
+            ],
+        ]);
+
+        expect($this->calculator->dbDumpIntegrityScore($this->server))->toBe(20);
+    });
+
+    it('returns 0 when any db_dump has status failed', function (): void {
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => [
+                'db_dumps' => [
+                    ['engine' => 'postgresql', 'status' => 'ok'],
+                    ['engine' => 'mysql', 'status' => 'failed'],
+                ],
+            ],
+        ]);
+
+        expect($this->calculator->dbDumpIntegrityScore($this->server))->toBe(0);
+    });
+
+    it('returns 0 when any db_dump has status skipped', function (): void {
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => [
+                'db_dumps' => [
+                    ['engine' => 'postgresql', 'status' => 'ok'],
+                    ['engine' => 'mysql', 'status' => 'skipped'],
+                ],
+            ],
+        ]);
+
+        expect($this->calculator->dbDumpIntegrityScore($this->server))->toBe(0);
+    });
+});
+
+describe('persistentVolumesScore', function (): void {
+    it('returns 0 when no finalized plan exists', function (): void {
+        BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => null,
+            'blocked_reason' => null,
+        ]);
+
+        expect($this->calculator->persistentVolumesScore($this->server))->toBe(0);
+    });
+
+    it('returns 0 when plan is blocked', function (): void {
+        BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => 'Unknown data paths',
+        ]);
+
+        expect($this->calculator->persistentVolumesScore($this->server))->toBe(0);
+    });
+
+    it('returns 20 when no persistent REQUIRED items exist', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+        ]);
+
+        // Only derived items
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => Classification::factory()->create(['data_nature' => DataNature::DERIVED]),
+            'policy' => Policy::EXCLUDE,
+            'included' => false,
+        ]);
+
+        expect($this->calculator->persistentVolumesScore($this->server))->toBe(20);
+    });
+
+    it('returns 20 when all persistent REQUIRED items are included', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+        ]);
+
+        $classification = Classification::factory()->create(['data_nature' => DataNature::PERSISTENT, 'tier' => Tier::CONFIDENT]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $classification->id,
+            'policy' => Policy::REQUIRED,
+            'included' => true,
+        ]);
+
+        expect($this->calculator->persistentVolumesScore($this->server))->toBe(20);
+    });
+
+    it('returns 0 when any persistent REQUIRED item is not included', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+        ]);
+
+        $classification = Classification::factory()->create(['data_nature' => DataNature::PERSISTENT, 'tier' => Tier::CONFIDENT]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $classification->id,
+            'policy' => Policy::REQUIRED,
+            'included' => false,
+        ]);
+
+        expect($this->calculator->persistentVolumesScore($this->server))->toBe(0);
+    });
+
+    it('uses the latest finalized unblocked plan', function (): void {
+        $oldPlan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now()->subDays(2),
+            'blocked_reason' => null,
+        ]);
+        $classification = Classification::factory()->create(['data_nature' => DataNature::PERSISTENT, 'tier' => Tier::CONFIDENT]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $oldPlan->id,
+            'classification_id' => $classification->id,
+            'policy' => Policy::REQUIRED,
+            'included' => false,
+        ]);
+
+        $newPlan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now()->subDay(),
+            'blocked_reason' => null,
+        ]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $newPlan->id,
+            'classification_id' => $classification->id,
+            'policy' => Policy::REQUIRED,
+            'included' => true,
+        ]);
+
+        expect($this->calculator->persistentVolumesScore($this->server))->toBe(20);
+    });
+});
+
+describe('derivedExcludedScore', function (): void {
+    it('returns 0 when no finalized plan exists', function (): void {
+        BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => null,
+            'blocked_reason' => null,
+        ]);
+
+        expect($this->calculator->derivedExcludedScore($this->server))->toBe(0);
+    });
+
+    it('returns 10 when no DERIVED items are included', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+        ]);
+
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => Classification::factory()->create(['data_nature' => DataNature::DERIVED]),
+            'policy' => Policy::EXCLUDE,
+            'included' => false,
+        ]);
+
+        expect($this->calculator->derivedExcludedScore($this->server))->toBe(10);
+    });
+
+    it('returns 10 when no DERIVED items exist at all', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+        ]);
+
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => Classification::factory()->create(['data_nature' => DataNature::PERSISTENT]),
+            'policy' => Policy::REQUIRED,
+            'included' => true,
+        ]);
+
+        expect($this->calculator->derivedExcludedScore($this->server))->toBe(10);
+    });
+
+    it('returns 0 when any DERIVED item is included', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+        ]);
+
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => Classification::factory()->create(['data_nature' => DataNature::DERIVED]),
+            'policy' => Policy::EXCLUDE,
+            'included' => true,
+        ]);
+
+        expect($this->calculator->derivedExcludedScore($this->server))->toBe(0);
+    });
+});
+
+describe('restoreSafetyScore', function (): void {
+    it('returns null when server has no Proxmox guest with escalated path', function (): void {
+        expect($this->calculator->restoreSafetyScore($this->server))->toBeNull();
+    });
+
+    it('returns 0 when escalated advisory exists but linked restore safety result is not PASSED', function (): void {
+        $storageItem = StorageItem::factory()->create(['server_id' => $this->server->id]);
+        $advisory = DiskLayoutAdvisory::factory()->create([
+            'storage_item_id' => $storageItem->id,
+            'last_restore_safety_result_id' => null,
+        ]);
+
+        $restoreSafetyRun = VerificationRun::factory()->failed()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_SAFETY,
+        ]);
+
+        $advisory->update(['last_restore_safety_result_id' => $restoreSafetyRun->id]);
+
+        expect($this->calculator->restoreSafetyScore($this->server))->toBe(0);
+    });
+
+    it('returns 10 when restore safety result is PASSED', function (): void {
+        $storageItem = StorageItem::factory()->create(['server_id' => $this->server->id]);
+        $advisory = DiskLayoutAdvisory::factory()->create([
+            'storage_item_id' => $storageItem->id,
+            'last_restore_safety_result_id' => null,
+        ]);
+
+        $restoreSafetyRun = VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_SAFETY,
+            'status' => VerificationRunStatus::PASSED,
+            'completed_at' => now(),
+        ]);
+
+        $advisory->update(['last_restore_safety_result_id' => $restoreSafetyRun->id]);
+
+        expect($this->calculator->restoreSafetyScore($this->server))->toBe(10);
+    });
+
+    it('returns 0 when restore safety result is FAILED', function (): void {
+        $storageItem = StorageItem::factory()->create(['server_id' => $this->server->id]);
+        $advisory = DiskLayoutAdvisory::factory()->create([
+            'storage_item_id' => $storageItem->id,
+            'last_restore_safety_result_id' => null,
+        ]);
+
+        $restoreSafetyRun = VerificationRun::factory()->failed()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_SAFETY,
+        ]);
+
+        $advisory->update(['last_restore_safety_result_id' => $restoreSafetyRun->id]);
+
+        expect($this->calculator->restoreSafetyScore($this->server))->toBe(0);
+    });
+
+    it('returns 0 when advisory exists but linked run is null', function (): void {
+        $storageItem = StorageItem::factory()->create(['server_id' => $this->server->id]);
+        DiskLayoutAdvisory::factory()->create([
+            'storage_item_id' => $storageItem->id,
+            'last_restore_safety_result_id' => null,
+        ]);
+
+        expect($this->calculator->restoreSafetyScore($this->server))->toBe(0);
+    });
+});
+
+describe('verifiedRestoreScore', function (): void {
+    it('returns 0 when no finalized plan exists', function (): void {
+        expect($this->calculator->verifiedRestoreScore($this->server))->toBe(0);
+    });
+
+    it('returns 0 when no PASSED restore test exists', function (): void {
+        BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+            'verification_restore_interval_minutes' => 10080,
+        ]);
+
+        expect($this->calculator->verifiedRestoreScore($this->server))->toBe(0);
+    });
+
+    it('returns 0 when PASSED restore test is outside the interval window', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+            'verification_restore_interval_minutes' => 10080, // 7 days
+        ]);
+
+        VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_TEST,
+            'status' => VerificationRunStatus::PASSED,
+            'completed_at' => now()->subDays(10), // outside 7-day window
+        ]);
+
+        expect($this->calculator->verifiedRestoreScore($this->server))->toBe(0);
+    });
+
+    it('returns 20 + foldedWeight when PASSED restore test within window and no N/A components', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+            'verification_restore_interval_minutes' => 10080,
+        ]);
+
+        // Add a DB dump so DB component applies
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']]],
+        ]);
+
+        VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_TEST,
+            'status' => VerificationRunStatus::PASSED,
+            'completed_at' => now()->subDays(3), // within 7-day window
+        ]);
+
+        // No Proxmox guest, so restore-safety folds (10), DB applies (no fold)
+        // foldedWeight = 10, so verified restore = 20 + 10 = 30
+        expect($this->calculator->verifiedRestoreScore($this->server))->toBe(30);
+    });
+
+    it('folds DB weight (20) when no DB detected', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+            'verification_restore_interval_minutes' => 10080,
+        ]);
+
+        // No DB backup - no db_dumps in manifest
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['included' => 1],
+        ]);
+
+        VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_TEST,
+            'status' => VerificationRunStatus::PASSED,
+            'completed_at' => now()->subDays(3),
+        ]);
+
+        // No DB (fold 20) + no Proxmox (fold 10) = foldedWeight 30
+        // verified restore = 20 + 30 = 50
+        expect($this->calculator->verifiedRestoreScore($this->server))->toBe(50);
+    });
+
+    it('folds restore-safety weight (10) when no Proxmox guest with escalated path', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+            'verification_restore_interval_minutes' => 10080,
+        ]);
+
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']]],
+        ]);
+
+        VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_TEST,
+            'status' => VerificationRunStatus::PASSED,
+            'completed_at' => now()->subDays(3),
+        ]);
+
+        // DB applies, no Proxmox (fold 10) = foldedWeight 10
+        // verified restore = 20 + 10 = 30
+        expect($this->calculator->verifiedRestoreScore($this->server))->toBe(30);
+    });
+
+    it('folds both DB and restore-safety when neither applies', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+            'verification_restore_interval_minutes' => 10080,
+        ]);
+
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['included' => 1],
+        ]);
+
+        VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_TEST,
+            'status' => VerificationRunStatus::PASSED,
+            'completed_at' => now()->subDays(3),
+        ]);
+
+        // No DB (fold 20) + no Proxmox (fold 10) = foldedWeight 30
+        // verified restore = 20 + 30 = 50
+        expect($this->calculator->verifiedRestoreScore($this->server))->toBe(50);
+    });
+});
+
+describe('calculate', function (): void {
+    it('persists a RecoveryScore row with calculated_at set', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+            'verification_restore_interval_minutes' => 10080,
+        ]);
+
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']]],
+        ]);
+
+        // Add persistent REQUIRED item
+        $persistentClassification = Classification::factory()->create([
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+        ]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $persistentClassification->id,
+            'policy' => Policy::REQUIRED,
+            'included' => true,
+        ]);
+
+        // Add DERIVED item (excluded)
+        $derivedClassification = Classification::factory()->create([
+            'data_nature' => DataNature::DERIVED,
+            'tier' => Tier::CONFIDENT,
+        ]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $derivedClassification->id,
+            'policy' => Policy::EXCLUDE,
+            'included' => false,
+        ]);
+
+        $restoreTest = VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_TEST,
+            'status' => VerificationRunStatus::PASSED,
+            'completed_at' => now()->subDays(3),
+        ]);
+
+        $score = $this->calculator->calculate($this->server);
+
+        expect($score)->toBeInstanceOf(RecoveryScore::class)
+            ->and($score->server_id)->toBe($this->server->id)
+            ->and($score->calculated_at)->not->toBeNull()
+            ->and($score->verification_run_id)->toBe($restoreTest->id)
+            ->and($score->backup_completed_score)->toBe(20)
+            ->and($score->db_dump_integrity_score)->toBe(20)
+            ->and($score->persistent_volumes_score)->toBe(20)
+            ->and($score->derived_excluded_score)->toBe(10)
+            ->and($score->restore_safety_score)->toBeNull()
+            ->and($score->verified_restore_score)->toBe(30) // 20 + folded 10 (restore-safety)
+            ->and($score->total)->toBe(100)
+            ->and($score->staleness_capped)->toBeFalse()
+            ->and($score->unknown_data_penalty)->toBe(0);
+    });
+
+    it('stores null for N/A components', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+            'verification_restore_interval_minutes' => 10080,
+        ]);
+
+        // No DB backup
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['included' => 1],
+        ]);
+
+        // Persistent item
+        $persistentClassification = Classification::factory()->create([
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+        ]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $persistentClassification->id,
+            'policy' => Policy::REQUIRED,
+            'included' => true,
+        ]);
+
+        // DERIVED excluded
+        $derivedClassification = Classification::factory()->create([
+            'data_nature' => DataNature::DERIVED,
+            'tier' => Tier::CONFIDENT,
+        ]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $derivedClassification->id,
+            'policy' => Policy::EXCLUDE,
+            'included' => false,
+        ]);
+
+        VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_TEST,
+            'status' => VerificationRunStatus::PASSED,
+            'completed_at' => now()->subDays(3),
+        ]);
+
+        $score = $this->calculator->calculate($this->server);
+
+        expect($score->db_dump_integrity_score)->toBeNull()
+            ->and($score->restore_safety_score)->toBeNull()
+            ->and($score->verified_restore_score)->toBe(50) // 20 + 20 (DB) + 10 (restore-safety)
+            ->and($score->total)->toBe(100); // 20 + 20 + 10 + 50 = 100
+    });
+
+    it('calculates total correctly when some components are 0', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+            'verification_restore_interval_minutes' => 10080,
+        ]);
+
+        // No backup completed - create a FAILED backup
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::FAILED,
+            'completed_at' => now(),
+            'manifest' => ['included' => 1],
+        ]);
+
+        // Persistent item NOT included
+        $persistentClassification = Classification::factory()->create([
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+        ]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $persistentClassification->id,
+            'policy' => Policy::REQUIRED,
+            'included' => false,
+        ]);
+
+        // DERIVED item INCLUDED (bad)
+        $derivedClassification = Classification::factory()->create([
+            'data_nature' => DataNature::DERIVED,
+            'tier' => Tier::CONFIDENT,
+        ]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $derivedClassification->id,
+            'policy' => Policy::EXCLUDE,
+            'included' => true,
+        ]);
+
+        VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_TEST,
+            'status' => VerificationRunStatus::PASSED,
+            'completed_at' => now()->subDays(3),
+        ]);
+
+        $score = $this->calculator->calculate($this->server);
+
+        // backup: 0, db: null, persistent: 0, derived: 0, restore-safety: null, verified: 50
+        expect($score->backup_completed_score)->toBe(0)
+            ->and($score->db_dump_integrity_score)->toBeNull()
+            ->and($score->persistent_volumes_score)->toBe(0)
+            ->and($score->derived_excluded_score)->toBe(0)
+            ->and($score->restore_safety_score)->toBeNull()
+            ->and($score->verified_restore_score)->toBe(50) // folded 20+10+20
+            ->and($score->total)->toBe(50);
+    });
+
+    it('includes restore safety score when Proxmox guest with escalated path and PASSED result', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+            'verification_restore_interval_minutes' => 10080,
+        ]);
+
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']]],
+        ]);
+
+        $persistentClassification = Classification::factory()->create([
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+        ]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $persistentClassification->id,
+            'policy' => Policy::REQUIRED,
+            'included' => true,
+        ]);
+
+        $derivedClassification = Classification::factory()->create([
+            'data_nature' => DataNature::DERIVED,
+            'tier' => Tier::CONFIDENT,
+        ]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $derivedClassification->id,
+            'policy' => Policy::EXCLUDE,
+            'included' => false,
+        ]);
+
+        $storageItem = StorageItem::factory()->create(['server_id' => $this->server->id]);
+        $advisory = DiskLayoutAdvisory::factory()->create([
+            'storage_item_id' => $storageItem->id,
+        ]);
+
+        $restoreSafetyRun = VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_SAFETY,
+            'status' => VerificationRunStatus::PASSED,
+            'completed_at' => now(),
+        ]);
+
+        $advisory->update(['last_restore_safety_result_id' => $restoreSafetyRun->id]);
+
+        $restoreTest = VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_TEST,
+            'status' => VerificationRunStatus::PASSED,
+            'completed_at' => now()->subDays(3),
+        ]);
+
+        $score = $this->calculator->calculate($this->server);
+
+        expect($score->restore_safety_score)->toBe(10)
+            ->and($score->verified_restore_score)->toBe(20) // no fold for restore-safety since it applies
+            ->and($score->total)->toBe(100); // 20+20+20+10+10+20 = 100
+    });
+    it('returns 0 for restore safety and no fold-back when advisory present but no safety result', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+            'verification_restore_interval_minutes' => 10080,
+        ]);
+
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']]],
+        ]);
+
+        $persistentClassification = Classification::factory()->create([
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+        ]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $persistentClassification->id,
+            'policy' => Policy::REQUIRED,
+            'included' => true,
+        ]);
+
+        $derivedClassification = Classification::factory()->create([
+            'data_nature' => DataNature::DERIVED,
+            'tier' => Tier::CONFIDENT,
+        ]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $derivedClassification->id,
+            'policy' => Policy::EXCLUDE,
+            'included' => false,
+        ]);
+
+        $storageItem = StorageItem::factory()->create(['server_id' => $this->server->id]);
+        DiskLayoutAdvisory::factory()->create([
+            'storage_item_id' => $storageItem->id,
+            'last_restore_safety_result_id' => null,
+        ]);
+
+        VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_TEST,
+            'status' => VerificationRunStatus::PASSED,
+            'completed_at' => now()->subDays(3),
+        ]);
+
+        $score = $this->calculator->calculate($this->server);
+
+        // Advisory exists → restore-safety applies → scored 0 (no linked run), NOT folded
+        // backup: 20, db: 20, persistent: 20, derived: 10, restore-safety: 0, verified: 20
+        expect($score->restore_safety_score)->toBe(0)
+            ->and($score->verified_restore_score)->toBe(20) // no fold-back
+            ->and($score->total)->toBe(90);
+    });
+});
+
+describe('N/A fold-back integration', function (): void {
+    it('folds DB weight when no DB detected and verified restore passes', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+            'verification_restore_interval_minutes' => 10080,
+        ]);
+
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['included' => 1],
+        ]);
+
+        $persistentClassification = Classification::factory()->create([
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+        ]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $persistentClassification->id,
+            'policy' => Policy::REQUIRED,
+            'included' => true,
+        ]);
+
+        $derivedClassification = Classification::factory()->create([
+            'data_nature' => DataNature::DERIVED,
+            'tier' => Tier::CONFIDENT,
+        ]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $derivedClassification->id,
+            'policy' => Policy::EXCLUDE,
+            'included' => false,
+        ]);
+
+        VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_TEST,
+            'status' => VerificationRunStatus::PASSED,
+            'completed_at' => now()->subDays(3),
+        ]);
+
+        $score = $this->calculator->calculate($this->server);
+
+        // backup: 20, db: null (fold 20), persistent: 20, derived: 10, restore-safety: null (fold 10), verified: 50
+        // total = 20 + 20 + 10 + 50 = 100
+        expect($score->db_dump_integrity_score)->toBeNull()
+            ->and($score->restore_safety_score)->toBeNull()
+            ->and($score->verified_restore_score)->toBe(50)
+            ->and($score->total)->toBe(100);
+    });
+
+    it('folds restore-safety weight when no Proxmox guest and verified restore passes', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+            'verification_restore_interval_minutes' => 10080,
+        ]);
+
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']]],
+        ]);
+
+        $persistentClassification = Classification::factory()->create([
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+        ]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $persistentClassification->id,
+            'policy' => Policy::REQUIRED,
+            'included' => true,
+        ]);
+
+        $derivedClassification = Classification::factory()->create([
+            'data_nature' => DataNature::DERIVED,
+            'tier' => Tier::CONFIDENT,
+        ]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $derivedClassification->id,
+            'policy' => Policy::EXCLUDE,
+            'included' => false,
+        ]);
+
+        VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_TEST,
+            'status' => VerificationRunStatus::PASSED,
+            'completed_at' => now()->subDays(3),
+        ]);
+
+        $score = $this->calculator->calculate($this->server);
+
+        // backup: 20, db: 20, persistent: 20, derived: 10, restore-safety: null (fold 10), verified: 30
+        // total = 20 + 20 + 20 + 10 + 30 = 100
+        expect($score->restore_safety_score)->toBeNull()
+            ->and($score->verified_restore_score)->toBe(30)
+            ->and($score->total)->toBe(100);
+    });
+
+    it('keeps max total at 100 when both DB and restore-safety are N/A', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+            'verification_restore_interval_minutes' => 10080,
+        ]);
+
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['included' => 1],
+        ]);
+
+        $persistentClassification = Classification::factory()->create([
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+        ]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $persistentClassification->id,
+            'policy' => Policy::REQUIRED,
+            'included' => true,
+        ]);
+
+        $derivedClassification = Classification::factory()->create([
+            'data_nature' => DataNature::DERIVED,
+            'tier' => Tier::CONFIDENT,
+        ]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $derivedClassification->id,
+            'policy' => Policy::EXCLUDE,
+            'included' => false,
+        ]);
+
+        VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_TEST,
+            'status' => VerificationRunStatus::PASSED,
+            'completed_at' => now()->subDays(3),
+        ]);
+
+        $score = $this->calculator->calculate($this->server);
+
+        // backup: 20, db: null (fold 20), persistent: 20, derived: 10, restore-safety: null (fold 10), verified: 50
+        expect($score->total)->toBe(100);
+    });
+});
