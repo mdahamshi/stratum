@@ -33,7 +33,7 @@ worker-authored.
       §5.1 follow-up fix). Audit the emitted guest script and add a regression test:
       it must flag `pct set <id> --mp0 …` for persistent LXC mounting and never
       invent an fstab/guest-internal mechanism.
-- [ ] **GF-6 — Backup fail-closed regression tests for D1–D7** (`backup-model.md` §2).
+- [x] **GF-6 — Backup fail-closed regression tests for D1–D7** (`backup-model.md` §2).
       One test per decision, focused on the invariants that have no checklist line:
       D2 detached+poll with 2h budget; D3 idempotent `restic cat config`→`init`;
       D4 **ALL detected DB dumps failed/skipped → backup FAILED**; env-only
