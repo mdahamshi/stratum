@@ -23,3 +23,13 @@ A `ValidationException` thrown inside a Livewire action is caught by SupportVali
 
 ## Application factory's backup=daily label fires step-1 EXPLICIT — use empty labels to test step 2 through the engine
 Application::factory()->create() ships metadata.labels.backup=daily, which makes ExplicitMetadataMatcher fire step 1 as "EXPLICIT via docker label: daily" and SHADOW any step-2 (UserClassificationCorrection) re-match assertion. When a test must reach the step-2 correction path through the real ClassificationEngine, create the app with 'metadata' => ['labels' => []]. Same factory-default trip applies to any engine/full-resolution test that expects a non-metadata source to win.
+
+## Tests that drive a poll loop must shrink the intervals — never wait in real time
+`ResticWrapper::pollContainer` and `RestoreTestRunner::pollHealth` wait on real wall-clock, and
+`backup.poll_interval_ms` defaults to 5000 — two polls × two iterations is ~20s per test, so a
+filtered run exceeds the 120s single-command cap and looks hung (str-051). Override the
+intervals in `beforeEach`, precedent `RestoreRunnerTest`:
+`config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 1])` (plus
+`verification.poll_interval_ms` / `verification.health_check_timeout_seconds` where relevant).
+Never `sleep`/`usleep` in a test; make a timeout real only in the single test that asserts it,
+and keep the rest instant.
