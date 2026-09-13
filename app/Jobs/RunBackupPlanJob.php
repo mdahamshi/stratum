@@ -30,7 +30,10 @@ class RunBackupPlanJob implements ShouldQueue
     public function __construct(
         public int $planId,
         public int $destinationId,
-    ) {}
+    ) {
+        $this->onConnection('redis-long');
+        $this->onQueue('backup');
+    }
 
     public function handle(BackupRunner $runner): void
     {

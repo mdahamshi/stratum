@@ -75,3 +75,18 @@ it('can be dispatched with Queue::fake', function (): void {
             && $job->destinationId === $this->destination->id;
     });
 });
+
+it('routes onto the redis-long connection and backup queue', function (): void {
+    Queue::fake();
+
+    RunBackupPlanJob::dispatch($this->plan->id, $this->destination->id);
+
+    Queue::assertPushedOn('backup', RunBackupPlanJob::class, function ($job) {
+        return $job->planId === $this->plan->id
+            && $job->destinationId === $this->destination->id;
+    });
+
+    Queue::assertPushed(RunBackupPlanJob::class, function ($job) {
+        return $job->connection === 'redis-long';
+    });
+});
