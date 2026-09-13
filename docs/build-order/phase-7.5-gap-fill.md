@@ -52,7 +52,7 @@ worker-authored.
 - [x] **GF-10 — `⚡` SFC convention fix.** `resources/views/pages/backups/destinations.blade.php`
       is the only Livewire page missing the `⚡` prefix. Rename to
       `⚡destinations.blade.php` (class-based component unchanged, `pages::backups.destinations`).
-- [ ] **GF-11 — Remove dead `config/restore.php` poll keys.** `ResticWrapper` reads
+- [x] **GF-11 — Remove dead `config/restore.php` poll keys.** `ResticWrapper` reads
       `backup.poll_interval_ms` / `backup.max_run_seconds` (config/backup.php:28,34);
       restore.php's own `poll_interval_ms`/`max_run_seconds` (lines 16,22) are
       never read. Delete them so the polling contract lives in exactly one place.
