@@ -25,3 +25,28 @@ Work is driven from docs/build-order/ (index docs/build-order.md + per-phase doc
 
 ## Worker supervision lives in run-worker.sh; no watch-task.sh; free-only models
 The ~/opencode master/worker pipeline is supervised end to end by run-worker.sh (launched detached by launch-worker.sh). launch-worker returns immediately and never polls; watch-task.sh was deleted. run-worker owns the opencode process group, heartbeats, captures the session id into continuing.md, detects stall (default 300s) and wall (2700s), writes STUCK/CRASHED + outcome.json, runs task-preflight.sh on REPORTED, self-heals mechanical gaps up to 2 auto-continues, and sends exactly one Telegram message per terminal state — never add a second poller/notifier. Worker models are resolved free-only from ~/opencode/models.json by the prompt's `model_class:` (judgment|mechanical|docs); CRASHED advances the route, substance gaps do not, exhaustion goes BLOCKED (never paid). Use orch_status, not watch-task.
+
+## Testing & quality gates (detail)
+Run before marking a task done; in a worker/master session use the detached runner
+`~/opencode/bin/gates.sh <task-id>` (results in `rounds/<n>/gates.json`) — the full `pest`
+suite is ~156s and a single bash call is capped at 120s. Gates use the herd-lite php (above):
+`pint` (fix, don't just report), `phpstan -d memory_limit=1G` (must pass; default 128M
+crashes), `pest` (new logic needs new tests, not just green CI).
+- Classification and policy-resolution logic needs unit tests with concrete fixtures (e.g.
+  "Jellyfin /cache/transcodes -> DERIVED + CONFIDENT -> EXCLUDE"), not just happy-path
+  integration tests; the tier/data_nature matrix in classification-model.md and
+  backup-model.md should be testable table-by-table.
+- Recovery Score math needs a test for each component and each modifier (staleness cap,
+  unknown-data penalty) independently, plus the two worked examples in verification-model.md
+  section 5 as regression tests.
+- Don't mock ServerExecutor responses with made-up output — base fixtures on real
+  `docker inspect` / `lsblk` / `findmnt` output shapes.
+
+## Commit / PR hygiene
+- Small, single-concern commits. This is a solo project but history is how design decisions
+  get traced back later.
+- If a change touches something documented in `docs/`, update the doc in the same PR — don't
+  let code and spec drift.
+- Flag (don't silently resolve) any place where implementation reveals the domain model in
+  `docs/architecture.md` needs to change. That file is described as "frozen for Phase 0" for a
+  reason — changes there should be deliberate, not incidental.

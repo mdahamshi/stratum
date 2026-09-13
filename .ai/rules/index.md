@@ -5,6 +5,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | Applies to | Rule file |
 | --- | --- |
 | app/** | .ai/rules/app.md |
+| app/**, config/**, database/**, resources/**, routes/**, tests/** | .ai/rules/laravel.md |
 | app/Services/BackupPlanBuilder.php, app/Services/PlanFinalization.php, app/Exceptions/PlanBlockedException.php, app/Services/PlanDiffService.php, app/Services/PlanItemChange.php, app/Services/PlanItemSnapshot.php | .ai/rules/backup-planning.md |
 | ~/opencode/bin/**, ~/opencode/bin/launch-worker.sh | .ai/rules/bin.md |
 | app/Services/Classification/**, app/Services/ClassificationRunner.php | .ai/rules/classification.md |

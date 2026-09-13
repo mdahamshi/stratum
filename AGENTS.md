@@ -131,53 +131,13 @@ From `roadmap.md` "Deliberately deferred":
 
 If a task seems to require one of these, flag it instead of implementing it.
 
-## Laravel/Livewire conventions
-
-- **Livewire 4 syntax only** (`#[Computed]`, `wire:model.live`, etc.) — not Livewire 2 patterns.
-- **Form Requests for validation**, not inline `$request->validate()` in controllers, for
-  anything beyond a trivial single-field check.
-- **Enums for `data_nature`, `tier`, `policy`, `status` fields** — native PHP 8.1+ backed
-  enums, not string constants or magic strings.
-- **Services over fat models.** Classification, backup planning, and verification logic
-  belong in dedicated service classes (`ClassificationEngine`, `BackupPolicyResolver`,
-  `RecoveryScoreCalculator`, etc.), not piled into Eloquent model methods.
-- **Jobs go through Horizon queues**, not `dispatchSync` outside of tests — backup,
-  discovery, and verification runs are inherently long-running.
-- **Factories + seeders for every model** added to the domain, so classification/backup
-  scenarios are testable without a live SSH connection.
-
 ## Testing & quality gates
 
-Run before considering any task done. In a worker/master session run them via the detached
-runner (`~/opencode/bin/gates.sh <task-id>`, results in `rounds/<n>/gates.json`) — the full
-`pest` suite is ~156s and a single bash call is capped at 120s:
-
-```bash
-./vendor/bin/pint              # code style — fix, don't just report
-php -d memory_limit=1G ./vendor/bin/phpstan analyse   # Larastan — must pass; default 128M crashes
-./vendor/bin/pest              # tests — new logic needs new tests, not just green CI
-```
-
-- **Classification and policy-resolution logic needs unit tests with concrete fixtures**
-  (e.g. "Jellyfin `/cache/transcodes` path → `DERIVED` + `CONFIDENT` → `EXCLUDE`"), not
-  just happy-path integration tests. The tier/data_nature matrix in
-  `classification-model.md` and `backup-model.md` should be directly testable table-by-table.
-- **Recovery Score math needs a test for each component and each modifier** (staleness
-  cap, unknown-data penalty) independently, plus the two worked examples in
-  `verification-model.md` §5 as regression tests.
-- Don't mock `ServerExecutor` responses with made-up output — base fixtures on real
-  `docker inspect` / `lsblk` / `findmnt` output shapes.
-
-## Commit / PR hygiene
-
-- Small, single-concern commits. This is a solo project but history is how design
-  decisions get traced back later.
-- If a change touches something documented in `docs/`, update the doc in the same PR —
-  don't let code and spec drift.
-- Flag (don't silently resolve) any place where implementation reveals the domain model
-  in `docs/architecture.md` needs to change. That file is described as "frozen for Phase 0"
-  for a reason — changes there should be deliberate, not incidental.
-
+Run the three gates via the detached runner (`~/opencode/bin/gates.sh <task-id>`) — the full
+`pest` suite is ~156s and a single bash call is capped at 120s. Machine-specific gate-binary
+rules and the domain-testing requirements live in `.ai/rules/general.md`; per-path code
+conventions (Livewire, Form Requests, enums, services, queues, factories) live in
+`.ai/rules/laravel.md`, loaded by glob.
 
 ## Agent skills
 
