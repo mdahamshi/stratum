@@ -30,7 +30,10 @@ class CleanupOldBackupsJob implements ShouldQueue
 
     public function __construct(
         public ?int $userId = null,
-    ) {}
+    ) {
+        $this->onConnection('redis-long');
+        $this->onQueue('cleanup');
+    }
 
     public function handle(BackupRunner $runner): void
     {

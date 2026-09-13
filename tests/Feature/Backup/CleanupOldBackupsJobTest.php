@@ -8,7 +8,9 @@ use App\Models\BackupPlan;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\Backup\BackupRunner;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 
 uses(RefreshDatabase::class);
 
@@ -131,4 +133,24 @@ it('iterates every user when no userId is given (scheduler context)', function (
     $runner->shouldReceive('forget')->twice();
 
     (new CleanupOldBackupsJob)->handle($runner);
+});
+
+it('routes onto the redis-long connection and cleanup queue', function (): void {
+    Queue::fake();
+
+    CleanupOldBackupsJob::dispatch($this->user->id);
+
+    Queue::assertPushedOn('cleanup', CleanupOldBackupsJob::class, function ($job) {
+        return $job->userId === $this->user->id;
+    });
+
+    Queue::assertPushed(CleanupOldBackupsJob::class, function ($job) {
+        return $job->connection === 'redis-long';
+    });
+});
+
+it('implements ShouldQueue', function (): void {
+    $job = new CleanupOldBackupsJob($this->user->id);
+
+    expect($job)->toBeInstanceOf(ShouldQueue::class);
 });
