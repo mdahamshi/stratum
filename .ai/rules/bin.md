@@ -11,3 +11,6 @@ paths:
 
 ## Worker model routing is free-only via models.json
 `model_class:` (judgment|mechanical|docs) in prompt.md selects the route in `~/opencode/models.json`; `launch-worker.sh` filters to `*-free`/`:free`/`/free` and refuses to run a non-free model. CRASHED advances the route; substance gaps do not. Exhaustion → BLOCKED, never a paid fallback. Local llama.cpp/qwen3-8b (8192 ctx, killed worker str-029) is last resort via explicit `TASK_MODEL`.
+
+## taskwarrior export is an array — use .[0] for a single task
+`task <uuid> export` returns a single-element JSON array, so fields must be read as `.[0].tags`, `.[0].annotations`, etc. Writing `.tags` on the export output errors with `Cannot index array with string "tags"` (hit in close-task.sh). `task export` (no uuid) is a multi-element array — iterate `.[]` there. `task rc.verbose=nothing rc.confirmation=off <uuid> export` is the safe form.
