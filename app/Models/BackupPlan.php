@@ -26,6 +26,9 @@ use Illuminate\Support\Carbon;
  * @property bool $schedule_enabled
  * @property string $schedule_cron
  * @property string|null $schedule_timezone
+ * @property bool $verification_enabled
+ * @property int|null $verification_integrity_interval_minutes
+ * @property int|null $verification_restore_interval_minutes
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -44,6 +47,9 @@ use Illuminate\Support\Carbon;
     'schedule_enabled',
     'schedule_cron',
     'schedule_timezone',
+    'verification_enabled',
+    'verification_integrity_interval_minutes',
+    'verification_restore_interval_minutes',
 ])]
 class BackupPlan extends Model
 {
@@ -93,6 +99,9 @@ class BackupPlan extends Model
             'schedule_enabled' => 'boolean',
             'schedule_cron' => 'string',
             'schedule_timezone' => 'string',
+            'verification_enabled' => 'boolean',
+            'verification_integrity_interval_minutes' => 'integer',
+            'verification_restore_interval_minutes' => 'integer',
         ];
     }
 }
