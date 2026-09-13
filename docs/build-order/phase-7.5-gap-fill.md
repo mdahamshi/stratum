@@ -39,7 +39,7 @@ worker-authored.
       D4 **ALL detected DB dumps failed/skipped → backup FAILED**; env-only
       `RESTIC_PASSWORD` (never in argv); manifest/`--json` parse fail-close;
       one-RUNNING guard; finalized-plan requirement.
-- [ ] **GF-7 — Verification cadence** (`verification-model.md` §6 + §4). Weekly
+- [x] **GF-7 — Verification cadence** (`verification-model.md` §6 + §4). Weekly
       verified-restore schedule + more-frequent integrity checks; this defines the
       "2× scheduled test interval" input for the §4 staleness cap. Run-now trigger
       already itemized in §8.
