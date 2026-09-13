@@ -1,11 +1,15 @@
 <?php
 
 use App\Enums\ProxmoxGuestType;
+use App\Enums\VerificationRunKind;
+use App\Enums\VerificationRunStatus;
+use App\Jobs\RunVerificationNowJob;
 use App\Models\BackupPlan;
 use App\Models\DiskLayoutAdvisory;
 use App\Models\RecoveryScore;
 use App\Models\Server;
 use App\Models\VerificationRun;
+use Flux\Flux;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -14,11 +18,77 @@ use Livewire\Component;
 new #[Title('Verification')] class extends Component {
     public Server $server;
 
+    public bool $verificationPending = false;
+
     public function mount(Server $server): void
     {
         $this->authorize('view', $server);
 
         $this->server = $server;
+    }
+
+    /**
+     * Get the in-flight RESTORE_TEST run for this server, if any.
+     */
+    #[Computed]
+    public function inFlightVerificationRun(): ?VerificationRun
+    {
+        return $this->server->verificationRuns()
+            ->where('kind', VerificationRunKind::RESTORE_TEST)
+            ->whereIn('status', [VerificationRunStatus::QUEUED, VerificationRunStatus::RUNNING])
+            ->first();
+    }
+
+    /**
+     * Check if there's an in-flight RESTORE_TEST run for this server.
+     */
+    #[Computed]
+    public function hasInFlightVerificationRun(): bool
+    {
+        return $this->inFlightVerificationRun !== null;
+    }
+
+    /**
+     * Trigger an on-demand verification run.
+     */
+    public function runVerificationNow(): void
+    {
+        $this->authorize('update', $this->server);
+
+        if ($this->hasInFlightVerificationRun) {
+            Flux::toast(variant: 'info', text: __('A verification run is already in progress.'));
+
+            return;
+        }
+
+        RunVerificationNowJob::dispatch($this->server->id);
+
+        $this->verificationPending = true;
+        Flux::toast(variant: 'success', text: __('Verification run started. This page updates automatically.'));
+    }
+
+    /**
+     * Clear the pending flag if no run materializes within a bounded window
+     * (same stale-window thinking as isScanActive()).
+     */
+    public function clearPendingIfStale(): void
+    {
+        if (! $this->verificationPending) {
+            return;
+        }
+
+        if ($this->hasInFlightVerificationRun) {
+            // Run has appeared — let the in-flight card take over
+            $this->verificationPending = false;
+
+            return;
+        }
+
+        // No run has materialized yet — the job creates the run row synchronously
+        // in handle(), so by the first poll (5s) it has either started (handled
+        // above) or the queue is slow or down. Show the button again so the user
+        // can retry; the job-level concurrency guard keeps a re-click safe.
+        $this->verificationPending = false;
     }
 
     /**
@@ -96,6 +166,57 @@ new #[Title('Verification')] class extends Component {
                 <flux:heading level="3" class="mb-1">{{ __('No Recovery Score available') }}</flux:heading>
                 <flux:text class="text-zinc-500">{{ __('Run a verification to generate a score.') }}</flux:text>
             </flux:card>
+        @endif
+    </div>
+
+    {{-- Run Verification Now Trigger --}}
+    <div class="mt-6">
+        @if ($this->hasInFlightVerificationRun)
+            <div wire:poll.5s data-test="verification-run-progress">
+                <flux:card class="p-4" data-test="verification-run-in-flight">
+                    <div class="flex items-center justify-between gap-4">
+                        <div>
+                            <flux:heading level="3" class="mb-1">{{ __('Verification run in progress') }}</flux:heading>
+                            <flux:text class="text-zinc-500">
+                                {{ __('A restore test is currently running. This page refreshes automatically.') }}
+                            </flux:text>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <flux:icon.arrow-path variant="mini" class="animate-spin text-zinc-400" />
+                            <flux:badge :color="$this->inFlightVerificationRun->status->badgeColor()">
+                                {{ $this->inFlightVerificationRun->status->label() }}
+                            </flux:badge>
+                        </div>
+                    </div>
+                </flux:card>
+            </div>
+        @elseif ($this->verificationPending)
+            <div wire:poll.5s="clearPendingIfStale" data-test="verification-run-pending">
+                <flux:card class="p-4" data-test="verification-run-pending-card">
+                    <div class="flex items-center justify-between gap-4">
+                        <div>
+                            <flux:heading level="3" class="mb-1">{{ __('Starting verification…') }}</flux:heading>
+                            <flux:text class="text-zinc-500">
+                                {{ __('The verification run has been queued. Waiting for it to start…') }}
+                            </flux:text>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <flux:icon.arrow-path variant="mini" class="animate-spin text-zinc-400" />
+                            <flux:badge color="zinc">{{ __('Queued') }}</flux:badge>
+                        </div>
+                    </div>
+                </flux:card>
+            </div>
+        @else
+            <flux:button
+                wire:click="runVerificationNow"
+                loading="runVerificationNow"
+                variant="primary"
+                data-test="run-verification-now"
+            >
+                <flux:icon.play variant="mini" />
+                {{ __('Run verification now') }}
+            </flux:button>
         @endif
     </div>
 
