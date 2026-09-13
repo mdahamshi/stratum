@@ -69,9 +69,19 @@ Last test       ✓        Unknown data    62 GB
 RTO  4m32s
 ```
 
-Left: all five applicable components pass (100), minor deduction (e.g. small residual UNKNOWN or a slightly-over-target RTO) → ~94.
+Left: a host with a detected DB and no Proxmox guest. The restore-safety row does not apply,
+so its 10 points fold into "verified restore test passed" (§2). All applicable components
+pass: backup 20 + DB 20 + persistent 20 + derived-excluded 10 + verified restore 30 (20 +
+the folded 10) = 100. The restore test passed within the window, so no staleness cap. The
+only erosion is the unknown-data penalty: ~32% of the host's storage still UNKNOWN → −6
+(1 point per 5%, floored, §4) → exactly 94. (RTO is displayed on the card but does not feed
+the score.)
 
-Right: Backup passes (20), DB fails (0), persistent data passes (20), cache/restore-safety not confirmed (0), restore never tested → staleness cap applies (min(components, 50)), then unknown-data penalty (62 GB worth, roughly −2 to −3 at the capped rate) → lands close to 41.
+Right: backup 20 + DB 0 + persistent 20 + derived-excluded 10 + restore-safety 0 + verified
+restore 0 = 50. The restore test has never passed, so the staleness cap applies:
+min(50, 50) = 50. Then the unknown-data penalty: 62 GB UNKNOWN on a ~130 GB host ≈ 48% →
+−9 (floored, §4) → exactly 41. (Whether restore-safety scores 0 here or is N/A and folds
+into the already-zero verified restore, the sum is the same 50.)
 
 These weights are a starting point, not a locked spec — refine against real beta data (Phase 14) once "classification accuracy" and "verified-restore pass rate" numbers exist to tune against.
 
