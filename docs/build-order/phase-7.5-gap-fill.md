@@ -45,7 +45,7 @@ worker-authored.
       already itemized in §8.
 - [ ] **GF-8 — Restore-safety fold-back branch** (§2). Deferred: no
       `RecoveryScoreCalculator` exists until Phase 8. Parked below — revisit at Phase 8.
-- [ ] **GF-9 — Drop legacy `servers.ssh_key` via a real migration.** The column was
+- [x] **GF-9 — Drop legacy `servers.ssh_key` via a real migration.** The column was
       removed by rewriting the create migration in-place (b8fe2a4); dev DBs from
       before 2026-09-06 keep a dead column (migration numbering even skips
       000018). Add the drop migration so every DB converges.
