@@ -23,4 +23,18 @@ return [
      * @see verification-model.md §4
      */
     'staleness_multiplier' => env('VERIFICATION_STALENESS_MULTIPLIER', 2),
+
+    /**
+     * Maximum seconds to wait for a scratch container's health check before failing.
+     *
+     * @see verification-model.md §1
+     */
+    'health_check_timeout_seconds' => env('VERIFICATION_HEALTH_CHECK_TIMEOUT_SECONDS', 300),
+
+    /**
+     * Milliseconds between docker inspect polls during health check.
+     *
+     * @see verification-model.md §1
+     */
+    'poll_interval_ms' => env('VERIFICATION_POLL_INTERVAL_MS', 1000),
 ];
