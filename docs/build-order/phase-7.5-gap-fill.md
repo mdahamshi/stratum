@@ -49,7 +49,7 @@ worker-authored.
       removed by rewriting the create migration in-place (b8fe2a4); dev DBs from
       before 2026-09-06 keep a dead column (migration numbering even skips
       000018). Add the drop migration so every DB converges.
-- [ ] **GF-10 — `⚡` SFC convention fix.** `resources/views/pages/backups/destinations.blade.php`
+- [x] **GF-10 — `⚡` SFC convention fix.** `resources/views/pages/backups/destinations.blade.php`
       is the only Livewire page missing the `⚡` prefix. Rename to
       `⚡destinations.blade.php` (class-based component unchanged, `pages::backups.destinations`).
 - [ ] **GF-11 — Remove dead `config/restore.php` poll keys.** `ResticWrapper` reads
