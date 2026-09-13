@@ -89,7 +89,7 @@ un-catchable inside the job's `catch (\Throwable)` → no `failScan`, server stu
       `NOT_BACKABLE`×`EXPLICIT` by a new early-step matcher, `EXCLUDE` in the policy
       matrix, and hidden from the results list. Spec rows added to
       `classification-model.md` §0.1 and `backup-model.md` §1.
-- [ ] **GF-14 — Long-running backup/restore/verification job supervision.** After
+- [x] **GF-14 — Long-running backup/restore/verification job supervision.** After
       GF-12 lands, audit `BackupRunner`/restore/verification jobs against Horizon's
       per-supervisor `timeout` and give each long-running job class a dedicated
       queue+supervisor the same way discovery gets one. Split into per-job tasks
