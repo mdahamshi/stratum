@@ -80,7 +80,7 @@ un-catchable inside the job's `catch (\Throwable)` → no `failScan`, server stu
       the same round. `DU_TIMEOUT_SECONDS` raised 600 → 1200s for large-volume
       (multi-hundred-GB media/photo) full traversals — still bounded by the 7200s
       supervisor, so no out-of-band kill risk.
-- [ ] **GF-13 — `NOT_BACKABLE` data nature for never-backable paths.** New
+- [x] **GF-13 — `NOT_BACKABLE` data nature for never-backable paths.** New
       `DataNature::NOT_BACKABLE` (+ `Tier::EXPLICIT`) for mount roots that hold no
       copyable content: sockets/fifos/char/block devices (`/var/run/docker.sock`) and
       single-file bind mounts (`/etc/localtime`). Detected during discovery via a
