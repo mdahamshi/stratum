@@ -486,6 +486,237 @@ JSON,
     expect($backup->status)->toBe(BackupStatus::FAILED);
 });
 
+it('all DB dumps skipped (no credentials): marks FAILED', function (): void {
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $config = [
+        'docker_ps' => "postgres\nmysql\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"postgres","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test"]},"HostConfig":{"NetworkMode":"bridge"}}
+{"Id":"mysql","Name":"/mysql","Config":{"Hostname":"mysql","Image":"mysql:8.0","Labels":{},"Env":["MYSQL_USER=user","MYSQL_DATABASE=db"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+    ];
+
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'docker ps --format')) {
+                return new CommandResult(0, $config['docker_ps']);
+            }
+            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
+                return new CommandResult(0, $config['docker_inspect']);
+            }
+            // No dump containers launched because no credentials derivable
+            if (str_contains($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+            if (str_contains($command, 'rm -rf')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    try {
+        $runner->run($server, $destination, $plan);
+        $this->fail('Expected RuntimeException');
+    } catch (RuntimeException $e) {
+        expect($e->getMessage())->toContain('All detected database dumps failed or were skipped');
+    }
+
+    $backup = Backup::where('server_id', $server->id)
+        ->where('destination_id', $destination->id)
+        ->latest()
+        ->firstOrFail();
+
+    expect($backup->status)->toBe(BackupStatus::FAILED);
+});
+
+it('RESTIC_PASSWORD via env never appears in argv', function (): void {
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $config = [
+        'docker_ps' => '',
+        'docker_inspect' => '',
+        'restic_cat_config' => new CommandResult(1, ''),
+        'restic_init' => new CommandResult(0, ''),
+        'restic_backup_launch' => new CommandResult(0, 'container-id-123'),
+        'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
+        'docker_inspect_state_stopped' => '{"Running":false,"ExitCode":0}',
+        'docker_logs' => <<<'JSON'
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"bytes_added":1024,"total_files":15,"total_bytes":2048}
+JSON,
+    ];
+
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'docker ps --format')) {
+                return new CommandResult(0, $config['docker_ps']);
+            }
+            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
+                return new CommandResult(0, $config['docker_inspect']);
+            }
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
+                return $config['restic_cat_config'];
+            }
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
+                return $config['restic_init'];
+            }
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
+                return $config['restic_backup_launch'];
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-')) {
+                static $resticPoll = 0;
+                $resticPoll++;
+                if ($resticPoll === 1) {
+                    return new CommandResult(0, $config['docker_inspect_state_running']);
+                }
+
+                return new CommandResult(0, $config['docker_inspect_state_stopped']);
+            }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
+                return new CommandResult(0, $config['docker_logs']);
+            }
+            if (str_contains($command, 'docker rm -f stratum-restic-')) {
+                return new CommandResult(0, '');
+            }
+            if (str_contains($command, 'rm -rf')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED);
+
+    // Assert RESTIC_PASSWORD travels only via docker -e env, never as restic CLI arg
+    $password = $destination->repository_password;
+    foreach ($executed as $command) {
+        // Only check restic commands (they contain 'restic/restic')
+        if (str_contains($command, 'restic/restic')) {
+            // The password should appear in docker -e flag (env var), not in restic subcommand
+            expect($command)->toContain('-e RESTIC_PASSWORD='); // passed via docker env
+            // But never as restic --password argument
+            expect($command)->not->toContain("--password {$password}");
+            expect($command)->not->toContain('--password='.$password);
+            expect($command)->not->toContain("-p {$password}");
+            expect($command)->not->toContain('-p='.$password);
+        }
+    }
+});
+
+it('unparseable restic JSON manifest: marks FAILED', function (): void {
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $config = [
+        'docker_ps' => '',
+        'docker_inspect' => '',
+        'restic_cat_config' => new CommandResult(1, ''),
+        'restic_init' => new CommandResult(0, ''),
+        'restic_backup_launch' => new CommandResult(0, 'container-id-123'),
+        'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
+        'docker_inspect_state_stopped' => '{"Running":false,"ExitCode":0}',
+        // Malformed JSON output - no valid summary line
+        'docker_logs' => "not json at all\njust random text\nno valid json here\n",
+    ];
+
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'docker ps --format')) {
+                return new CommandResult(0, $config['docker_ps']);
+            }
+            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
+                return new CommandResult(0, $config['docker_inspect']);
+            }
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
+                return $config['restic_cat_config'];
+            }
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
+                return $config['restic_init'];
+            }
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
+                return $config['restic_backup_launch'];
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-')) {
+                static $resticPoll = 0;
+                $resticPoll++;
+                if ($resticPoll === 1) {
+                    return new CommandResult(0, $config['docker_inspect_state_running']);
+                }
+
+                return new CommandResult(0, $config['docker_inspect_state_stopped']);
+            }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
+                return new CommandResult(0, $config['docker_logs']);
+            }
+            if (str_contains($command, 'docker rm -f stratum-restic-')) {
+                return new CommandResult(0, '');
+            }
+            if (str_contains($command, 'rm -rf')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    try {
+        $runner->run($server, $destination, $plan);
+        $this->fail('Expected RuntimeException');
+    } catch (RuntimeException $e) {
+        expect($e->getMessage())->toContain('no summary found');
+    }
+
+    $backup = Backup::where('server_id', $server->id)
+        ->where('destination_id', $destination->id)
+        ->latest()
+        ->firstOrFail();
+
+    expect($backup->status)->toBe(BackupStatus::FAILED);
+});
+
 it('partial dump failure: completes with warnings in manifest', function (): void {
     [$server, $destination, $plan] = createBackupTestFixtures();
 
