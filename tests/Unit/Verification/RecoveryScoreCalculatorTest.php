@@ -424,6 +424,8 @@ describe('verifiedRestoreScore', function (): void {
             'finalized_at' => now(),
             'blocked_reason' => null,
             'verification_restore_interval_minutes' => 10080,
+            'unknown_size_bytes' => 0,
+            'total_size_bytes' => 100_000_000_000,
         ]);
 
         // Add a DB dump so DB component applies
@@ -452,6 +454,8 @@ describe('verifiedRestoreScore', function (): void {
             'finalized_at' => now(),
             'blocked_reason' => null,
             'verification_restore_interval_minutes' => 10080,
+            'unknown_size_bytes' => 0,
+            'total_size_bytes' => 100_000_000_000,
         ]);
 
         // No DB backup - no db_dumps in manifest
@@ -480,6 +484,8 @@ describe('verifiedRestoreScore', function (): void {
             'finalized_at' => now(),
             'blocked_reason' => null,
             'verification_restore_interval_minutes' => 10080,
+            'unknown_size_bytes' => 0,
+            'total_size_bytes' => 100_000_000_000,
         ]);
 
         Backup::factory()->create([
@@ -507,6 +513,8 @@ describe('verifiedRestoreScore', function (): void {
             'finalized_at' => now(),
             'blocked_reason' => null,
             'verification_restore_interval_minutes' => 10080,
+            'unknown_size_bytes' => 0,
+            'total_size_bytes' => 100_000_000_000,
         ]);
 
         Backup::factory()->create([
@@ -536,6 +544,8 @@ describe('calculate', function (): void {
             'finalized_at' => now(),
             'blocked_reason' => null,
             'verification_restore_interval_minutes' => 10080,
+            'unknown_size_bytes' => 0,
+            'total_size_bytes' => 100_000_000_000,
         ]);
 
         Backup::factory()->create([
@@ -599,6 +609,8 @@ describe('calculate', function (): void {
             'finalized_at' => now(),
             'blocked_reason' => null,
             'verification_restore_interval_minutes' => 10080,
+            'unknown_size_bytes' => 0,
+            'total_size_bytes' => 100_000_000_000,
         ]);
 
         // No DB backup
@@ -654,6 +666,8 @@ describe('calculate', function (): void {
             'finalized_at' => now(),
             'blocked_reason' => null,
             'verification_restore_interval_minutes' => 10080,
+            'unknown_size_bytes' => 0,
+            'total_size_bytes' => 100_000_000_000,
         ]);
 
         // No backup completed - create a FAILED backup
@@ -713,6 +727,8 @@ describe('calculate', function (): void {
             'finalized_at' => now(),
             'blocked_reason' => null,
             'verification_restore_interval_minutes' => 10080,
+            'unknown_size_bytes' => 0,
+            'total_size_bytes' => 100_000_000_000,
         ]);
 
         Backup::factory()->create([
@@ -777,6 +793,8 @@ describe('calculate', function (): void {
             'finalized_at' => now(),
             'blocked_reason' => null,
             'verification_restore_interval_minutes' => 10080,
+            'unknown_size_bytes' => 0,
+            'total_size_bytes' => 100_000_000_000,
         ]);
 
         Backup::factory()->create([
@@ -838,6 +856,8 @@ describe('N/A fold-back integration', function (): void {
             'finalized_at' => now(),
             'blocked_reason' => null,
             'verification_restore_interval_minutes' => 10080,
+            'unknown_size_bytes' => 0,
+            'total_size_bytes' => 100_000_000_000,
         ]);
 
         Backup::factory()->create([
@@ -892,6 +912,8 @@ describe('N/A fold-back integration', function (): void {
             'finalized_at' => now(),
             'blocked_reason' => null,
             'verification_restore_interval_minutes' => 10080,
+            'unknown_size_bytes' => 0,
+            'total_size_bytes' => 100_000_000_000,
         ]);
 
         Backup::factory()->create([
@@ -945,6 +967,8 @@ describe('N/A fold-back integration', function (): void {
             'finalized_at' => now(),
             'blocked_reason' => null,
             'verification_restore_interval_minutes' => 10080,
+            'unknown_size_bytes' => 0,
+            'total_size_bytes' => 100_000_000_000,
         ]);
 
         Backup::factory()->create([

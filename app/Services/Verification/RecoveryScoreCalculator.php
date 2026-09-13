@@ -209,7 +209,58 @@ class RecoveryScoreCalculator
      */
     protected function applyModifiers(int $total, Server $server, ?BackupPlan $plan): array
     {
-        return [$total, false, 0];
+        $stalenessCapped = $this->checkStalenessCap($server, $plan);
+        if ($stalenessCapped) {
+            $total = min($total, 50);
+        }
+
+        $unknownDataPenalty = $this->calculateUnknownDataPenalty($plan);
+        $total -= $unknownDataPenalty;
+
+        $total = max(0, $total);
+
+        return [$total, $stalenessCapped, $unknownDataPenalty];
+    }
+
+    protected function checkStalenessCap(Server $server, ?BackupPlan $plan): bool
+    {
+        $latestRestoreTest = VerificationRun::query()
+            ->where('server_id', $server->id)
+            ->where('kind', VerificationRunKind::RESTORE_TEST)
+            ->where('status', VerificationRunStatus::PASSED)
+            ->latest('completed_at')
+            ->first();
+
+        if ($latestRestoreTest === null) {
+            return true;
+        }
+
+        $windowMinutes = $plan !== null
+            ? $this->cadence->stalenessWindowMinutes($plan)
+            : config('verification.restore_test_interval_minutes', 10080) * config('verification.staleness_multiplier', 2);
+
+        $windowStart = now()->subMinutes($windowMinutes);
+
+        return $latestRestoreTest->completed_at < $windowStart;
+    }
+
+    protected function calculateUnknownDataPenalty(?BackupPlan $plan): int
+    {
+        if ($plan === null) {
+            return 0;
+        }
+
+        $totalSize = (int) ($plan->total_size_bytes ?? 0);
+        $unknownSize = (int) ($plan->unknown_size_bytes ?? 0);
+
+        if ($totalSize <= 0) {
+            return 0;
+        }
+
+        $percent = ($unknownSize / $totalSize) * 100;
+        $penalty = (int) min(15, floor($percent / 5));
+
+        return $penalty;
     }
 
     protected function getLatestFinalizedPlan(Server $server): ?BackupPlan
