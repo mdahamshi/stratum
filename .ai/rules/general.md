@@ -32,6 +32,10 @@ Run before marking a task done; in a worker/master session use the detached runn
 suite is ~156s and a single bash call is capped at 120s. Gates use the herd-lite php (above):
 `pint` (fix, don't just report), `phpstan -d memory_limit=1G` (must pass; default 128M
 crashes), `pest` (new logic needs new tests, not just green CI).
+- A `--filter`ed pest subset is NOT safe from the 120s bash cap by itself — booting the app
+  per feature test plus poll loops can push even a single test class past 120s (str-067
+  burned an auto-continue on this). Pass an explicit larger `timeout` (ms) to the bash call
+  when running any pest subset directly; only `gates.sh` is exempt (it runs detached).
 - Classification and policy-resolution logic needs unit tests with concrete fixtures (e.g.
   "Jellyfin /cache/transcodes -> DERIVED + CONFIDENT -> EXCLUDE"), not just happy-path
   integration tests; the tier/data_nature matrix in classification-model.md and
