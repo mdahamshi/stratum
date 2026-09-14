@@ -32,7 +32,7 @@ report, run the gates, and tick the item here **in the same commit as the work**
 | 7.5 — Gap-fill rounds (2026-09-12) | `docs/build-order/phase-7.5-gap-fill.md` | done |
 | 8 — Verified restore + Recovery Score | `docs/build-order/phase-8-verified-restore.md` | done |
 | 9 — Demo asset | `docs/build-order/phase-9-demo-asset.md` | in progress |
-| 10 — Alerts & disk protection | `docs/build-order/phase-10-alerts-disk-protection.md` | in progress |
+| 10 — Alerts & disk protection | `docs/build-order/phase-10-alerts-disk-protection.md` | done |
 | 11 — Migration helper | `docs/build-order/phase-11-migration-helper.md` | in progress |
 | 12 — Security & hardening | `docs/build-order/phase-12-security-hardening.md` | in progress |
 | 13 — Beta prep | `docs/build-order/phase-13-beta-prep.md` | in progress |
