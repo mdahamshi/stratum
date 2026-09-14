@@ -95,6 +95,33 @@ un-catchable inside the job's `catch (\Throwable)` → no `failScan`, server stu
       queue+supervisor the same way discovery gets one. Split into per-job tasks
       during implementation.
 
+Gap-fill round 3 (2026-09-14, from the live plans-page dead end — grill session,
+design pre-approved inline). Root cause: `BackupPlanBuilder::build()` has zero
+production callers. A scan records facts only (the `StorageDiscoveryService`
+header says the engine reads them "later"), classification is a manual button on
+another page that stops after appending rows, so any server added through the UI
+can never get a plan — the plans page per-server empty state is a dead end, and
+the p11 migration wizard "latest plan finalized" guard is unsatisfiable. Frozen
+docs are silent on triggers (`backup-model.md` §1: "whenever a plan is built"),
+so this is wiring only — no domain change. Executes BEFORE the remaining p11
+tasks (explicit taskwarrior depends edges, user decision 2026-09-14).
+
+- [ ] **GF-15 — Wire the plan-generation trigger: scan → classify → build as
+      one pipeline.** GF-15a: `ServerDiscoveryJob` chains
+      `ClassificationRunner::run` + `BackupPlanBuilder::build` after
+      `discover`, still under DISCOVERING status; CONNECTED flips only after
+      the full chain (one pipeline, one truth); stage-named `failScan`
+      messages on local throwables; zero-classified guard — `run()` returns 0
+      → skip the build (never persist a contentless plan: it would finalize
+      trivially and silently back up nothing), still CONNECTED. GF-15b: the
+      classifications page `reclassify` action also chains a build (same
+      zero-guard) and refuses while a scan is in flight (info toast, mirroring
+      the reScan `isScanActive` staleness window). GF-15c: plans page
+      per-server empty state becomes state-aware — PENDING → scan link;
+      CONNECTING/DISCOVERING → scan in progress; FAILED → `last_scan_error` +
+      re-scan link; CONNECTED → informational "no classified storage to plan
+      for" (an empty host is not an error).
+
 Deferred / parked (2026-09-12, recorded here so they don't resurface as drift):
 
 - **Deferred: PostgreSQL production switch.** Dev stays sqlite (Phase 0.1 decision,
