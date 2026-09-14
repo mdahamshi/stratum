@@ -24,6 +24,14 @@ class RestorePolicy
 
     private function ownsServer(User $user, Restore $restore): bool
     {
-        return $user->id === $restore->server?->user_id;
+        if ($user->id !== $restore->server?->user_id) {
+            return false;
+        }
+
+        if ($restore->target_server_id !== null) {
+            return $user->id === $restore->targetServer?->user_id;
+        }
+
+        return true;
     }
 }

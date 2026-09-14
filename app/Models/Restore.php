@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\RestoreStatus;
 use Database\Factories\RestoreFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -14,6 +15,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int $server_id
  * @property int $backup_id
+ * @property int|null $target_server_id
  * @property RestoreStatus $status
  * @property bool $restore_databases
  * @property bool $restore_persistent
@@ -27,6 +29,7 @@ use Illuminate\Support\Carbon;
 #[Fillable([
     'server_id',
     'backup_id',
+    'target_server_id',
     'status',
     'restore_databases',
     'restore_persistent',
@@ -50,6 +53,30 @@ class Restore extends Model
     public function backup(): BelongsTo
     {
         return $this->belongsTo(Backup::class);
+    }
+
+    /** @return BelongsTo<Server, $this> */
+    public function targetServer(): BelongsTo
+    {
+        return $this->belongsTo(Server::class, 'target_server_id');
+    }
+
+    /**
+     * Scope to find restores executing on a given server.
+     * Matches rows where target_server_id = server id OR (target_server_id is null AND server_id = server id).
+     *
+     * @param  Builder<Restore>  $query
+     * @return Builder<Restore>
+     */
+    public function scopeExecutingOn(Builder $query, Server $server): Builder
+    {
+        return $query->where(function ($q) use ($server) {
+            $q->where('target_server_id', $server->id)
+                ->orWhere(function ($q2) use ($server) {
+                    $q2->whereNull('target_server_id')
+                        ->where('server_id', $server->id);
+                });
+        });
     }
 
     /**

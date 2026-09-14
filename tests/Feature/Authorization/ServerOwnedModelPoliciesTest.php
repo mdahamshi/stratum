@@ -158,6 +158,33 @@ it('denies access to another user\'s Restore transitively through its server', f
         ->assertForbidden();
 });
 
+it('denies access to another user\'s Restore when target_server is cross-user', function (): void {
+    $targetServer = Server::factory()->create(['user_id' => $this->other->id]);
+    $restore = Restore::factory()->withTargetServer($targetServer)->create([
+        'server_id' => $this->server->id,
+    ]);
+
+    $gate = Gate::forUser($this->owner);
+
+    expect($gate->denies('view', $restore))->toBeTrue()
+        ->and($gate->denies('update', $restore))->toBeTrue()
+        ->and($gate->denies('delete', $restore))->toBeTrue()
+        ->and(fn () => $gate->authorize('view', $restore))->toThrow(AuthorizationException::class);
+});
+
+it('allows access to the owner\'s Restore when target_server is same-user', function (): void {
+    $targetServer = Server::factory()->create(['user_id' => $this->owner->id]);
+    $restore = Restore::factory()->withTargetServer($targetServer)->create([
+        'server_id' => $this->server->id,
+    ]);
+
+    $gate = Gate::forUser($this->owner);
+
+    expect($gate->allows('view', $restore))->toBeTrue()
+        ->and($gate->allows('update', $restore))->toBeTrue()
+        ->and($gate->allows('delete', $restore))->toBeTrue();
+});
+
 it('denies access to another user\'s VerificationRun transitively through its server', function (): void {
     $verificationRun = VerificationRun::factory()->create(['server_id' => $this->server->id]);
 

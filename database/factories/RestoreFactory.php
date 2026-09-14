@@ -31,4 +31,16 @@ class RestoreFactory extends Factory
             'completed_at' => now(),
         ];
     }
+
+    /**
+     * Set the target server for cross-host restore (migration).
+     */
+    public function withTargetServer(?Server $server = null): static
+    {
+        if ($server !== null) {
+            return $this->state(fn () => ['target_server_id' => $server->id]);
+        }
+
+        return $this->state(fn () => ['target_server_id' => Server::factory()]);
+    }
 }
