@@ -12,6 +12,16 @@ phpunit's `QUEUE_CONNECTION=sync` means a dispatched ServerDiscoveryJob executes
 ## Executor mocks in fixtures need disconnectAll, toast asserts use dataset/slots keys
 Every Mockery mock of ServerExecutor in these feature tests must stub disconnectAll() too: AppServiceProvider's terminating listener calls app(SshServerExecutor::class)->disconnectAll(), and an unstubbed method throws. When asserting Flux::toast dispatch, use assertDispatched('toast-show', callback) and read $params['dataset']['variant'] and $params['slots']['text'] — the associative keys, NOT numeric indexes (dispatch splats an assoc array, so params arrive keyed).
 
+## Mockery mocks are STRICT — stub every method the exercised path calls
+A Mockery mock fails on any unstubbed method the code under test actually invokes, not only the
+ones you asserted on: it throws `BadMethodCallException`, or fails an exact count expectation
+("should be called 1 times but called 0"). These feature tests repeatedly paid for this — the
+`ServerExecutor::disconnectAll()` terminating-listener stub above, a stubbed `ClassificationRunner`
+missing `run()`/`build()`, and `StorageMeasurementCollector::collect()` failing because the test
+expected the factory-created `Server` instance while the job passed a DB-fresh one. Stub the full
+call surface of the path under test, and match object arguments with `Mockery::on(fn ($s) => $s->id === $server->id)`
+(or `->is($server)`), never a bare identical-instance expectation.
+
 ## Livewire Testable actingAs() is not chainable
 In Livewire 4 (Livewire\Features\SupportTesting\Testable), `Livewire::test(...)->actingAs($user)` returns null — the chain breaks with "Call to a member function set() on null". Set auth on the test case first with `$this->actingAs($user);` then call `Livewire::test(...)`; the component sees the authenticated user. Same pattern already used in tests/Feature/Settings/SecurityTest.php.
 

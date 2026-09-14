@@ -1,6 +1,6 @@
 ---
 paths:
-  - tests/Unit/SshConnectionTest.php
+  - 'tests/Unit/**'
 ---
 
 # Unit
