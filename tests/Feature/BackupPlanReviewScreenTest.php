@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\Policy;
+use App\Enums\ServerConnectionStatus;
 use App\Models\Application;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
@@ -194,15 +195,83 @@ test('a user cannot see another user plan', function (): void {
         ->assertDontSee('Postgres /var/lib/postgresql/data — PERSISTENT / CONFIDENT — CONFIDENT via curated rule');
 });
 
-test('server without a plan shows the no backup plan yet callout', function (): void {
-    $serverNoPlan = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'New Server']);
+test('server without a plan and PENDING status shows not scanned yet callout', function (): void {
+    $serverNoPlan = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Pending Server',
+        'connection_status' => ServerConnectionStatus::PENDING,
+    ]);
 
     $this->actingAs($this->user);
 
     Livewire::test('pages::plans.index')
         ->call('toggleServer', $serverNoPlan->id)
-        ->assertSee('New Server')
-        ->assertSee('This server has no backup plan yet.');
+        ->assertSee('Pending Server')
+        ->assertSee('Not scanned yet.')
+        ->assertSee('Run a discovery scan');
+});
+
+test('server without a plan and CONNECTING status shows scan in progress callout', function (): void {
+    $serverNoPlan = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Connecting Server',
+        'connection_status' => ServerConnectionStatus::CONNECTING,
+    ]);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $serverNoPlan->id)
+        ->assertSee('Connecting Server')
+        ->assertSee('Scan in progress — a backup plan appears when it completes.');
+});
+
+test('server without a plan and DISCOVERING status shows scan in progress callout', function (): void {
+    $serverNoPlan = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Discovering Server',
+        'connection_status' => ServerConnectionStatus::DISCOVERING,
+    ]);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $serverNoPlan->id)
+        ->assertSee('Discovering Server')
+        ->assertSee('Scan in progress — a backup plan appears when it completes.');
+});
+
+test('server without a plan and FAILED status shows scan failed callout with error', function (): void {
+    $serverNoPlan = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Failed Server',
+        'connection_status' => ServerConnectionStatus::FAILED,
+        'last_scan_error' => 'SSH connection timeout after 30s',
+    ]);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $serverNoPlan->id)
+        ->assertSee('Failed Server')
+        ->assertSee('Scan failed')
+        ->assertSee('SSH connection timeout after 30s')
+        ->assertSee('Re-scan this server');
+});
+
+test('server without a plan and CONNECTED status shows no classified storage callout', function (): void {
+    $serverNoPlan = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Connected Server',
+        'connection_status' => ServerConnectionStatus::CONNECTED,
+    ]);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $serverNoPlan->id)
+        ->assertSee('Connected Server')
+        ->assertSee('No classified storage to plan for — nothing to back up yet.');
 });
 
 test('no servers shows the global empty state', function (): void {

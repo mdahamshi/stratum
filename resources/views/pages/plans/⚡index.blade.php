@@ -243,9 +243,46 @@ new #[Title('Backup Plans')] class extends Component {
                     @endphp
 
                 @if ($plan === null)
-                    <flux:callout variant="info" icon="information-circle">
-                        {{ __('This server has no backup plan yet.') }}
-                    </flux:callout>
+                    @php
+                        $status = $server->connection_status?->value ?? 'connected';
+                    @endphp
+
+                    @switch($status)
+                        @case('pending')
+                            <flux:callout variant="info" icon="information-circle" data-test="no-plan-pending-{{ $server->id }}">
+                                {{ __('Not scanned yet.') }}
+                                <div class="mt-2">
+                                    <flux:link :href="route('servers.show', $server)" wire:navigate>
+                                        {{ __('Run a discovery scan') }}
+                                    </flux:link>
+                                </div>
+                            </flux:callout>
+                            @break
+
+                        @case('connecting')
+                        @case('discovering')
+                            <flux:callout variant="info" icon="information-circle" data-test="no-plan-scanning-{{ $server->id }}">
+                                {{ __('Scan in progress — a backup plan appears when it completes.') }}
+                            </flux:callout>
+                            @break
+
+                        @case('failed')
+                            <flux:callout variant="danger" icon="exclamation-triangle" data-test="no-plan-failed-{{ $server->id }}">
+                                <flux:callout.heading>{{ __('Scan failed') }}</flux:callout.heading>
+                                <flux:callout.text class="mb-3">
+                                    {{ $server->last_scan_error ?? __('The scan could not complete.') }}
+                                </flux:callout.text>
+                                <flux:link :href="route('servers.show', $server)" wire:navigate>
+                                    {{ __('Re-scan this server') }}
+                                </flux:link>
+                            </flux:callout>
+                            @break
+
+                        @default
+                            <flux:callout variant="info" icon="information-circle" data-test="no-plan-connected-{{ $server->id }}">
+                                {{ __('No classified storage to plan for — nothing to back up yet.') }}
+                            </flux:callout>
+                    @endswitch
                 @else
                     @php
                         $blockingItems = app(PlanFinalization::class)->blockingItems($plan);
