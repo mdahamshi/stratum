@@ -1,0 +1,615 @@
+<?php
+
+use App\Enums\BackupStatus;
+use App\Enums\Policy;
+use App\Enums\RestoreStatus;
+use App\Enums\ServerConnectionStatus;
+use App\Jobs\RunMigrationJob;
+use App\Models\Application;
+use App\Models\Backup;
+use App\Models\BackupDestination;
+use App\Models\BackupPlan;
+use App\Models\BackupPlanItem;
+use App\Models\Restore;
+use App\Models\Server;
+use App\Models\StorageItem;
+use App\Services\Backup\DatabaseContainerDetector;
+use App\Support\ByteSize;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Title;
+use Livewire\Component;
+
+new #[Title('Migrate')] class extends Component
+{
+    public Server $server;
+
+    public ?int $targetServerId = null;
+
+    public bool $showConfirmModal = false;
+
+    public function mount(Server $server): void
+    {
+        $this->authorize('view', $server);
+        $this->server = $server;
+    }
+
+    /**
+     * Eligible target servers: owned by user, CONNECTED, and not the source.
+     *
+     * @return Collection<int, Server>
+     */
+    #[Computed]
+    public function targetServers(): Collection
+    {
+        return Server::query()
+            ->where('user_id', Auth::id())
+            ->where('id', '!=', $this->server->id)
+            ->where('connection_status', ServerConnectionStatus::CONNECTED)
+            ->orderBy('name')
+            ->get();
+    }
+
+    /**
+     * The selected target server.
+     */
+    #[Computed]
+    public function selectedTarget(): ?Server
+    {
+        if ($this->targetServerId === null) {
+            return null;
+        }
+
+        return $this->targetServers->firstWhere('id', $this->targetServerId);
+    }
+
+    /**
+     * Source server's latest backup plan (by id), eager-loaded with items and storageItems.
+     */
+    #[Computed]
+    public function latestPlan(): ?BackupPlan
+    {
+        return BackupPlan::query()
+            ->where('server_id', $this->server->id)
+            ->with([
+                'items.storageItem',
+                'items.classification',
+            ])
+            ->latest('id')
+            ->first();
+    }
+
+    /**
+     * Included plan items (policy REQUIRED or REVIEW).
+     *
+     * @return Collection<int, BackupPlanItem>
+     */
+    #[Computed]
+    public function includedItems(): Collection
+    {
+        $plan = $this->latestPlan;
+
+        if ($plan === null) {
+            return collect();
+        }
+
+        return $plan->items
+            ->whereIn('policy', [Policy::REQUIRED, Policy::REVIEW])
+            ->where('included', true)
+            ->values();
+    }
+
+    /**
+     * Excluded plan items (policy EXCLUDE or ASK).
+     *
+     * @return Collection<int, BackupPlanItem>
+     */
+    #[Computed]
+    public function excludedItems(): Collection
+    {
+        $plan = $this->latestPlan;
+
+        if ($plan === null) {
+            return collect();
+        }
+
+        return $plan->items
+            ->filter(fn (BackupPlanItem $item): bool => 
+                in_array($item->policy, [Policy::EXCLUDE, Policy::ASK], true) || ! $item->included
+            )
+            ->values();
+    }
+
+    /**
+     * Total size of included items.
+     */
+    #[Computed]
+    public function includedTotalSize(): ?int
+    {
+        return $this->includedItems->sum('size_bytes');
+    }
+
+    /**
+     * Database applications on the source server (postgres/mysql/mariadb images).
+     *
+     * @return Collection<int, Application>
+     */
+    #[Computed]
+    public function databaseApplications(): Collection
+    {
+        return Application::query()
+            ->where('server_id', $this->server->id)
+            ->where('image', '!=', '')
+            ->get()
+            ->filter(fn (Application $app): bool => DatabaseContainerDetector::imageBaseMatchesDatabase($app->image))
+            ->values();
+    }
+
+    /**
+     * Requirement callouts.
+     */
+    #[Computed]
+    public function hasNoPlan(): bool
+    {
+        return $this->latestPlan === null;
+    }
+
+    #[Computed]
+    public function planNotFinalized(): bool
+    {
+        $plan = $this->latestPlan;
+        return $plan !== null && ($plan->finalized_at === null || $plan->blocked_reason !== null);
+    }
+
+    #[Computed]
+    public function noPreferredDestination(): bool
+    {
+        return $this->server->preferred_backup_destination_id === null;
+    }
+
+    #[Computed]
+    public function noEligibleTarget(): bool
+    {
+        return $this->targetServers->isEmpty();
+    }
+
+    /**
+     * Whether any requirement blocks the confirm action.
+     */
+    #[Computed]
+    public function confirmBlocked(): bool
+    {
+        return $this->hasNoPlan
+            || $this->planNotFinalized
+            || $this->noPreferredDestination
+            || $this->noEligibleTarget
+            || $this->selectedTarget === null;
+    }
+
+    /**
+     * Check if a RUNNING backup exists for the source and its preferred destination.
+     */
+    #[Computed]
+    public function hasRunningBackup(): bool
+    {
+        $destination = $this->server->preferredBackupDestination;
+        if ($destination === null) {
+            return false;
+        }
+
+        return Backup::where('server_id', $this->server->id)
+            ->where('destination_id', $destination->id)
+            ->where('status', BackupStatus::RUNNING)
+            ->exists();
+    }
+
+    /**
+     * Check if a QUEUED/RUNNING restore exists executing on the target.
+     */
+    #[Computed]
+    public function hasActiveRestoreOnTarget(): bool
+    {
+        if ($this->selectedTarget === null) {
+            return false;
+        }
+
+        return Restore::executingOn($this->selectedTarget)
+            ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
+            ->exists();
+    }
+
+    /**
+     * Recent migrations (restores with target_server_id) for the source server.
+     *
+     * @return Collection<int, Restore>
+     */
+    #[Computed]
+    public function recentMigrations(): Collection
+    {
+        return Restore::where('server_id', $this->server->id)
+            ->whereNotNull('target_server_id')
+            ->with('targetServer')
+            ->orderByDesc('id')
+            ->limit(10)
+            ->get();
+    }
+
+    public function updatedTargetServerId(): void
+    {
+        $this->showConfirmModal = false;
+    }
+
+    public function confirmMigration(): void
+    {
+        $target = $this->selectedTarget;
+
+        if ($target === null) {
+            $this->dispatch('toast', text: 'Select a target server', variant: 'error');
+            return;
+        }
+
+        $this->authorize('update', $this->server);
+
+        if ($this->hasRunningBackup) {
+            $this->dispatch('toast', text: 'A RUNNING backup already exists for this source and its destination', variant: 'error');
+            return;
+        }
+
+        if ($this->hasActiveRestoreOnTarget) {
+            $this->dispatch('toast', text: 'A QUEUED or RUNNING restore already exists executing on the target', variant: 'error');
+            return;
+        }
+
+        RunMigrationJob::dispatch($this->server->id, $target->id);
+
+        $this->dispatch('toast', text: 'Migration started — data lands in a fresh folder on the target, source stays untouched', variant: 'success');
+
+        $this->resetWizard();
+    }
+
+    public function closeConfirm(): void
+    {
+        $this->showConfirmModal = false;
+    }
+
+    public function getRestoreStatusColor(RestoreStatus $status): string
+    {
+        return match ($status) {
+            RestoreStatus::QUEUED => 'gray',
+            RestoreStatus::RUNNING => 'blue',
+            RestoreStatus::COMPLETED => 'green',
+            RestoreStatus::FAILED => 'red',
+        };
+    }
+
+    private function resetWizard(): void
+    {
+        $this->showConfirmModal = false;
+        $this->targetServerId = null;
+    }
+};
+?>
+
+<x-slot name="title">{{ __('Migrate') }}</x-slot>
+
+<section class="w-full">
+    <flux:breadcrumbs class="mb-4">
+        <flux:breadcrumbs.item :href="route('servers.index')" wire:navigate>{{ __('Servers') }}</flux:breadcrumbs.item>
+        <flux:breadcrumbs.item :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}</flux:breadcrumbs.item>
+        <flux:breadcrumbs.item>{{ __('Migrate') }}</flux:breadcrumbs.item>
+    </flux:breadcrumbs>
+
+    <div class="flex max-w-7xl flex-col gap-6">
+        <div>
+            <flux:heading size="xl">{{ __('Migrate server') }}</flux:heading>
+            <flux:subheading>
+                {{ __('Pick a target host, review what will be copied (persistent volumes + databases, cache excluded), and confirm.') }}
+            </flux:subheading>
+        </div>
+
+        {{-- Target picker --}}
+        <flux:card>
+            <flux:heading size="sm">{{ __('Target host') }}</flux:heading>
+
+            @if ($this->noEligibleTarget)
+                <flux:callout variant="warning" icon="exclamation-triangle" class="mt-4">
+                    <flux:callout.heading>{{ __('No eligible target hosts') }}</flux:callout.heading>
+                    <flux:callout.text>
+                        {{ __('Add another server and wait for it to connect before you can migrate.') }}
+                    </flux:callout.text>
+                    <flux:button :href="route('servers.create')" variant="primary" class="mt-3" wire:navigate data-test="add-target-server">
+                        <flux:icon.plus variant="mini" />
+                        {{ __('Add target server') }}
+                    </flux:button>
+                </flux:callout>
+            @else
+                <div class="mt-4">
+                    <flux:field>
+                        <flux:label>{{ __('Destination server') }}</flux:label>
+                        <flux:select wire:model.live="targetServerId" searchable data-test="migrate-target-select">
+                            <flux:select.option value="">—</flux:select.option>
+                            @foreach ($this->targetServers as $targetOption)
+                                <flux:select.option :value="$targetOption->id" :selected="$targetOption->id === (int) $this->targetServerId">
+                                    {{ $targetOption->name }} ({{ $targetOption->hostname }}:{{ $targetOption->ssh_port }})
+                                </flux:select.option>
+                            @endforeach
+                        </flux:select>
+                    </flux:field>
+                </div>
+            @endif
+        </flux:card>
+
+        {{-- Requirement callouts --}}
+        @if ($this->hasNoPlan)
+            <flux:callout variant="danger" icon="exclamation-triangle" class="mt-4" data-test="callout-no-plan">
+                <flux:callout.heading>{{ __('No backup plan yet') }}</flux:callout.heading>
+                <flux:callout.text>
+                    {{ __('Scan the server first to discover storage, then build a backup plan.') }}
+                </flux:callout.text>
+            </flux:callout>
+        @elseif ($this->planNotFinalized)
+            <flux:callout variant="danger" icon="exclamation-triangle" class="mt-4" data-test="callout-plan-not-finalized">
+                <flux:callout.heading>{{ __('Backup plan not finalized') }}</flux:callout.heading>
+                <flux:callout.text>
+                    {{ __('Finalize the backup plan before migrating.') }}
+                </flux:callout.text>
+                <flux:button :href="route('plans.index')" variant="primary" class="mt-3" wire:navigate data-test="go-to-plans">
+                    {{ __('Go to plans') }}
+                </flux:button>
+            </flux:callout>
+        @elseif ($this->noPreferredDestination)
+            <flux:callout variant="danger" icon="exclamation-triangle" class="mt-4" data-test="callout-no-destination">
+                <flux:callout.heading>{{ __('No preferred backup destination') }}</flux:callout.heading>
+                <flux:callout.text>
+                    {{ __('Set a preferred backup destination on the server before migrating.') }}
+                </flux:callout.text>
+                <flux:button :href="route('servers.edit', $server)" variant="primary" class="mt-3" wire:navigate data-test="edit-server-destination">
+                    {{ __('Set destination') }}
+                </flux:button>
+            </flux:callout>
+        @endif
+
+        {{-- Review: what gets copied --}}
+        @if ($this->latestPlan !== null)
+            <flux:card>
+                <div class="flex items-center justify-between">
+                    <flux:heading size="sm">{{ __('What will be copied') }}</flux:heading>
+                    @if ($this->includedTotalSize !== null && $this->includedTotalSize > 0)
+                        <flux:text size="sm" class="text-zinc-500 dark:text-zinc-400">
+                            {{ __('Total') }}: {{ ByteSize::from($this->includedTotalSize)->toNullableHuman() }}
+                        </flux:text>
+                    @endif
+                </div>
+
+                {{-- Persistent volumes section --}}
+                @if ($this->includedItems->isNotEmpty())
+                    <div class="mt-4">
+                        <flux:heading level="4" class="mb-2">{{ __('Persistent volumes') }}</flux:heading>
+                        <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
+                            <flux:table>
+                                <flux:table.columns>
+                                    <flux:table.column>{{ __('Mount path') }}</flux:table.column>
+                                    <flux:table.column>{{ __('Policy') }}</flux:table.column>
+                                    <flux:table.column align="end">{{ __('Size') }}</flux:table.column>
+                                </flux:table.columns>
+                                <flux:table.rows>
+                                    @foreach ($this->includedItems as $item)
+                                        <flux:table.row :key="$item->id">
+                                            <flux:table.cell class="font-mono text-sm">{{ $item->mount_path ?? '—' }}</flux:table.cell>
+                                            <flux:table.cell>
+                                                <flux:badge :color="$item->policy->badgeColor()" size="sm">
+                                                    {{ $item->policy->label() }}
+                                                </flux:badge>
+                                            </flux:table.cell>
+                                            <flux:table.cell align="end">
+                                                @if ($item->size_bytes !== null)
+                                                    {{ ByteSize::from($item->size_bytes)->toNullableHuman() }}
+                                                @else
+                                                    <span class="text-zinc-400">—</span>
+                                                @endif
+                                            </flux:table.cell>
+                                        </flux:table.row>
+                                    @endforeach
+                                </flux:table.rows>
+                            </flux:table>
+                        </div>
+                    </div>
+                @endif
+
+                {{-- Databases section --}}
+                @if ($this->databaseApplications->isNotEmpty())
+                    <div class="mt-4">
+                        <flux:heading level="4" class="mb-2 flex items-center gap-2">
+                            {{ __('Databases') }}
+                            <flux:icon.archive-box variant="mini" class="text-zinc-400" />
+                        </flux:heading>
+                        <flux:callout variant="info" icon="information-circle" class="mb-3">
+                            <flux:callout.text class="text-sm">
+                                {{ __('Database dumps (pg_dump/mysqldump) run at migration time and are included in the restore.') }}
+                            </flux:callout.text>
+                        </flux:callout>
+                        <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
+                            <flux:table>
+                                <flux:table.columns>
+                                    <flux:table.column>{{ __('Application') }}</flux:table.column>
+                                    <flux:table.column>{{ __('Image') }}</flux:table.column>
+                                    <flux:table.column>{{ __('Container') }}</flux:table.column>
+                                </flux:table.columns>
+                                <flux:table.rows>
+                                    @foreach ($this->databaseApplications as $app)
+                                        <flux:table.row :key="$app->id">
+                                            <flux:table.cell>{{ $app->name }}</flux:table.cell>
+                                            <flux:table.cell class="font-mono text-sm">{{ $app->image }}</flux:table.cell>
+                                            <flux:table.cell>{{ $app->container_name ?? '—' }}</flux:table.cell>
+                                        </flux:table.row>
+                                    @endforeach
+                                </flux:table.rows>
+                            </flux:table>
+                        </div>
+                    </div>
+                @endif
+
+                {{-- Excluded items section --}}
+                @if ($this->excludedItems->isNotEmpty())
+                    <div class="mt-4">
+                        <flux:heading level="4" class="mb-2">{{ __('Not copied — excluded') }}</flux:heading>
+                        <flux:callout variant="info" icon="information-circle" class="mb-3">
+                            <flux:callout.text class="text-sm">
+                                {{ __('Never copied — excluded data is not moved') }}
+                            </flux:callout.text>
+                        </flux:callout>
+                        <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
+                            <flux:table>
+                                <flux:table.columns>
+                                    <flux:table.column>{{ __('Mount path') }}</flux:table.column>
+                                    <flux:table.column>{{ __('Policy') }}</flux:table.column>
+                                    <flux:table.column align="end">{{ __('Size') }}</flux:table.column>
+                                </flux:table.columns>
+                                <flux:table.rows>
+                                    @foreach ($this->excludedItems as $item)
+                                        <flux:table.row :key="$item->id" class="opacity-50">
+                                            <flux:table.cell class="font-mono text-sm">{{ $item->mount_path ?? '—' }}</flux:table.cell>
+                                            <flux:table.cell>
+                                                <flux:badge :color="$item->policy->badgeColor()" size="sm">
+                                                    {{ $item->policy->label() }}
+                                                </flux:badge>
+                                            </flux:table.cell>
+                                            <flux:table.cell align="end">
+                                                @if ($item->size_bytes !== null)
+                                                    {{ ByteSize::from($item->size_bytes)->toNullableHuman() }}
+                                                @else
+                                                    <span class="text-zinc-400">—</span>
+                                                @endif
+                                            </flux:table.cell>
+                                        </flux:table.row>
+                                    @endforeach
+                                </flux:table.rows>
+                            </flux:table>
+                        </div>
+                    </div>
+                @endif
+            </flux:card>
+        @endif
+
+        {{-- Confirm button --}}
+        @if ($this->latestPlan !== null && $this->selectedTarget !== null)
+            <flux:card>
+                <div class="flex items-center justify-between">
+                    <div>
+                        <flux:heading size="sm">{{ __('Ready to migrate') }}</flux:heading>
+                        <flux:text size="sm" class="text-zinc-500 dark:text-zinc-400">
+                            {{ __('From') }} <strong>{{ $server->name }}</strong> {{ __('to') }} <strong>{{ $this->selectedTarget->name }}</strong>
+                        </flux:text>
+                    </div>
+                    <flux:button
+                        variant="primary"
+                        wire:click="$set('showConfirmModal', true)"
+                        :disabled="$this->confirmBlocked || $this->hasRunningBackup || $this->hasActiveRestoreOnTarget"
+                        data-test="open-migrate-confirm"
+                    >
+                        {{ __('Review & confirm') }}
+                    </flux:button>
+                </div>
+
+                @if ($this->hasRunningBackup)
+                    <flux:callout variant="warning" icon="exclamation-triangle" class="mt-3">
+                        <flux:callout.text class="text-sm">
+                            {{ __('A backup is currently running for this source and destination. Wait for it to complete before migrating.') }}
+                        </flux:callout.text>
+                    </flux:callout>
+                @endif
+
+                @if ($this->hasActiveRestoreOnTarget)
+                    <flux:callout variant="warning" icon="exclamation-triangle" class="mt-3">
+                        <flux:callout.text class="text-sm">
+                            {{ __('A restore is already running on the target server. Wait for it to complete before migrating.') }}
+                        </flux:callout.text>
+                    </flux:callout>
+                @endif
+            </flux:card>
+        @endif
+
+        {{-- Recent migrations --}}
+        <flux:card>
+            <flux:heading size="sm">{{ __('Recent migrations') }}</flux:heading>
+            <div class="mt-3" data-test="migration-history">
+                @forelse ($this->recentMigrations as $restore)
+                    <div class="flex items-center justify-between gap-4 border-b border-zinc-100 py-2 last:border-0 dark:border-zinc-800">
+                        <div class="min-w-0">
+                            <flux:text class="font-medium">
+                                #{{ $restore->id }} · backup #{{ $restore->backup_id }}
+                                <flux:badge :color="$this->getRestoreStatusColor($restore->status)" class="ml-2">
+                                    {{ strtoupper($restore->status->value) }}
+                                </flux:badge>
+                            </flux:text>
+                            <flux:text size="sm" class="block truncate font-mono text-zinc-500">
+                                {{ $restore->target_path ?? '—' }}
+                            </flux:text>
+                            @if ($restore->status === RestoreStatus::FAILED && $restore->error)
+                                <flux:text size="sm" class="block truncate text-red-600 dark:text-red-400">
+                                    {{ $restore->error }}
+                                </flux:text>
+                            @endif
+                            <flux:text size="sm" class="block truncate text-zinc-500">
+                                {{ __('Target') }}: {{ $restore->targetServer?->name ?? '—' }}
+                            </flux:text>
+                        </div>
+                        <flux:text size="sm" class="shrink-0 text-zinc-500">
+                            {{ $restore->started_at?->diffForHumans() ?? 'queued' }}
+                        </flux:text>
+                    </div>
+                @empty
+                    <flux:text size="sm" class="text-zinc-500">{{ __('No migrations for this server yet.') }}</flux:text>
+                @endforelse
+            </div>
+        </flux:card>
+
+        {{-- Confirmation modal --}}
+        <flux:modal name="migrate-confirm" wire:model="showConfirmModal" @close="closeConfirm" class="max-w-lg">
+            <div class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Migrate to a new host?') }}</flux:heading>
+                    <flux:subheading>
+                        {{ __('The source server') }} <strong>{{ $server->name }}</strong> {{ __('will be backed up to its preferred destination and restored onto') }} <strong>{{ $this->selectedTarget?->name ?? 'the target' }}</strong>. {{ __('Data always lands in a fresh folder on the target; the source stays completely untouched.') }}
+                    </flux:subheading>
+                </div>
+
+                @if ($this->selectedTarget !== null)
+                    <div>
+                        <flux:label>{{ __('Target server') }}</flux:label>
+                        <flux:text class="font-medium">{{ $this->selectedTarget->name }}</flux:text>
+                    </div>
+
+                    <div>
+                        <flux:label>{{ __('What will be copied') }}</flux:label>
+                        <div class="space-y-1 text-sm">
+                            @if ($this->includedItems->isNotEmpty())
+                                <div>
+                                    <span class="font-medium">{{ __('Persistent volumes') }}</span>
+                                    <span class="ml-2 text-zinc-500">({{ $this->includedItems->count() }} {{ Str::plural('item', $this->includedItems->count()) }}, {{ ByteSize::from($this->includedTotalSize ?? 0)->toNullableHuman() }})</span>
+                                </div>
+                            @endif
+                            @if ($this->databaseApplications->isNotEmpty())
+                                <div>
+                                    <span class="font-medium">{{ __('Databases') }}</span>
+                                    <span class="ml-2 text-zinc-500">({{ $this->databaseApplications->count() }} {{ Str::plural('database', $this->databaseApplications->count()) }})</span>
+                                </div>
+                            @endif
+                            <div class="text-zinc-500 italic">
+                                {{ __('Cache and excluded paths are never copied') }}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                        <flux:button variant="filled" wire:click="closeConfirm">{{ __('Cancel') }}</flux:button>
+                        <flux:button variant="primary" wire:click="confirmMigration" data-test="confirm-migration">
+                            {{ __('Start migration') }}
+                        </flux:button>
+                    </div>
+                @endif
+            </div>
+        </flux:modal>
+    </div>
+</section>

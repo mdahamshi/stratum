@@ -475,6 +475,11 @@ new #[Title('Server')] class extends Component {
                 {{ __('Re-scan') }}
             </flux:button>
 
+            <flux:button :href="route('servers.migrate', $server)" variant="outline" wire:navigate data-test="migrate-server">
+                <flux:icon.arrows-right-left variant="mini" />
+                {{ __('Migrate to a new host') }}
+            </flux:button>
+
             <flux:button :href="route('servers.verification', $server)" variant="outline" wire:navigate data-test="view-verification">
                 <flux:icon.shield-check variant="mini" />
                 {{ __('Verification') }}

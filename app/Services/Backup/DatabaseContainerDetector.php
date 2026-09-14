@@ -68,6 +68,15 @@ class DatabaseContainerDetector
     }
 
     /**
+     * Check if an image slug matches a known database base (postgres/mysql/mariadb).
+     * This is the single source of truth for database base detection.
+     */
+    public static function imageBaseMatchesDatabase(string $image): bool
+    {
+        return self::detectEngine($image) !== null;
+    }
+
+    /**
      * Detect database engine from image name.
      *
      * @return 'postgres'|'mysql'|'mariadb'|null
