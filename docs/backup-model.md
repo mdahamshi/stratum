@@ -229,5 +229,23 @@ Two values in the hypervisor script can't be placeholder constants:
 Implementation: §5 is `app/Services/DiskLayout/ScriptGenerator.php`; pool sourcing reads the host fact from `app/Models/HostFact.php`.
 
 ### 5.3 Restore-safety warning placement
- 
+  
 Both scripts should end with an explicit restore-safety reminder, not just the guest script — since a user may run the hypervisor step, get interrupted, and come back later having forgotten the guest step exists. The reminder text should point at the same restore-safety documentation `verification-model.md` §3 scores against.
+
+## 6. Migration helper (Phase 11)
+
+Given classification data, moving an app to a new host is: copy persistent volumes + db, skip cache. Lighter than a full PaaS migration feature since you're not also handling redeploy — the user's existing Coolify/Dokploy instance brings the container back up.
+
+The following decisions (M1–M5 from str-065) govern the migration helper:
+
+- **M1 transport** — migration = a fresh `BackupRunner::run` on the source server (restic snapshot via the existing D1–D7 ephemeral-container engine) followed by a restic restore of that snapshot executed ON the target host. The restic repository (S3-compatible destination) is the transport; no direct host-to-host streaming (architecture rule 1 + decision D2 forbid it); all host interaction stays through `ServerExecutor`.
+
+- **M2 data model** — no new entity: `Restore` gains a nullable `target_server_id` FK to `servers` (nullOnDelete). Null = same-host restore (existing semantics, unchanged); non-null = migration to that host. `server_id` stays the source/owning server. This is a column addition to an existing RECOVERY-layer entity, the same documented evolution pattern as `previous_plan_id` (§1.2) and `preferred_backup_destination_id` (§3.3) — no new entity, no boundary move, frozen `architecture.md` is untouched.
+
+- **M3 scope** — server-scoped, not per-app/stack: `Application` rows are per-container (slug = image basename via `ContainerMountParser::imageSlug`), no compose-project grouping exists in the model, and inventing one is out of v1 scope. The copy set = the source server's latest finalized plan's included items plus all detected DB dumps — exactly what a snapshot already contains.
+
+- **M4 freshness + destination** — at confirm the migration runs a NEW backup (copies current state; restic incremental makes it cheap when the server is already backed up) rather than reusing an older snapshot; the transport destination is the source server's `preferred_backup_destination_id` (no destination picker in the wizard).
+
+- **M5 safety** — the restore lands in a fresh directory on the target (`restore.base_dir`, keyed by target server id); the source is never modified (architecture rule 9 — never in-place). Guards: target owned by the same user; target not the source; target `connection_status` CONNECTED; source latest plan finalized (`finalized_at` set, `blocked_reason` null); preferred destination set; no RUNNING Backup for (source, destination); no QUEUED/RUNNING Restore executing on the target.
+
+Implementation: `app/Services/Restore/RestoreRunner.php` (migration code path behind `target_server_id`), `app/Jobs/RunRestoreJob.php` (dispatch with target server), `app/Models/Restore.php` (new FK), migration for `restores.target_server_id`.
