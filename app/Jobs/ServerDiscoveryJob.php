@@ -8,6 +8,8 @@ use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
 use App\Exceptions\TimeoutException;
 use App\Models\Server;
+use App\Services\BackupPlanBuilder;
+use App\Services\ClassificationRunner;
 use App\Services\ConnectionProbe;
 use App\Services\StorageDiscoveryService;
 use Illuminate\Bus\Queueable;
@@ -26,6 +28,12 @@ use Illuminate\Support\Facades\Log;
  * an HTTP request — see build-order.md §1.7, resolved to a queued job + loading
  * state). Each step updates the server's connection_status so the UI can poll
  * and show progress.
+ *
+ * After discovery succeeds, the job chains ClassificationRunner and
+ * BackupPlanBuilder while status is still DISCOVERING — a three-step pipeline:
+ * probe → discover → classify → build. Zero classified items skips the build
+ * entirely (no BackupPlan row) and still flips CONNECTED — an empty host is
+ * not an error.
  *
  * Failures invert to FAILED with a human-readable last_scan_error and are
  * swallowed (never rethrown) — an SSH scan failure is data about the host, not
@@ -78,6 +86,8 @@ class ServerDiscoveryJob implements ShouldQueue
         ConnectionProbe $probe,
         StorageDiscoveryService $discovery,
         ServerExecutor $executor,
+        ClassificationRunner $classificationRunner,
+        BackupPlanBuilder $builder,
     ): void {
         $status = $this->server->connection_status;
 
@@ -98,6 +108,24 @@ class ServerDiscoveryJob implements ShouldQueue
             $this->server->update(['connection_status' => ServerConnectionStatus::DISCOVERING]);
 
             $discovery->discover($this->server);
+
+            try {
+                $classified = $classificationRunner->run($this->server);
+            } catch (\Throwable $e) {
+                $this->failScan('Scan failed during classification: '.$e->getMessage(), $e);
+
+                return;
+            }
+
+            if ($classified > 0) {
+                try {
+                    $builder->build($this->server);
+                } catch (\Throwable $e) {
+                    $this->failScan('Scan failed during plan build: '.$e->getMessage(), $e);
+
+                    return;
+                }
+            }
 
             $this->server->update([
                 'connection_status' => ServerConnectionStatus::CONNECTED,

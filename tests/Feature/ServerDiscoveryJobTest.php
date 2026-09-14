@@ -1,23 +1,39 @@
 <?php
 
 use App\Contracts\ServerExecutor;
+use App\Enums\DataNature;
 use App\Enums\ServerConnectionStatus;
+use App\Enums\Tier;
 use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
 use App\Exceptions\TimeoutException;
 use App\Jobs\ServerDiscoveryJob;
+use App\Models\Application;
+use App\Models\BackupPlan;
+use App\Models\Classification;
 use App\Models\Server;
+use App\Models\StorageItem;
+use App\Services\BackupPlanBuilder;
+use App\Services\ClassificationRunner;
 use App\Services\ConnectionProbe;
 use App\Services\StorageDiscoveryService;
 use Illuminate\Support\Facades\Log;
 
-function runScanJob(Server $server, ?ConnectionProbe $probe = null, ?StorageDiscoveryService $discovery = null, ?ServerExecutor $executor = null): void
-{
+function runScanJob(
+    Server $server,
+    ?ConnectionProbe $probe = null,
+    ?StorageDiscoveryService $discovery = null,
+    ?ServerExecutor $executor = null,
+    ?ClassificationRunner $classificationRunner = null,
+    ?BackupPlanBuilder $builder = null,
+): void {
     $probe ??= Mockery::mock(ConnectionProbe::class);
     $discovery ??= Mockery::mock(StorageDiscoveryService::class);
     $executor ??= Mockery::mock(ServerExecutor::class);
+    $classificationRunner ??= Mockery::mock(ClassificationRunner::class)->shouldReceive('run')->andReturn(0)->getMock();
+    $builder ??= Mockery::mock(BackupPlanBuilder::class);
 
-    (new ServerDiscoveryJob($server))->handle($probe, $discovery, $executor);
+    (new ServerDiscoveryJob($server))->handle($probe, $discovery, $executor, $classificationRunner, $builder);
 }
 
 test('a successful scan transitions CONNECTING -> DISCOVERING -> CONNECTED and disconnects the session', function (): void {
@@ -240,4 +256,166 @@ test('a PENDING server is claimable by the job and scans normally', function ():
     runScanJob($server, $probe, $discovery, $executor);
 
     expect($server->refresh()->connection_status)->toBe(ServerConnectionStatus::CONNECTED);
+});
+
+test('success path with factory-seeded StorageItems ends CONNECTED with a persisted BackupPlan whose items carry Classification rows', function (): void {
+    $server = Server::factory()->create(['connection_status' => 'connecting']);
+
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+        'metadata' => [],
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'mount_path' => '/config',
+        'is_stale' => false,
+    ]);
+
+    $probe = Mockery::mock(ConnectionProbe::class);
+    $probe->shouldReceive('probe')->once()->with($server);
+
+    $discovery = Mockery::mock(StorageDiscoveryService::class);
+    $discovery->shouldReceive('discover')->once()->with($server);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $classificationRunner = app(ClassificationRunner::class);
+    $builder = app(BackupPlanBuilder::class);
+
+    runScanJob($server, $probe, $discovery, $executor, $classificationRunner, $builder);
+
+    expect($server->refresh()->connection_status)->toBe(ServerConnectionStatus::CONNECTED)
+        ->and($server->last_scan_error)->toBeNull();
+
+    $plan = BackupPlan::where('server_id', $server->id)->first();
+    expect($plan)->not->toBeNull();
+
+    $items = $plan->items;
+    expect($items)->toHaveCount(1);
+
+    $classification = Classification::find($items->first()->classification_id);
+    expect($classification)->not->toBeNull()
+        ->and($classification->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($classification->tier)->toBe(Tier::CONFIDENT);
+});
+
+test('a server with zero storage items ends CONNECTED with no BackupPlan row and last_scan_error null', function (): void {
+    $server = Server::factory()->create(['connection_status' => 'connecting']);
+
+    $probe = Mockery::mock(ConnectionProbe::class);
+    $probe->shouldReceive('probe')->once()->with($server);
+
+    $discovery = Mockery::mock(StorageDiscoveryService::class);
+    $discovery->shouldReceive('discover')->once()->with($server);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $classificationRunner = app(ClassificationRunner::class);
+    $builder = app(BackupPlanBuilder::class);
+
+    runScanJob($server, $probe, $discovery, $executor, $classificationRunner, $builder);
+
+    expect($server->refresh()->connection_status)->toBe(ServerConnectionStatus::CONNECTED)
+        ->and($server->last_scan_error)->toBeNull();
+
+    expect(BackupPlan::where('server_id', $server->id)->count())->toBe(0);
+});
+
+test('a BackupPlanBuilder Throwable marks the server FAILED with plan build error message', function (): void {
+    $server = Server::factory()->create(['connection_status' => 'connecting']);
+
+    $probe = Mockery::mock(ConnectionProbe::class);
+    $probe->shouldReceive('probe')->once()->with($server);
+
+    $discovery = Mockery::mock(StorageDiscoveryService::class);
+    $discovery->shouldReceive('discover')->once()->with($server);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $classificationRunner = Mockery::mock(ClassificationRunner::class);
+    $classificationRunner->shouldReceive('run')->once()->andReturn(1);
+
+    $builder = Mockery::mock(BackupPlanBuilder::class);
+    $builder->shouldReceive('build')->once()->andThrow(new RuntimeException('database connection lost'));
+
+    runScanJob($server, $probe, $discovery, $executor, $classificationRunner, $builder);
+
+    expect($server->refresh()->connection_status)->toBe(ServerConnectionStatus::FAILED)
+        ->and($server->last_scan_error)->toBe('Scan failed during plan build: database connection lost');
+});
+
+test('a ClassificationRunner Throwable marks the server FAILED with classification error message', function (): void {
+    $server = Server::factory()->create(['connection_status' => 'connecting']);
+
+    $probe = Mockery::mock(ConnectionProbe::class);
+    $probe->shouldReceive('probe')->once()->with($server);
+
+    $discovery = Mockery::mock(StorageDiscoveryService::class);
+    $discovery->shouldReceive('discover')->once()->with($server);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $classificationRunner = Mockery::mock(ClassificationRunner::class);
+    $classificationRunner->shouldReceive('run')->once()->andThrow(new RuntimeException('engine crashed'));
+
+    $builder = Mockery::mock(BackupPlanBuilder::class);
+    $builder->shouldNotReceive('build');
+
+    runScanJob($server, $probe, $discovery, $executor, $classificationRunner, $builder);
+
+    expect($server->refresh()->connection_status)->toBe(ServerConnectionStatus::FAILED)
+        ->and($server->last_scan_error)->toBe('Scan failed during classification: engine crashed');
+});
+
+test('a second successful run appends a new plan with previous_plan_id equal to the first plan id', function (): void {
+    $server = Server::factory()->create(['connection_status' => 'connecting']);
+
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+        'metadata' => [],
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'mount_path' => '/config',
+        'is_stale' => false,
+    ]);
+
+    $probe = Mockery::mock(ConnectionProbe::class);
+    $probe->shouldReceive('probe')->twice()->with($server);
+
+    $discovery = Mockery::mock(StorageDiscoveryService::class);
+    $discovery->shouldReceive('discover')->twice()->with($server);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('disconnect')->twice()->with($server);
+
+    $classificationRunner = app(ClassificationRunner::class);
+    $builder = app(BackupPlanBuilder::class);
+
+    runScanJob($server, $probe, $discovery, $executor, $classificationRunner, $builder);
+
+    $firstPlan = BackupPlan::where('server_id', $server->id)->first();
+    expect($firstPlan)->not->toBeNull()
+        ->and($firstPlan->previous_plan_id)->toBeNull();
+
+    $server->update(['connection_status' => 'connecting']);
+
+    runScanJob($server, $probe, $discovery, $executor, $classificationRunner, $builder);
+
+    $secondPlan = BackupPlan::where('server_id', $server->id)->latest('id')->first();
+    expect($secondPlan)->not->toBeNull()
+        ->and($secondPlan->previous_plan_id)->toBe($firstPlan->id)
+        ->and($secondPlan->id)->not->toBe($firstPlan->id);
 });
