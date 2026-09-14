@@ -1,0 +1,472 @@
+<?php
+
+use App\Enums\AlertType;
+use App\Enums\DataNature;
+use App\Models\Alert;
+use App\Models\Application;
+use App\Models\Classification;
+use App\Models\DiskUsageSnapshot;
+use App\Models\Server;
+use App\Models\StorageItem;
+use App\Models\StorageItemSizeSnapshot;
+use App\Models\User;
+use App\Services\Alerts\AlertEvaluator;
+use App\Services\Measurements\StorageMeasurementStore;
+use Carbon\Carbon;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+uses(TestCase::class, RefreshDatabase::class);
+
+beforeEach(function (): void {
+    $this->user = User::factory()->create();
+    $this->server = Server::factory()->create(['user_id' => $this->user->id]);
+    $this->measurements = new StorageMeasurementStore;
+    $this->evaluator = new AlertEvaluator($this->measurements);
+});
+
+describe('Roadmap mockup reproduction', function (): void {
+    it('reproduces "Jellyfin cache grew 35 GB in 24 hours ⚠" verbatim', function (): void {
+        // Seed a Jellyfin cache storage item classified as DERIVED
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'jellyfin',
+            'slug' => 'jellyfin',
+        ]);
+
+        $jellyfinCache = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'name' => 'Jellyfin cache',
+            'mount_path' => '/cache',
+            'host_path' => '/var/lib/docker/volumes/jellyfin_cache/_data',
+            'size_bytes' => 35_000_000_000, // 35 GB current size
+            'is_stale' => false,
+            'is_not_backable' => false,
+        ]);
+
+        // Classification: DERIVED (cache)
+        Classification::factory()->create([
+            'storage_item_id' => $jellyfinCache->id,
+            'data_nature' => DataNature::DERIVED,
+        ]);
+
+        // Size history: 24 hours ago it was 0 GB, now 35 GB (exact GiB for verbatim match)
+        // 35 GiB = 35 * 1024^3 = 37580963840 bytes
+        $dayAgo = Carbon::now()->subHours(24);
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $jellyfinCache->id,
+            'size_bytes' => 0,
+            'recorded_at' => $dayAgo,
+        ]);
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $jellyfinCache->id,
+            'size_bytes' => 35 * (1024 ** 3),
+            'recorded_at' => Carbon::now(),
+        ]);
+        $jellyfinCache->update(['size_bytes' => 35 * (1024 ** 3)]);
+
+        $alerts = $this->evaluator->evaluateVolumeGrowth($this->server);
+
+        expect($alerts)->toHaveCount(1);
+        $alert = $alerts->first();
+        expect($alert->message)->toBe('Jellyfin cache grew 35 GB in 24 hours ⚠')
+            ->and($alert->alert_type)->toBe(AlertType::VOLUME_GROWTH)
+            ->and($alert->storage_item_id)->toBe($jellyfinCache->id)
+            ->and($alert->context['growth_bytes'])->toBe(35 * (1024 ** 3))
+            ->and($alert->context['window_hours'])->toBe(24)
+            ->and($alert->context['data_nature'])->toBe('derived');
+    });
+
+    it('reproduces "Disk at 85% — build cache: +21 GB, logs: +4 GB" verbatim', function (): void {
+        // Seed a server with a root mount at 85% usage
+        $mountTarget = '/';
+
+        // Current disk usage: 85% used
+        $totalBytes = 100_000_000_000; // 100 GB
+        $usedBytes = 85_000_000_000;   // 85 GB
+        DiskUsageSnapshot::factory()->create([
+            'server_id' => $this->server->id,
+            'mount_target' => $mountTarget,
+            'used_bytes' => $usedBytes,
+            'total_bytes' => $totalBytes,
+            'recorded_at' => Carbon::now(),
+        ]);
+
+        // Seed two storage items on this mount with growth history
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'build-app',
+            'slug' => 'build',
+        ]);
+
+        // Build cache: grew 21 GB in 24h (exact GiB for verbatim match)
+        // 21 GiB = 21 * 1024^3 = 22548578304 bytes
+        $buildCache = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'name' => 'build cache',
+            'mount_path' => '/build/cache',
+            'host_path' => $mountTarget,
+            'size_bytes' => 50 * (1024 ** 3),
+            'is_stale' => false,
+            'is_not_backable' => false,
+        ]);
+
+        $dayAgo = Carbon::now()->subHours(24);
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $buildCache->id,
+            'size_bytes' => 29 * (1024 ** 3), // 21 GB less
+            'recorded_at' => $dayAgo,
+        ]);
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $buildCache->id,
+            'size_bytes' => 50 * (1024 ** 3),
+            'recorded_at' => Carbon::now(),
+        ]);
+
+        // Logs: grew 4 GB in 24h (exact GiB for verbatim match)
+        // 4 GiB = 4 * 1024^3 = 4294967296 bytes
+        $logs = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'name' => 'logs',
+            'mount_path' => '/var/log',
+            'host_path' => $mountTarget,
+            'size_bytes' => 10 * (1024 ** 3),
+            'is_stale' => false,
+            'is_not_backable' => false,
+        ]);
+
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $logs->id,
+            'size_bytes' => 6 * (1024 ** 3), // 4 GB less
+            'recorded_at' => $dayAgo,
+        ]);
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $logs->id,
+            'size_bytes' => 10 * (1024 ** 3),
+            'recorded_at' => Carbon::now(),
+        ]);
+
+        $alerts = $this->evaluator->evaluateDiskUsage($this->server);
+
+        expect($alerts)->toHaveCount(1);
+        $alert = $alerts->first();
+        expect($alert->message)->toBe('Disk at 85% — build cache: +21 GB, logs: +4 GB')
+            ->and($alert->alert_type)->toBe(AlertType::DISK_USAGE)
+            ->and($alert->storage_item_id)->toBeNull()
+            ->and($alert->context['used_pct'])->toBe(85)
+            ->and($alert->context['mount'])->toBe('/')
+            ->and($alert->context['contributions'])->toHaveCount(2)
+            ->and($alert->context['contributions'][0]['label'])->toBe('build cache')
+            ->and($alert->context['contributions'][0]['growth_bytes'])->toBe(21 * (1024 ** 3))
+            ->and($alert->context['contributions'][1]['label'])->toBe('logs')
+            ->and($alert->context['contributions'][1]['growth_bytes'])->toBe(4 * (1024 ** 3));
+    });
+});
+
+describe('Volume growth alert deduplication', function (): void {
+    it('a second evaluate() inside the dedup window creates no duplicate', function (): void {
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'jellyfin',
+            'slug' => 'jellyfin',
+        ]);
+
+        $jellyfinCache = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'name' => 'Jellyfin cache',
+            'mount_path' => '/cache',
+            'host_path' => '/var/lib/docker/volumes/jellyfin_cache/_data',
+            'size_bytes' => 35 * (1024 ** 3),
+            'is_stale' => false,
+            'is_not_backable' => false,
+        ]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $jellyfinCache->id,
+            'data_nature' => DataNature::DERIVED,
+        ]);
+
+        $dayAgo = Carbon::now()->subHours(24);
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $jellyfinCache->id,
+            'size_bytes' => 0,
+            'recorded_at' => $dayAgo,
+        ]);
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $jellyfinCache->id,
+            'size_bytes' => 35 * (1024 ** 3),
+            'recorded_at' => Carbon::now(),
+        ]);
+
+        // First evaluation
+        $alerts1 = $this->evaluator->evaluateVolumeGrowth($this->server);
+        expect($alerts1)->toHaveCount(1);
+
+        // Second evaluation within dedup window (6 hours)
+        $alerts2 = $this->evaluator->evaluateVolumeGrowth($this->server);
+        expect($alerts2)->toHaveCount(0);
+
+        // Total alerts in DB should be 1
+        expect(Alert::query()->where('server_id', $this->server->id)->count())->toBe(1);
+    });
+});
+
+describe('Volume growth edge cases', function (): void {
+    it('null growth (short history) creates no growth alert', function (): void {
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'jellyfin',
+            'slug' => 'jellyfin',
+        ]);
+
+        $jellyfinCache = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'name' => 'Jellyfin cache',
+            'mount_path' => '/cache',
+            'host_path' => '/var/lib/docker/volumes/jellyfin_cache/_data',
+            'size_bytes' => 35 * (1024 ** 3),
+            'is_stale' => false,
+            'is_not_backable' => false,
+        ]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $jellyfinCache->id,
+            'data_nature' => DataNature::DERIVED,
+        ]);
+
+        // Only ONE snapshot (no history) → null growth
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $jellyfinCache->id,
+            'size_bytes' => 35 * (1024 ** 3),
+            'recorded_at' => Carbon::now(),
+        ]);
+
+        $alerts = $this->evaluator->evaluateVolumeGrowth($this->server);
+        expect($alerts)->toHaveCount(0);
+    });
+
+    it('growth below threshold creates no alert', function (): void {
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'postgres',
+            'slug' => 'postgres',
+        ]);
+
+        $pgData = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'name' => 'PostgreSQL data',
+            'mount_path' => '/var/lib/postgresql/data',
+            'host_path' => '/var/lib/docker/volumes/pg_data/_data',
+            'size_bytes' => 10 * (1024 ** 3),
+            'is_stale' => false,
+            'is_not_backable' => false,
+        ]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $pgData->id,
+            'data_nature' => DataNature::PERSISTENT,
+        ]);
+
+        // Growth of 500 MB — below PERSISTENT threshold (1 GB global + 5 GB specific)
+        $dayAgo = Carbon::now()->subHours(24);
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $pgData->id,
+            'size_bytes' => 9 * (1024 ** 3) + 500_000_000,
+            'recorded_at' => $dayAgo,
+        ]);
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $pgData->id,
+            'size_bytes' => 10 * (1024 ** 3),
+            'recorded_at' => Carbon::now(),
+        ]);
+
+        $alerts = $this->evaluator->evaluateVolumeGrowth($this->server);
+        expect($alerts)->toHaveCount(0);
+    });
+});
+
+describe('Disk usage alert edge cases', function (): void {
+    it('a disk below threshold creates no disk alert', function (): void {
+        $mountTarget = '/';
+
+        // 80% used — below 85% threshold
+        DiskUsageSnapshot::factory()->create([
+            'server_id' => $this->server->id,
+            'mount_target' => $mountTarget,
+            'used_bytes' => 80 * (1024 ** 3),
+            'total_bytes' => 100 * (1024 ** 3),
+            'recorded_at' => Carbon::now(),
+        ]);
+
+        $alerts = $this->evaluator->evaluateDiskUsage($this->server);
+        expect($alerts)->toHaveCount(0);
+    });
+
+    it('disk usage deduplication works within the dedup window', function (): void {
+        $mountTarget = '/';
+
+        DiskUsageSnapshot::factory()->create([
+            'server_id' => $this->server->id,
+            'mount_target' => $mountTarget,
+            'used_bytes' => 85 * (1024 ** 3),
+            'total_bytes' => 100 * (1024 ** 3),
+            'recorded_at' => Carbon::now(),
+        ]);
+
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'build-app',
+            'slug' => 'build',
+        ]);
+
+        $buildCache = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'name' => 'build cache',
+            'mount_path' => '/build/cache',
+            'host_path' => $mountTarget,
+            'size_bytes' => 50 * (1024 ** 3),
+            'is_stale' => false,
+            'is_not_backable' => false,
+        ]);
+
+        $dayAgo = Carbon::now()->subHours(24);
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $buildCache->id,
+            'size_bytes' => 29 * (1024 ** 3),
+            'recorded_at' => $dayAgo,
+        ]);
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $buildCache->id,
+            'size_bytes' => 50 * (1024 ** 3),
+            'recorded_at' => Carbon::now(),
+        ]);
+
+        // First evaluation
+        $alerts1 = $this->evaluator->evaluateDiskUsage($this->server);
+        expect($alerts1)->toHaveCount(1);
+
+        // Second evaluation within dedup window (6 hours)
+        $alerts2 = $this->evaluator->evaluateDiskUsage($this->server);
+        expect($alerts2)->toHaveCount(0);
+
+        expect(Alert::query()->where('server_id', $this->server->id)->count())->toBe(1);
+    });
+});
+
+describe('Combined evaluate()', function (): void {
+    it('evaluate() returns both volume growth and disk usage alerts', function (): void {
+        // Setup volume growth (Jellyfin cache) - exact GiB for verbatim match
+        $jellyfinApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'jellyfin',
+            'slug' => 'jellyfin',
+        ]);
+
+        $jellyfinCache = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $jellyfinApp->id,
+            'name' => 'Jellyfin cache',
+            'mount_path' => '/cache',
+            'host_path' => '/var/lib/docker/volumes/jellyfin_cache/_data',
+            'size_bytes' => 35 * (1024 ** 3),
+            'is_stale' => false,
+            'is_not_backable' => false,
+        ]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $jellyfinCache->id,
+            'data_nature' => DataNature::DERIVED,
+        ]);
+
+        $dayAgo = Carbon::now()->subHours(24);
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $jellyfinCache->id,
+            'size_bytes' => 0,
+            'recorded_at' => $dayAgo,
+        ]);
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $jellyfinCache->id,
+            'size_bytes' => 35 * (1024 ** 3),
+            'recorded_at' => Carbon::now(),
+        ]);
+
+        // Setup disk usage (root mount at 85%)
+        $mountTarget = '/';
+        DiskUsageSnapshot::factory()->create([
+            'server_id' => $this->server->id,
+            'mount_target' => $mountTarget,
+            'used_bytes' => 85 * (1024 ** 3), // 85 GiB
+            'total_bytes' => 100 * (1024 ** 3), // 100 GiB
+            'recorded_at' => Carbon::now(),
+        ]);
+
+        $buildApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'build-app',
+            'slug' => 'build',
+        ]);
+
+        // Build cache and logs are classified as PERSISTENT so their growth (21 GB, 4 GB)
+        // is below the PERSISTENT volume-growth threshold (6 GB) — wait, 21 > 6 and 4 < 6.
+        // To avoid spurious volume-growth alerts while still contributing to disk-usage
+        // named causes, we mark them as not-backable (excluded from volume-growth scan).
+        // This is a test-only workaround; in real usage such paths would be classified.
+        $buildCache = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $buildApp->id,
+            'name' => 'build cache',
+            'mount_path' => '/build/cache',
+            'host_path' => $mountTarget,
+            'size_bytes' => 50 * (1024 ** 3),
+            'is_stale' => false,
+            'is_not_backable' => true, // excluded from volume-growth evaluation
+        ]);
+
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $buildCache->id,
+            'size_bytes' => 29 * (1024 ** 3), // 21 GiB less
+            'recorded_at' => $dayAgo,
+        ]);
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $buildCache->id,
+            'size_bytes' => 50 * (1024 ** 3),
+            'recorded_at' => Carbon::now(),
+        ]);
+
+        $logs = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $buildApp->id,
+            'name' => 'logs',
+            'mount_path' => '/var/log',
+            'host_path' => $mountTarget,
+            'size_bytes' => 10 * (1024 ** 3),
+            'is_stale' => false,
+            'is_not_backable' => true, // excluded from volume-growth evaluation
+        ]);
+
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $logs->id,
+            'size_bytes' => 6 * (1024 ** 3), // 4 GiB less
+            'recorded_at' => $dayAgo,
+        ]);
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $logs->id,
+            'size_bytes' => 10 * (1024 ** 3),
+            'recorded_at' => Carbon::now(),
+        ]);
+
+        $alerts = $this->evaluator->evaluate($this->server);
+
+        // Both mockup lines must be present verbatim
+        $messages = $alerts->pluck('message')->toArray();
+        expect($messages)->toContain('Jellyfin cache grew 35 GB in 24 hours ⚠')
+            ->and($messages)->toContain('Disk at 85% — build cache: +21 GB, logs: +4 GB');
+    });
+});
