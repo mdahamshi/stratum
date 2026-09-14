@@ -22,3 +22,7 @@ paths:
   discovery, and verification runs are inherently long-running.
 - **Factories + seeders for every model** added to the domain, so classification/backup
   scenarios are testable without a live SSH connection.
+- **Eloquent local scopes need explicit `Builder<TModel>` generics** — a scope's native
+  `Builder` param/return trips Larastan's `missingType.generics`; annotate
+  `@param Builder<Restore> $query` + `@return Builder<Restore>`, matching the
+  `@return BelongsTo<Server, $this>` generics style used on relations (str-066).
