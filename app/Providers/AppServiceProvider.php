@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Contracts\ServerExecutor;
+use App\Models\Alert;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupDestination;
@@ -18,6 +19,7 @@ use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
 use App\Models\UserSshKey;
 use App\Models\VerificationRun;
+use App\Policies\AlertPolicy;
 use App\Policies\ApplicationPolicy;
 use App\Policies\BackupDestinationPolicy;
 use App\Policies\BackupPlanItemPolicy;
@@ -108,6 +110,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Backup::class, BackupPolicy::class);
         Gate::policy(BackupDestination::class, BackupDestinationPolicy::class);
         Gate::policy(Restore::class, RestorePolicy::class);
+        Gate::policy(Alert::class, AlertPolicy::class);
         Gate::policy(VerificationRun::class, VerificationRunPolicy::class);
         Gate::policy(RecoveryScore::class, RecoveryScorePolicy::class);
         Gate::policy(DiskLayoutAdvisory::class, DiskLayoutAdvisoryPolicy::class);

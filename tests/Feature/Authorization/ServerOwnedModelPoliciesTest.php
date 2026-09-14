@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Alert;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupPlan;
@@ -172,6 +173,21 @@ it('denies access to another user\'s VerificationRun transitively through its se
         ->assertForbidden();
 });
 
+it('denies access to another user\'s Alert transitively through its server', function (): void {
+    $alert = Alert::factory()->create(['server_id' => $this->server->id]);
+
+    $gate = Gate::forUser($this->other);
+
+    expect($gate->denies('view', $alert))->toBeTrue()
+        ->and($gate->denies('update', $alert))->toBeTrue()
+        ->and($gate->denies('delete', $alert))->toBeTrue()
+        ->and(fn () => $gate->authorize('view', $alert))->toThrow(AuthorizationException::class);
+
+    $this->actingAs($this->other)
+        ->get($this->actingUserForProbe('alert', $alert->id))
+        ->assertForbidden();
+});
+
 it('denies access to another user\'s RecoveryScore transitively through its server', function (): void {
     $recoveryScore = RecoveryScore::factory()->create(['server_id' => $this->server->id]);
 
@@ -214,10 +230,12 @@ it('allows the owning user to view the transitive models through their server', 
     $recoveryScore = RecoveryScore::factory()->create(['server_id' => $this->server->id]);
     $advisory = DiskLayoutAdvisory::factory()->create(['storage_item_id' => $this->storageItem->id]);
     $hostFact = HostFact::factory()->create(['server_id' => $this->server->id]);
+    $alert = Alert::factory()->create(['server_id' => $this->server->id]);
 
     $this->actingAs($this->owner);
 
     expect(Gate::forUser($this->owner)->allows('view', $classification))->toBeTrue();
+    expect(Gate::forUser($this->owner)->allows('view', $alert))->toBeTrue();
 
     $this->get($this->actingUserForProbe('host-fact', $hostFact->id))->assertOk();
     $this->get($this->actingUserForProbe('classification', $classification->id))->assertOk();
@@ -227,4 +245,5 @@ it('allows the owning user to view the transitive models through their server', 
     $this->get($this->actingUserForProbe('verification-run', $verificationRun->id))->assertOk();
     $this->get($this->actingUserForProbe('recovery-score', $recoveryScore->id))->assertOk();
     $this->get($this->actingUserForProbe('disk-layout-advisory', $advisory->id))->assertOk();
+    $this->get($this->actingUserForProbe('alert', $alert->id))->assertOk();
 });

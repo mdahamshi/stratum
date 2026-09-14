@@ -2,6 +2,7 @@
 
 namespace Tests;
 
+use App\Models\Alert;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupPlan;
@@ -50,6 +51,7 @@ abstract class TestCase extends BaseTestCase
             'recovery-score' => RecoveryScore::class,
             'disk-layout-advisory' => DiskLayoutAdvisory::class,
             'user-classification-correction' => UserClassificationCorrection::class,
+            'alert' => Alert::class,
         ];
 
         Route::middleware('auth')->get('/__authz-probe/{model}/{id}', function (string $model, int $id) use ($models): string {
