@@ -26,6 +26,10 @@
                         {{ __('Classifications') }}
                     </flux:sidebar.item>
 
+                    <flux:sidebar.item icon="bell" :href="route('alerts.index')" :current="request()->routeIs('alerts.index')" wire:navigate>
+                        {{ __('Alerts') }}
+                    </flux:sidebar.item>
+
                     <flux:sidebar.item icon="archive-box" :href="route('plans.index')" :current="request()->routeIs('plans.index')" wire:navigate>
                         {{ __('Backup Plans') }}
                     </flux:sidebar.item>

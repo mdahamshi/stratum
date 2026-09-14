@@ -27,6 +27,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  * @property-read Collection<int, VerificationRun> $verificationRuns
  * @property-read Collection<int, RecoveryScore> $recoveryScores
+ * @property-read Collection<int, Alert> $alerts
  */
 #[Fillable(['user_id', 'name', 'hostname', 'ssh_port', 'ssh_user', 'ssh_key_id', 'preferred_backup_destination_id', 'connection_status', 'last_scan_error'])]
 class Server extends Model
@@ -98,6 +99,12 @@ class Server extends Model
     public function diskUsageSnapshots(): HasMany
     {
         return $this->hasMany(DiskUsageSnapshot::class);
+    }
+
+    /** @return HasMany<Alert, $this> */
+    public function alerts(): HasMany
+    {
+        return $this->hasMany(Alert::class);
     }
 
     /**
