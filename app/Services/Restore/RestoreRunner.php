@@ -35,12 +35,15 @@ class RestoreRunner
      *
      * Deterministic per restore row so the status view can derive the path
      * even while the run is still QUEUED.
+     *
+     * Keys the server segment by the execution host id.
      */
-    public function buildTargetPath(Restore $restore): string
+    public function buildTargetPath(Restore $restore, ?Server $executionServer = null): string
     {
         $base = Config::get('restore.base_dir', '/var/tmp/stratum/restores');
+        $serverId = $executionServer?->getKey() ?? $restore->server_id;
 
-        return "{$base}/{$restore->server_id}/{$restore->backup_id}/{$restore->getKey()}";
+        return "{$base}/{$serverId}/{$restore->backup_id}/{$restore->getKey()}";
     }
 
     /**
@@ -51,9 +54,13 @@ class RestoreRunner
      * restores every snapshot path except the dump dir; both restores
      * everything (empty include list).
      *
+     * snapshotPaths() runs on the EXECUTION host, but the db-dump dir string
+     * stays derived from the SOURCE server id (D4 staged dumps under
+     * staging_dir / <source server id> / <backup id> / dumps).
+     *
      * @return list<string>
      */
-    public function resolveIncludes(Server $server, Backup $backup, Restore $restore): array
+    public function resolveIncludes(Server $sourceServer, Backup $backup, Restore $restore, ?Server $executionServer = null): array
     {
         $restoreDatabases = $restore->restore_databases;
         $restorePersistent = $restore->restore_persistent;
@@ -62,9 +69,11 @@ class RestoreRunner
             throw new \InvalidArgumentException('Select at least one component to restore');
         }
 
-        $snapshotPaths = $this->resticWrapper->snapshotPaths($server, $backup->snapshot_id, $this->resticRepository->build($backup->destination)['env']);
+        $executionServer ??= $sourceServer;
 
-        $dumpDir = $this->buildDumpDirPath($server, $backup);
+        $snapshotPaths = $this->resticWrapper->snapshotPaths($executionServer, $backup->snapshot_id, $this->resticRepository->build($backup->destination)['env']);
+
+        $dumpDir = $this->buildDumpDirPath($sourceServer, $backup);
 
         if ($restoreDatabases && $restorePersistent) {
             return [];
@@ -83,15 +92,26 @@ class RestoreRunner
     /**
      * Run the restore in a job-owned RUNNING row.
      *
-     * @throws \InvalidArgumentException If the backup is not restorable
+     * @throws \InvalidArgumentException If the backup is not restorable, or target server no longer exists
      * @throws \RuntimeException On executor/restic failure
      */
     public function run(Restore $restore): void
     {
-        $server = $restore->server;
+        $sourceServer = $restore->server;
         $backup = $restore->backup;
+        $executionServer = null;
 
         try {
+            // Compute execution host: targetServer when target_server_id is set, else sourceServer
+            $executionServer = $restore->target_server_id !== null
+                ? $restore->targetServer
+                : $sourceServer;
+
+            // Guard: target server deleted (relation resolves to null)
+            if ($restore->target_server_id !== null && $executionServer === null) {
+                throw new \InvalidArgumentException('target server no longer exists');
+            }
+
             // R7: only a COMPLETED backup with a known snapshot is restorable
             if ($backup->status->value !== 'completed' || $backup->snapshot_id === null || $backup->snapshot_id === '') {
                 throw new \InvalidArgumentException(
@@ -102,16 +122,16 @@ class RestoreRunner
             $env = $this->resticRepository->build($backup->destination)['env'];
 
             // The snapshot's own paths define what "persistent vs database" means
-            $includes = $this->resolveIncludes($server, $backup, $restore);
+            $includes = $this->resolveIncludes($sourceServer, $backup, $restore, $executionServer);
 
             $target = $restore->target_path;
 
             if ($target === null || $target === '') {
-                $restore->update(['target_path' => $this->buildTargetPath($restore)]);
+                $restore->update(['target_path' => $this->buildTargetPath($restore, $executionServer)]);
                 $target = $restore->fresh()->target_path;
             }
 
-            $this->resticWrapper->restore($server, $backup->snapshot_id, $target, $env, $includes);
+            $this->resticWrapper->restore($executionServer, $backup->snapshot_id, $target, $env, $includes);
 
             $restore->update([
                 'status' => RestoreStatus::COMPLETED,
@@ -127,7 +147,10 @@ class RestoreRunner
 
             throw $e;
         } finally {
-            $this->executor->disconnect($server);
+            // Only disconnect if we resolved an execution server
+            if ($executionServer !== null) {
+                $this->executor->disconnect($executionServer);
+            }
         }
     }
 

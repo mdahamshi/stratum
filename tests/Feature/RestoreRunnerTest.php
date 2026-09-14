@@ -167,6 +167,140 @@ function makeRestoreRunner(Server $server, array &$executed, array $snapshotPath
     return [$runner, $executor];
 }
 
+/**
+ * Build a cross-host canned ServerExecutor that routes commands to the correct
+ * server mock based on which server the command targets.
+ *
+ * Returns [$sourceExecutor, $targetExecutor, $dispatcher] where $dispatcher is
+ * the combined executor passed to RestoreRunner.
+ */
+function cannedCrossHostRestoreExecutor(
+    Server $sourceServer,
+    Server $targetServer,
+    array $snapshotPaths,
+    array &$sourceExecuted,
+    array &$targetExecuted,
+    array $overrides = [],
+): array {
+    $defaults = [
+        'docker_rm' => new CommandResult(0, ''),
+        'snapshots_launch' => new CommandResult(0, 'snapshots-container-id'),
+        'snapshots_logs' => json_encode([['id' => 'abc123', 'paths' => array_values($snapshotPaths)]]),
+        'restore_launch' => new CommandResult(0, 'restore-container-id'),
+        'snapshots_state_running' => '{"Running":true,"ExitCode":0}',
+        'snapshots_state_stopped' => '{"Running":false,"ExitCode":0}',
+        'restore_state_running' => '{"Running":true,"ExitCode":0}',
+        'restore_state_stopped' => '{"Running":false,"ExitCode":0}',
+        'snapshots_logs_result' => null,
+        'restore_logs' => 'restore finished',
+    ];
+
+    $config = array_merge($defaults, $overrides);
+
+    // Create separate canned executors for source and target
+    [$sourceExecutor] = cannedRestoreExecutor($sourceServer, $snapshotPaths, $sourceExecuted, $overrides);
+    [$targetExecutor] = cannedRestoreExecutor($targetServer, $snapshotPaths, $targetExecuted, $overrides);
+
+    // Build a dispatcher that routes commands to the correct executor based on server
+    $dispatcher = Mockery::mock(ServerExecutor::class);
+
+    $dispatcher->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($targetServer, &$sourceExecuted, &$targetExecuted, $config): CommandResult {
+            // Route to the correct server's executed array
+            $isTarget = $srv->is($targetServer);
+            if ($isTarget) {
+                $executed = &$targetExecuted;
+            } else {
+                $executed = &$sourceExecuted;
+            }
+
+            $executed[] = $command;
+
+            // docker rm -f cleanup
+            if (str_starts_with($command, 'docker rm -f')) {
+                return $config['docker_rm'];
+            }
+
+            // restic snapshots launch
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots abc123 --json')) {
+                return $config['snapshots_launch'];
+            }
+
+            // docker inspect state for snapshots container (polling)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
+                static $snapPoll = 0;
+                $snapPoll++;
+                if ($snapPoll === 1) {
+                    return new CommandResult(0, $config['snapshots_state_running']);
+                }
+
+                return new CommandResult(0, $config['snapshots_state_stopped']);
+            }
+
+            // docker logs for snapshots container
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, $config['snapshots_logs_result'] ?? $config['snapshots_logs']);
+            }
+
+            // restic restore launch
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'restore abc123')) {
+                return $config['restore_launch'];
+            }
+
+            // docker inspect state for restore container (polling) — first running, then stopped
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-restore-')) {
+                static $restorePoll = 0;
+                $restorePoll++;
+                if ($restorePoll === 1) {
+                    return new CommandResult(0, $config['restore_state_running']);
+                }
+
+                return new CommandResult(0, $config['restore_state_stopped']);
+            }
+
+            // docker logs for restore container
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-restore-')) {
+                return new CommandResult(0, $config['restore_logs']);
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $dispatcher->shouldReceive('disconnect')
+        ->zeroOrMoreTimes()
+        ->with(Mockery::type(Server::class))
+        ->andReturnUsing(function ($srv) use ($sourceExecutor, $targetExecutor, $targetServer): void {
+            if ($srv->is($targetServer)) {
+                $targetExecutor->disconnect($srv);
+            } else {
+                $sourceExecutor->disconnect($srv);
+            }
+        });
+
+    return [$sourceExecutor, $targetExecutor, $dispatcher];
+}
+
+function makeCrossHostRestoreRunner(
+    Server $sourceServer,
+    Server $targetServer,
+    array &$sourceExecuted,
+    array &$targetExecuted,
+    array $snapshotPaths,
+    array $overrides = []
+): array {
+    [$sourceExecutor, $targetExecutor, $dispatcher] = cannedCrossHostRestoreExecutor(
+        $sourceServer,
+        $targetServer,
+        $snapshotPaths,
+        $sourceExecuted,
+        $targetExecuted,
+        $overrides
+    );
+    $runner = new RestoreRunner($dispatcher, new ResticRepository, new ResticWrapper($dispatcher));
+
+    return [$runner, $dispatcher];
+}
+
 it('buildTargetPath: deterministic fresh path under configurable base dir', function (): void {
     config(['restore.base_dir' => '/var/tmp/test-restores']);
     [$server, $destination, $backup, $restore] = createRestorableFixtures();
@@ -388,4 +522,172 @@ it('restore timeout: kills container and marks FAILED', function (): void {
     }
 
     expect($restore->fresh()->status)->toBe(RestoreStatus::FAILED);
+});
+
+describe('Cross-host restore (target_server_id set)', function (): void {
+    beforeEach(function (): void {
+        config(['restore.base_dir' => '/var/tmp/stratum/restores']);
+    });
+
+    it('restores on target server: snapshots probe and restore run on target', function (): void {
+        $sourceServer = Server::factory()->create();
+        $targetServer = Server::factory()->create();
+        $destination = BackupDestination::factory()->create([
+            'driver' => 's3',
+            'endpoint' => null,
+            'bucket' => 'test-bucket',
+            'access_key' => 'AKIA...',
+            'secret_key' => 'secret...',
+            'repository' => 'test/repo',
+            'repository_password' => 'password123',
+        ]);
+        $backup = Backup::factory()->create([
+            'server_id' => $sourceServer->id,
+            'destination_id' => $destination->id,
+            'status' => BackupStatus::COMPLETED,
+            'snapshot_id' => 'abc123',
+            'manifest' => ['db_dumps' => [['status' => 'ok']]],
+        ]);
+        $restore = Restore::factory()->create([
+            'server_id' => $sourceServer->id,
+            'backup_id' => $backup->id,
+            'target_server_id' => $targetServer->id,
+            'status' => RestoreStatus::QUEUED,
+            'restore_databases' => true,
+            'restore_persistent' => true,
+            'target_path' => null,
+        ]);
+
+        $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$sourceServer->id}/{$backup->id}/dumps"];
+        $sourceExecuted = [];
+        $targetExecuted = [];
+        [$runner, $dispatcher] = makeCrossHostRestoreRunner($sourceServer, $targetServer, $sourceExecuted, $targetExecuted, $snapshotPaths);
+        $runner->run($restore);
+
+        $expectedTarget = "/var/tmp/stratum/restores/{$targetServer->id}/{$backup->id}/{$restore->id}";
+
+        $restore->refresh();
+        expect($restore->status)->toBe(RestoreStatus::COMPLETED)
+            ->and($restore->target_path)->toBe($expectedTarget)
+            ->and($restore->error)->toBeNull()
+            ->and($restore->completed_at)->not->toBeNull();
+
+        // Snapshots probe ran on TARGET server
+        expect(collect($targetExecuted)->filter(fn ($c) => str_contains($c, 'snapshots abc123 --json'))->count())->toBe(1);
+        expect(collect($sourceExecuted)->filter(fn ($c) => str_contains($c, 'snapshots abc123 --json'))->count())->toBe(0);
+
+        // Restore launched on TARGET server
+        $restoreCmds = collect($targetExecuted)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values();
+        expect($restoreCmds)->toHaveCount(1);
+        $cmd = $restoreCmds->first();
+        expect($cmd)->toContain('restore abc123')
+            ->and($cmd)->toContain('--target')
+            ->and($cmd)->toContain('--target '.var_export($expectedTarget, true))
+            ->and($cmd)->toContain("-v '{$expectedTarget}':'{$expectedTarget}'");
+
+        // No restore commands on source server
+        expect(collect($sourceExecuted)->filter(fn ($c) => str_contains($c, 'restore abc123'))->count())->toBe(0);
+    });
+
+    it('db-only cross-host restore uses dump dir from SOURCE server id', function (): void {
+        $sourceServer = Server::factory()->create();
+        $targetServer = Server::factory()->create();
+        $destination = BackupDestination::factory()->create([
+            'driver' => 's3',
+            'endpoint' => null,
+            'bucket' => 'test-bucket',
+            'access_key' => 'AKIA...',
+            'secret_key' => 'secret...',
+            'repository' => 'test/repo',
+            'repository_password' => 'password123',
+        ]);
+        $backup = Backup::factory()->create([
+            'server_id' => $sourceServer->id,
+            'destination_id' => $destination->id,
+            'status' => BackupStatus::COMPLETED,
+            'snapshot_id' => 'abc123',
+            'manifest' => ['db_dumps' => [['status' => 'ok']]],
+        ]);
+        $restore = Restore::factory()->create([
+            'server_id' => $sourceServer->id,
+            'backup_id' => $backup->id,
+            'target_server_id' => $targetServer->id,
+            'status' => RestoreStatus::QUEUED,
+            'restore_databases' => true,
+            'restore_persistent' => false,
+            'target_path' => null,
+        ]);
+
+        $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$sourceServer->id}/{$backup->id}/dumps"];
+        $sourceExecuted = [];
+        $targetExecuted = [];
+        [$runner, $dispatcher] = makeCrossHostRestoreRunner($sourceServer, $targetServer, $sourceExecuted, $targetExecuted, $snapshotPaths);
+        $runner->run($restore);
+
+        $restore->refresh();
+        expect($restore->status)->toBe(RestoreStatus::COMPLETED);
+
+        // Restore command on target server should include the dump dir from SOURCE server
+        $restoreCmd = collect($targetExecuted)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        $expectedDumpDir = "/var/tmp/stratum/{$sourceServer->id}/{$backup->id}/dumps";
+        expect($restoreCmd)->toContain("--include '{$expectedDumpDir}'")
+            ->and($restoreCmd)->not->toContain('/srv/jellyfin');
+    });
+
+    it('deleted target server: throws and flips row to FAILED', function (): void {
+        $sourceServer = Server::factory()->create();
+        $targetServer = Server::factory()->create();
+
+        $destination = BackupDestination::factory()->create([
+            'driver' => 's3',
+            'endpoint' => null,
+            'bucket' => 'test-bucket',
+            'access_key' => 'AKIA...',
+            'secret_key' => 'secret...',
+            'repository' => 'test/repo',
+            'repository_password' => 'password123',
+        ]);
+        $backup = Backup::factory()->create([
+            'server_id' => $sourceServer->id,
+            'destination_id' => $destination->id,
+            'status' => BackupStatus::COMPLETED,
+            'snapshot_id' => 'abc123',
+            'manifest' => ['db_dumps' => [['status' => 'ok']]],
+        ]);
+        $restore = Restore::factory()->create([
+            'server_id' => $sourceServer->id,
+            'backup_id' => $backup->id,
+            'target_server_id' => $targetServer->id,
+            'status' => RestoreStatus::QUEUED,
+            'restore_databases' => true,
+            'restore_persistent' => true,
+            'target_path' => null,
+        ]);
+
+        // Now delete the target server - this should set target_server_id to NULL on the restore
+        // But we need to test the case where target_server_id is set but the relation resolves to null
+        // Actually, with nullOnDelete(), the restore's target_server_id becomes NULL when server is deleted
+        // So we need to manually set it back to test the deleted-target guard
+        $targetServer->delete();
+        $restore->update(['target_server_id' => $targetServer->id]); // Manually set to deleted server's ID
+
+        $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$sourceServer->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($sourceServer, $executed, $snapshotPaths);
+
+        try {
+            $runner->run($restore);
+            $this->fail('Expected InvalidArgumentException');
+        } catch (InvalidArgumentException $e) {
+            expect($e->getMessage())->toBe('target server no longer exists');
+        }
+
+        $restore->refresh();
+        expect($restore->status)->toBe(RestoreStatus::FAILED)
+            ->and($restore->error)->toContain('target server no longer exists')
+            ->and($restore->completed_at)->not->toBeNull();
+
+        // No executor commands should have been dispatched
+        expect($executed)->toBeEmpty();
+    });
 });
