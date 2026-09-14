@@ -1,6 +1,7 @@
 <?php
 
 use App\Jobs\CleanupOldBackupsJob;
+use App\Jobs\CollectStorageMeasurementsJob;
 use App\Jobs\CreateBackupJob;
 use App\Jobs\CreateIntegrityVerificationRunsJob;
 use App\Jobs\CreateRestoreTestVerificationRunsJob;
@@ -30,6 +31,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Run hourly to check for due integrity verification runs
         $schedule->job(new CreateIntegrityVerificationRunsJob)->hourly();
+
+        // Run hourly to collect storage measurements and evaluate alerts
+        $schedule->job(new CollectStorageMeasurementsJob)->hourly();
 
         // Run daily at 04:00 to check for due restore test verification runs
         $schedule->job(new CreateRestoreTestVerificationRunsJob)->dailyAt('04:00');
