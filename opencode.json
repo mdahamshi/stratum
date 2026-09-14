@@ -11,17 +11,7 @@
             ]
         }
     },
-    "lsp": {
-        "laravel-lsp": {
-            "command": [
-                "laravel-lsp"
-            ],
-            "extensions": [
-                ".php",
-                ".blade.php"
-            ]
-        }
-    },
+    "lsp": false,
     "permission": {
         "bash": { "*": "allow" }
     }
