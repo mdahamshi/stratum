@@ -94,6 +94,12 @@ class Server extends Model
         return $this->hasMany(RecoveryScore::class);
     }
 
+    /** @return HasMany<DiskUsageSnapshot, $this> */
+    public function diskUsageSnapshots(): HasMany
+    {
+        return $this->hasMany(DiskUsageSnapshot::class);
+    }
+
     /**
      * Get the attributes that should be cast.
      *

@@ -86,6 +86,12 @@ class StorageItem extends Model
         return $this->hasMany(DiskLayoutAdvisory::class);
     }
 
+    /** @return HasMany<StorageItemSizeSnapshot, $this> */
+    public function sizeSnapshots(): HasMany
+    {
+        return $this->hasMany(StorageItemSizeSnapshot::class);
+    }
+
     /**
      * Get the attributes that should be cast.
      *
