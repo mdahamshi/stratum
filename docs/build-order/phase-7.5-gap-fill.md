@@ -106,7 +106,7 @@ docs are silent on triggers (`backup-model.md` §1: "whenever a plan is built"),
 so this is wiring only — no domain change. Executes BEFORE the remaining p11
 tasks (explicit taskwarrior depends edges, user decision 2026-09-14).
 
-- [ ] **GF-15 — Wire the plan-generation trigger: scan → classify → build as
+- [x] **GF-15 — Wire the plan-generation trigger: scan → classify → build as
       one pipeline.** GF-15a: `ServerDiscoveryJob` chains
       `ClassificationRunner::run` + `BackupPlanBuilder::build` after
       `discover`, still under DISCOVERING status; CONNECTED flips only after
