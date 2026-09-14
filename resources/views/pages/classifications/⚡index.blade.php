@@ -444,6 +444,20 @@ new #[Title('Classification Results')] class extends Component {
 
         $this->authorize('update', $server);
 
+        // Scan-in-flight guard FIRST: block reclassify while a discovery scan
+        // is plausibly running (mirrors isScanActive in servers/show.blade.php).
+        if ($server->connection_status?->isActive()
+            && $server->updated_at !== null
+            && $server->updated_at->gte(now()->subSeconds(\App\Jobs\ServerDiscoveryJob::MAX_SCAN_WINDOW_SECONDS))
+        ) {
+            Flux::toast(
+                variant: 'info',
+                text: __('A scan is in progress — try again when it completes.'),
+            );
+
+            return;
+        }
+
         $count = app(ClassificationRunner::class)->run($server);
 
         // The action wrote rows the servers() computed property reads — drop the
@@ -456,9 +470,13 @@ new #[Title('Classification Results')] class extends Component {
             return;
         }
 
+        // Build a fresh backup plan from the new classifications (local DB
+        // transaction, no SSH — stays in-request per backup-model.md §1).
+        app(\App\Services\BackupPlanBuilder::class)->build($server);
+
         Flux::toast(
             variant: 'success',
-            text: __('Re-classified :count volume(s).', ['count' => $count]),
+            text: __('Re-classified :count volume(s) and generated a new backup plan.', ['count' => $count]),
         );
     }
 
