@@ -15,3 +15,6 @@ subjects — normalize the value before the switch.
 
 ## Clipboard copy over plain HTTP is blocked by modern browsers
 `navigator.clipboard.writeText()` requires a secure context (HTTPS or localhost). Over plain HTTP non-localhost, it's undefined — and `document.execCommand('copy')` with a hidden textarea is also silently blocked in Chrome 120+. There is no JS workaround; the only fix is HTTPS or localhost. Use the Clipboard API (`navigator.clipboard.writeText`) for production/HTTPS and accept it won't work in dev over plain HTTP, or skip the copy button entirely.
+
+## `flux:button` has no `warning` (or `success`) variant
+The installed Flux button only accepts `variant="primary|filled|outline|danger|ghost|subtle"` — its internal `match` has no `warning` arm, so `variant="warning"` throws `UnhandledMatchError` and 500s the whole page on every render (str-072 burned a full gate round on 45 collateral failures from two buttons). Warning/success coloring exists on `flux:callout` and `flux:toast`, not on buttons: destructive/irreversible confirms use `variant="danger"` (the `confirmRevoke` modal pattern), page-header actions use `outline`/`primary`, and warning prose uses Tailwind classes (e.g. `text-amber-600`).
