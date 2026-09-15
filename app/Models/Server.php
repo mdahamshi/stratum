@@ -23,13 +23,14 @@ use Illuminate\Support\Carbon;
  * @property int|null $preferred_backup_destination_id
  * @property ServerConnectionStatus $connection_status
  * @property string|null $last_scan_error
+ * @property string|null $host_key_fingerprint
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Collection<int, VerificationRun> $verificationRuns
  * @property-read Collection<int, RecoveryScore> $recoveryScores
  * @property-read Collection<int, Alert> $alerts
  */
-#[Fillable(['user_id', 'name', 'hostname', 'ssh_port', 'ssh_user', 'ssh_key_id', 'preferred_backup_destination_id', 'connection_status', 'last_scan_error'])]
+#[Fillable(['user_id', 'name', 'hostname', 'ssh_port', 'ssh_user', 'ssh_key_id', 'preferred_backup_destination_id', 'connection_status', 'last_scan_error', 'host_key_fingerprint'])]
 class Server extends Model
 {
     /** @use HasFactory<ServerFactory> */

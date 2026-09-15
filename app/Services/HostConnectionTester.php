@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Contracts\ServerExecutor;
 use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
+use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\TimeoutException;
 use App\Models\Server;
 
@@ -16,10 +17,10 @@ use App\Models\Server;
  * widening the contract by simply running `execute($server, 'true')`. A host
  * that answers true is reachable and the presented key authenticates.
  *
- * The three SSH lifecycle exceptions map to three distinct, user-facing
- * outcomes (host unreachable vs. bad key vs. operation hung) so a user does not
- * have to guess whether they typo'd the hostname vs. the key. This is the
- * reason Phase 1.1 made them separate catchable types.
+ * The four SSH lifecycle exceptions map to four distinct, user-facing
+ * outcomes (host unreachable vs. bad key vs. operation hung vs. host key
+ * changed) so a user does not have to guess whether they typo'd the hostname
+ * vs. the key. This is the reason Phase 1.1 made them separate catchable types.
  */
 class HostConnectionTester
 {
@@ -42,6 +43,8 @@ class HostConnectionTester
             return ConnectionCheckResult::failed(__('SSH authentication failed. Check the SSH user and private key.'));
         } catch (TimeoutException) {
             return ConnectionCheckResult::failed(__('Connecting to the host timed out. Check that the host is reachable on the given port.'));
+        } catch (HostKeyMismatchException) {
+            return ConnectionCheckResult::failed(__('The host key has changed since the last connection. This may indicate a MITM attack or a legitimate server reinstall. Explicit acceptance is required.'));
         } finally {
             $this->executor->disconnect($server);
         }

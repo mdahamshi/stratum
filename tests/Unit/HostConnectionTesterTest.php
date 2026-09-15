@@ -4,6 +4,7 @@ use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
+use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\TimeoutException;
 use App\Models\Server;
 use App\Services\HostConnectionTester;
@@ -74,7 +75,18 @@ test('a timeout exception maps to a distinct timed-out message', function (): vo
         ->and($result->failedWithMessage())->toContain('timed out');
 });
 
-test('the three failure messages are distinct from one another', function (): void {
+test('a host key mismatch exception maps to a distinct host-key-changed message', function (): void {
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')->andThrow(new HostKeyMismatchException('key changed'));
+    $executor->shouldReceive('disconnect');
+
+    $result = (new HostConnectionTester($executor))->test(makeTesterServer());
+
+    expect($result->ok)->toBeFalse()
+        ->and($result->failedWithMessage())->toContain('host key has changed');
+});
+
+test('the four failure messages are distinct from one another', function (): void {
     $connection = (new HostConnectionTester(tap(Mockery::mock(ServerExecutor::class), function (MockInterface $m): void {
         $m->shouldReceive('execute')->andThrow(new ConnectionException('c'));
         $m->shouldReceive('disconnect');
@@ -90,9 +102,14 @@ test('the three failure messages are distinct from one another', function (): vo
         $m->shouldReceive('disconnect');
     })))->test(makeTesterServer());
 
-    $messages = collect([$connection, $auth, $timeout])->map(fn ($r) => $r->failedWithMessage());
+    $hostKey = (new HostConnectionTester(tap(Mockery::mock(ServerExecutor::class), function (MockInterface $m): void {
+        $m->shouldReceive('execute')->andThrow(new HostKeyMismatchException('k'));
+        $m->shouldReceive('disconnect');
+    })))->test(makeTesterServer());
 
-    expect($messages->unique()->count())->toBe(3);
+    $messages = collect([$connection, $auth, $timeout, $hostKey])->map(fn ($r) => $r->failedWithMessage());
+
+    expect($messages->unique()->count())->toBe(4);
 });
 
 test('a non-zero exit from the benign command is treated as a failure', function (): void {

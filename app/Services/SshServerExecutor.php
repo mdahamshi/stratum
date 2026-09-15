@@ -6,6 +6,7 @@ use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
+use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\TimeoutException;
 use App\Models\Server;
 
@@ -37,8 +38,14 @@ class SshServerExecutor implements ServerExecutor
      * command so a long-running batched `du` never widens the deadline for the
      * commands that follow it in the same session.
      *
+     * Implements trust-on-first-use (TOFU) host-key verification: on the first
+     * successful connection the server's host key fingerprint is captured and
+     * persisted; on every subsequent connection the presented fingerprint is
+     * compared against the stored one. A mismatch throws HostKeyMismatchException.
+     *
      * @throws ConnectionException Host unreachable or connection refused
      * @throws AuthenticationException Public key authentication failed
+     * @throws HostKeyMismatchException Server host key changed since first connect
      * @throws TimeoutException SSH operation timed out
      */
     public function execute(Server $server, string $command, ?int $timeoutSeconds = null): CommandResult
@@ -57,6 +64,10 @@ class SshServerExecutor implements ServerExecutor
                 $server->ssh_user,
                 $this->privateKey($server),
             );
+
+            // TOFU host-key verification: capture or verify fingerprint
+            // immediately after authentication, before any command runs.
+            $this->verifyHostKey($server, $connection);
 
             $this->connections[$key] = $connection;
         }
@@ -82,6 +93,31 @@ class SshServerExecutor implements ServerExecutor
             stdout: $output['stdout'],
             stderr: $output['stderr'],
         );
+    }
+
+    /**
+     * Verify the server's host key using trust-on-first-use (TOFU).
+     *
+     * On first connect (null stored fingerprint), capture and persist the
+     * fingerprint. On subsequent connects, compare against the stored value
+     * and throw HostKeyMismatchException on mismatch.
+     *
+     * @throws HostKeyMismatchException If the presented host key differs from the stored fingerprint
+     */
+    protected function verifyHostKey(Server $server, mixed $connection): void
+    {
+        $fingerprint = $this->ssh->hostKeyFingerprint($connection);
+
+        if ($server->host_key_fingerprint === null) {
+            // First connect: store the fingerprint
+            $server->host_key_fingerprint = $fingerprint;
+            $server->save();
+        } elseif ($server->host_key_fingerprint !== $fingerprint) {
+            // Subsequent connect: mismatch → exception
+            throw new HostKeyMismatchException(
+                "Host key for {$server->hostname} has changed. Expected {$server->host_key_fingerprint}, got {$fingerprint}."
+            );
+        }
     }
 
     /**

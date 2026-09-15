@@ -2,6 +2,7 @@
 
 use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
+use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\TimeoutException;
 use App\Services\SshConnection;
 use phpseclib4\Crypt\RSA;
@@ -136,3 +137,41 @@ it('lets unrelated RuntimeExceptions propagate as-is', function (): void {
     $handle = $this->connection->connect('192.168.1.100', 22);
     $this->connection->exec($ssh, 'uname -a');
 })->throws(RuntimeException::class, 'boom');
+
+// hostKeyFingerprint tests
+
+it('computes SHA256 base64 fingerprint from server public host key', function (): void {
+    // Mock SSH2 with a known Ed25519 public key
+    $ssh = Mockery::mock(SSH2::class);
+    $publicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBNqOfqR5C3h9E3NvV4YVf5J1aK9Rr0o2qTk1WZ3YzA';
+    $ssh->shouldReceive('getServerPublicHostKey')->andReturn($publicKey);
+
+    $handle = $this->connection->connect('192.168.1.100', 22);
+    $fingerprint = $this->connection->hostKeyFingerprint($ssh);
+
+    expect($fingerprint)->toStartWith('SHA256:');
+    // The exact fingerprint for the test key (ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBNqOfqR5C3h9E3NvV4YVf5J1aK9Rr0o2qTk1WZ3YzA)
+    expect($fingerprint)->toBe('SHA256:9OnTCaL3zfXL2cpR1QPFmnJiIJayPj9Jcvb6Vhw9LHM=');
+});
+
+it('throws HostKeyMismatchException when getServerPublicHostKey returns null', function (): void {
+    $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('getServerPublicHostKey')->andReturnNull();
+
+    $handle = $this->connection->connect('192.168.1.100', 22);
+    $this->connection->hostKeyFingerprint($ssh);
+})->throws(HostKeyMismatchException::class, 'Unable to retrieve or verify the server host key');
+
+it('throws HostKeyMismatchException when getServerPublicHostKey returns false', function (): void {
+    $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('getServerPublicHostKey')->withNoArgs()->andReturnUsing(fn () => false);
+
+    $handle = $this->connection->connect('192.168.1.100', 22);
+
+    try {
+        $this->connection->hostKeyFingerprint($ssh);
+        throw new Exception('Expected HostKeyMismatchException was not thrown');
+    } catch (HostKeyMismatchException $e) {
+        expect($e->getMessage())->toBe('Unable to retrieve or verify the server host key');
+    }
+});

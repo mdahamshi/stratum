@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
+use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\TimeoutException;
 use phpseclib4\Crypt\PublicKeyLoader;
 use phpseclib4\Exception\ConnectionClosedException;
@@ -227,5 +228,30 @@ class SshConnection
     public function getExitStatus(mixed $connection): int
     {
         return $this->lastResult['exitCode'] ?? 0;
+    }
+
+    /**
+     * Compute the SHA256 base64 fingerprint of the server's host key.
+     *
+     * Uses phpseclib's getServerPublicHostKey() which returns the public key
+     * in OpenSSH format (e.g. "ssh-ed25519 <base64>"). This format matches
+     * what SshKeyGenerator::fingerprint() expects, producing the standard
+     * "SHA256:<base64>" fingerprint.
+     *
+     * @param  SSH2  $connection  Authenticated SSH session handle
+     *
+     * @throws HostKeyMismatchException If the host key cannot be retrieved or verified
+     */
+    public function hostKeyFingerprint(mixed $connection): string
+    {
+        $publicKey = $connection->getServerPublicHostKey();
+
+        if (! $publicKey) {
+            throw new HostKeyMismatchException(
+                'Unable to retrieve or verify the server host key'
+            );
+        }
+
+        return (new SshKeyGenerator)->fingerprint($publicKey);
     }
 }

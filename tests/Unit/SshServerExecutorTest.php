@@ -1,16 +1,20 @@
 <?php
 
 use App\Contracts\CommandResult;
+use App\Enums\ServerConnectionStatus;
 use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
+use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\TimeoutException;
 use App\Models\Server;
+use App\Models\User;
 use App\Models\UserSshKey;
 use App\Services\SshConnection;
 use App\Services\SshServerExecutor;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
-uses(TestCase::class);
+uses(TestCase::class, RefreshDatabase::class);
 
 const TEST_KEY_CONTENT = <<<'KEY'
 -----BEGIN OPENSSH PRIVATE KEY-----
@@ -32,23 +36,38 @@ WN75jNqxl+LxC3bpq9LxZZA72p6Xje7AAAAFG5hbmN5QHdvcmtzdGF0aW9uAAAAAA=
 -----END OPENSSH PRIVATE KEY-----
 KEY;
 
-function serverBoundToKey(array $attributes = [], ?UserSshKey $key = null): Server
+const TEST_FINGERPRINT = 'SHA256:test-fingerprint-12345';
+const TEST_FINGERPRINT_2 = 'SHA256:different-fingerprint-67890';
+
+function serverBoundToKey(array $attributes = [], ?UserSshKey $key = null, ?User $user = null): Server
 {
+    $user ??= User::factory()->create();
+    $key ??= boundUserSshKey(TEST_KEY_CONTENT, $user);
+
     $server = new Server(array_merge([
+        'user_id' => $user->id,
+        'name' => 'Test Server',
         'hostname' => '192.168.1.100',
         'ssh_port' => 22,
         'ssh_user' => 'stratum',
-        'ssh_key_id' => 1,
+        'ssh_key_id' => $key->id,
+        'host_key_fingerprint' => null,
+        'preferred_backup_destination_id' => null,
+        'connection_status' => ServerConnectionStatus::CONNECTED,
     ], $attributes));
+    $server->save();
 
-    $server->setRelation('sshKey', $key ?? boundUserSshKey(TEST_KEY_CONTENT));
+    $server->setRelation('sshKey', $key);
 
     return $server;
 }
 
-function boundUserSshKey(string $privateKey): UserSshKey
+function boundUserSshKey(string $privateKey, ?User $user = null): UserSshKey
 {
-    return new UserSshKey([
+    $user ??= User::factory()->create();
+
+    return UserSshKey::factory()->create([
+        'user_id' => $user->id,
         'label' => 'test-key',
         'public_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBNqOfqR5C3h9E3NvV4YVf5J1aK9Rr0o2qTk1WZ3YzA comment',
         'private_key' => $privateKey,
@@ -57,10 +76,12 @@ function boundUserSshKey(string $privateKey): UserSshKey
 }
 
 beforeEach(function (): void {
-    $this->server = serverBoundToKey();
+    $this->user = User::factory()->create();
+    $this->server = serverBoundToKey(user: $this->user);
     $this->ssh = Mockery::mock(SshConnection::class);
-    $this->ssh->shouldIgnoreMissing();
     $this->ssh->shouldReceive('getTimeout')->andReturn(30);
+    $this->ssh->shouldReceive('hostKeyFingerprint')->andReturn(TEST_FINGERPRINT);
+    $this->ssh->shouldReceive('setTimeout')->andReturnNull();
     $this->executor = new SshServerExecutor($this->ssh);
 });
 
@@ -487,3 +508,89 @@ it('throws AuthenticationException when the server has no SSH key configured', f
 
     $this->executor->execute($keyless, 'uname -a');
 })->throws(AuthenticationException::class, 'No SSH key configured for server 192.168.1.100');
+
+// TOFU host-key verification tests
+
+it('persists the host key fingerprint on first connect', function (): void {
+    $connectionResource = fopen('php://memory', 'r');
+    $streamResource = fopen('php://memory', 'r+');
+
+    $this->ssh->shouldReceive('connect')
+        ->with($this->server->hostname, $this->server->ssh_port)
+        ->andReturn($connectionResource);
+
+    $this->ssh->shouldReceive('authPublicKey')
+        ->with($connectionResource, $this->server->ssh_user, $this->server->sshKey->private_key)
+        ->andReturnTrue();
+
+    $this->ssh->shouldReceive('exec')
+        ->with($connectionResource, 'true')
+        ->andReturn($streamResource);
+
+    $this->ssh->shouldReceive('readStream')
+        ->with($streamResource)
+        ->andReturn(['stdout' => '', 'stderr' => '']);
+
+    $this->ssh->shouldReceive('getExitStatus')
+        ->with($connectionResource)
+        ->andReturn(0);
+
+    $this->executor->execute($this->server, 'true');
+
+    $this->server->refresh();
+    expect($this->server->host_key_fingerprint)->toBe(TEST_FINGERPRINT);
+});
+
+it('allows repeat connect with the same host key', function (): void {
+    // Pre-set the fingerprint on the server
+    $this->server->host_key_fingerprint = TEST_FINGERPRINT;
+    $this->server->save();
+
+    $connectionResource = fopen('php://memory', 'r');
+    $streamResource = fopen('php://memory', 'r+');
+
+    $this->ssh->shouldReceive('connect')
+        ->with($this->server->hostname, $this->server->ssh_port)
+        ->andReturn($connectionResource);
+
+    $this->ssh->shouldReceive('authPublicKey')
+        ->with($connectionResource, $this->server->ssh_user, $this->server->sshKey->private_key)
+        ->andReturnTrue();
+
+    $this->ssh->shouldReceive('exec')
+        ->with($connectionResource, 'true')
+        ->andReturn($streamResource);
+
+    $this->ssh->shouldReceive('readStream')
+        ->with($streamResource)
+        ->andReturn(['stdout' => '', 'stderr' => '']);
+
+    $this->ssh->shouldReceive('getExitStatus')
+        ->with($connectionResource)
+        ->andReturn(0);
+
+    $result = $this->executor->execute($this->server, 'true');
+
+    expect($result->successful())->toBeTrue();
+});
+
+it('throws HostKeyMismatchException when the host key changes', function (): void {
+    // Pre-set a different fingerprint on the server
+    $this->server->host_key_fingerprint = TEST_FINGERPRINT_2;
+    $this->server->save();
+
+    // Mock returns a different fingerprint
+    $this->ssh->shouldReceive('hostKeyFingerprint')->andReturn(TEST_FINGERPRINT);
+
+    $connectionResource = fopen('php://memory', 'r');
+
+    $this->ssh->shouldReceive('connect')
+        ->with($this->server->hostname, $this->server->ssh_port)
+        ->andReturn($connectionResource);
+
+    $this->ssh->shouldReceive('authPublicKey')
+        ->with($connectionResource, $this->server->ssh_user, $this->server->sshKey->private_key)
+        ->andReturnTrue();
+
+    $this->executor->execute($this->server, 'true');
+})->throws(HostKeyMismatchException::class, 'Host key for 192.168.1.100 has changed');
