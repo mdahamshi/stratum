@@ -76,6 +76,9 @@ class BackupDestination extends Model
     protected function casts(): array
     {
         return [
+            'access_key' => 'encrypted',
+            'secret_key' => 'encrypted',
+            'repository_password' => 'encrypted',
             'keep_daily' => 'integer',
             'keep_weekly' => 'integer',
             'keep_monthly' => 'integer',
