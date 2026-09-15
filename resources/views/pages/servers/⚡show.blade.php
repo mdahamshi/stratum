@@ -29,6 +29,8 @@ new #[Title('Server')] class extends Component {
      */
     public array $selectedPool = [];
 
+    public bool $showAcceptHostKeyModal = false;
+
     public function mount(Server $server): void
     {
         $this->authorize('view', $server);
@@ -207,6 +209,64 @@ new #[Title('Server')] class extends Component {
             ->whereIn('storage_item_id', $storageItemIds)
             ->with('storageItem')
             ->get();
+    }
+
+    /**
+     * True when the last scan failed due to a host key mismatch.
+     *
+     * The ServerDiscoveryJob catches HostKeyMismatchException in its final
+     * Throwable catch and surfaces it as "Scan failed unexpectedly: Host key for
+     * <host> has changed...". We detect that pattern here so the UI can offer
+     * the explicit accept action.
+     */
+    #[Computed]
+    public function isHostKeyMismatch(): bool
+    {
+        return $this->server->connection_status === ServerConnectionStatus::FAILED
+            && $this->server->last_scan_error !== null
+            && str_contains($this->server->last_scan_error, 'Host key for')
+            && str_contains($this->server->last_scan_error, 'has changed');
+    }
+
+    /**
+     * Open the accept-new-host-key confirmation modal.
+     */
+    public function confirmAcceptHostKey(): void
+    {
+        $this->authorize('update', $this->server);
+
+        $this->showAcceptHostKeyModal = true;
+    }
+
+    /**
+     * Reset the accept-host-key modal state when it closes.
+     */
+    public function closeAcceptHostKeyModal(): void
+    {
+        $this->showAcceptHostKeyModal = false;
+    }
+
+    /**
+     * Clear the stored host key fingerprint to re-arm TOFU on next connect.
+     */
+    public function acceptHostKey(): void
+    {
+        // The confirmation modal must be opened first — there is no one-click
+        // clear path. A direct call with the modal closed is a no-op.
+        if (! $this->showAcceptHostKeyModal) {
+            return;
+        }
+
+        $this->authorize('update', $this->server);
+
+        $this->server->host_key_fingerprint = null;
+        $this->server->save();
+
+        Flux::toast(variant: 'success', text: __('Host key cleared. The next scan will capture the new fingerprint.'));
+
+        $this->closeAcceptHostKeyModal();
+
+        unset($this->hostFact, $this->storageItems, $this->flaggedItems, $this->diskLayoutAdvisories);
     }
 
     /**
@@ -467,6 +527,13 @@ new #[Title('Server')] class extends Component {
                 @endif
             </div>
             <flux:subheading>{{ $server->hostname }}:{{ $server->ssh_port }} ({{ $server->ssh_user }})</flux:subheading>
+
+            @if ($server->host_key_fingerprint)
+                <div class="mt-2 flex items-center gap-2 text-sm">
+                    <flux:text class="text-zinc-400">{{ __('Host key fingerprint:') }}</flux:text>
+                    <flux:text class="font-mono text-zinc-600 dark:text-zinc-300">{{ $server->host_key_fingerprint }}</flux:text>
+                </div>
+            @endif
         </div>
 
         <div class="flex items-center gap-2">
@@ -474,6 +541,13 @@ new #[Title('Server')] class extends Component {
                 <flux:icon.arrow-path variant="mini" />
                 {{ __('Re-scan') }}
             </flux:button>
+
+            @if ($this->isHostKeyMismatch)
+                <flux:button wire:click="confirmAcceptHostKey" variant="outline" data-test="accept-host-key">
+                    <flux:icon.key variant="mini" />
+                    {{ __('Accept new host key') }}
+                </flux:button>
+            @endif
 
             <flux:button :href="route('servers.migrate', $server)" variant="outline" wire:navigate data-test="migrate-server">
                 <flux:icon.arrows-right-left variant="mini" />
@@ -942,6 +1016,39 @@ new #[Title('Server')] class extends Component {
 
                 <flux:button variant="danger" type="submit" data-test="confirm-delete-server">
                     {{ __('Delete server') }}
+                </flux:button>
+            </div>
+        </form>
+    </flux:modal>
+
+    <flux:modal name="confirm-accept-host-key" class="max-w-lg" wire:model="showAcceptHostKeyModal" @close="closeAcceptHostKeyModal">
+        <form wire:submit="acceptHostKey" class="space-y-6">
+            <div>
+                <flux:heading size="lg">{{ __('Accept new host key?') }}</flux:heading>
+
+                <flux:subheading class="mt-2">
+                    {{ __('The server\'s SSH host key has changed since the last scan. This can happen after a server reinstall, OS upgrade, or SSH service regeneration.') }}
+                </flux:subheading>
+
+                @if ($server->host_key_fingerprint)
+                    <div class="mt-4 p-3 rounded-lg bg-zinc-100 dark:bg-zinc-800">
+                        <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Current stored fingerprint:') }}</flux:text>
+                        <flux:text class="font-mono text-sm break-all">{{ $server->host_key_fingerprint }}</flux:text>
+                    </div>
+                @endif
+
+                <flux:subheading class="mt-2 text-amber-600 dark:text-amber-400">
+                    {{ __('Only proceed if you expect this change (e.g. you reinstalled the server). Accepting a changed key without verification could expose you to a man-in-the-middle attack.') }}
+                </flux:subheading>
+            </div>
+
+            <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                <flux:modal.close>
+                    <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
+                </flux:modal.close>
+
+                <flux:button variant="danger" type="submit" loading="acceptHostKey" data-test="confirm-accept-host-key">
+                    {{ __('Accept new host key') }}
                 </flux:button>
             </div>
         </form>
