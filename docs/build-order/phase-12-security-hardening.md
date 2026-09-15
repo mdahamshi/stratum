@@ -1,6 +1,6 @@
 ## 12 — Security & hardening
 Read `docs/ui-foundations.md` first if this is a fresh session.
-- [ ] Encrypt SSH keys, S3 credentials at rest
+- [x] Encrypt SSH keys, S3 credentials at rest
 - [ ] Audit log: user, action, resource, timestamp, IP, result
 - [ ] SSH host key verification, API rate limiting
 - [ ] Audit log viewer — user, action, resource, timestamp, IP, result (per
