@@ -40,11 +40,17 @@ use App\Services\SshConnection;
 use App\Services\SshKeyGenerator;
 use App\Services\SshServerExecutor;
 use Carbon\CarbonImmutable;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Livewire\Mechanisms\HandleRequests\HandleRequests;
+use Livewire\Mechanisms\HandleRequests\RequireLivewireHeaders;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -84,12 +90,34 @@ class AppServiceProvider extends ServiceProvider
 
         $this->registerPolicies();
 
+        $this->configureLivewireUpdateThrottle();
+
         // Safety net: close any cached SSH connections when an HTTP request
         // (or console command) finishes. Queue workers don't fire `terminating`
         // between jobs, so long-running jobs must call disconnectAll() explicitly
         // — this listener never serves as their cleanup mechanism.
         app()->terminating(function (): void {
             app(SshServerExecutor::class)->disconnectAll();
+        });
+    }
+
+    /**
+     * Configure rate limiting for Livewire's update endpoint.
+     */
+    private function configureLivewireUpdateThrottle(): void
+    {
+        RateLimiter::for('livewire-update', function (Request $request) {
+            $user = $request->user();
+            $key = $user ? $user->getAuthIdentifier() : 'guest';
+            $key .= '|'.$request->ip();
+
+            return Limit::perMinute(60)->by($key);
+        });
+
+        app(HandleRequests::class)->setUpdateRoute(function ($handle, $path) {
+            return Route::post($path, $handle)
+                ->middleware(['web', RequireLivewireHeaders::class, 'throttle:livewire-update'])
+                ->name('livewire.update');
         });
     }
 
