@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\Policy;
 use App\Enums\RestoreStatus;
@@ -13,6 +15,7 @@ use App\Models\BackupPlanItem;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Services\AuditLogger;
 use App\Services\Backup\DatabaseContainerDetector;
 use App\Support\ByteSize;
 use Illuminate\Support\Collection;
@@ -240,7 +243,7 @@ new #[Title('Migrate')] class extends Component
         $this->showConfirmModal = false;
     }
 
-    public function confirmMigration(): void
+    public function confirmMigration(AuditLogger $audit): void
     {
         $target = $this->selectedTarget;
 
@@ -252,16 +255,41 @@ new #[Title('Migrate')] class extends Component
         $this->authorize('update', $this->server);
 
         if ($this->hasRunningBackup) {
+            $audit->record(
+                AuditAction::MIGRATION_RUN,
+                AuditResult::FAILURE,
+                Server::class,
+                $this->server->id,
+                "{$this->server->name} → {$target->name}",
+                ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Running backup exists']
+            );
             $this->dispatch('toast', text: 'A RUNNING backup already exists for this source and its destination', variant: 'error');
             return;
         }
 
         if ($this->hasActiveRestoreOnTarget) {
+            $audit->record(
+                AuditAction::MIGRATION_RUN,
+                AuditResult::FAILURE,
+                Server::class,
+                $this->server->id,
+                "{$this->server->name} → {$target->name}",
+                ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Active restore on target']
+            );
             $this->dispatch('toast', text: 'A QUEUED or RUNNING restore already exists executing on the target', variant: 'error');
             return;
         }
 
         RunMigrationJob::dispatch($this->server->id, $target->id);
+
+        $audit->record(
+            AuditAction::MIGRATION_RUN,
+            AuditResult::SUCCESS,
+            Server::class,
+            $this->server->id,
+            "{$this->server->name} → {$target->name}",
+            ['source_server_id' => $this->server->id, 'target_server_id' => $target->id]
+        );
 
         $this->dispatch('toast', text: 'Migration started — data lands in a fresh folder on the target, source stays untouched', variant: 'success');
 

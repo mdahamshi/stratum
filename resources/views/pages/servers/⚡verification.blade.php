@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\ProxmoxGuestType;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
@@ -9,6 +11,7 @@ use App\Models\DiskLayoutAdvisory;
 use App\Models\RecoveryScore;
 use App\Models\Server;
 use App\Models\VerificationRun;
+use App\Services\AuditLogger;
 use Flux\Flux;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
@@ -51,7 +54,7 @@ new #[Title('Verification')] class extends Component {
     /**
      * Trigger an on-demand verification run.
      */
-    public function runVerificationNow(): void
+    public function runVerificationNow(AuditLogger $audit): void
     {
         $this->authorize('update', $this->server);
 
@@ -62,6 +65,15 @@ new #[Title('Verification')] class extends Component {
         }
 
         RunVerificationNowJob::dispatch($this->server->id);
+
+        $audit->record(
+            AuditAction::VERIFICATION_RUN_NOW,
+            AuditResult::SUCCESS,
+            Server::class,
+            $this->server->id,
+            $this->server->name,
+            ['server_id' => $this->server->id]
+        );
 
         $this->verificationPending = true;
         Flux::toast(variant: 'success', text: __('Verification run started. This page updates automatically.'));

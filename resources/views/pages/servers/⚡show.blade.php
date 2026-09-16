@@ -330,7 +330,7 @@ new #[Title('Server')] class extends Component {
      * USER_CONFIRMED_RUN / RESTORE_VERIFIED where regeneration would be a
      * false-confirm risk, and before STALE where re-scan is required first).
      */
-    public function regenerateScript(int $advisoryId): void
+    public function regenerateScript(int $advisoryId, AuditLogger $audit): void
     {
         $advisory = DiskLayoutAdvisory::findOrFail($advisoryId);
         $this->authorize('update', $advisory->storageItem->server);
@@ -368,6 +368,15 @@ new #[Title('Server')] class extends Component {
             'generated_at' => now(),
         ]);
 
+        $audit->record(
+            AuditAction::ADVISORY_REGENERATE,
+            AuditResult::SUCCESS,
+            DiskLayoutAdvisory::class,
+            $advisory->id,
+            $advisory->storageItem->name,
+            ['advisory_id' => $advisory->id, 'server_id' => $advisory->storageItem->server_id, 'storage_pool' => $storagePool]
+        );
+
         Flux::toast(variant: 'success', text: __('Migration scripts regenerated. Review below before running.'));
 
         unset($this->diskLayoutAdvisories, $this->flaggedItems);
@@ -378,7 +387,7 @@ new #[Title('Server')] class extends Component {
      *
      * Transitions SCRIPT_GENERATED → USER_CONFIRMED_RUN.
      */
-    public function confirmRun(int $advisoryId): void
+    public function confirmRun(int $advisoryId, AuditLogger $audit): void
     {
         $advisory = DiskLayoutAdvisory::findOrFail($advisoryId);
         $this->authorize('update', $advisory->storageItem->server);
@@ -393,6 +402,15 @@ new #[Title('Server')] class extends Component {
             'status' => DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN,
             'confirmed_run_at' => now(),
         ]);
+
+        $audit->record(
+            AuditAction::ADVISORY_CONFIRM_RUN,
+            AuditResult::SUCCESS,
+            DiskLayoutAdvisory::class,
+            $advisory->id,
+            $advisory->storageItem->name,
+            ['advisory_id' => $advisory->id, 'server_id' => $advisory->storageItem->server_id]
+        );
 
         Flux::toast(variant: 'success', text: __('Marked as run. Restore-safety verification is part of Phase 8.'));
 

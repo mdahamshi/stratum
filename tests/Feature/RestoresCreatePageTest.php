@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\RestoreStatus;
 use App\Jobs\RunRestoreJob;
@@ -200,6 +202,16 @@ test('confirmRestore: stages target path and dispatches the job', function (): v
         ->toBe("/var/tmp/stratum/restores/{$this->server->id}/{$this->backup->id}/{$restore->id}");
 
     Queue::assertPushed(RunRestoreJob::class, fn (RunRestoreJob $job): bool => $job->restoreId === $restore->id);
+
+    // Assert audit log entry
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $this->user->id,
+        'action' => AuditAction::RESTORE_CREATE->value,
+        'resource_type' => 'App\Models\Restore',
+        'resource_id' => $restore->id,
+        'resource_label' => "Restore #{$restore->id} for {$this->server->name}",
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });
 
 test('confirmRestore: wizard resets after dispatch', function (): void {

@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
 use App\Jobs\RunVerificationNowJob;
@@ -29,6 +31,16 @@ it('owner trigger dispatches RunVerificationNowJob and page polls for the run', 
             && $job->connection === 'redis-long'
             && $job->queue === 'verification';
     });
+
+    // Assert audit log entry
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::VERIFICATION_RUN_NOW->value,
+        'resource_type' => 'App\Models\Server',
+        'resource_id' => $server->id,
+        'resource_label' => $server->name,
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });
 
 it('non-owner cannot access the verification page (403)', function (): void {

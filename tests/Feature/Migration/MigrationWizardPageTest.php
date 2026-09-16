@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\Policy;
 use App\Enums\RestoreStatus;
@@ -235,6 +237,16 @@ test('confirm dispatches RunMigrationJob with Queue::fake, toasts success, and r
 
     expect($component->get('targetServerId'))->toBeNull()
         ->and($component->get('showConfirmModal'))->toBeFalse();
+
+    // Assert audit log entry
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $this->user->id,
+        'action' => AuditAction::MIGRATION_RUN->value,
+        'resource_type' => 'App\Models\Server',
+        'resource_id' => $this->source->id,
+        'resource_label' => "{$this->source->name} → {$this->target->name}",
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });
 
 test('confirm blocked by RUNNING backup on source/destination', function (): void {
@@ -254,6 +266,25 @@ test('confirm blocked by RUNNING backup on source/destination', function (): voi
     $component->assertDispatched('toast', variant: 'error', text: 'A RUNNING backup already exists for this source and its destination');
 
     Queue::assertNotPushed(RunMigrationJob::class);
+
+    // Assert audit log entry for failed migration
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $this->user->id,
+        'action' => AuditAction::MIGRATION_RUN->value,
+        'resource_type' => 'App\Models\Server',
+        'resource_id' => $this->source->id,
+        'resource_label' => "{$this->source->name} → {$this->target->name}",
+        'result' => AuditResult::FAILURE->value,
+    ]);
+
+    // Assert NO SUCCESS row exists for this failed attempt
+    $this->assertDatabaseMissing('audit_logs', [
+        'user_id' => $this->user->id,
+        'action' => AuditAction::MIGRATION_RUN->value,
+        'resource_type' => 'App\Models\Server',
+        'resource_id' => $this->source->id,
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });
 
 test('confirm blocked by QUEUED restore executing on target', function (): void {
@@ -280,6 +311,25 @@ test('confirm blocked by QUEUED restore executing on target', function (): void 
     $component->assertDispatched('toast', variant: 'error', text: 'A QUEUED or RUNNING restore already exists executing on the target');
 
     Queue::assertNotPushed(RunMigrationJob::class);
+
+    // Assert audit log entry for failed migration
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $this->user->id,
+        'action' => AuditAction::MIGRATION_RUN->value,
+        'resource_type' => 'App\Models\Server',
+        'resource_id' => $this->source->id,
+        'resource_label' => "{$this->source->name} → {$this->target->name}",
+        'result' => AuditResult::FAILURE->value,
+    ]);
+
+    // Assert NO SUCCESS row exists for this failed attempt
+    $this->assertDatabaseMissing('audit_logs', [
+        'user_id' => $this->user->id,
+        'action' => AuditAction::MIGRATION_RUN->value,
+        'resource_type' => 'App\Models\Server',
+        'resource_id' => $this->source->id,
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });
 
 test('confirm blocked by RUNNING restore executing on target', function (): void {
@@ -306,6 +356,25 @@ test('confirm blocked by RUNNING restore executing on target', function (): void
     $component->assertDispatched('toast', variant: 'error', text: 'A QUEUED or RUNNING restore already exists executing on the target');
 
     Queue::assertNotPushed(RunMigrationJob::class);
+
+    // Assert audit log entry for failed migration
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $this->user->id,
+        'action' => AuditAction::MIGRATION_RUN->value,
+        'resource_type' => 'App\Models\Server',
+        'resource_id' => $this->source->id,
+        'resource_label' => "{$this->source->name} → {$this->target->name}",
+        'result' => AuditResult::FAILURE->value,
+    ]);
+
+    // Assert NO SUCCESS row exists for this failed attempt
+    $this->assertDatabaseMissing('audit_logs', [
+        'user_id' => $this->user->id,
+        'action' => AuditAction::MIGRATION_RUN->value,
+        'resource_type' => 'App\Models\Server',
+        'resource_id' => $this->source->id,
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });
 
 test('recent migrations render with status and target name', function (): void {

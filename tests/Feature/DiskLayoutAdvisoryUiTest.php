@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\DataNature;
 use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\ProxmoxGuestType;
@@ -173,6 +175,16 @@ it('confirms the run and transitions to USER_CONFIRMED_RUN', function (): void {
 
     expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN)
         ->and($advisory->confirmed_run_at)->not->toBeNull();
+
+    // Assert audit log entry
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $f['user']->id,
+        'action' => AuditAction::ADVISORY_CONFIRM_RUN->value,
+        'resource_type' => 'App\Models\DiskLayoutAdvisory',
+        'resource_id' => $advisory->id,
+        'resource_label' => $f['item']->name,
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });
 
 it('cannot confirm a run before scripts are generated', function (): void {
@@ -394,6 +406,16 @@ it('regenerateScript overwrites split script columns with new pool and refreshes
         ->and($advisory->guest_script_content)->toContain('/mnt/cache')
         ->and($advisory->generated_at)->not->toBe($originalGeneratedAt)
         ->and($advisory->generated_at->gt($originalGeneratedAt))->toBeTrue();
+
+    // Assert audit log entry
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $f['user']->id,
+        'action' => AuditAction::ADVISORY_REGENERATE->value,
+        'resource_type' => 'App\Models\DiskLayoutAdvisory',
+        'resource_id' => $advisory->id,
+        'resource_label' => $f['item']->name,
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });
 
 it('regenerateScript refuses for DETECTED advisory', function (): void {

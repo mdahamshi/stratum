@@ -1,11 +1,14 @@
 <?php
 
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\RestoreStatus;
 use App\Jobs\RunRestoreJob;
 use App\Models\Backup;
 use App\Models\Restore;
 use App\Models\Server;
+use App\Services\AuditLogger;
 use App\Services\Restore\RestoreRunner;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -219,7 +222,7 @@ new #[Title('Restore')] class extends Component {
         $this->showConfirmModal = true;
     }
 
-    public function confirmRestore(): void
+    public function confirmRestore(AuditLogger $audit): void
     {
         $restore = $this->stagedRestore;
 
@@ -245,6 +248,15 @@ new #[Title('Restore')] class extends Component {
         $restore->update(['target_path' => $targetPath]);
 
         RunRestoreJob::dispatch($restore->id);
+
+        $audit->record(
+            AuditAction::RESTORE_CREATE,
+            AuditResult::SUCCESS,
+            Restore::class,
+            $restore->id,
+            "Restore #{$restore->id} for {$server->name}",
+            ['restore_id' => $restore->id, 'server_id' => $server->id, 'backup_id' => $restore->backup_id]
+        );
 
         $this->dispatch('toast', text: 'Restore started — files land in a fresh folder, originals untouched', variant: 'success');
 

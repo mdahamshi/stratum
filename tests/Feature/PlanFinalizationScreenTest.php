@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\DataNature;
 use App\Enums\Tier;
@@ -65,6 +67,16 @@ test('pending plan with no ASK items finalizes through the UI', function (): voi
     $plan->refresh();
     expect($plan->finalized_at)->not->toBeNull()
         ->and($plan->blocked_reason)->toBeNull();
+
+    // Assert audit log entry
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $this->user->id,
+        'action' => AuditAction::PLAN_FINALIZE->value,
+        'resource_type' => 'App\Models\BackupPlan',
+        'resource_id' => $plan->id,
+        'resource_label' => $this->server->name,
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });
 
 test('blocked plan shows WHY and cannot finalize', function (): void {
@@ -101,6 +113,25 @@ test('blocked plan shows WHY and cannot finalize', function (): void {
     $plan->refresh();
     expect($plan->finalized_at)->toBeNull()
         ->and($plan->blocked_reason)->not->toBeNull();
+
+    // Assert audit log entry for failed finalization
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $this->user->id,
+        'action' => AuditAction::PLAN_FINALIZE->value,
+        'resource_type' => 'App\Models\BackupPlan',
+        'resource_id' => $plan->id,
+        'resource_label' => $this->server->name,
+        'result' => AuditResult::FAILURE->value,
+    ]);
+
+    // Assert NO SUCCESS row exists for this failed attempt
+    $this->assertDatabaseMissing('audit_logs', [
+        'user_id' => $this->user->id,
+        'action' => AuditAction::PLAN_FINALIZE->value,
+        'resource_type' => 'App\Models\BackupPlan',
+        'resource_id' => $plan->id,
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });
 
 test('REVIEW items do NOT block finalization (rule guard)', function (): void {
@@ -219,6 +250,25 @@ test('already-finalized plan shows no action and cannot double-finalize', functi
 
     $plan->refresh();
     expect($plan->finalized_at)->not->toBeNull();
+
+    // Assert audit log entry for failed finalization (already finalized)
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $this->user->id,
+        'action' => AuditAction::PLAN_FINALIZE->value,
+        'resource_type' => 'App\Models\BackupPlan',
+        'resource_id' => $plan->id,
+        'resource_label' => $this->server->name,
+        'result' => AuditResult::FAILURE->value,
+    ]);
+
+    // Assert NO SUCCESS row exists for this failed attempt
+    $this->assertDatabaseMissing('audit_logs', [
+        'user_id' => $this->user->id,
+        'action' => AuditAction::PLAN_FINALIZE->value,
+        'resource_type' => 'App\Models\BackupPlan',
+        'resource_id' => $plan->id,
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });
 
 test('confirm modal renders for finalizable plan', function (): void {

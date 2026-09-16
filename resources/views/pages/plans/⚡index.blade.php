@@ -1,11 +1,14 @@
 <?php
 
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\Policy;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\Server;
+use App\Services\AuditLogger;
 use App\Services\PlanDiffService;
 use App\Services\PlanFinalization;
 use App\Support\ByteSize;
@@ -83,17 +86,43 @@ new #[Title('Backup Plans')] class extends Component {
         return app(PlanDiffService::class)->unknownPileOverTime($plan);
     }
 
-    public function finalize(int $planId): void
+    public function finalize(int $planId, AuditLogger $audit): void
     {
         $plan = BackupPlan::findOrFail($planId);
         $this->authorize('update', $plan);
 
         try {
             app(PlanFinalization::class)->finalize($plan);
+            
+            $audit->record(
+                AuditAction::PLAN_FINALIZE,
+                AuditResult::SUCCESS,
+                BackupPlan::class,
+                $plan->id,
+                $plan->server->name,
+                ['server_id' => $plan->server_id]
+            );
+
             $this->dispatch('toast', text: 'Plan finalized', variant: 'success');
         } catch (\App\Exceptions\PlanBlockedException $e) {
+            $audit->record(
+                AuditAction::PLAN_FINALIZE,
+                AuditResult::FAILURE,
+                BackupPlan::class,
+                $plan->id,
+                $plan->server->name,
+                ['server_id' => $plan->server_id, 'error' => $e->getMessage()]
+            );
             $this->dispatch('toast', text: $e->getMessage(), variant: 'error');
         } catch (\LogicException) {
+            $audit->record(
+                AuditAction::PLAN_FINALIZE,
+                AuditResult::FAILURE,
+                BackupPlan::class,
+                $plan->id,
+                $plan->server->name,
+                ['server_id' => $plan->server_id, 'error' => 'Plan was already finalized']
+            );
             $this->dispatch('toast', text: 'Plan was already finalized', variant: 'warning');
         }
 
