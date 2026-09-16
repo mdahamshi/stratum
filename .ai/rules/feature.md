@@ -43,3 +43,14 @@ intervals in `beforeEach`, precedent `RestoreRunnerTest`:
 `verification.poll_interval_ms` / `verification.health_check_timeout_seconds` where relevant).
 Never `sleep`/`usleep` in a test; make a timeout real only in the single test that asserts it,
 and keep the rest instant.
+
+## Top-level functions in test files are global to the pest process — reuse, never redeclare
+A `function createUserWithKey()` declared at the top level of one feature test file is visible
+to the whole suite run, not scoped to its file: declaring the same name in a sibling file is a
+PHP fatal at suite load (`Cannot redeclare function … (previously declared in …)` — str-076
+declared it in both `tests/Feature/ServersCreateTest.php` and
+`tests/Feature/ServersEditTest.php`). Before adding a
+top-level helper, grep the sibling test files and reuse an existing declaration
+(`createUserWithKey()` lives in `tests/Feature/ServersCreateTest.php`); only declare a helper
+where no declaration exists. Remember the cross-file dependency at the call site is real —
+rename/remove a shared helper only by touching every file that uses it.
