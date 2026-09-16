@@ -109,9 +109,13 @@ class SshServerExecutor implements ServerExecutor
         $fingerprint = $this->ssh->hostKeyFingerprint($connection);
 
         if ($server->host_key_fingerprint === null) {
-            // First connect: store the fingerprint
+            // First connect: store the fingerprint, but only for servers
+            // already persisted in the DB. Transient test servers (from
+            // HostConnectionTester) are verified in-memory but not saved.
             $server->host_key_fingerprint = $fingerprint;
-            $server->save();
+            if ($server->exists) {
+                $server->save();
+            }
         } elseif ($server->host_key_fingerprint !== $fingerprint) {
             // Subsequent connect: mismatch → exception
             throw new HostKeyMismatchException(
