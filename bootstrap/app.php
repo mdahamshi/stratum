@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\DispatchLockoutEvent;
 use App\Jobs\CleanupOldBackupsJob;
 use App\Jobs\CollectStorageMeasurementsJob;
 use App\Jobs\CreateBackupJob;
@@ -18,7 +19,9 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        $middleware->alias([
+            'dispatch.lockout' => DispatchLockoutEvent::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

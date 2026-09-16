@@ -3,6 +3,10 @@
 namespace App\Providers;
 
 use App\Contracts\ServerExecutor;
+use App\Listeners\FailedListener;
+use App\Listeners\LockoutListener;
+use App\Listeners\LoginListener;
+use App\Listeners\LogoutListener;
 use App\Models\Alert;
 use App\Models\Application;
 use App\Models\Backup;
@@ -40,10 +44,15 @@ use App\Services\SshConnection;
 use App\Services\SshKeyGenerator;
 use App\Services\SshServerExecutor;
 use Carbon\CarbonImmutable;
+use Illuminate\Auth\Events\Failed;
+use Illuminate\Auth\Events\Lockout;
+use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Logout;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
@@ -92,6 +101,10 @@ class AppServiceProvider extends ServiceProvider
 
         $this->configureLivewireUpdateThrottle();
 
+        $this->registerAuditListeners();
+
+        $this->applyLockoutMiddleware();
+
         // Safety net: close any cached SSH connections when an HTTP request
         // (or console command) finishes. Queue workers don't fire `terminating`
         // between jobs, so long-running jobs must call disconnectAll() explicitly
@@ -99,6 +112,50 @@ class AppServiceProvider extends ServiceProvider
         app()->terminating(function (): void {
             app(SshServerExecutor::class)->disconnectAll();
         });
+    }
+
+    /**
+     * Apply the lockout dispatch middleware to the login route.
+     * This middleware must run BEFORE the throttle middleware so it can catch
+     * the TooManyRequestsHttpException thrown by the throttle middleware.
+     */
+    private function applyLockoutMiddleware(): void
+    {
+        // Routes are registered by FortifyServiceProvider during boot.
+        // Defer until all providers have booted.
+        $this->app->booted(function (): void {
+            $routes = app('router')->getRoutes()->getRoutes();
+            foreach ($routes as $route) {
+                if ($route->getName() === 'login.store' && $route->uri() === 'login' && in_array('POST', $route->methods())) {
+                    // Prepend middleware so it runs before throttle:login
+                    $action = $route->getAction();
+                    $existing = $action['middleware'] ?? [];
+                    // Remove if already present to avoid duplicates
+                    $existing = array_filter($existing, fn ($m) => $m !== 'dispatch.lockout');
+                    $action['middleware'] = array_merge(['dispatch.lockout'], $existing);
+
+                    // Must use setAction to persist the change (getAction returns a copy)
+                    $route->setAction($action);
+
+                    // Clear the computed middleware cache so gatherMiddleware() picks up the change
+                    $reflection = new \ReflectionClass($route);
+                    $property = $reflection->getProperty('computedMiddleware');
+                    $property->setAccessible(true);
+                    $property->setValue($route, null);
+                }
+            }
+        });
+    }
+
+    /**
+     * Register Fortify session-event listeners that write audit logs.
+     */
+    private function registerAuditListeners(): void
+    {
+        Event::listen(Login::class, LoginListener::class);
+        Event::listen(Logout::class, LogoutListener::class);
+        Event::listen(Failed::class, FailedListener::class);
+        Event::listen(Lockout::class, LockoutListener::class);
     }
 
     /**
