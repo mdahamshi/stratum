@@ -36,6 +36,11 @@ crashes), `pest` (new logic needs new tests, not just green CI).
   per feature test plus poll loops can push even a single test class past 120s (str-067
   burned an auto-continue on this). Pass an explicit larger `timeout` (ms) to the bash call
   when running any pest subset directly; only `gates.sh` is exempt (it runs detached).
+- Never redirect command output to a bare `/tmp/*` path — opencode's permission config
+  allows only `/tmp/opencode/<task>/round-<N>/**` as scratch; any other `/tmp` path is
+  auto-rejected, and the rejected follow-up (`cat /tmp/test_output.txt`) kills the whole
+  session. Run the command directly and read the tool output, or write any captured output
+  into the current round's scratch dir (str-081 lost three rounds to this).
 - Classification and policy-resolution logic needs unit tests with concrete fixtures (e.g.
   "Jellyfin /cache/transcodes -> DERIVED + CONFIDENT -> EXCLUDE"), not just happy-path
   integration tests; the tier/data_nature matrix in classification-model.md and
