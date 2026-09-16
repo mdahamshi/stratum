@@ -259,3 +259,81 @@ test('an authenticated user is blocked from saving when no ssh key is selected',
 
     expect(Server::count())->toBe(0);
 });
+
+test('create page with one active key auto-selects it and renders view public key affordance', function (): void {
+    [$user, $key] = createUserWithKey();
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.create');
+
+    // One active key -> auto-selected in mount()
+    expect($component->get('ssh_key_id'))->toBe((string) $key->id);
+
+    // Affordance rendered
+    $component->assertSee('View public key', false)
+        ->assertSee('data-test="view-public-key"', false);
+
+    // Invoke affordance -> modal shows public key
+    $component->call('viewPublic')
+        ->assertSee($key->public_key, false)
+        ->assertSee('data-test="viewed-public-key"', false)
+        ->assertSee('data-test="copy-viewed-key"', false);
+
+    // Private key must NOT be in response
+    $component->assertDontSee($key->private_key, false);
+});
+
+test('create page with two active keys leaves selection blank and affordance absent', function (): void {
+    $user = User::factory()->create();
+    $key1 = UserSshKey::factory()->create(['user_id' => $user->id]);
+    $key2 = UserSshKey::factory()->create(['user_id' => $user->id]);
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.create');
+
+    // Multiple keys -> no auto-selection
+    expect($component->get('ssh_key_id'))->toBe('');
+
+    // Affordance absent
+    $component->assertDontSee('View public key', false)
+        ->assertDontSee('data-test="view-public-key"', false);
+});
+
+test('create page selection reactivity: switching keys updates viewed public key', function (): void {
+    $user = User::factory()->create();
+    $key1 = UserSshKey::factory()->create(['user_id' => $user->id, 'label' => 'Key One']);
+    $key2 = UserSshKey::factory()->create(['user_id' => $user->id, 'label' => 'Key Two']);
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.create')
+        ->set('ssh_key_id', $key1->id);
+
+    // View first key
+    $component->call('viewPublic')
+        ->assertSee($key1->public_key, false)
+        ->assertDontSee($key2->public_key, false);
+
+    // Switch to second key
+    $component->set('ssh_key_id', $key2->id)
+        ->call('viewPublic')
+        ->assertSee($key2->public_key, false)
+        ->assertDontSee($key1->public_key, false);
+});
+
+test('create page ownership: forged foreign key id renders no key material', function (): void {
+    [$user] = createUserWithKey();
+    [$_, $otherUsersKey] = createUserWithKey();
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.create')
+        ->set('ssh_key_id', $otherUsersKey->id);
+
+    // Affordance not rendered because key doesn't resolve in activeKeys
+    $component->assertDontSee('View public key', false)
+        ->assertDontSee('data-test="view-public-key"', false);
+
+    // Even if we call viewPublic directly, nothing happens (early return)
+    $component->call('viewPublic')
+        ->assertDontSee($otherUsersKey->public_key, false)
+        ->assertDontSee($otherUsersKey->private_key, false);
+});
