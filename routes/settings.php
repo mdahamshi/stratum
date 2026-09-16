@@ -18,6 +18,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
             'password.confirm',
         ])
         ->name('security.edit');
+
+    Route::livewire('settings/audit-log', 'pages::settings.audit-log')
+        ->middleware([
+            'password.confirm',
+        ])
+        ->name('audit-log.index');
 });
 
 Route::get('.well-known/passkey-endpoints', function () {

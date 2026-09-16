@@ -83,4 +83,17 @@ class User extends Authenticatable implements PasskeyUser
             ? Str::substr($initials, 0, 1).Str::substr($initials, -1)
             : $initials;
     }
+
+    /**
+     * Check if the user is the owner (first-registered user).
+     * Memoized per request using Laravel's once() helper.
+     */
+    public function isOwner(): bool
+    {
+        return once(function (): bool {
+            $ownerId = self::query()->min('id');
+
+            return $this->id === $ownerId;
+        });
+    }
 }

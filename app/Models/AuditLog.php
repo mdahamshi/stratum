@@ -57,6 +57,7 @@ class AuditLog extends Model
             'action' => AuditAction::class,
             'result' => AuditResult::class,
             'context' => 'array',
+            'created_at' => 'datetime',
         ];
     }
 }
