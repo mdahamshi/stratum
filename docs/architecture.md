@@ -108,6 +108,7 @@ INTELLIGENCE   ClassificationRule, Classification (data_nature + tier fields)
 BACKUP         BackupPlan, BackupPlanItem, BackupDestination, Backup
 RECOVERY       Restore, VerificationRun, RecoveryScore
 OPTIMIZATION   DiskLayoutAdvisory (carries proxmox_guest_type — see below)
+CROSS-CUTTING   AuditLog (user, action, resource, timestamp, IP, result)
 ```
 
 Implementation: `app/Models/` — one Eloquent model per entity (`User`, `Server`, `HostFact`, `StorageItem`, `Classification`, `BackupPlanItem`, `DiskLayoutAdvisory`, …). Enums in `app/Enums/` (`DataNature`, `Tier`, `Policy`, …).
