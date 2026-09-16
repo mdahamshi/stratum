@@ -2,6 +2,8 @@
 
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Exceptions\ConnectionException;
 use App\Models\Server;
 use App\Models\User;
@@ -34,6 +36,16 @@ test('an owner can edit a server and the changes persist', function (): void {
 
     expect($server->refresh()->name)->toBe('New Name')
         ->and($server->hostname)->toBe('old.example.com');
+
+    // Audit log assertion
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::SERVER_UPDATE->value,
+        'resource_type' => Server::class,
+        'resource_id' => $server->id,
+        'resource_label' => 'New Name',
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });
 
 test('editing a server skips the connectivity check when credentials are unchanged', function (): void {
@@ -115,6 +127,16 @@ test('editing a server with changed credentials re-runs the connectivity check b
         ->assertHasNoErrors();
 
     expect($server->refresh()->hostname)->toBe('new.example.com');
+
+    // Audit log assertion
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::SERVER_UPDATE->value,
+        'resource_type' => Server::class,
+        'resource_id' => $server->id,
+        'resource_label' => 'Name',
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });
 
 test('switching to a different ssh key re-runs the connectivity check and persists the new key', function (): void {
@@ -299,4 +321,37 @@ test('edit page ownership: forged foreign key id renders no key material', funct
     $component->call('viewPublic')
         ->assertDontSee($otherUsersKey->public_key, false)
         ->assertDontSee($otherUsersKey->private_key, false);
+});
+
+test('deleting a server logs an audit entry', function (): void {
+    $user = User::factory()->create();
+    $key = UserSshKey::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'To Delete',
+        'ssh_key_id' => $key->id,
+    ]);
+
+    $this->actingAs($user);
+
+    // Mock executor for the delete action (which doesn't need SSH but the component might need it)
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('disconnect');
+    $executor->shouldReceive('disconnectAll');
+    app()->instance(SshServerExecutor::class, $executor);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('deleteServer')
+        ->assertRedirect(route('servers.index'));
+
+    expect(Server::find($server->id))->toBeNull();
+
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::SERVER_DELETE->value,
+        'resource_type' => Server::class,
+        'resource_id' => $server->id,
+        'resource_label' => 'To Delete',
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });

@@ -1,10 +1,13 @@
 <?php
 
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Http\Requests\UpdateServerRequest;
 use App\Models\BackupDestination;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\UserSshKey;
+use App\Services\AuditLogger;
 use App\Services\HostConnectionTester;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Collection;
@@ -101,7 +104,7 @@ new #[Title('Edit Server')] class extends Component {
         $this->viewingKeyId = null;
     }
 
-    public function update(HostConnectionTester $tester): void
+    public function update(HostConnectionTester $tester, AuditLogger $audit): void
     {
         $this->authorize('update', $this->server);
 
@@ -139,6 +142,14 @@ new #[Title('Edit Server')] class extends Component {
 
         $this->server->fill($validated);
         $this->server->save();
+
+        $audit->record(
+            AuditAction::SERVER_UPDATE,
+            AuditResult::SUCCESS,
+            Server::class,
+            $this->server->id,
+            $this->server->name
+        );
 
         Flux::toast(variant: 'success', text: __('Server updated.'));
 

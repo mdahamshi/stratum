@@ -2,6 +2,8 @@
 
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\ServerConnectionStatus;
 use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
@@ -97,6 +99,16 @@ test('an authenticated user can add a server with valid fields and it lands with
     Queue::assertPushedOn('discovery', ServerDiscoveryJob::class, fn (ServerDiscoveryJob $job): bool => $job->server->is($server));
 
     Queue::assertPushed(ServerDiscoveryJob::class, fn (ServerDiscoveryJob $job): bool => $job->connection === 'redis-long');
+
+    // Audit log assertion
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::SERVER_CREATE->value,
+        'resource_type' => Server::class,
+        'resource_id' => $server->id,
+        'resource_label' => $server->name,
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });
 
 test('the ssh port defaults to 22 and the server is blocked from saving when validation fails', function (): void {

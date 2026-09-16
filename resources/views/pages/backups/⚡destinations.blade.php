@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\BackupDriver;
 use App\Enums\BackupStatus;
 use App\Http\Requests\StoreBackupDestinationRequest;
@@ -7,6 +9,7 @@ use App\Http\Requests\UpdateBackupDestinationRequest;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Support\ByteSize;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
@@ -94,7 +97,7 @@ public $activeTab = 'destinations';
         $this->showCreateModal = true;
     }
 
-    public function store(): void
+    public function store(AuditLogger $audit): void
     {
         $this->authorize('create', BackupDestination::class);
 
@@ -113,7 +116,7 @@ public $activeTab = 'destinations';
             'keep_monthly' => 'nullable|integer|min:0|max:12',
         ]);
 
-        BackupDestination::create([
+        $destination = BackupDestination::create([
             'user_id' => Auth::id(),
             'name' => $validated['name'],
             'driver' => $validated['driver'],
@@ -128,6 +131,14 @@ public $activeTab = 'destinations';
             'keep_weekly' => $validated['keep_weekly'] ?? 4,
             'keep_monthly' => $validated['keep_monthly'] ?? 12,
         ]);
+
+        $audit->record(
+            AuditAction::DESTINATION_CREATE,
+            AuditResult::SUCCESS,
+            BackupDestination::class,
+            $destination->id,
+            $destination->name
+        );
 
         $this->dispatch('toast', text: 'Backup destination created', variant: 'success');
         $this->showCreateModal = false;
@@ -154,7 +165,7 @@ public $activeTab = 'destinations';
         $this->showEditModal = true;
     }
 
-    public function update(): void
+    public function update(AuditLogger $audit): void
     {
         $this->authorize('update', $this->editingDestination);
 
@@ -193,6 +204,14 @@ public $activeTab = 'destinations';
 
         $this->editingDestination->update($updateData);
 
+        $audit->record(
+            AuditAction::DESTINATION_UPDATE,
+            AuditResult::SUCCESS,
+            BackupDestination::class,
+            $this->editingDestination->id,
+            $this->editingDestination->name
+        );
+
         $this->dispatch('toast', text: 'Backup destination updated', variant: 'success');
         $this->showEditModal = false;
         $this->resetForm();
@@ -205,10 +224,20 @@ public $activeTab = 'destinations';
         $this->showDeleteModal = true;
     }
 
-    public function delete(): void
+    public function delete(AuditLogger $audit): void
     {
         $this->authorize('delete', $this->deletingDestination);
+
         $this->deletingDestination->delete();
+
+        $audit->record(
+            AuditAction::DESTINATION_DELETE,
+            AuditResult::SUCCESS,
+            BackupDestination::class,
+            $this->deletingDestination->id,
+            $this->deletingDestination->name
+        );
+
         $this->dispatch('toast', text: 'Backup destination deleted', variant: 'success');
         $this->showDeleteModal = false;
         $this->deletingDestination = null;

@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\ProxmoxGuestType;
 use App\Enums\ServerConnectionStatus;
@@ -9,6 +11,7 @@ use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
+use App\Services\AuditLogger;
 use App\Services\DiskLayout\EscalationResolver;
 use App\Services\DiskLayout\ScriptGenerator;
 use Flux\Flux;
@@ -497,11 +500,19 @@ new #[Title('Server')] class extends Component {
     /**
      * Delete the server, cascading through everything it owns (item 6).
      */
-    public function deleteServer(): void
+    public function deleteServer(AuditLogger $audit): void
     {
         $this->authorize('delete', $this->server);
 
         $this->server->delete();
+
+        $audit->record(
+            AuditAction::SERVER_DELETE,
+            AuditResult::SUCCESS,
+            Server::class,
+            $this->server->id,
+            $this->server->name
+        );
 
         Flux::toast(variant: 'success', text: __('Server deleted.'));
 

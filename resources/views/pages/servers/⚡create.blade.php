@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\ServerConnectionStatus;
 use App\Http\Requests\StoreServerRequest;
 use App\Jobs\ServerDiscoveryJob;
@@ -7,6 +9,7 @@ use App\Models\BackupDestination;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\UserSshKey;
+use App\Services\AuditLogger;
 use App\Services\HostConnectionTester;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Collection;
@@ -94,7 +97,7 @@ new #[Title('Add Server')] class extends Component {
         return $user->backupDestinations()->orderBy('name')->get();
     }
 
-    public function save(HostConnectionTester $tester): void
+    public function save(HostConnectionTester $tester, AuditLogger $audit): void
     {
         $this->authorize('create', Server::class);
 
@@ -133,6 +136,14 @@ new #[Title('Add Server')] class extends Component {
         ]);
 
         ServerDiscoveryJob::dispatch($server);
+
+        $audit->record(
+            AuditAction::SERVER_CREATE,
+            AuditResult::SUCCESS,
+            Server::class,
+            $server->id,
+            $server->name
+        );
 
         Flux::toast(variant: 'success', text: __('Server connection works. Scanning its storage in the background.'));
 

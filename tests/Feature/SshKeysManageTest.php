@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\UserSshKey;
@@ -44,6 +46,16 @@ test('a user can generate a new key and sees the public key export block', funct
     expect($key->label)->toBe('backup-server')
         ->and($key->is_active)->toBeTrue()
         ->and($key->public_key)->toStartWith('ssh-ed25519 ');
+
+    // Audit log assertion for generate
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::SSH_KEY_GENERATE->value,
+        'resource_type' => UserSshKey::class,
+        'resource_id' => $key->id,
+        'resource_label' => 'backup-server',
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });
 
 test('generation requires a non-empty label', function (): void {
@@ -90,6 +102,16 @@ test('revoking a key that a server references is blocked and lists that server',
 
     expect($key->refresh()->is_active)->toBeTrue()
         ->and($server->refresh()->ssh_key_id)->toBe($key->id);
+
+    // Audit log assertion for blocked revoke (FAILURE)
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::SSH_KEY_REVOKE->value,
+        'resource_type' => UserSshKey::class,
+        'resource_id' => $key->id,
+        'resource_label' => $key->label,
+        'result' => AuditResult::FAILURE->value,
+    ]);
 });
 
 test('revoking an unused key soft-revokes it with is_active false', function (): void {
@@ -106,6 +128,16 @@ test('revoking an unused key soft-revokes it with is_active false', function ():
 
     expect($key->refresh()->is_active)->toBeFalse()
         ->and($key->key_fingerprint)->not->toBeNull();
+
+    // Audit log assertion for successful revoke (SUCCESS)
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::SSH_KEY_REVOKE->value,
+        'resource_type' => UserSshKey::class,
+        'resource_id' => $key->id,
+        'resource_label' => $key->label,
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });
 
 test('a revoked key still appears in the list but without a revoke action', function (): void {

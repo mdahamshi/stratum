@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Models\BackupDestination;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -48,6 +50,16 @@ it('creates a destination with correct fields', function (): void {
         ->and($destination->secret_key)->toBe('secret123')
         ->and($destination->repository)->toBe('rest:https://s3.amazonaws.com/my-bucket')
         ->and($destination->repository_password)->toBe('repo-pass');
+
+    // Audit log assertion for create
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::DESTINATION_CREATE->value,
+        'resource_type' => BackupDestination::class,
+        'resource_id' => $destination->id,
+        'resource_label' => 'Test S3 Destination',
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });
 
 it('edits a destination and updates fields', function (): void {
@@ -76,6 +88,16 @@ it('edits a destination and updates fields', function (): void {
     $destination->refresh();
     expect($destination->name)->toBe('Updated Name')
         ->and($destination->bucket)->toBe('updated-bucket');
+
+    // Audit log assertion for update
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::DESTINATION_UPDATE->value,
+        'resource_type' => BackupDestination::class,
+        'resource_id' => $destination->id,
+        'resource_label' => 'Updated Name',
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });
 
 it('keeps secrets unchanged when keepSecrets is true', function (): void {
@@ -153,6 +175,16 @@ it('deletes a destination', function (): void {
         ->assertSet('showDeleteModal', false);
 
     expect(BackupDestination::find($destination->id))->toBeNull();
+
+    // Audit log assertion for delete
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::DESTINATION_DELETE->value,
+        'resource_type' => BackupDestination::class,
+        'resource_id' => $destination->id,
+        'resource_label' => 'To Delete',
+        'result' => AuditResult::SUCCESS->value,
+    ]);
 });
 
 it('scopes destinations to the acting user', function (): void {

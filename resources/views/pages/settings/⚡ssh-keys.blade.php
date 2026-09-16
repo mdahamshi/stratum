@@ -1,8 +1,11 @@
 <?php
 
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\UserSshKey;
+use App\Services\AuditLogger;
 use App\Services\SshKeyGenerator;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Collection;
@@ -45,7 +48,7 @@ new #[Title('SSH Keys')] class extends Component {
     /**
      * Generate a new keypair for the current user.
      */
-    public function generate(SshKeyGenerator $generator): void
+    public function generate(SshKeyGenerator $generator, AuditLogger $audit): void
     {
         $this->authorize('create', UserSshKey::class);
 
@@ -58,13 +61,21 @@ new #[Title('SSH Keys')] class extends Component {
         /** @var User $user */
         $user = Auth::user();
 
-        $user->sshKeys()->create([
+        $key = $user->sshKeys()->create([
             'label' => $this->label,
             'public_key' => $generated['public_key'],
             'private_key' => $generated['private_key'],
             'key_fingerprint' => $generated['key_fingerprint'],
             'is_active' => true,
         ]);
+
+        $audit->record(
+            AuditAction::SSH_KEY_GENERATE,
+            AuditResult::SUCCESS,
+            UserSshKey::class,
+            $key->id,
+            $key->label
+        );
 
         $this->newlyGenerated = $generated;
         $this->label = '';
@@ -119,7 +130,7 @@ new #[Title('SSH Keys')] class extends Component {
     /**
      * Soft-revoke a key (is_active = false), unless a server still references it.
      */
-    public function revoke(): void
+    public function revoke(AuditLogger $audit): void
     {
         $key = $this->keyOrFail($this->revokingKeyId);
 
@@ -128,6 +139,14 @@ new #[Title('SSH Keys')] class extends Component {
         $dependents = $this->dependentServers($key);
 
         if ($dependents->isNotEmpty()) {
+            $audit->record(
+                AuditAction::SSH_KEY_REVOKE,
+                AuditResult::FAILURE,
+                UserSshKey::class,
+                $key->id,
+                $key->label
+            );
+
             Flux::toast(
                 variant: 'danger',
                 text: __('This key is still in use by: '.$dependents->pluck('name')->join(', ').'. Reassign those servers to another key before revoking.'),
@@ -138,6 +157,14 @@ new #[Title('SSH Keys')] class extends Component {
 
         $key->is_active = false;
         $key->save();
+
+        $audit->record(
+            AuditAction::SSH_KEY_REVOKE,
+            AuditResult::SUCCESS,
+            UserSshKey::class,
+            $key->id,
+            $key->label
+        );
 
         Flux::toast(variant: 'success', text: __('SSH key revoked.'));
 
