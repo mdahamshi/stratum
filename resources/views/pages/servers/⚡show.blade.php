@@ -217,18 +217,14 @@ new #[Title('Server')] class extends Component {
     /**
      * True when the last scan failed due to a host key mismatch.
      *
-     * The ServerDiscoveryJob catches HostKeyMismatchException in its final
-     * Throwable catch and surfaces it as "Scan failed unexpectedly: Host key for
-     * <host> has changed...". We detect that pattern here so the UI can offer
-     * the explicit accept action.
+     * ServerDiscoveryJob's typed HostKeyMismatchException catch surfaces it as
+     * HOST_KEY_MISMATCH — a terminal variant of FAILED. The page consumes the
+     * structured status instead of string-matching last_scan_error.
      */
     #[Computed]
     public function isHostKeyMismatch(): bool
     {
-        return $this->server->connection_status === ServerConnectionStatus::FAILED
-            && $this->server->last_scan_error !== null
-            && str_contains($this->server->last_scan_error, 'Host key for')
-            && str_contains($this->server->last_scan_error, 'has changed');
+        return $this->server->connection_status === ServerConnectionStatus::HOST_KEY_MISMATCH;
     }
 
     /**
@@ -621,7 +617,7 @@ new #[Title('Server')] class extends Component {
         </div>
     @endif
 
-    @if ($server->connection_status === \App\Enums\ServerConnectionStatus::FAILED)
+    @if (in_array($server->connection_status, [\App\Enums\ServerConnectionStatus::FAILED, \App\Enums\ServerConnectionStatus::HOST_KEY_MISMATCH], true))
         <flux:callout variant="danger" icon="exclamation-triangle" class="mt-8" data-test="scan-failed">
             <flux:callout.heading>{{ __('Scan failed') }}</flux:callout.heading>
             <flux:callout.text class="mb-3">

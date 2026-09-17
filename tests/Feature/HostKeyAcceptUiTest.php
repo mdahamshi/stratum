@@ -35,7 +35,7 @@ test('accept new host key button appears when scan failed due to host key mismat
     $user = User::factory()->create();
     $server = Server::factory()->create([
         'user_id' => $user->id,
-        'connection_status' => ServerConnectionStatus::FAILED,
+        'connection_status' => ServerConnectionStatus::HOST_KEY_MISMATCH,
         'last_scan_error' => 'Scan failed unexpectedly: Host key for example.com has changed. Expected SHA256:old, got SHA256:new',
         'host_key_fingerprint' => 'SHA256:old',
     ]);
@@ -43,6 +43,10 @@ test('accept new host key button appears when scan failed due to host key mismat
     $this->actingAs($user)
         ->get(route('servers.show', $server))
         ->assertOk()
+        // The danger callout must still render for the structured status: the
+        // operator sees last_scan_error + Retry scan rather than just the affordance.
+        ->assertSee('data-test="scan-failed"', escape: false)
+        ->assertSee('data-test="retry-scan"', escape: false)
         ->assertSee('Accept new host key')
         ->assertSee('data-test="accept-host-key"', escape: false);
 });
@@ -88,7 +92,7 @@ test('acceptHostKey action clears the host_key_fingerprint and shows success toa
     $user = User::factory()->create();
     $server = Server::factory()->create([
         'user_id' => $user->id,
-        'connection_status' => ServerConnectionStatus::FAILED,
+        'connection_status' => ServerConnectionStatus::HOST_KEY_MISMATCH,
         'last_scan_error' => 'Scan failed unexpectedly: Host key for example.com has changed. Expected SHA256:old, got SHA256:new',
         'host_key_fingerprint' => 'SHA256:old',
     ]);
@@ -111,7 +115,7 @@ test('a non-owner gets 403 when trying to accept host key', function (): void {
     $owner = User::factory()->create();
     $server = Server::factory()->create([
         'user_id' => $owner->id,
-        'connection_status' => ServerConnectionStatus::FAILED,
+        'connection_status' => ServerConnectionStatus::HOST_KEY_MISMATCH,
         'last_scan_error' => 'Scan failed unexpectedly: Host key for example.com has changed. Expected SHA256:old, got SHA256:new',
         'host_key_fingerprint' => 'SHA256:old',
     ]);
@@ -125,7 +129,7 @@ test('accept host key requires modal confirmation - no one-click clear path', fu
     $user = User::factory()->create();
     $server = Server::factory()->create([
         'user_id' => $user->id,
-        'connection_status' => ServerConnectionStatus::FAILED,
+        'connection_status' => ServerConnectionStatus::HOST_KEY_MISMATCH,
         'last_scan_error' => 'Scan failed unexpectedly: Host key for example.com has changed. Expected SHA256:old, got SHA256:new',
         'host_key_fingerprint' => 'SHA256:old',
     ]);
@@ -146,7 +150,7 @@ test('after accepting host key, the next scan re-captures the fingerprint', func
     $user = User::factory()->create();
     $server = Server::factory()->create([
         'user_id' => $user->id,
-        'connection_status' => ServerConnectionStatus::FAILED,
+        'connection_status' => ServerConnectionStatus::HOST_KEY_MISMATCH,
         'last_scan_error' => 'Scan failed unexpectedly: Host key for example.com has changed. Expected SHA256:old, got SHA256:new',
         'host_key_fingerprint' => 'SHA256:old',
     ]);
@@ -172,7 +176,7 @@ test('accept host key modal shows current stored fingerprint', function (): void
     $user = User::factory()->create();
     $server = Server::factory()->create([
         'user_id' => $user->id,
-        'connection_status' => ServerConnectionStatus::FAILED,
+        'connection_status' => ServerConnectionStatus::HOST_KEY_MISMATCH,
         'last_scan_error' => 'Scan failed unexpectedly: Host key for example.com has changed. Expected SHA256:old, got SHA256:new',
         'host_key_fingerprint' => 'SHA256:abc123def456',
     ]);
@@ -184,4 +188,21 @@ test('accept host key modal shows current stored fingerprint', function (): void
     Livewire::test('pages::servers.show', ['server' => $server])
         ->call('confirmAcceptHostKey')
         ->assertSee('SHA256:abc123def456');
+});
+
+test('accept new host key button does not appear for FAILED with mismatch-looking error (fail-closed)', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'connection_status' => ServerConnectionStatus::FAILED,
+        'last_scan_error' => 'Scan failed unexpectedly: Host key for example.com has changed. Expected SHA256:old, got SHA256:new',
+        'host_key_fingerprint' => 'SHA256:old',
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk()
+        // FAILED with mismatch-looking error text must NOT get the accept affordance
+        ->assertDontSee('confirmAcceptHostKey')
+        ->assertDontSee('data-test="accept-host-key"', escape: false);
 });
