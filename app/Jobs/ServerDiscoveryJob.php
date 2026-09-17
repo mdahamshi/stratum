@@ -6,6 +6,7 @@ use App\Contracts\ServerExecutor;
 use App\Enums\ServerConnectionStatus;
 use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
+use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\TimeoutException;
 use App\Models\Server;
 use App\Services\BackupPlanBuilder;
@@ -137,6 +138,8 @@ class ServerDiscoveryJob implements ShouldQueue
             $this->failScan('SSH authentication failed. Check the SSH user and private key.', $e);
         } catch (TimeoutException $e) {
             $this->failScan('A command on the host timed out. The host may be slow or unreachable; try again.', $e);
+        } catch (HostKeyMismatchException $e) {
+            $this->failScan('The host key has changed since the last connection. This may indicate a MITM attack or a legitimate server reinstall. Explicit acceptance is required.', $e, ServerConnectionStatus::HOST_KEY_MISMATCH);
         } catch (\Throwable $e) {
             // A PHP-level failure (phpseclib internals, unexpected parse output,
             // TypeError, ...) is still data about the host's scan, not a queue
@@ -155,10 +158,10 @@ class ServerDiscoveryJob implements ShouldQueue
         }
     }
 
-    private function failScan(string $message, ?\Throwable $exception = null): void
+    private function failScan(string $message, ?\Throwable $exception = null, ServerConnectionStatus $status = ServerConnectionStatus::FAILED): void
     {
         $this->server->update([
-            'connection_status' => ServerConnectionStatus::FAILED,
+            'connection_status' => $status,
             'last_scan_error' => $message,
         ]);
 

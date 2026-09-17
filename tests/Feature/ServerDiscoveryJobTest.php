@@ -6,6 +6,7 @@ use App\Enums\ServerConnectionStatus;
 use App\Enums\Tier;
 use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
+use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\TimeoutException;
 use App\Jobs\ServerDiscoveryJob;
 use App\Models\Application;
@@ -115,6 +116,24 @@ test('a timeout failure marks the server FAILED with the timeout-specific messag
 
     expect($server->refresh()->connection_status)->toBe(ServerConnectionStatus::FAILED)
         ->and($server->last_scan_error)->toBe('A command on the host timed out. The host may be slow or unreachable; try again.');
+});
+
+test('a host key mismatch marks the server HOST_KEY_MISMATCH with the mismatch message and is swallowed', function (): void {
+    $server = Server::factory()->create(['connection_status' => 'connecting']);
+
+    $probe = Mockery::mock(ConnectionProbe::class);
+    $probe->shouldReceive('probe')->once()->with($server)->andThrow(new HostKeyMismatchException('key changed'));
+
+    $discovery = Mockery::mock(StorageDiscoveryService::class);
+    $discovery->shouldNotReceive('discover');
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    runScanJob($server, $probe, $discovery, $executor);
+
+    expect($server->refresh()->connection_status)->toBe(ServerConnectionStatus::HOST_KEY_MISMATCH)
+        ->and($server->last_scan_error)->toBe('The host key has changed since the last connection. This may indicate a MITM attack or a legitimate server reinstall. Explicit acceptance is required.');
 });
 
 test('a discovery failure marks the server FAILED and still disconnects the session', function (): void {
