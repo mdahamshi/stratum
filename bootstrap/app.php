@@ -6,6 +6,7 @@ use App\Jobs\CollectStorageMeasurementsJob;
 use App\Jobs\CreateBackupJob;
 use App\Jobs\CreateIntegrityVerificationRunsJob;
 use App\Jobs\CreateRestoreTestVerificationRunsJob;
+use App\Jobs\RecordDailyMetricsJob;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -40,6 +41,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Run daily at 04:00 to check for due restore test verification runs
         $schedule->job(new CreateRestoreTestVerificationRunsJob)->dailyAt('04:00');
+
+        // Run daily at 05:00 to record daily metric snapshots
+        $schedule->job(new RecordDailyMetricsJob)->dailyAt('05:00');
 
         // Run daily at 03:30 to clean up old backups per retention policy
         $schedule->job(new CleanupOldBackupsJob)->dailyAt('03:30');
