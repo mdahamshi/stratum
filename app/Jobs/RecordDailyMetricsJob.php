@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Enums\ServerConnectionStatus;
 use App\Models\DailyMetricSnapshot;
 use App\Models\Server;
 use App\Models\User;
@@ -19,7 +20,7 @@ use Illuminate\Support\Facades\Log;
  *
  * Fans out per user then per server. For each server, delegates to
  * MetricsCollector::collect() and upserts a DailyMetricSnapshot row keyed by
- * server_id + snapshot_date (date portion of recorded_at).
+ * server_id + recorded_at (start-of-day).
  *
  * Re-dispatching the same day updates the existing row, does not duplicate.
  */
@@ -79,7 +80,7 @@ class RecordDailyMetricsJob implements ShouldQueue
         Carbon $snapshotDate,
     ): array {
         $servers = Server::where('user_id', $userId)
-            ->where('connection_status', 'connected')
+            ->where('connection_status', ServerConnectionStatus::CONNECTED)
             ->get();
 
         $serversCount = 0;

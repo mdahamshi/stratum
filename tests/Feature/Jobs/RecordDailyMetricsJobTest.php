@@ -212,7 +212,7 @@ it('continues on collector exception and logs error', function (): void {
         ->with(Mockery::on(metricsServerMatches($this->server)))
         ->andThrow(new RuntimeException('collector failed'));
     $collector->shouldReceive('collect')
-        ->with(Mockery::on(serverMatches($server2)))
+        ->with(Mockery::on(metricsServerMatches($server2)))
         ->andReturn([
             'classified_items' => 10,
             'unknown_items' => 1,
