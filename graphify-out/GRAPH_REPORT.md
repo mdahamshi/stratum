@@ -1,16 +1,16 @@
 # Graph Report - stratum  (2026-09-19)
 
 ## Corpus Check
-- 642 files · ~277,987 words
+- 643 files · ~278,392 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 2753 nodes · 5829 edges · 306 communities (139 shown, 74 thin omitted)
+- 2754 nodes · 5829 edges · 307 communities (139 shown, 74 thin omitted)
 - Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 172 edges (avg confidence: 0.84)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `3675b695`
+- Built from commit: `73a9f108`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -305,7 +305,7 @@
 - **Laravel best-practices rule index** — skills_laravel_best_practices_skill, skills_laravel_best_practices_rules_advanced_queries, skills_laravel_best_practices_rules_architecture, skills_laravel_best_practices_rules_blade_views, skills_laravel_best_practices_rules_caching, skills_laravel_best_practices_rules_collections, skills_laravel_best_practices_rules_config, skills_laravel_best_practices_rules_db_performance, skills_laravel_best_practices_rules_eloquent, skills_laravel_best_practices_rules_error_handling, skills_laravel_best_practices_rules_events_notifications, skills_laravel_best_practices_rules_http_client, skills_laravel_best_practices_rules_mail, skills_laravel_best_practices_rules_migrations, skills_laravel_best_practices_rules_queue_jobs, skills_laravel_best_practices_rules_routing [INFERRED 0.95]
 - **Testing Best Practices Rule Suite** — _agents_skills_testing_best_practices_skill_skill, _agents_skills_testing_best_practices_rules_finding_features_finding_features, _agents_skills_testing_best_practices_rules_naming_naming, _agents_skills_testing_best_practices_rules_assertions_assertions, _agents_skills_testing_best_practices_rules_endpoint_tests_endpoint_tests, _agents_skills_testing_best_practices_rules_isolation_isolation, _agents_skills_testing_best_practices_rules_performance_performance, _agents_skills_testing_best_practices_rules_review_review [INFERRED 0.95]
 
-## Communities (306 total, 74 thin omitted)
+## Communities (307 total, 74 thin omitted)
 
 ### Community 0 - "StorageItem"
 Cohesion: 0.07
@@ -873,7 +873,7 @@ Nodes (3): confirmMigration, closeConfirm, $set(
 
 ## Knowledge Gaps
 - **592 isolated node(s):** `$schema`, `Controller`, `$schema`, `name`, `type` (+587 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1054 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1055 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **74 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
@@ -886,10 +886,10 @@ _Questions this graph is uniquely positioned to answer:_
 - **What is the exact relationship between `Livewire 4` and `Tailwind CSS v4`?**
   _Edge tagged AMBIGUOUS (relation: conceptually_related_to) - confidence is low._
 - **Why does `User` connect `User` to `StorageItem`, `AppServiceProvider.php`, `Illuminate\Support\Collection`, `UserSshKey`, `AuditAction`, `DiskLayoutAdvisory`, `ClassificationPolicy`, `BackupPlan`, `Classification`, `CreateBackupJob`, `AuditLogger`, `StoreBackupDestinationRequest.php`, `ProxmoxGuestType`, `PasswordValidationRules`, `Alert`, `HostFactPolicy`, `CreateNewUser`, `Illuminate\Contracts\Queue\ShouldQueue`, `Illuminate\Database\Eloquent\Factories\Factory`, `Restore`, `Backup`, `Illuminate\Support\Str`, `UserSshKeySeeder.php`, `AlertEvaluator.php`, `Illuminate\Foundation\Testing\RefreshDatabase`, `DatabaseSeeder.php`, `AuditLog`, `ServerDiscoveryJobTest.php`, `CreateIntegrityVerificationRunsJob`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `BackupPlanItem`, `Server`, `HostFact`, `CommandResult`, `BackupDestination`?**
-  _High betweenness centrality (0.100) - this node is a cross-community bridge._
+  _High betweenness centrality (0.099) - this node is a cross-community bridge._
 - **Why does `Server` connect `Server` to `StorageItem`, `AppServiceProvider.php`, `Illuminate\Support\Collection`, `MetricsCollector`, `UserSshKey`, `ServerSeeder.php`, `BackupPlan`, `StorageDiscoveryService`, `Classification`, `CreateBackupJob`, `ProxmoxGuestType`, `Alert`, `Illuminate\Database\Eloquent\Factories\Factory`, `Illuminate\Contracts\Queue\ShouldQueue`, `FileTypeProbeParser`, `Restore`, `AlertEvaluator.php`, `Illuminate\Foundation\Testing\RefreshDatabase`, `ResticWrapper`, `ServerDiscoveryJobTest.php`, `BackupPlanItem`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `ResticRepository`, `MountType`, `HostFact`, `CommandResult`, `BackupDestination`, `.count`, `ServerExecutor`?**
-  _High betweenness centrality (0.092) - this node is a cross-community bridge._
+  _High betweenness centrality (0.087) - this node is a cross-community bridge._
 - **Why does `Laravel Fortify Development skill` connect `Illuminate\Support\Str` to `Laravel Best Practices skill`?**
-  _High betweenness centrality (0.076) - this node is a cross-community bridge._
+  _High betweenness centrality (0.081) - this node is a cross-community bridge._
 - **What connects `$schema`, `Controller`, `$schema` to the rest of the system?**
   _592 weakly-connected nodes found - possible documentation gaps or missing edges._

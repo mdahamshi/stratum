@@ -19112,6 +19112,17 @@
       "source_location": null
     },
     {
+      "id": "resources_views_components_stat_card_blade",
+      "label": "stat-card.blade.php",
+      "_origin": "ast",
+      "community": 299,
+      "community_name": "stat-card.blade.php",
+      "file_type": "code",
+      "norm_label": "stat-card.blade.php",
+      "source_file": "resources/views/components/stat-card.blade.php",
+      "source_location": null
+    },
+    {
       "id": "database_migrations_2025_08_14_170933_add_two_factor_columns_to_users_table",
       "label": "2025_08_14_170933_add_two_factor_columns_to_users_table.php",
       "_origin": "ast",
@@ -104193,5 +104204,5 @@
       "source_file": ".agents/skills/testing-best-practices/SKILL.md"
     }
   ],
-  "built_at_commit": "3675b6951d52fc4379cc1d3dc514629c8a7c6115"
+  "built_at_commit": "73a9f108fe11b07b5dad03103d7d630d1c345cc0"
 }
