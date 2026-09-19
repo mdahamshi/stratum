@@ -120,7 +120,7 @@ test('unknown rate trend sparkline only renders when there are at least 2 snapsh
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Test Server']);
 
-    // Only 1 snapshot - should not render sparkline
+    // Only 1 snapshot - should render placeholder container
     DailyMetricSnapshot::factory()->create([
         'server_id' => $server->id,
         'classified_items' => 100,
@@ -131,10 +131,10 @@ test('unknown rate trend sparkline only renders when there are at least 2 snapsh
         ->get(route('metrics.index'))
         ->assertOk()
         ->assertSee('Test Server')
-        // With only 1 data point, the sparkline shows em dash
-        ->assertSee('—');
+        // With only 1 data point, the sparkline shows placeholder container (not bare em-dash)
+        ->assertSee('w-full h-full flex items-center justify-center text-zinc-400 dark:text-zinc-500 text-xs', false);
 
-    // Add second snapshot
+    // Add second snapshot with classified_items > 0 (2 non-null points) - should render polyline
     DailyMetricSnapshot::factory()->create([
         'server_id' => $server->id,
         'recorded_at' => now()->subDay()->startOfDay(),
@@ -145,7 +145,36 @@ test('unknown rate trend sparkline only renders when there are at least 2 snapsh
     $this->actingAs($user)
         ->get(route('metrics.index'))
         ->assertOk()
-        ->assertSee('Test Server');
+        ->assertSee('Test Server')
+        // With >=2 non-null data points, the sparkline renders a polyline
+        ->assertSee('<polyline', false);
+});
+
+test('unknown rate trend sparkline shows placeholder when 2 snapshots but one has classified_items = 0', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Test Server']);
+
+    // First snapshot with classified_items = 0 -> unknownRate returns null
+    DailyMetricSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'recorded_at' => now()->subDay()->startOfDay(),
+        'classified_items' => 0,
+        'unknown_items' => 0,
+    ]);
+
+    // Second snapshot with classified_items > 0 -> unknownRate returns a float
+    DailyMetricSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'classified_items' => 110,
+        'unknown_items' => 3,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('metrics.index'))
+        ->assertOk()
+        ->assertSee('Test Server')
+        // Only 1 non-null point (the other is null), so placeholder renders
+        ->assertSee('w-full h-full flex items-center justify-center text-zinc-400 dark:text-zinc-500 text-xs', false);
 });
 
 test('restore success rate shows no restores recorded when total is zero', function (): void {
