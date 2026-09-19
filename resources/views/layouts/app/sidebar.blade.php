@@ -26,6 +26,10 @@
                         {{ __('Classifications') }}
                     </flux:sidebar.item>
 
+                    <flux:sidebar.item icon="chart-bar" :href="route('metrics.index')" :current="request()->routeIs('metrics.index')" wire:navigate>
+                        {{ __('Metrics') }}
+                    </flux:sidebar.item>
+
                     <flux:sidebar.item icon="bell" :href="route('alerts.index')" :current="request()->routeIs('alerts.index')" wire:navigate>
                         {{ __('Alerts') }}
                     </flux:sidebar.item>

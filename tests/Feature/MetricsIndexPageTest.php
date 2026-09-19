@@ -1,0 +1,215 @@
+<?php
+
+use App\Models\DailyMetricSnapshot;
+use App\Models\Server;
+use App\Models\User;
+
+test('guests are redirected to login when visiting metrics', function (): void {
+    $this->get(route('metrics.index'))->assertRedirect(route('login'));
+});
+
+test('an authenticated user can view their own metrics with snapshots', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Web Host', 'hostname' => 'web.example.com']);
+
+    // Create 3 daily snapshots for trend data
+    DailyMetricSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'recorded_at' => now()->subDays(2)->startOfDay(),
+        'classified_items' => 100,
+        'unknown_items' => 5,
+        'unknown_bytes' => 1024 * 1024 * 10, // 10 MB
+        'included_bytes' => 1024 * 1024 * 1024 * 5, // 5 GB
+        'excluded_bytes' => 1024 * 1024 * 1024, // 1 GB
+        'restores_total' => 2,
+        'restores_failed' => 0,
+        'verification_runs_total' => 3,
+        'verification_runs_failed' => 0,
+    ]);
+
+    DailyMetricSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'recorded_at' => now()->subDay()->startOfDay(),
+        'classified_items' => 110,
+        'unknown_items' => 3,
+        'unknown_bytes' => 1024 * 1024 * 5, // 5 MB
+        'included_bytes' => 1024 * 1024 * 1024 * 6, // 6 GB
+        'excluded_bytes' => 1024 * 1024 * 1024 * 2, // 2 GB
+        'restores_total' => 1,
+        'restores_failed' => 0,
+        'verification_runs_total' => 2,
+        'verification_runs_failed' => 1,
+    ]);
+
+    DailyMetricSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'recorded_at' => now()->startOfDay(),
+        'classified_items' => 120,
+        'unknown_items' => 2,
+        'unknown_bytes' => 1024 * 1024 * 2, // 2 MB
+        'included_bytes' => 1024 * 1024 * 1024 * 7, // 7 GB
+        'excluded_bytes' => 1024 * 1024 * 1024 * 3, // 3 GB
+        'restores_total' => 3,
+        'restores_failed' => 1,
+        'verification_runs_total' => 4,
+        'verification_runs_failed' => 0,
+    ]);
+
+    $this->actingAs($user);
+
+    $this->get(route('metrics.index'))
+        ->assertOk()
+        ->assertSee('Metrics')
+        ->assertSee('Web Host')
+        ->assertSee('web.example.com')
+        // UNKNOWN rate trend - 3 data points should render sparkline
+        ->assertSee('UNKNOWN Rate Trend')
+        // Backup size reduction - 3 GB excluded of 10 GB total = 30%
+        ->assertSee('Backup Size Reduction')
+        ->assertSee('30%')
+        // Restore success rate - 5 successful out of 6 total = 83.3%
+        ->assertSee('Restore Success Rate')
+        ->assertSee('83.3%')
+        // Verified-restore pass rate - 8 passed out of 9 total = 88.9%
+        ->assertSee('Verified-Restore Pass Rate')
+        ->assertSee('88.9%')
+        // Byte values formatted via ByteSize
+        ->assertSee('3 GB')
+        ->assertSee('10 GB');
+});
+
+test('a user cannot see another user server metrics', function (): void {
+    $owner = User::factory()->create();
+    $other = User::factory()->create();
+
+    $server = Server::factory()->create(['user_id' => $owner->id, 'name' => 'Owner Server']);
+    DailyMetricSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'classified_items' => 100,
+        'unknown_items' => 5,
+    ]);
+
+    $this->actingAs($other)
+        ->get(route('metrics.index'))
+        ->assertOk()
+        ->assertDontSee('Owner Server');
+});
+
+test('the page shows an empty state when the user has no snapshots', function (): void {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->get(route('metrics.index'))
+        ->assertOk()
+        ->assertSee('No metrics yet')
+        ->assertSee('Daily metric snapshots are collected automatically');
+});
+
+test('the page shows an empty state when the user owns servers but has no snapshots', function (): void {
+    $user = User::factory()->create();
+    Server::factory()->create(['user_id' => $user->id, 'name' => 'My Server']);
+
+    $this->actingAs($user)
+        ->get(route('metrics.index'))
+        ->assertOk()
+        ->assertSee('No metrics yet')
+        ->assertDontSee('My Server');
+});
+
+test('unknown rate trend sparkline only renders when there are at least 2 snapshots', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Test Server']);
+
+    // Only 1 snapshot - should not render sparkline
+    DailyMetricSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'classified_items' => 100,
+        'unknown_items' => 5,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('metrics.index'))
+        ->assertOk()
+        ->assertSee('Test Server')
+        // With only 1 data point, the sparkline shows em dash
+        ->assertSee('—');
+
+    // Add second snapshot
+    DailyMetricSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'recorded_at' => now()->subDay()->startOfDay(),
+        'classified_items' => 110,
+        'unknown_items' => 3,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('metrics.index'))
+        ->assertOk()
+        ->assertSee('Test Server');
+});
+
+test('restore success rate shows no restores recorded when total is zero', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    DailyMetricSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'classified_items' => 100,
+        'unknown_items' => 5,
+        'restores_total' => 0,
+        'restores_failed' => 0,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('metrics.index'))
+        ->assertOk()
+        ->assertSee('No restores recorded');
+});
+
+test('verification pass rate shows no verifications recorded when total is zero', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    DailyMetricSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'classified_items' => 100,
+        'unknown_items' => 5,
+        'verification_runs_total' => 0,
+        'verification_runs_failed' => 0,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('metrics.index'))
+        ->assertOk()
+        ->assertSee('No verifications recorded');
+});
+
+test('byte values render via ByteSize human format', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    DailyMetricSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'classified_items' => 100,
+        'unknown_items' => 5,
+        'unknown_bytes' => 1536 * 1024 * 1024, // 1.5 GB
+        'included_bytes' => 1024 * 1024 * 1024 * 5, // 5 GB
+        'excluded_bytes' => 1024 * 1024 * 1024 * 2, // 2 GB
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('metrics.index'))
+        ->assertOk()
+        ->assertSee('1.5 GB')
+        ->assertSee('2 GB')
+        ->assertSee('7 GB'); // 5 + 2 = 7 GB total
+});
+
+test('metrics navigation item appears in sidebar', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $this->get(route('dashboard'))
+        ->assertOk()
+        ->assertSee('Metrics', false);
+});

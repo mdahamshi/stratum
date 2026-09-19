@@ -29,6 +29,7 @@ use Illuminate\Support\Carbon;
  * @property-read Collection<int, VerificationRun> $verificationRuns
  * @property-read Collection<int, RecoveryScore> $recoveryScores
  * @property-read Collection<int, Alert> $alerts
+ * @property-read Collection<int, DailyMetricSnapshot> $metricSnapshots
  */
 #[Fillable(['user_id', 'name', 'hostname', 'ssh_port', 'ssh_user', 'ssh_key_id', 'preferred_backup_destination_id', 'connection_status', 'last_scan_error', 'host_key_fingerprint'])]
 class Server extends Model
@@ -106,6 +107,12 @@ class Server extends Model
     public function alerts(): HasMany
     {
         return $this->hasMany(Alert::class);
+    }
+
+    /** @return HasMany<DailyMetricSnapshot, $this> */
+    public function metricSnapshots(): HasMany
+    {
+        return $this->hasMany(DailyMetricSnapshot::class);
     }
 
     /**

@@ -18,6 +18,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::livewire('alerts', 'pages::alerts.index')->name('alerts.index');
 
+    Route::livewire('metrics', 'pages::metrics.index')->name('metrics.index');
+
     Route::livewire('plans', 'pages::plans.index')->name('plans.index');
 
     Route::livewire('backups/destinations', 'pages::backups.destinations')->name('backups.destinations');
