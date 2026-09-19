@@ -35,7 +35,7 @@ report, run the gates, and tick the item here **in the same commit as the work**
 | 10 — Alerts & disk protection | `docs/build-order/phase-10-alerts-disk-protection.md` | done |
 | 11 — Migration helper | `docs/build-order/phase-11-migration-helper.md` | done |
 | 12 — Security & hardening | `docs/build-order/phase-12-security-hardening.md` | done |
-| 13 — Beta prep | `docs/build-order/phase-13-beta-prep.md` | in progress |
+| 13 — Beta prep | `docs/build-order/phase-13-beta-prep.md` | done |
 | Explicitly not a session on this list | `docs/build-order/not-a-session.md` | — |
 
 > This file is the **index**. The planner reads only the phase file it is decomposing;
