@@ -51,6 +51,11 @@ $colorClasses = $rateColorClasses ?? ($color !== null
     }
     : 'text-zinc-600 dark:text-zinc-400');
 
+$valueSizeClasses = match ($valueSize) {
+    'lg' => 'text-lg',
+    default => 'text-3xl',
+};
+
 $isMetric = $variant === 'metric';
 ?>
 
@@ -85,7 +90,7 @@ $isMetric = $variant === 'metric';
         </div>
 
         @if ($value !== null)
-            <flux:text class="mt-2 text-{{ $valueSize }} font-mono font-medium {{ $colorClasses }}">
+            <flux:text class="mt-2 {{ $valueSizeClasses }} font-mono font-medium {{ $colorClasses }}">
                 {{ $value }}
                 @if ($subValue)
                     <span class="text-sm font-normal text-zinc-500 dark:text-zinc-400 ml-2">{{ $subValue }}</span>
