@@ -59,3 +59,6 @@ crashes), `pest` (new logic needs new tests, not just green CI).
 - Flag (don't silently resolve) any place where implementation reveals the domain model in
   `docs/architecture.md` needs to change. That file is described as "frozen for Phase 0" for a
   reason — changes there should be deliberate, not incidental.
+
+## Run pest/phpstan through the gates runner, or with `php -d memory_limit=1G`
+The full suite and even some single page tests exceed the PHP CLI's 128M default — a crash at ~128M in a hand-run pest is a memory artifact of YOUR invocation, not the code. Full gates are always `~/opencode/bin/gates.sh <task-id>` (it sets the headroom and writes the round's gates.json); any direct targeted run is `timeout 100 php -d memory_limit=1G ./vendor/bin/pest --filter='<name-or-list>'` (str-090 burned a debugging detour on a phantom 128M crash that was really the suite doing legit work).
