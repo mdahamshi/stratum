@@ -53,3 +53,8 @@ paths: ["resources/views/pages/plans/**"]
   - Livewire 4 conventions: `wire:click` for toggles, `unset($this->servers)` still
     refreshes after finalize (body stays governed by the accordion — do not auto-expand
     on finalize).
+  - 2026-09-25 decision (str-095): on `pages/plans` accordion headers the server name is
+    PLAIN TEXT (the whole row expands via `wire:click="toggleServer"`); navigation to
+    the server detail is an explicit `wire:click.stop` ghost icon-link
+    (`data-test="open-server-<id>"`) at the row end, and the row carries a hover
+    affordance (`hover:bg-zinc-50 dark:hover:bg-zinc-800/50 rounded-lg transition p-2 -m-2`).
