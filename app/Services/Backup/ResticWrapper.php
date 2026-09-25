@@ -75,7 +75,7 @@ class ResticWrapper
 
         // Build restic backup command with --json
         $pathArgs = implode(' ', array_map(fn ($p) => self::shellQuote($p), $paths));
-        $resticCmd = "backup --json {$pathArgs}";
+        $resticCmd = 'backup --json --host '.self::shellQuote("stratum-{$server->getKey()}")." {$pathArgs}";
 
         $cmd = $this->buildResticCommand($containerName, $env, $resticCmd, $resticImage, $volumeString);
 
@@ -255,7 +255,7 @@ class ResticWrapper
         $this->executor->execute($server, "docker rm -f {$containerName} 2>/dev/null || true");
 
         // Build restic forget command
-        $resticCmd = "forget --keep-daily {$keepDaily} --keep-weekly {$keepWeekly} --keep-monthly {$keepMonthly} --prune --json";
+        $resticCmd = "forget --keep-daily {$keepDaily} --keep-weekly {$keepWeekly} --keep-monthly {$keepMonthly} --prune --json --host ".self::shellQuote("stratum-{$server->getKey()}");
 
         $cmd = $this->buildResticCommand($containerName, $env, $resticCmd, $resticImage);
 

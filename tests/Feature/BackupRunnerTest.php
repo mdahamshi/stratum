@@ -826,3 +826,142 @@ JSON,
         ->and($backup->manifest['db_dumps'][0]['status'])->toBe('ok')
         ->and($backup->manifest['db_dumps'][1]['status'])->toBe('failed');
 });
+
+it('restic backup and forget commands include --host stratum-<serverId>', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $config = [
+        'docker_ps' => '',
+        'docker_inspect' => '',
+        'restic_cat_config' => new CommandResult(1, ''),
+        'restic_init' => new CommandResult(0, ''),
+        'restic_backup_launch' => new CommandResult(0, 'container-id-123'),
+        'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
+        'docker_inspect_state_stopped' => '{"Running":false,"ExitCode":0}',
+        'docker_logs' => <<<'JSON'
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"bytes_added":1024,"total_files":15,"total_bytes":2048}
+JSON,
+    ];
+
+    $executed = [];
+    $backupPhase = true;
+    $resticPoll = 0;
+    $forgetPoll = 0;
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed, &$backupPhase, &$resticPoll, &$forgetPoll): CommandResult {
+            $executed[] = $command;
+
+            // docker ps --format '{{json .}}'
+            if (str_starts_with($command, 'docker ps --format')) {
+                return new CommandResult(0, $config['docker_ps']);
+            }
+
+            // docker inspect --format '{{json .}}' for container detection
+            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
+                return new CommandResult(0, $config['docker_inspect']);
+            }
+
+            // restic cat config (probe)
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
+                return $config['restic_cat_config'];
+            }
+
+            // restic init
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
+                return $config['restic_init'];
+            }
+
+            // restic backup launch
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
+                return $config['restic_backup_launch'];
+            }
+
+            // restic forget launch
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'forget --keep-daily')) {
+                return new CommandResult(0, 'forget-container-id');
+            }
+
+            // docker inspect state for restic backup container (polling)
+            if ($backupPhase && str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-') && ! str_contains($command, 'stratum-restic-forget-')) {
+                $resticPoll++;
+                if ($resticPoll === 1) {
+                    return new CommandResult(0, $config['docker_inspect_state_running']);
+                }
+
+                return new CommandResult(0, $config['docker_inspect_state_stopped']);
+            }
+
+            // docker inspect state for restic forget container (polling)
+            if (! $backupPhase && str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-forget-')) {
+                $forgetPoll++;
+                if ($forgetPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            // docker logs for backup
+            if ($backupPhase && str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-') && ! str_contains($command, 'stratum-restic-forget-')) {
+                return new CommandResult(0, $config['docker_logs']);
+            }
+
+            // docker logs for forget
+            if (! $backupPhase && str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-forget-')) {
+                return new CommandResult(0, '{"message_type":"forget_summary","pruned":["snap1"]}');
+            }
+
+            // docker rm -f restic backup container
+            if ($backupPhase && str_contains($command, 'docker rm -f stratum-restic-') && ! str_contains($command, 'stratum-restic-forget-')) {
+                return new CommandResult(0, '');
+            }
+
+            // docker rm -f restic forget container
+            if (! $backupPhase && str_contains($command, 'docker rm -f stratum-restic-forget-')) {
+                return new CommandResult(0, '');
+            }
+
+            // staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->once()
+        ->with($server);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED);
+
+    // Assert backup command contains --host stratum-<serverId>
+    $backupCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'backup --json'));
+    expect($backupCmds->count())->toBe(1);
+    $backupCmd = $backupCmds->first();
+    expect($backupCmd)->toContain("--host 'stratum-{$server->getKey()}'");
+
+    // Now test forget command
+    $backupPhase = false;
+    $executed = [];
+
+    $runner->forget($server, $destination, 7, 4, 12);
+
+    // Assert forget command contains --host stratum-<serverId>
+    $forgetCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'forget --keep-daily'));
+    expect($forgetCmds->count())->toBe(1);
+    $forgetCmd = $forgetCmds->first();
+    expect($forgetCmd)->toContain("--host 'stratum-{$server->getKey()}'");
+});
