@@ -263,6 +263,34 @@ new #[Title('Backup Plans')] class extends Component {
                     {{ $server->name }}
                 </flux:heading>
                 <flux:text class="text-zinc-400">{{ $server->hostname }}</flux:text>
+                @if ($server->backupPlans->isEmpty())
+                    @php
+                        $status = $server->connection_status?->value ?? 'connected';
+                    @endphp
+                    @switch($status)
+                        @case('pending')
+                            <flux:badge color="amber" data-test="server-plan-status-{{ $server->id }}">
+                                {{ __('Not scanned') }}
+                            </flux:badge>
+                            @break
+                        @case('connecting')
+                        @case('discovering')
+                            <flux:badge color="indigo" data-test="server-plan-status-{{ $server->id }}">
+                                {{ __('Scanning…') }}
+                            </flux:badge>
+                            @break
+                        @case('failed')
+                        @case('host_key_mismatch')
+                            <flux:badge color="red" data-test="server-plan-status-{{ $server->id }}">
+                                {{ __('Scan failed') }}
+                            </flux:badge>
+                            @break
+                        @default
+                            <flux:badge color="zinc" data-test="server-plan-status-{{ $server->id }}">
+                                {{ __('No plan') }}
+                            </flux:badge>
+                    @endswitch
+                @endif
                 <flux:link :href="route('servers.show', $server)" wire:navigate wire:click.stop data-test="open-server-{{ $server->id }}" aria-label="Open server" class="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300">
                     <flux:icon name="arrow-up-right" class="size-4" />
                 </flux:link>

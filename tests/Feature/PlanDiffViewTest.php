@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\Policy;
+use App\Enums\ServerConnectionStatus;
 use App\Models\Application;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
@@ -519,4 +520,73 @@ test('server accordion: sections open and close independently', function (): voi
     $component->assertSeeHtml('data-test="server-section-'.$server2->id.'"', false)
         ->assertSee('App2')
         ->assertSee('/data2');
+});
+
+test('planless server with pending status shows Not scanned badge in header', function (): void {
+    $server = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Pending Server',
+        'connection_status' => ServerConnectionStatus::PENDING,
+    ]);
+
+    $this->actingAs($this->user);
+
+    $html = Livewire::test('pages::plans.index')->html();
+
+    expect($html)->toContain('data-test="server-plan-status-'.$server->id.'"');
+    expect(preg_match('/data-test="server-plan-status-'.$server->id.'"[^>]*>\s*Not scanned/s', $html))->toBe(1);
+});
+
+test('planless server with failed status shows Scan failed badge in header', function (): void {
+    $server = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Failed Server',
+        'connection_status' => ServerConnectionStatus::FAILED,
+    ]);
+
+    $this->actingAs($this->user);
+
+    $html = Livewire::test('pages::plans.index')->html();
+
+    expect($html)->toContain('data-test="server-plan-status-'.$server->id.'"');
+    expect(preg_match('/data-test="server-plan-status-'.$server->id.'"[^>]*>\s*Scan failed/s', $html))->toBe(1);
+});
+
+test('planless server with connected status shows No plan badge in header', function (): void {
+    $server = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Connected Server',
+        'connection_status' => ServerConnectionStatus::CONNECTED,
+    ]);
+
+    $this->actingAs($this->user);
+
+    $html = Livewire::test('pages::plans.index')->html();
+
+    expect($html)->toContain('data-test="server-plan-status-'.$server->id.'"');
+    expect(preg_match('/data-test="server-plan-status-'.$server->id.'"[^>]*>\s*No plan/s', $html))->toBe(1);
+});
+
+test('server with a plan renders no plan status badge', function (): void {
+    $server = $this->server;
+
+    $app = Application::factory()->create(['server_id' => $server->id, 'name' => 'App1']);
+    $item = StorageItem::factory()->forApplication($app, 'vol1', '/data1')
+        ->create(['server_id' => $server->id, 'size_bytes' => 10737418240]);
+
+    $plan = BackupPlan::factory()->create(['server_id' => $server->id]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $item->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 10737418240,
+        'reason' => 'test',
+    ]);
+
+    $this->actingAs($this->user);
+
+    $html = Livewire::test('pages::plans.index')->html();
+
+    expect($html)->not->toContain('data-test="server-plan-status-'.$server->id.'"');
 });
