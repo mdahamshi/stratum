@@ -38,12 +38,39 @@ beforeEach(function (): void {
     $this->actingAs($this->user);
 });
 
-test('empty state: no restorable backups', function (): void {
+test('zero servers → No servers yet + Add your first server', function (): void {
     Server::query()->delete();
 
     Livewire::test('pages::restores.create')
-        ->assertSee('No restorable backups')
+        ->assertSee('No servers yet')
         ->assertSee('Add your first server');
+});
+
+test('server exists with no restorable backups → No restorable backups yet + View your servers', function (): void {
+    $server = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Test']);
+
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => null,
+    ]);
+
+    $this->backup->snapshot_id = null;
+    $this->backup->save();
+
+    $component = Livewire::test('pages::restores.create');
+
+    $component->assertSee('No restorable backups yet')
+        ->assertSee('View your servers')
+        ->assertDontSee('Add your first server');
+});
+
+test('server with completed backup + snapshot_id → wizard renders', function (): void {
+    $component = Livewire::test('pages::restores.create');
+
+    $component->assertDontSee('No servers yet')
+        ->assertDontSee('No restorable backups yet');
 });
 
 test('page lists only restorable servers owned by the user', function (): void {

@@ -33,6 +33,17 @@ new #[Title('Restore')] class extends Component {
      * @return Collection<int, Server>
      */
     #[Computed]
+    public function allServers(): Collection
+    {
+        return Server::query()
+            ->where('user_id', Auth::id())
+            ->get()
+            ->each(function (Server $server): void {
+                $this->authorize('view', $server);
+            });
+    }
+
+    #[Computed]
     public function servers(): Collection
     {
         return Server::query()
@@ -309,11 +320,11 @@ new #[Title('Restore')] class extends Component {
             </flux:subheading>
         </div>
 
-        @if ($this->servers->isEmpty())
+        @if ($this->allServers->isEmpty())
             <div class="mt-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">
                 <flux:icon.archive-box variant="solid" class="size-10 text-zinc-400 dark:text-zinc-500" />
 
-                <flux:heading level="2" class="mt-4">{{ __('No restorable backups') }}</flux:heading>
+                <flux:heading level="2" class="mt-4">{{ __('No servers yet') }}</flux:heading>
 
                 <flux:text class="mt-2 max-w-sm">
                     {{ __('Connect a server and run a backup before you can restore.') }}
@@ -322,6 +333,21 @@ new #[Title('Restore')] class extends Component {
                 <flux:button :href="route('servers.create')" variant="primary" class="mt-6" wire:navigate data-test="add-first-server">
                     <flux:icon.plus variant="mini" />
                     {{ __('Add your first server') }}
+                </flux:button>
+            </div>
+        @elseif ($this->servers->isEmpty())
+            <div class="mt-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">
+                <flux:icon.archive-box variant="solid" class="size-10 text-zinc-400 dark:text-zinc-500" />
+
+                <flux:heading level="2" class="mt-4">{{ __('No restorable backups yet') }}</flux:heading>
+
+                <flux:text class="mt-2 max-w-sm">
+                    {{ __('Your servers are connected, but none has a completed backup yet. Once a backup completes, its restorable points appear here.') }}
+                </flux:text>
+
+                <flux:button :href="route('servers.index')" variant="primary" class="mt-6" wire:navigate data-test="view-servers">
+                    <flux:icon.eye variant="mini" />
+                    {{ __('View your servers') }}
                 </flux:button>
             </div>
         @else
