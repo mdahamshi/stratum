@@ -41,6 +41,28 @@ class BackupRunner
                 );
             }
 
+            // NEW: Clean up orphaned RUNNING backups that exceeded max_run_seconds
+            $maxRunSeconds = config('backup.max_run_seconds', 7200);
+            $orphanedThreshold = now()->subSeconds($maxRunSeconds);
+
+            $orphanedBackups = Backup::where('server_id', $server->getKey())
+                ->where('destination_id', $destination->getKey())
+                ->where('status', BackupStatus::RUNNING)
+                ->where('started_at', '<', $orphanedThreshold)
+                ->get();
+
+            foreach ($orphanedBackups as $backup) {
+                $manifest = $backup->manifest ?? [];
+
+                $backup->update([
+                    'status' => BackupStatus::FAILED,
+                    'completed_at' => now(),
+                    'manifest' => array_merge($manifest, [
+                        'error' => 'orphaned run — process died mid-poll; auto-reaped',
+                    ]),
+                ]);
+            }
+
             // D6: One-RUNNING guard
             $existingRunning = Backup::where('server_id', $server->getKey())
                 ->where('destination_id', $destination->getKey())

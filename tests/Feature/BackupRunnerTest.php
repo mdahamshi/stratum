@@ -1157,3 +1157,110 @@ it('failed init throws immediately with captured error', function (): void {
         expect($e->getMessage())->toContain('Fatal: repository already exists');
     }
 });
+
+it('orphaned RUNNING backup is reaped and new backup proceeds', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 1]); // 1 second for fast test
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // Create an OLD RUNNING backup (older than max_run_seconds)
+    $oldBackup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now()->subSeconds(2), // 2 seconds ago (> 1 second max)
+    ]);
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, [
+        'docker_ps' => '',
+        'docker_inspect' => '',
+    ]);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    // This should succeed because the old RUNNING backup should be reaped
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED);
+    expect($backup->id)->not->toBe($oldBackup->id);
+
+    // Verify the old backup was reaped (marked FAILED with orphaned error)
+    $reapedBackup = Backup::find($oldBackup->id);
+    expect($reapedBackup->status)->toBe(BackupStatus::FAILED);
+    expect($reapedBackup->completed_at)->not->toBeNull();
+    expect($reapedBackup->manifest['error'])->toBe('orphaned run — process died mid-poll; auto-reaped');
+});
+
+it('fresh RUNNING backup still triggers LogicException guard', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]); // 10 seconds
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // Create a FRESH RUNNING backup (not older than max_run_seconds)
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now()->subSeconds(5), // 5 seconds ago (< 10 seconds max)
+    ]);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')->never();
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    try {
+        $runner->run($server, $destination, $plan);
+        $this->fail('Expected LogicException');
+    } catch (LogicException $e) {
+        expect($e->getMessage())->toContain('RUNNING backup already exists');
+    }
+});
+
+it('reaped row carries the orphaned manifest note', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 1]); // 1 second for fast test
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // Create an OLD RUNNING backup
+    $oldBackup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now()->subSeconds(2), // 2 seconds ago (> 1 second max)
+        'manifest' => ['existing' => 'data'], // Start with some existing manifest data
+    ]);
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, [
+        'docker_ps' => '',
+        'docker_inspect' => '',
+    ]);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    // This should succeed because the old RUNNING backup should be reaped
+    $runner->run($server, $destination, $plan);
+
+    // Verify the old backup was reaped with correct manifest note
+    $reapedBackup = Backup::find($oldBackup->id);
+    expect($reapedBackup->status)->toBe(BackupStatus::FAILED);
+    expect($reapedBackup->manifest)->toHaveKey('existing');
+    expect($reapedBackup->manifest['existing'])->toBe('data');
+    expect($reapedBackup->manifest)->toHaveKey('error');
+    expect($reapedBackup->manifest['error'])->toBe('orphaned run — process died mid-poll; auto-reaped');
+});
