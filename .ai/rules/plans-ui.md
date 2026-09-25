@@ -58,3 +58,5 @@ paths: ["resources/views/pages/plans/**"]
     the server detail is an explicit `wire:click.stop` ghost icon-link
     (`data-test="open-server-<id>"`) at the row end, and the row carries a hover
     affordance (`hover:bg-zinc-50 dark:hover:bg-zinc-800/50 rounded-lg transition p-2 -m-2`).
+    Applies to every server-accordion header in the app — the `pages/classifications`
+    header is the byte-identical clone (str-098); new accordions copy `pages/plans`.
