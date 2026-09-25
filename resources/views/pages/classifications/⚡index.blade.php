@@ -611,12 +611,15 @@ new #[Title('Classification Results')] class extends Component {
             $isExpanded = in_array($server->id, $this->expandedServerIds, true);
         @endphp
         <div class="mt-8">
-            <div class="flex items-center gap-3 mb-3 cursor-pointer" wire:click="toggleServer({{ $server->id }})" data-test="server-toggle-{{ $server->id }}">
+            <div class="flex items-center gap-3 mb-3 cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/50 rounded-lg transition p-2 -m-2" wire:click="toggleServer({{ $server->id }})" data-test="server-toggle-{{ $server->id }}">
                 <flux:icon :name="$isExpanded ? 'chevron-up' : 'chevron-down'" class="size-5 text-zinc-500 dark:text-zinc-400 shrink-0" />
                 <flux:heading level="2" class="flex-1">
-                    <flux:link :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}</flux:link>
+                    {{ $server->name }}
                 </flux:heading>
                 <flux:text class="text-zinc-400">{{ $server->hostname }}</flux:text>
+                <flux:link :href="route('servers.show', $server)" wire:navigate wire:click.stop data-test="open-server-{{ $server->id }}" aria-label="Open server" class="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300">
+                    <flux:icon name="arrow-up-right" class="size-4" />
+                </flux:link>
                 <flux:button
                     size="xs"
                     variant="outline"

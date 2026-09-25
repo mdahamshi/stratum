@@ -687,6 +687,29 @@ test('server accordion: filters apply only within expanded server section', func
         ->assertSee('No classifications match the current filters for this server.');
 });
 
+test('accordion header server name is plain text, not a servers.show link', function (): void {
+    $user = User::factory()->create();
+    Server::factory()->create(['user_id' => $user->id, 'name' => 'Alpha Server']);
+
+    $this->actingAs($user);
+
+    $html = Livewire::test('pages::classifications.index')->html();
+
+    expect($html)->toContain('Alpha Server');
+    expect(preg_match('/<a\b[^>]*>\s*Alpha Server\s*<\/a>/', $html))->toBe(0);
+});
+
+test('accordion header renders an explicit open-server affordance', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Alpha Server']);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->assertSeeHtml('data-test="server-toggle-'.$server->id.'"', false)
+        ->assertSeeHtml('data-test="open-server-'.$server->id.'"', false);
+});
+
 test('LIKELY classification with corroborating signals renders nudged confidence while tier stays LIKELY', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Cache Host']);
