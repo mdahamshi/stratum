@@ -50,14 +50,8 @@ class BackupPlanBuilder
                 ->where('is_stale', false)
                 ->get();
 
-            $totals = [
-                'total' => 0,
-                'required' => 0,
-                'excluded' => 0,
-                'review' => 0,
-                'unknown' => 0,
-            ];
-
+            // First pass: resolve policy for every non-stale, classified item
+            $resolved = [];
             foreach ($items as $item) {
                 $classification = $item->classifications()->latest('id')->first();
 
@@ -70,8 +64,59 @@ class BackupPlanBuilder
                     $classification->tier
                 );
 
-                $included = $this->includedFromPolicy($policy);
-                $size = $item->size_bytes ?? 0;
+                $resolved[] = [
+                    'item' => $item,
+                    'classification' => $classification,
+                    'policy' => $policy,
+                    'included' => $this->includedFromPolicy($policy),
+                    'size' => $item->size_bytes ?? 0,
+                ];
+            }
+
+            // Nesting dedupe: a child whose mount_path is a path-boundary
+            // descendant of another included item gets excluded.
+            // Find the NEAREST included ancestor for each included item.
+            foreach ($resolved as &$entry) {
+                if (! $entry['included']) {
+                    continue;
+                }
+
+                $nearestAncestor = null;
+                $nearestLen = 0;
+                foreach ($resolved as $other) {
+                    if ($other === $entry || ! $other['included']) {
+                        continue;
+                    }
+                    if ($entry['item']->mount_path === $other['item']->mount_path
+                        || str_starts_with($entry['item']->mount_path, $other['item']->mount_path.'/')) {
+                        if (strlen($other['item']->mount_path) > $nearestLen) {
+                            $nearestLen = strlen($other['item']->mount_path);
+                            $nearestAncestor = $other;
+                        }
+                    }
+                }
+
+                if ($nearestAncestor !== null) {
+                    $entry['included'] = false;
+                    $entry['coveredBy'] = $nearestAncestor['item']->mount_path;
+                }
+            }
+            unset($entry);
+
+            $totals = [
+                'total' => 0,
+                'required' => 0,
+                'excluded' => 0,
+                'review' => 0,
+                'unknown' => 0,
+            ];
+
+            foreach ($resolved as $entry) {
+                $item = $entry['item'];
+                $classification = $entry['classification'];
+                $policy = $entry['policy'];
+                $included = $entry['included'];
+                $size = $entry['size'];
 
                 $displayName = $item->application->name ?? $item->mount_path;
                 $reason = sprintf(
@@ -82,6 +127,10 @@ class BackupPlanBuilder
                     strtoupper($classification->tier->label()),
                     $classification->reason
                 );
+
+                if (isset($entry['coveredBy'])) {
+                    $reason .= ' — covered by parent '.$entry['coveredBy'];
+                }
 
                 BackupPlanItem::create([
                     'plan_id' => $plan->id,
@@ -95,7 +144,8 @@ class BackupPlanBuilder
 
                 $totals['total'] += $size;
 
-                match ($policy) {
+                $bucketPolicy = isset($entry['coveredBy']) ? Policy::EXCLUDE : $policy;
+                match ($bucketPolicy) {
                     Policy::REQUIRED => $totals['required'] += $size,
                     Policy::EXCLUDE => $totals['excluded'] += $size,
                     Policy::REVIEW => $totals['review'] += $size,

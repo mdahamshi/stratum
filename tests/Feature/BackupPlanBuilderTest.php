@@ -341,3 +341,53 @@ test('uses latest classification per item, not an older run row', function (): v
     expect($planItem->policy)->toBe(Policy::REQUIRED)
         ->and($planItem->reason)->toBe('Jellyfin /config — PERSISTENT / CONFIDENT — CONFIDENT via curated rule: jellyfin:/config');
 });
+
+test('nested item under included parent gets excluded with covered-by-parent reason', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $parentItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_parent', '/srv/data')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    $childItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_child', '/srv/data/db')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 5368709120]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $parentItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/srv/data',
+    ]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $childItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/srv/data/db',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $plan->refresh();
+
+    $parentPlanItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $parentItem->id)->firstOrFail();
+    $childPlanItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $childItem->id)->firstOrFail();
+
+    expect($parentPlanItem->policy)->toBe(Policy::REQUIRED)
+        ->and($parentPlanItem->included)->toBeTrue()
+        ->and($parentPlanItem->size_bytes)->toBe(10737418240);
+
+    expect($childPlanItem->policy)->toBe(Policy::REQUIRED)
+        ->and($childPlanItem->included)->toBeFalse()
+        ->and($childPlanItem->size_bytes)->toBe(5368709120)
+        ->and($childPlanItem->reason)->toBe(
+            'Jellyfin /srv/data/db — PERSISTENT / CONFIDENT — CONFIDENT via curated rule: jellyfin:/srv/data/db — covered by parent /srv/data'
+        );
+
+    expect($plan->total_size_bytes)->toBe(16106127360)
+        ->and($plan->required_size_bytes)->toBe(10737418240)
+        ->and($plan->excluded_size_bytes)->toBe(5368709120)
+        ->and($plan->review_size_bytes)->toBe(0)
+        ->and($plan->unknown_size_bytes)->toBe(0);
+});
