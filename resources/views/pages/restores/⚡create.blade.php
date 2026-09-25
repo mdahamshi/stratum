@@ -312,7 +312,7 @@ new #[Title('Restore')] class extends Component {
 <x-slot name="title">{{ __('Restore') }}</x-slot>
 
 <section class="w-full">
-    <div class="flex max-w-7xl flex-col gap-6">
+    <div class="flex flex-col gap-6">
         <div>
             <flux:heading size="xl">{{ __('Restore backups') }}</flux:heading>
             <flux:subheading>
@@ -376,8 +376,7 @@ new #[Title('Restore')] class extends Component {
                             @endforeach
                         </flux:select>
                     </flux:field>
-                </flux:grid>
-            </flux:card>
+                </flux:card>
 
             @if ($this->selectedBackup !== null)
                 <flux:card>

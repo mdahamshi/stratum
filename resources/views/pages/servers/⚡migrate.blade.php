@@ -328,7 +328,7 @@ new #[Title('Migrate')] class extends Component
         <flux:breadcrumbs.item>{{ __('Migrate') }}</flux:breadcrumbs.item>
     </flux:breadcrumbs>
 
-    <div class="flex max-w-7xl flex-col gap-6">
+    <div class="flex flex-col gap-6">
         <div>
             <flux:heading size="xl">{{ __('Migrate server') }}</flux:heading>
             <flux:subheading>

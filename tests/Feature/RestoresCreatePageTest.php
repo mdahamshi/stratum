@@ -70,7 +70,8 @@ test('server with completed backup + snapshot_id → wizard renders', function (
     $component = Livewire::test('pages::restores.create');
 
     $component->assertDontSee('No servers yet')
-        ->assertDontSee('No restorable backups yet');
+        ->assertDontSee('No restorable backups yet')
+        ->assertDontSee('max-w-7xl');
 });
 
 test('page lists only restorable servers owned by the user', function (): void {

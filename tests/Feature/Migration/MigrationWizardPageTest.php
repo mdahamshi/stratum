@@ -161,7 +161,8 @@ test('review shows included items with sizes and total', function (): void {
         ->assertSee('500 MB')
         ->assertSee('50 MB')
         ->assertSee('Total')
-        ->assertSee('550 MB');
+        ->assertSee('550 MB')
+        ->assertDontSee('max-w-7xl');
 });
 
 test('review shows database Application rows', function (): void {
