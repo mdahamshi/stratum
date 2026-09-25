@@ -40,15 +40,19 @@ function cannedBackupExecutor(
         'docker_inspect' => '',
         // docker rm -f (cleanup)
         'docker_rm' => new CommandResult(0, ''),
-        // restic cat config (probe)
-        'restic_cat_config' => new CommandResult(1, ''),
-        // restic init
-        'restic_init' => new CommandResult(0, ''),
+        // restic cat config (probe) — docker launch succeeds; exit code comes from poll
+        'restic_cat_config' => new CommandResult(0, 'probe-container-id'),
+        // restic init — docker launch succeeds; exit code comes from poll
+        'restic_init' => new CommandResult(0, 'init-container-id'),
         // restic backup launch
         'restic_backup_launch' => new CommandResult(0, 'container-id-123'),
         // docker inspect state (polling - first call running, second stopped)
         'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
         'docker_inspect_state_stopped' => '{"Running":false,"ExitCode":0}',
+        // probe container poll stopped state (non-zero triggers init)
+        'docker_inspect_probe_state_stopped' => '{"Running":false,"ExitCode":1}',
+        // init container poll stopped state (zero means init succeeded)
+        'docker_inspect_init_state_stopped' => '{"Running":false,"ExitCode":0}',
         // docker logs
         'docker_logs' => <<<'JSON'
 {"message_type":"starting","files_total":10}
@@ -98,7 +102,24 @@ JSON,
                 return $config['restic_backup_launch'];
             }
 
-            // docker inspect state for restic container (polling)
+            // docker inspect state for probe/init containers (stratum-restic-init-)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-init-')) {
+                static $initPoll = 0;
+                $initPoll++;
+                if ($initPoll === 1) {
+                    return new CommandResult(0, $config['docker_inspect_state_running']);
+                }
+                if ($initPoll === 2) {
+                    return new CommandResult(0, $config['docker_inspect_probe_state_stopped']);
+                }
+                if ($initPoll === 3) {
+                    return new CommandResult(0, $config['docker_inspect_state_running']);
+                }
+
+                return new CommandResult(0, $config['docker_inspect_init_state_stopped']);
+            }
+
+            // docker inspect state for backup/restic containers (polling)
             if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-')) {
                 static $resticPoll = 0;
                 $resticPoll++;
@@ -247,12 +268,12 @@ JSON,
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_ends_with(trim($c), 'init'))->count())->toBe(1);
     // restic backup launch
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'backup --json'))->count())->toBe(1);
-    // Polling
-    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker inspect --format') && str_contains($c, 'stratum-restic-'))->count())->toBe(2);
-    // docker logs
-    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker logs') && str_contains($c, 'stratum-restic-'))->count())->toBe(1);
-    // cleanup
-    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f stratum-restic-'))->count())->toBe(3);
+    // Polling — only backup restic container polls (not probe/init stratum-restic-init-)
+    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker inspect --format') && str_contains($c, 'stratum-restic-') && ! str_contains($c, 'stratum-restic-init-'))->count())->toBe(2);
+    // docker logs (1 for init container, 1 for backup container)
+    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker logs') && str_contains($c, 'stratum-restic-'))->count())->toBe(2);
+    // cleanup (probe rm, init rm, backup start rm, backup end rm)
+    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f stratum-restic-'))->count())->toBe(4);
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'rm -rf') && str_contains($c, '/dumps'))->count())->toBe(1);
 });
 
@@ -315,7 +336,7 @@ it('max run timeout: kills container and marks FAILED', function (): void {
                 return new CommandResult(0, $config['docker_inspect']);
             }
             if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
-                return new CommandResult(1, '');
+                return new CommandResult(0, 'probe-container-id');
             }
             if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
                 return new CommandResult(0, '');
@@ -551,7 +572,7 @@ it('RESTIC_PASSWORD via env never appears in argv', function (): void {
     $config = [
         'docker_ps' => '',
         'docker_inspect' => '',
-        'restic_cat_config' => new CommandResult(1, ''),
+        'restic_cat_config' => new CommandResult(0, 'probe-container-id'),
         'restic_init' => new CommandResult(0, ''),
         'restic_backup_launch' => new CommandResult(0, 'container-id-123'),
         'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
@@ -640,7 +661,7 @@ it('unparseable restic JSON manifest: marks FAILED', function (): void {
     $config = [
         'docker_ps' => '',
         'docker_inspect' => '',
-        'restic_cat_config' => new CommandResult(1, ''),
+        'restic_cat_config' => new CommandResult(0, 'probe-container-id'),
         'restic_init' => new CommandResult(0, ''),
         'restic_backup_launch' => new CommandResult(0, 'container-id-123'),
         'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
@@ -726,7 +747,7 @@ it('partial dump failure: completes with warnings in manifest', function (): voi
 {"Id":"postgres","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
 {"Id":"mysql","Name":"/mysql","Config":{"Hostname":"mysql","Image":"mysql:8.0","Labels":{},"Env":["MYSQL_USER=user","MYSQL_DATABASE=db","MYSQL_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
 JSON,
-        'restic_cat_config' => new CommandResult(1, ''),
+        'restic_cat_config' => new CommandResult(0, 'probe-container-id'),
         'restic_init' => new CommandResult(0, ''),
         'restic_backup_launch' => new CommandResult(0, 'container-id-123'),
         'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
@@ -834,7 +855,7 @@ it('restic backup and forget commands include --host stratum-<serverId>', functi
     $config = [
         'docker_ps' => '',
         'docker_inspect' => '',
-        'restic_cat_config' => new CommandResult(1, ''),
+        'restic_cat_config' => new CommandResult(0, 'probe-container-id'),
         'restic_init' => new CommandResult(0, ''),
         'restic_backup_launch' => new CommandResult(0, 'container-id-123'),
         'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
@@ -964,4 +985,175 @@ JSON,
     expect($forgetCmds->count())->toBe(1);
     $forgetCmd = $forgetCmds->first();
     expect($forgetCmd)->toContain("--host 'stratum-{$server->getKey()}'");
+});
+
+it('successful probe (exit 0) skips init entirely', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $resticRepo = new ResticRepository;
+    $repoConfig = $resticRepo->build($destination);
+
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
+                return new CommandResult(0, 'probe-container-id');
+            }
+
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-init-')) {
+                static $poll = 0;
+                $poll++;
+                if ($poll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                // probe exited 0 → repo exists, skip init
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            if (str_contains($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')->never();
+
+    $resticWrapper = new ResticWrapper($executor);
+    $resticWrapper->initIfNeeded($server, $repoConfig['env']);
+
+    // Assert no restic init command was built/executed
+    $initCommands = collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_ends_with(trim($c), 'init'));
+    expect($initCommands)->toHaveCount(0);
+    // Assert probe cat config was called exactly once
+    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'cat config')))->toHaveCount(1);
+});
+
+it('failed probe (non-zero) triggers init', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $resticRepo = new ResticRepository;
+    $repoConfig = $resticRepo->build($destination);
+
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
+                return new CommandResult(0, 'probe-container-id');
+            }
+
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-init-')) {
+                static $poll = 0;
+                $poll++;
+                if ($poll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+                if ($poll === 2) {
+                    return new CommandResult(0, '{"Running":false,"ExitCode":1}');
+                }
+                if ($poll === 3) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                // init succeeded
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
+                return new CommandResult(0, 'init-container-id');
+            }
+
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')->never();
+
+    $resticWrapper = new ResticWrapper($executor);
+    $resticWrapper->initIfNeeded($server, $repoConfig['env']);
+
+    // Assert init was triggered after probe failure
+    $initCommands = collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_ends_with(trim($c), 'init'));
+    expect($initCommands)->toHaveCount(1);
+});
+
+it('failed init throws immediately with captured error', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $resticRepo = new ResticRepository;
+    $repoConfig = $resticRepo->build($destination);
+
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
+                return new CommandResult(0, 'probe-container-id');
+            }
+
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-init-')) {
+                static $poll = 0;
+                $poll++;
+                if ($poll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+                if ($poll === 2) {
+                    return new CommandResult(0, '{"Running":false,"ExitCode":1}');
+                }
+                if ($poll === 3) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                // init failed
+                return new CommandResult(0, '{"Running":false,"ExitCode":1}');
+            }
+
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
+                return new CommandResult(0, 'init-container-id');
+            }
+
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-init-')) {
+                return new CommandResult(0, 'Fatal: repository already exists\n');
+            }
+
+            if (str_contains($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')->never();
+
+    $resticWrapper = new ResticWrapper($executor);
+
+    try {
+        $resticWrapper->initIfNeeded($server, $repoConfig['env']);
+        $this->fail('Expected RuntimeException from failed init');
+    } catch (RuntimeException $e) {
+        expect($e->getMessage())->toContain('restic init failed');
+        expect($e->getMessage())->toContain('Fatal: repository already exists');
+    }
 });

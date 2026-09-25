@@ -22,28 +22,71 @@ class ResticWrapper
     /**
      * Initialize the restic repository if it doesn't exist.
      *
-     * Runs `restic cat config` to probe; if non-zero exit, runs `restic init`.
+     * Runs `restic cat config` to probe; exit 0 means the repo exists and init
+     * is skipped. A non-zero exit (or a launch/poll failure) means the repo is
+     * absent or unreachable, so `restic init` is run and, if init itself fails,
+     * the error is thrown immediately (fail fast with the real reason).
+     *
+     * Uses the same detached-launch + poll pattern as backup()/snapshotPaths()
+     * etc., and cleans up both containers with `docker rm -f`.
      *
      * @param  array<string, string>  $env  Environment variables from ResticRepository
+     *
+     * @throws \RuntimeException If the probe or init launch fails, times out, or init exits non-zero.
      */
     public function initIfNeeded(Server $server, array $env): void
     {
-        $containerName = 'stratum-restic-init-'.uniqid();
         $resticImage = Config::get('backup.restic_image', 'restic/restic:latest');
 
-        // Probe with `restic cat config`
-        $probeCmd = $this->buildResticCommand($containerName, $env, 'cat config', $resticImage);
-        $this->executor->execute($server, $probeCmd);
+        // --- Probe: `restic cat config` ---
+        $probeContainer = 'stratum-restic-init-'.uniqid();
+        $probeCmd = $this->buildResticCommand($probeContainer, $env, 'cat config', $resticImage);
+        $probeLaunch = $this->executor->execute($server, $probeCmd);
 
-        // If probe failed, initialize
-        // We don't check exit code here since the container runs detached
-        // Instead we try init; if repo exists, init will fail harmlessly
+        if ($probeLaunch->failed()) {
+            throw new \RuntimeException("Failed to launch restic cat config probe: {$probeLaunch->stderr}");
+        }
+
+        $probeId = trim($probeLaunch->stdout);
+        $probeResult = $this->pollContainer($server, $probeId, $probeContainer);
+
+        // Cleanup probe container
+        $this->executor->execute($server, "docker rm -f {$probeContainer} 2>/dev/null || true");
+
+        if ($probeResult['timed_out']) {
+            throw new \RuntimeException('restic cat config probe timed out after max run time');
+        }
+
+        // Exit 0 → repo exists, init is skipped
+        if ($probeResult['exit_code'] === 0) {
+            return;
+        }
+
+        // --- Probe failed → run `restic init` ---
         $initContainer = 'stratum-restic-init-'.uniqid();
         $initCmd = $this->buildResticCommand($initContainer, $env, 'init', $resticImage);
-        $this->executor->execute($server, $initCmd);
+        $initLaunch = $this->executor->execute($server, $initCmd);
 
-        // Cleanup
-        $this->executor->execute($server, "docker rm -f {$containerName} {$initContainer} 2>/dev/null || true");
+        if ($initLaunch->failed()) {
+            throw new \RuntimeException("Failed to launch restic init container: {$initLaunch->stderr}");
+        }
+
+        $initId = trim($initLaunch->stdout);
+        $initResult = $this->pollContainer($server, $initId, $initContainer);
+        $initLogs = $this->executor->execute($server, "docker logs {$initContainer} 2>&1")->stdout;
+
+        // Cleanup init container
+        $this->executor->execute($server, "docker rm -f {$initContainer} 2>/dev/null || true");
+
+        if ($initResult['timed_out']) {
+            throw new \RuntimeException('restic init timed out after max run time');
+        }
+
+        if ($initResult['exit_code'] !== 0) {
+            $errorTail = ResticJsonParser::tailErrorOutput($initLogs);
+
+            throw new \RuntimeException("restic init failed with exit code {$initResult['exit_code']}: {$errorTail}");
+        }
     }
 
     /**
