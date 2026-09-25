@@ -442,6 +442,27 @@ test('server accordion: clicking a server header opens it while others stay clos
         ->assertDontSee('/data1', false);
 });
 
+test('accordion header server name is plain text, not a servers.show link', function (): void {
+    Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Alpha Server']);
+
+    $this->actingAs($this->user);
+
+    $html = Livewire::test('pages::plans.index')->html();
+
+    expect($html)->toContain('Alpha Server');
+    expect(preg_match('/<a\b[^>]*>\s*Alpha Server\s*<\/a>/', $html))->toBe(0);
+});
+
+test('accordion header renders an explicit open-server affordance', function (): void {
+    $server = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Alpha Server']);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->assertSeeHtml('data-test="server-toggle-'.$server->id.'"', false)
+        ->assertSeeHtml('data-test="open-server-'.$server->id.'"', false);
+});
+
 test('server accordion: sections open and close independently', function (): void {
     $server1 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Alpha Server']);
     $server2 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Beta Server']);
