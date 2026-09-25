@@ -155,8 +155,8 @@ The Destination create/edit form includes a **Retention card** with three number
 
 The `CleanupOldBackupsJob` runs daily at 03:30 via Laravel Scheduler and:
 - For each destination the user owns with retention values set
-- Finds the most recent server with backups for that destination
-- Runs `restic forget --keep-daily N --keep-weekly N --keep-monthly N --prune` via the `BackupRunner`'s restic wrapper (ephemeral container, detached + poll pattern)
+- Finds every server (of that user) with backups for that destination — a destination is shared, so each server's snapshots are pruned on their own
+- Runs `restic forget --keep-daily N --keep-weekly N --keep-monthly N --prune --host stratum-<serverId>` via the `BackupRunner`'s restic wrapper (ephemeral container, detached + poll pattern), once per server
 - Logs pruned snapshot IDs
 
 ### 3.3 Preferred destination per server

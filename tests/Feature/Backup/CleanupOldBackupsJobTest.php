@@ -29,7 +29,7 @@ beforeEach(function (): void {
     $this->plan = BackupPlan::factory()->create(['server_id' => $this->server->id]);
 });
 
-it('runs restic forget for each destination with backups on the most recent server', function (): void {
+it('runs restic forget for a destination whose only server has backups', function (): void {
     Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $this->plan->id,
@@ -47,7 +47,7 @@ it('runs restic forget for each destination with backups on the most recent serv
     (new CleanupOldBackupsJob($this->user->id))->handle($runner);
 });
 
-it('picks the server with the most recent backup when multiple serve the destination', function (): void {
+it('runs restic forget once per server when multiple servers share a destination', function (): void {
     $olderServer = Server::factory()->create(['user_id' => $this->user->id]);
     Backup::factory()->create([
         'server_id' => $olderServer->id,
@@ -64,10 +64,19 @@ it('picks the server with the most recent backup when multiple serve the destina
         'started_at' => now()->subDay(),
     ]);
 
+    // A destination is shared: both servers' snapshots live in the same restic repo,
+    // so each server must be forgotten exactly once and on its own. ResticWrapper::forget
+    // stamps --host stratum-<serverId>, which is what keeps one server's forget from
+    // pruning the other server's snapshots.
     $runner = Mockery::mock(BackupRunner::class);
     $runner->shouldReceive('forget')
         ->once()
-        ->with(Mockery::on(fn ($server) => $server->id === $this->server->id), Mockery::on(fn ($dest) => $dest->id === $this->destination->id), 7, 4, 12);
+        ->with(Mockery::on(fn ($server) => $server->id === $this->server->id), Mockery::on(fn ($dest) => $dest->id === $this->destination->id), 7, 4, 12)
+        ->andReturn(['snap-new']);
+    $runner->shouldReceive('forget')
+        ->once()
+        ->with(Mockery::on(fn ($server) => $server->id === $olderServer->id), Mockery::on(fn ($dest) => $dest->id === $this->destination->id), 7, 4, 12)
+        ->andReturn(['snap-old']);
 
     (new CleanupOldBackupsJob($this->user->id))->handle($runner);
 });

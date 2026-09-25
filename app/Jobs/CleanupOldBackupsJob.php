@@ -2,7 +2,6 @@
 
 namespace App\Jobs;
 
-use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\Server;
 use App\Models\User;
@@ -12,14 +11,15 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 
 /**
  * Scheduled job that runs restic forget --prune on each destination with retention configured.
  *
  * Runs daily via Laravel Scheduler. For each destination the user owns with retention
- * values set, determines the target server (most recent server with backups for that
- * destination) and executes restic forget via the BackupRunner's restic wrapper.
+ * values set, determines every server that has backups for that destination and
+ * executes restic forget via the BackupRunner's restic wrapper once per server.
  *
  * There is no authenticated user in the scheduler/CLI context, so when no
  * explicit $userId is given the job iterates all users (empty set → skip).
@@ -79,10 +79,9 @@ class CleanupOldBackupsJob implements ShouldQueue
 
     private function cleanupDestination(BackupDestination $destination, BackupRunner $runner, int $userId): void
     {
-        // Find a server that has backups for this destination (most recent)
-        $server = $this->findServerForDestination($destination, $userId);
+        $servers = $this->findAllServersForDestination($destination, $userId);
 
-        if (! $server) {
+        if ($servers->isEmpty()) {
             Log::info('CleanupOldBackupsJob: no server with backups for destination, skipping', [
                 'destination_id' => $destination->id,
             ]);
@@ -90,43 +89,49 @@ class CleanupOldBackupsJob implements ShouldQueue
             return;
         }
 
-        try {
-            $prunedSnapshots = $runner->forget(
-                $server,
-                $destination,
-                $destination->keep_daily,
-                $destination->keep_weekly,
-                $destination->keep_monthly,
-            );
+        foreach ($servers as $server) {
+            try {
+                $prunedSnapshots = $runner->forget(
+                    $server,
+                    $destination,
+                    $destination->keep_daily,
+                    $destination->keep_weekly,
+                    $destination->keep_monthly,
+                );
 
-            Log::info('CleanupOldBackupsJob: completed restic forget', [
-                'destination_id' => $destination->id,
-                'server_id' => $server->id,
-                'pruned_snapshots' => $prunedSnapshots,
-            ]);
-        } catch (\Throwable $e) {
-            Log::error('CleanupOldBackupsJob: restic forget failed', [
-                'destination_id' => $destination->id,
-                'server_id' => $server->id,
-                'error' => $e->getMessage(),
-            ]);
-            throw $e;
+                Log::info('CleanupOldBackupsJob: completed restic forget', [
+                    'destination_id' => $destination->id,
+                    'server_id' => $server->id,
+                    'pruned_snapshots' => $prunedSnapshots,
+                ]);
+            } catch (\Throwable $e) {
+                Log::error('CleanupOldBackupsJob: restic forget failed', [
+                    'destination_id' => $destination->id,
+                    'server_id' => $server->id,
+                    'error' => $e->getMessage(),
+                ]);
+                throw $e;
+            }
         }
     }
 
     /**
-     * Find a server that has backups for the given destination.
-     * Returns the server with the most recent backup.
+     * Find all servers that have backups for the given destination (user-scoped).
+     *
+     * One destination is routinely shared by several servers (each server's
+     * preferred_backup_destination_id may point at it), and the restic repo holds
+     * every server's snapshots. Retention therefore has to be enforced per server:
+     * `ResticWrapper::forget` stamps `--host stratum-<serverId>`, so one forget
+     * per server prunes only that server's own snapshots.
+     *
+     * @return Collection<int, Server>
      */
-    private function findServerForDestination(BackupDestination $destination, int $userId): ?Server
+    private function findAllServersForDestination(BackupDestination $destination, int $userId): Collection
     {
-        $backup = Backup::query()
-            ->where('destination_id', $destination->id)
-            ->whereHas('server', fn ($q) => $q->where('user_id', $userId))
-            ->with('server')
-            ->latest('started_at')
-            ->first();
-
-        return $backup?->server;
+        return Server::query()
+            ->where('user_id', $userId)
+            ->whereHas('backups', fn ($query) => $query->where('destination_id', $destination->id))
+            ->orderBy('id')
+            ->get();
     }
 }
