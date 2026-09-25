@@ -1003,7 +1003,7 @@ new #[Title('Classification Results')] class extends Component {
                 {{ __('Add a server and run a discovery scan to generate classification results for its storage items.') }}
             </flux:text>
 
-            <flux:button :href="route('servers.create')" variant="primary" class="mt-6" wire:navigate>
+            <flux:button :href="route('servers.create')" variant="primary" class="mt-6" wire:navigate data-test="add-first-server">
                 <flux:icon.plus variant="mini" />
                 {{ __('Add a server') }}
             </flux:button>

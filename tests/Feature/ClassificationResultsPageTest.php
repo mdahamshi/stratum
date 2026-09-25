@@ -179,7 +179,8 @@ test('the page shows an empty state when the user has no servers', function (): 
         ->get(route('classifications.index'))
         ->assertOk()
         ->assertSee('No classification results yet')
-        ->assertSee('Add a server');
+        ->assertSee('Add a server')
+        ->assertSeeHtml('data-test="add-first-server"');
 });
 
 test('the page shows per-filter empty state when filters match nothing', function (): void {
