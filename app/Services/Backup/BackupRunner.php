@@ -29,7 +29,8 @@ class BackupRunner
      * Run a backup for the given server, destination, and plan.
      *
      * @throws \InvalidArgumentException If plan is not finalized
-     * @throws \LogicException If a RUNNING backup already exists for (server_id, destination_id)
+     * @throws \LogicException If a RUNNING backup already exists for (server_id, destination_id),
+     *                         or an included path is a path-boundary descendant of another
      */
     public function run(Server $server, BackupDestination $destination, BackupPlan $plan): Backup
     {
@@ -190,9 +191,11 @@ class BackupRunner
     }
 
     /**
-     * Get included mount paths from the plan.
+     * Get included host paths from the plan.
      *
      * @return list<string>
+     *
+     * @throws \LogicException If any included path is a path-boundary descendant of another
      */
     private function getIncludedPaths(BackupPlan $plan): array
     {
@@ -205,6 +208,21 @@ class BackupRunner
             ->filter(fn ($path): bool => $path !== null)
             ->values()
             ->all();
+
+        for ($i = 0; $i < count($paths); $i++) {
+            for ($j = 0; $j < count($paths); $j++) {
+                if ($i === $j) {
+                    continue;
+                }
+                $a = $paths[$i];
+                $b = $paths[$j];
+                if ($a === $b || str_starts_with($b, $a.'/')) {
+                    throw new \LogicException(
+                        "Included path {$b} is a path-boundary descendant of included path {$a}"
+                    );
+                }
+            }
+        }
 
         return $paths;
     }

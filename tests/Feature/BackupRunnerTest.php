@@ -1264,3 +1264,204 @@ it('reaped row carries the orphaned manifest note', function (): void {
     expect($reapedBackup->manifest)->toHaveKey('error');
     expect($reapedBackup->manifest['error'])->toBe('orphaned run — process died mid-poll; auto-reaped');
 });
+
+it('disjoint included paths pass through untouched', function (): void {
+    [$server, $destination, $plan, $app, $storageItem, $planItem] = createBackupTestFixtures();
+
+    $app2 = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'test-app-2',
+    ]);
+    $storageItem2 = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $app2->id,
+        'mount_path' => '/data',
+        'host_path' => '/mnt/data/app2',
+        'mount_type' => MountType::BIND,
+        'is_tmpfs' => false,
+    ]);
+    $planItem2 = BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $storageItem2->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED);
+
+    // Both host paths pass through to restic untouched (mounts + restic args)
+    $backupCmd = collect($executed)->first(fn ($c) => str_contains($c, 'backup --json'));
+    expect($backupCmd)->not->toBeNull()
+        ->and($backupCmd)->toContain('/mnt/data/test-app')
+        ->and($backupCmd)->toContain('/mnt/data/app2');
+});
+
+it('LogicException thrown when included path is a path-boundary descendant', function (): void {
+    [$server, $destination, $plan, $app, $storageItem, $planItem] = createBackupTestFixtures();
+
+    // Add a storage item with parent path /srv/data
+    $app2 = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'test-app-2',
+    ]);
+    $storageItem2 = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $app2->id,
+        'mount_path' => '/data',
+        'host_path' => '/srv/data',
+        'mount_type' => MountType::BIND,
+        'is_tmpfs' => false,
+    ]);
+    $planItem2 = BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $storageItem2->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    // Add a storage item with child path /srv/data/db (nested under /srv/data)
+    $app3 = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'test-app-3',
+    ]);
+    $storageItem3 = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $app3->id,
+        'mount_path' => '/data',
+        'host_path' => '/srv/data/db',
+        'mount_type' => MountType::BIND,
+        'is_tmpfs' => false,
+    ]);
+    $planItem3 = BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $storageItem3->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    $caught = null;
+    try {
+        $runner->run($server, $destination, $plan);
+    } catch (LogicException $e) {
+        $caught = $e;
+    }
+
+    // The guard must fire before any host work: no discovery, no container launch, no restic.
+    // (Do NOT assert $executed is empty — the finally staging cleanup emits one rm -rf.)
+    $hostWork = collect($executed)->filter(
+        fn ($c) => str_starts_with($c, 'docker ps')
+            || str_starts_with($c, 'docker run')
+            || str_contains($c, 'restic')
+    );
+    expect($hostWork)->toBeEmpty();
+
+    // The created row is FAILED, with an actionable error naming both paths
+    $backup = Backup::where('server_id', $server->id)
+        ->where('destination_id', $destination->id)
+        ->latest()
+        ->firstOrFail();
+
+    expect($backup->status)->toBe(BackupStatus::FAILED)
+        ->and($backup->manifest['error'])->toContain('/srv/data/db')
+        ->and($backup->manifest['error'])->toContain('/srv/data')
+        ->and($backup->manifest['error'])->toEndWith('included path /srv/data');
+
+    if ($caught === null) {
+        $this->fail('Expected LogicException');
+    }
+    expect($caught->getMessage())->toContain('/srv/data/db')
+        ->and($caught->getMessage())->toContain('/srv/data')
+        ->and($caught->getMessage())->toEndWith('included path /srv/data');
+});
+
+it('path-boundary negative: /srv/data vs /srv/database share a plain prefix but are not nested', function (): void {
+    [$server, $destination, $plan, $app, $storageItem, $planItem] = createBackupTestFixtures();
+
+    // Spec counter-example: a plain character prefix is NOT a path-boundary descendant
+    $app2 = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'test-app-2',
+    ]);
+    $storageItem2 = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $app2->id,
+        'mount_path' => '/data',
+        'host_path' => '/srv/data',
+        'mount_type' => MountType::BIND,
+        'is_tmpfs' => false,
+    ]);
+    $planItem2 = BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $storageItem2->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    $app3 = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'test-app-3',
+    ]);
+    $storageItem3 = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $app3->id,
+        'mount_path' => '/data',
+        'host_path' => '/srv/database',
+        'mount_type' => MountType::BIND,
+        'is_tmpfs' => false,
+    ]);
+    $planItem3 = BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $storageItem3->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    // Passes through without a throw — the boundary logic itself under test
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED);
+
+    $backupCmd = collect($executed)->first(fn ($c) => str_contains($c, 'backup --json'));
+    expect($backupCmd)->toContain("'/srv/data'")
+        ->and($backupCmd)->toContain("'/srv/database'");
+});
