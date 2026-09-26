@@ -13,6 +13,10 @@
     },
     "lsp": false,
     "permission": {
-        "bash": { "*": "allow" }
+        "bash": { "*": "allow" },
+        "external_directory": { "*": "deny", "/home/mohammad/opencode/**": "allow" },
+        "doom_loop": "deny",
+        "webfetch": "deny",
+        "websearch": "deny"
     }
 }
