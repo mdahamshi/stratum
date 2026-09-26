@@ -669,8 +669,8 @@ new #[Title('Backup Plans')] class extends Component
                 wire:click="openRunBackupModal({{ $plan->id }})"
                 data-test="run-backup-now-{{ $plan->id }}"
                 class="ml-2"
+                icon="play"
             >
-                <flux:icon.play variant="mini" />
                 {{ __('Run backup now') }}
             </flux:button>
         @endif

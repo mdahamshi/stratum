@@ -623,11 +623,11 @@ new #[Title('Classification Results')] class extends Component {
                 <flux:button
                     size="xs"
                     variant="outline"
+                    icon="arrow-path"
                     wire:click.stop="reclassify({{ $server->id }})"
                     loading="reclassify"
                     data-test="reclassify"
                 >
-                    <flux:icon.arrow-path variant="mini" />
                     {{ __('Re-classify') }}
                 </flux:button>
             </div>

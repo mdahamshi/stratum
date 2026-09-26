@@ -225,8 +225,8 @@ new #[Title('Verification')] class extends Component {
                 loading="runVerificationNow"
                 variant="primary"
                 data-test="run-verification-now"
+                icon="play"
             >
-                <flux:icon.play variant="mini" />
                 {{ __('Run verification now') }}
             </flux:button>
         @endif

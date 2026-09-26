@@ -258,14 +258,12 @@ new #[Title('Metrics')] class extends Component
             @endif
         @endforeach
     @else
-        <div class="mt-8">
-            <flux:card class="max-w-2xl mx-auto text-center py-12">
-                <flux:icon name="chart-bar" class="size-12 text-zinc-300 dark:text-zinc-600 mx-auto mb-4" />
-                <flux:heading level="3" class="mb-2">{{ __('No metrics yet') }}</flux:heading>
-                <flux:text class="text-zinc-500 dark:text-zinc-400">
-                    {{ __('Daily metric snapshots are collected automatically. Metrics will appear here once snapshots exist for your servers.') }}
-                </flux:text>
-            </flux:card>
+        <div class="mt-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">
+            <flux:icon name="chart-bar" class="size-10 text-zinc-300 dark:text-zinc-600" />
+            <flux:heading level="3" class="mt-4">{{ __('No metrics yet') }}</flux:heading>
+            <flux:text class="mt-2 max-w-sm">
+                {{ __('Daily metric snapshots are collected automatically. Metrics will appear here once snapshots exist for your servers.') }}
+            </flux:text>
         </div>
     @endif
 </section>

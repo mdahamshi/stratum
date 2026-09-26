@@ -353,8 +353,7 @@ public $activeTab = 'destinations';
             <flux:subheading>{{ __('Manage backup destinations and view run history') }}</flux:subheading>
         </div>
         @if ($activeTab === 'destinations')
-            <flux:button variant="primary" wire:click="create" data-test="create-destination">
-                <flux:icon.plus variant="mini" />
+            <flux:button variant="primary" wire:click="create" data-test="create-destination" icon="plus">
                 {{ __('Add Destination') }}
             </flux:button>
         @endif
@@ -398,8 +397,7 @@ public $activeTab = 'destinations';
                 <flux:text class="mt-2 max-w-sm">
                     {{ __('Add a destination to store your backups. Supports S3, B2, R2, Wasabi, MinIO, and Hetzner.') }}
                 </flux:text>
-                <flux:button variant="primary" wire:click="create" class="mt-6" data-test="create-first-destination">
-                    <flux:icon.plus variant="mini" />
+                <flux:button variant="primary" wire:click="create" class="mt-6" data-test="create-first-destination" icon="plus">
                     {{ __('Add your first destination') }}
                 </flux:button>
             </div>

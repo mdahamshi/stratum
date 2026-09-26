@@ -562,14 +562,12 @@ new #[Title('Server')] class extends Component {
         </div>
 
         <div class="flex items-center gap-2">
-            <flux:button wire:click="reScan" variant="primary" loading="reScan" data-test="re-scan">
-                <flux:icon.arrow-path variant="mini" />
+            <flux:button wire:click="reScan" variant="primary" loading="reScan" data-test="re-scan" icon="arrow-path">
                 {{ __('Re-scan') }}
             </flux:button>
 
             @if ($this->isHostKeyMismatch)
-                <flux:button wire:click="confirmAcceptHostKey" variant="outline" data-test="accept-host-key">
-                    <flux:icon.key variant="mini" />
+                <flux:button wire:click="confirmAcceptHostKey" variant="outline" data-test="accept-host-key" icon="key">
                     {{ __('Accept new host key') }}
                 </flux:button>
             @endif
@@ -624,8 +622,7 @@ new #[Title('Server')] class extends Component {
                 {{ $server->last_scan_error ?? __('The scan could not complete.') }}
             </flux:callout.text>
 
-            <flux:button wire:click="retryScan" variant="danger" size="sm" data-test="retry-scan">
-                <flux:icon.arrow-path variant="mini" />
+            <flux:button wire:click="retryScan" variant="danger" size="sm" data-test="retry-scan" icon="arrow-path">
                 {{ __('Retry scan') }}
             </flux:button>
         </flux:callout>

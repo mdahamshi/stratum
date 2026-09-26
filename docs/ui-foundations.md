@@ -226,6 +226,17 @@ it's needed, don't rebuild ad hoc per phase:
   than a plain text status line, given the UI foundation checklist already asks for
   this display explicitly.
 
+## Buttons: icons via the icon= prop
+Flux button slots wrap content in a `<span>` during loading, and the Tailwind preflight rule `svg{display:block}` causes slot icons to stack above the label. **Use the `icon=` prop instead of slot icons on `wire:click` buttons** — the icon becomes a direct child of `<button>`.
+
+**Safe: slot icons are fine on** `:href` buttons, `flux:modal.trigger` buttons, and `x-on:click` buttons.
+
+**Unsafe: slot icons on `wire:click` buttons** — always use `icon=` prop instead. The 8 shipped-broken buttons are listed in `.ai/rules/pages.md` §Flux button icons.
+
+## General screen rules
+- **Responsive:** Flux sidebar owns mobile collapse; grids follow the `sm:grid-cols-2 lg:grid-cols-4` rhythm like the server host-facts grid. Tables scroll inside `ui-table-scroll-area`; never a separate mobile table layout.
+- **Dark/light:** Flux native `dark:` variants — every color carries its `dark:` pair. `html.dark` is the default shell; appearance via `window.Flux.applyAppearance`. Eyeball every new screen in both themes.
+
 ## What NOT to do
 
 - Don't install a second UI kit "just this once."

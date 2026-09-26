@@ -110,14 +110,12 @@ new #[Title('Alerts')] class extends Component {
             @endif
         @endforeach
     @else
-        <div class="mt-8">
-            <flux:card class="max-w-2xl mx-auto text-center py-12">
-                <flux:icon name="bell-slash" class="size-12 text-zinc-300 dark:text-zinc-600 mx-auto mb-4" />
-                <flux:heading level="3" class="mb-2">{{ __('No alerts') }}</flux:heading>
-                <flux:text class="text-zinc-500 dark:text-zinc-400">
-                    {{ __('You have no alerts from the last 7 days.') }}
-                </flux:text>
-            </flux:card>
+        <div class="mt-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">
+            <flux:icon name="bell-slash" class="size-10 text-zinc-300 dark:text-zinc-600" />
+            <flux:heading level="3" class="mt-4">{{ __('No alerts') }}</flux:heading>
+            <flux:text class="mt-2 max-w-sm">
+                {{ __('You have no alerts from the last 7 days.') }}
+            </flux:text>
         </div>
     @endif
 </section>
