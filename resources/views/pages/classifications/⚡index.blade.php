@@ -27,6 +27,11 @@ new #[Title('Classification Results')] class extends Component {
     public ?string $editingSignature = null;
     public array $promotingCorrectionIds = [];
 
+    public bool $showBulkResolveModal = false;
+    public ?int $bulkResolveServerId = null;
+    public string $bulkResolveDataNature = DataNature::PERSISTENT->value;
+    public array $bulkResolveClassificationIds = [];
+
     public function mount(): void
     {
         $this->promotingCorrectionIds = [];
@@ -52,6 +57,29 @@ new #[Title('Classification Results')] class extends Component {
             ->each(function (Server $server): void {
                 $this->authorize('view', $server);
             });
+    }
+
+    /**
+     * Count of UNRESOLVED (Tier::UNKNOWN + DataNature::UNRESOLVED) classifications per server.
+     *
+     * Used to conditionally render the per-server "Resolve N unresolved…" control.
+     * Keyed by server id for O(1) lookup in the blade view.
+     *
+     * @return array<int, int>
+     */
+    #[Computed]
+    public function unresolvedCountPerServer(): array
+    {
+        $counts = [];
+        foreach ($this->servers as $server) {
+            $count = $server->storageItems
+                ->flatMap(fn ($item) => $item->classifications)
+                ->filter(fn ($c) => $c->tier === Tier::UNKNOWN && $c->data_nature === DataNature::UNRESOLVED)
+                ->count();
+            $counts[$server->id] = $count;
+        }
+
+        return $counts;
     }
 
     /**
@@ -145,34 +173,9 @@ new #[Title('Classification Results')] class extends Component {
             ]);
         }
 
-        $item = $classification->storageItem;
-        $signature = PathSignatureBuilder::forItem($item);
+        $wasAlreadyCorrected = $this->correctedNatures->has(PathSignatureBuilder::forItem($classification->storageItem));
 
-        $wasAlreadyCorrected = $this->correctedNatures->has($signature);
-
-        UserClassificationCorrection::updateOrCreate(
-            [
-                'user_id' => Auth::id(),
-                'path_signature' => $signature,
-            ],
-            array_merge(
-                [
-                    'data_nature' => $nature,
-                    'original_tier' => $classification->tier,
-                    'source_classification_resolution_id' => $classification->id,
-                ],
-                $this->correctionAuditContext($item),
-            ),
-        );
-
-        // Drop the cached corrections so the row flips to its resolved state
-        // without a full page reload.
-        unset($this->correctedNatures);
-
-        // Close edit mode if we were editing this row
-        if ($this->editingSignature === $signature) {
-            $this->editingSignature = null;
-        }
+        $this->writeCorrection($classification, $nature);
 
         Flux::toast(
             variant: 'success',
@@ -220,29 +223,9 @@ new #[Title('Classification Results')] class extends Component {
             ]);
         }
 
-        $item = $classification->storageItem;
-        $signature = PathSignatureBuilder::forItem($item);
+        $wasAlreadyCorrected = $this->correctedNatures->has(PathSignatureBuilder::forItem($classification->storageItem));
 
-        $wasAlreadyCorrected = $this->correctedNatures->has($signature);
-
-        UserClassificationCorrection::updateOrCreate(
-            [
-                'user_id' => Auth::id(),
-                'path_signature' => $signature,
-            ],
-            array_merge(
-                [
-                    'data_nature' => $classification->data_nature,
-                    'original_tier' => $classification->tier,
-                    'source_classification_resolution_id' => $classification->id,
-                ],
-                $this->correctionAuditContext($item),
-            ),
-        );
-
-        // Drop the cached corrections so the row flips to its confirmed state
-        // without a full page reload.
-        unset($this->correctedNatures);
+        $this->writeCorrection($classification, $classification->data_nature);
 
         Flux::toast(
             variant: 'success',
@@ -285,34 +268,9 @@ new #[Title('Classification Results')] class extends Component {
             ]);
         }
 
-        $item = $classification->storageItem;
-        $signature = PathSignatureBuilder::forItem($item);
+        $wasAlreadyCorrected = $this->correctedNatures->has(PathSignatureBuilder::forItem($classification->storageItem));
 
-        $wasAlreadyCorrected = $this->correctedNatures->has($signature);
-
-        UserClassificationCorrection::updateOrCreate(
-            [
-                'user_id' => Auth::id(),
-                'path_signature' => $signature,
-            ],
-            array_merge(
-                [
-                    'data_nature' => $nature,
-                    'original_tier' => $classification->tier,
-                    'source_classification_resolution_id' => $classification->id,
-                ],
-                $this->correctionAuditContext($item),
-            ),
-        );
-
-        // Drop the cached corrections so the row flips to its resolved state
-        // without a full page reload.
-        unset($this->correctedNatures);
-
-        // Close edit mode if we were editing this row
-        if ($this->editingSignature === $signature) {
-            $this->editingSignature = null;
-        }
+        $this->writeCorrection($classification, $nature);
 
         Flux::toast(
             variant: 'success',
@@ -347,6 +305,114 @@ new #[Title('Classification Results')] class extends Component {
             ]);
         }
 
+        $wasAlreadyCorrected = $this->correctedNatures->has(PathSignatureBuilder::forItem($classification->storageItem));
+
+        $this->writeCorrection($classification, $nature);
+
+        Flux::toast(
+            variant: 'success',
+            text: $wasAlreadyCorrected
+                ? __('Updated your override: this path is now marked as :nature. It applies on the next classification run.', ['nature' => $nature->label()])
+                : __('Overridden: this path is now marked as :nature. It applies on the next classification run.', ['nature' => $nature->label()]),
+        );
+    }
+
+    /**
+     * Open the bulk resolve modal for a server's UNRESOLVED classifications.
+     */
+    public function openBulkResolveModal(int $serverId): void
+    {
+        $server = Server::with('storageItems.classifications')->findOrFail($serverId);
+
+        $this->authorize('update', $server);
+
+        $unresolvedClassifications = $server->storageItems
+            ->flatMap(fn ($item) => $item->classifications)
+            ->filter(fn ($c) => $c->tier === Tier::UNKNOWN && $c->data_nature === DataNature::UNRESOLVED)
+            ->values();
+
+        if ($unresolvedClassifications->isEmpty()) {
+            return;
+        }
+
+        $this->bulkResolveServerId = $serverId;
+        $this->bulkResolveClassificationIds = $unresolvedClassifications->pluck('id')->toArray();
+        $this->bulkResolveDataNature = DataNature::PERSISTENT->value;
+        $this->showBulkResolveModal = true;
+    }
+
+    /**
+     * Bulk resolve multiple UNKNOWN classifications for a server.
+     *
+     * Delegates to the shared write helper so the correction logic stays DRY
+     * with resolveUnknown(), confirmLikely(), overrideConfident(), overrideLikely().
+     */
+    public function bulkResolveUnresolved(): void
+    {
+        if ($this->bulkResolveServerId === null || empty($this->bulkResolveClassificationIds)) {
+            return;
+        }
+
+        $server = Server::findOrFail($this->bulkResolveServerId);
+        $this->authorize('update', $server);
+
+        $nature = DataNature::tryFrom($this->bulkResolveDataNature);
+
+        if ($nature === null || $nature === DataNature::UNRESOLVED) {
+            throw ValidationException::withMessages([
+                'data_nature' => __('Invalid data nature for bulk resolution.'),
+            ]);
+        }
+
+        $classifications = Classification::with(['storageItem.application', 'storageItem.server'])
+            ->whereIn('id', $this->bulkResolveClassificationIds)
+            ->where('tier', Tier::UNKNOWN)
+            ->where('data_nature', DataNature::UNRESOLVED)
+            ->get();
+
+        if ($classifications->isEmpty()) {
+            $this->closeBulkResolveModal();
+            return;
+        }
+
+        $count = 0;
+        foreach ($classifications as $classification) {
+            $this->writeCorrection($classification, $nature);
+            $count++;
+        }
+
+        $this->closeBulkResolveModal();
+
+        Flux::toast(
+            variant: 'success',
+            text: __('Resolved :count unresolved path(s) as :nature. They apply on the next classification run.', [
+                'count' => $count,
+                'nature' => $nature->label(),
+            ]),
+        );
+    }
+
+    public function closeBulkResolveModal(): void
+    {
+        $this->showBulkResolveModal = false;
+        $this->bulkResolveServerId = null;
+        $this->bulkResolveDataNature = DataNature::PERSISTENT->value;
+        $this->bulkResolveClassificationIds = [];
+    }
+
+    /**
+     * Shared write path for all correction actions.
+     *
+     * Creates or updates a UserClassificationCorrection keyed on
+     * (user_id, path_signature) with the chosen data_nature, the row's
+     * original tier, the classification id as source, and audit context.
+     *
+     * Mirrors the updateOrCreate logic in resolveUnknown(), confirmLikely(),
+     * overrideConfident(), and overrideLikely() — do not duplicate the
+     * column list inline. If this signature changes, all five callers change.
+     */
+    private function writeCorrection(Classification $classification, DataNature $nature): void
+    {
         $item = $classification->storageItem;
         $signature = PathSignatureBuilder::forItem($item);
 
@@ -375,13 +441,6 @@ new #[Title('Classification Results')] class extends Component {
         if ($this->editingSignature === $signature) {
             $this->editingSignature = null;
         }
-
-        Flux::toast(
-            variant: 'success',
-            text: $wasAlreadyCorrected
-                ? __('Updated your override: this path is now marked as :nature. It applies on the next classification run.', ['nature' => $nature->label()])
-                : __('Overridden: this path is now marked as :nature. It applies on the next classification run.', ['nature' => $nature->label()]),
-        );
     }
 
     /**
@@ -630,6 +689,19 @@ new #[Title('Classification Results')] class extends Component {
                 >
                     {{ __('Re-classify') }}
                 </flux:button>
+
+                @if (($this->unresolvedCountPerServer[$server->id] ?? 0) > 0)
+                    <flux:button
+                        size="xs"
+                        variant="primary"
+                        icon="check-circle"
+                        wire:click.stop="openBulkResolveModal({{ $server->id }})"
+                        loading="bulkResolveUnresolved"
+                        data-test="bulk-resolve-{{ $server->id }}"
+                    >
+                        {{ __('Resolve :count unresolved…', ['count' => $this->unresolvedCountPerServer[$server->id]]) }}
+                    </flux:button>
+                @endif
             </div>
 
             <div data-test="server-section-{{ $server->id }}">
@@ -1104,3 +1176,68 @@ new #[Title('Classification Results')] class extends Component {
             </div>
         @endif
     </section>
+
+    {{-- Bulk Resolve Modal --}}
+    <flux:modal name="bulk-resolve" wire:model="showBulkResolveModal" @close="closeBulkResolveModal" class="max-w-2xl">
+        @if ($this->bulkResolveServerId !== null)
+            @php
+                $server = \App\Models\Server::with('storageItems.classifications')->find($this->bulkResolveServerId);
+                $unresolvedClassifications = $server?->storageItems
+                    ->flatMap(fn ($item) => $item->classifications)
+                    ->filter(fn ($c) => $c->tier === \App\Enums\Tier::UNKNOWN && $c->data_nature === \App\Enums\DataNature::UNRESOLVED)
+                    ->values() ?? collect();
+                $totalSize = $unresolvedClassifications
+                    ->flatMap(fn ($c) => $c->storageItem)
+                    ->sum('size_bytes');
+            @endphp
+            <form wire:submit="bulkResolveUnresolved" class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Resolve :count unresolved path(s)?', ['count' => count($unresolvedClassifications)]) }}</flux:heading>
+                    <flux:subheading class="mt-2">
+                        {{ __('This will mark all unresolved paths on <strong>:server</strong> as the chosen data nature. The correction applies on the next classification run — no engine re-run happens now.', ['server' => $server?->name ?? 'this server']) }}
+                    </flux:subheading>
+                </div>
+
+                <div class="space-y-3 max-h-96 overflow-y-auto border border-zinc-200 dark:border-zinc-700 rounded-lg p-4">
+                    <div class="text-sm text-zinc-500 dark:text-zinc-400 mb-2">
+                        {{ __('Total size: :size', ['size' => $totalSize > 0 ? \Illuminate\Support\Number::fileSize($totalSize) : '—']) }}
+                    </div>
+                    @foreach ($unresolvedClassifications as $classification)
+                        @php
+                            $item = $classification->storageItem;
+                            $appName = $item->application?->name ?? '—';
+                        @endphp
+                        <div class="flex items-center justify-between py-2 border-b border-zinc-100 dark:border-zinc-800 last:border-0">
+                            <div class="flex-1 min-w-0">
+                                <div class="font-mono text-sm truncate">{{ $appName }}: {{ $item->mount_path }}</div>
+                                <div class="text-xs text-zinc-500 dark:text-zinc-400">
+                                    {{ $item->size_bytes > 0 ? \Illuminate\Support\Number::fileSize($item->size_bytes) : '—' }} · {{ $item->mount_type?->label() ?? '—' }}
+                                </div>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+
+                <div>
+                    <flux:label>{{ __('Data nature for all selected paths') }}</flux:label>
+                    <flux:select wire:model.live="bulkResolveDataNature" class="mt-1 w-full">
+                        <flux:select.option value="{{ \App\Enums\DataNature::PERSISTENT->value }}">{{ \App\Enums\DataNature::PERSISTENT->label() }}</flux:select.option>
+                        <flux:select.option value="{{ \App\Enums\DataNature::REGENERATABLE->value }}">{{ \App\Enums\DataNature::REGENERATABLE->label() }}</flux:select.option>
+                        <flux:select.option value="{{ \App\Enums\DataNature::DERIVED->value }}">{{ \App\Enums\DataNature::DERIVED->label() }}</flux:select.option>
+                    </flux:select>
+                    <flux:text size="sm" class="mt-1 text-zinc-500 dark:text-zinc-400">
+                        {{ __('PERSISTENT = backed up. REGENERATABLE = excluded, can be rebuilt. DERIVED = excluded, derived from other data.') }}
+                    </flux:text>
+                </div>
+
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:modal.close>
+                        <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
+                    <flux:button variant="primary" type="submit" loading="bulkResolveUnresolved" data-test="confirm-bulk-resolve">
+                        {{ __('Resolve all') }}
+                    </flux:button>
+                </div>
+            </form>
+        @endif
+    </flux:modal>

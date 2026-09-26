@@ -1031,3 +1031,222 @@ test('resolution log shows empty state text for correction without resolvable ch
         ->assertSee('Resolve a path from a live scan to enable promotion')
         ->assertDontSee('Review as curated rule');
 });
+
+test('per-server bulk resolve control appears only when server has UNRESOLVED classifications', function (): void {
+    $user = User::factory()->create();
+
+    // Server with UNRESOLVED items
+    $serverWithUnresolved = Server::factory()->create(['user_id' => $user->id, 'name' => 'Server With Unresolved']);
+    $app1 = Application::factory()->create(['server_id' => $serverWithUnresolved->id, 'slug' => 'jellyfin']);
+    $item1 = StorageItem::factory()->forApplication($app1, 'jellyfin_cache', '/cache/transcodes')
+        ->create(['server_id' => $serverWithUnresolved->id]);
+    Classification::factory()->unresolved()->create(['storage_item_id' => $item1->id]);
+
+    // Server WITHOUT UNRESOLVED items
+    $serverWithoutUnresolved = Server::factory()->create(['user_id' => $user->id, 'name' => 'Server Clean']);
+    $app2 = Application::factory()->create(['server_id' => $serverWithoutUnresolved->id, 'slug' => 'immich']);
+    $item2 = StorageItem::factory()->forApplication($app2, 'immich_config', '/config')
+        ->create(['server_id' => $serverWithoutUnresolved->id]);
+    Classification::factory()->create([
+        'storage_item_id' => $item2->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'reason' => 'CONFIDENT via curated rule: immich:/config',
+    ]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::classifications.index');
+
+    // Server with UNRESOLVED shows the bulk resolve button
+    $component->assertSeeHtml('data-test="bulk-resolve-'.$serverWithUnresolved->id.'"', false)
+        ->assertSee('Resolve 1 unresolved…');
+
+    // Server without UNRESOLVED does NOT show the bulk resolve button
+    $component->assertDontSeeHtml('data-test="bulk-resolve-'.$serverWithoutUnresolved->id.'"', false)
+        ->assertDontSee('Resolve 0 unresolved…');
+});
+
+test('bulk resolve writes one correction per UNRESOLVED path with original_tier=UNKNOWN', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Bulk Server']);
+    HostFact::factory()->create(['server_id' => $server->id, 'os' => 'Ubuntu 24.04 LTS']);
+    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'jellyfin', 'name' => 'Jellyfin']);
+
+    // Create 3 UNRESOLVED items
+    $items = [];
+    $classifications = [];
+    foreach (['cache', 'logs', 'tmp'] as $name) {
+        $item = StorageItem::factory()->forApplication($application, "jellyfin_{$name}", "/{$name}")
+            ->create([
+                'server_id' => $server->id,
+                'size_bytes' => 1_000_000_000,
+                'mount_type' => MountType::VOLUME,
+            ]);
+        $classification = Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
+        $items[] = $item;
+        $classifications[] = $classification;
+    }
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        ->assertSeeHtml('data-test="bulk-resolve-'.$server->id.'"', false)
+        ->call('openBulkResolveModal', $server->id)
+        ->assertSee('Resolve 3 unresolved path(s)?')
+        ->set('bulkResolveDataNature', 'persistent')
+        ->call('bulkResolveUnresolved')
+        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
+            && str_contains($params['slots']['text'] ?? '', 'Resolved 3 unresolved path(s) as Persistent'))
+        ->assertSeeHtml('data-test="bulk-resolve-'.$server->id.'"', false);
+
+    // Assert exactly 3 corrections created
+    expect(UserClassificationCorrection::where('user_id', $user->id)->count())->toBe(3);
+
+    foreach ($classifications as $classification) {
+        $item = $classification->storageItem;
+        $signature = $item->application->slug.':'.$item->mount_path;
+
+        $correction = UserClassificationCorrection::where('user_id', $user->id)
+            ->where('path_signature', $signature)
+            ->first();
+
+        expect($correction)->not->toBeNull()
+            ->and($correction->data_nature)->toBe(DataNature::PERSISTENT)
+            ->and($correction->original_tier)->toBe(Tier::UNKNOWN)
+            ->and($correction->source_classification_resolution_id)->toBe($classification->id)
+            ->and($correction->size_bytes)->toBe(1_000_000_000)
+            ->and($correction->mount_type)->toBe(MountType::VOLUME)
+            ->and($correction->host_os)->toBe('Ubuntu 24.04 LTS')
+            ->and($correction->host_application)->toBe('Jellyfin');
+    }
+});
+
+test('bulk resolve does not touch NOT_BACKABLE, CONFIDENT, LIKELY, or EXPLICIT rows on same server', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Mixed Server']);
+    HostFact::factory()->create(['server_id' => $server->id, 'os' => 'Debian 12']);
+    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'testapp', 'name' => 'TestApp']);
+
+    // 2 UNRESOLVED items (should be bulk resolved)
+    $unresolvedItem1 = StorageItem::factory()->forApplication($application, 'unresolved1', '/unresolved1')
+        ->create(['server_id' => $server->id, 'size_bytes' => 1_000_000_000]);
+    $unresolved1 = Classification::factory()->unresolved()->create(['storage_item_id' => $unresolvedItem1->id]);
+
+    $unresolvedItem2 = StorageItem::factory()->forApplication($application, 'unresolved2', '/unresolved2')
+        ->create(['server_id' => $server->id, 'size_bytes' => 2_000_000_000]);
+    $unresolved2 = Classification::factory()->unresolved()->create(['storage_item_id' => $unresolvedItem2->id]);
+
+    // NOT_BACKABLE item (should NOT be touched)
+    $notBackableItem = StorageItem::factory()->forApplication($application, 'not_backable', '/not_backable')
+        ->create(['server_id' => $server->id, 'size_bytes' => 3_000_000_000]);
+    Classification::factory()->create([
+        'storage_item_id' => $notBackableItem->id,
+        'data_nature' => DataNature::NOT_BACKABLE,
+        'tier' => Tier::CONFIDENT,
+        'reason' => 'NOT_BACKABLE via rule',
+    ]);
+
+    // CONFIDENT item (should NOT be touched)
+    $confidentItem = StorageItem::factory()->forApplication($application, 'confident', '/confident')
+        ->create(['server_id' => $server->id, 'size_bytes' => 4_000_000_000]);
+    Classification::factory()->create([
+        'storage_item_id' => $confidentItem->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+        'reason' => 'CONFIDENT via curated rule',
+    ]);
+
+    // LIKELY item (should NOT be touched)
+    $likelyItem = StorageItem::factory()->forApplication($application, 'likely', '/likely')
+        ->create(['server_id' => $server->id, 'size_bytes' => 5_000_000_000]);
+    Classification::factory()->create([
+        'storage_item_id' => $likelyItem->id,
+        'data_nature' => DataNature::REGENERATABLE,
+        'tier' => Tier::LIKELY,
+        'confidence' => 65,
+        'reason' => 'LIKELY via heuristic',
+    ]);
+
+    // EXPLICIT app-declared item (should NOT be touched)
+    $explicitItem = StorageItem::factory()->forApplication($application, 'explicit', '/explicit')
+        ->create(['server_id' => $server->id, 'size_bytes' => 6_000_000_000]);
+    Classification::factory()->create([
+        'storage_item_id' => $explicitItem->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::EXPLICIT,
+        'confidence' => 100,
+        'reason' => 'EXPLICIT via docker label',
+    ]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        ->assertSee('Resolve 2 unresolved…')
+        ->call('openBulkResolveModal', $server->id)
+        ->set('bulkResolveDataNature', 'regeneratable')
+        ->call('bulkResolveUnresolved')
+        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
+            && str_contains($params['slots']['text'] ?? '', 'Resolved 2 unresolved path(s) as Regeneratable'));
+
+    // Assert exactly 2 corrections created (only for the UNRESOLVED items)
+    expect(UserClassificationCorrection::where('user_id', $user->id)->count())->toBe(2);
+
+    // Verify the two UNRESOLVED items got corrections
+    $sig1 = 'testapp:/unresolved1';
+    $sig2 = 'testapp:/unresolved2';
+
+    expect(UserClassificationCorrection::where('user_id', $user->id)->where('path_signature', $sig1)->first())
+        ->not->toBeNull()
+        ->and(UserClassificationCorrection::where('user_id', $user->id)->where('path_signature', $sig2)->first())
+        ->not->toBeNull();
+
+    // Verify the other 4 items have NO corrections
+    $untouchedSignatures = [
+        'testapp:/not_backable',
+        'testapp:/confident',
+        'testapp:/likely',
+        'testapp:/explicit',
+    ];
+
+    foreach ($untouchedSignatures as $sig) {
+        expect(UserClassificationCorrection::where('user_id', $user->id)->where('path_signature', $sig)->first())
+            ->toBeNull();
+    }
+});
+
+test('bulk resolve updates rows on-screen without engine re-run (correctedNatures cache dropped)', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'jellyfin']);
+    $item = StorageItem::factory()->forApplication($application, 'jellyfin_cache', '/cache/transcodes')
+        ->create(['server_id' => $server->id]);
+    $classification = Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        ->assertSee('Mark as persistent')  // UNRESOLVED actions visible
+        ->call('openBulkResolveModal', $server->id)
+        ->set('bulkResolveDataNature', 'derived')
+        ->call('bulkResolveUnresolved')
+        ->assertDontSee('Mark as persistent')  // UNRESOLVED actions gone
+        ->assertSee('Resolved')  // Resolved badge shown
+        ->assertSee('Derived')   // Effective nature is DERIVED
+        ->assertSee('Explicit'); // Effective tier is EXPLICIT
+
+    // Verify the classification row in DB is STILL UNRESOLVED/UNKNOWN (no engine re-run)
+    $freshClassification = $classification->fresh();
+    expect($freshClassification->data_nature)->toBe(DataNature::UNRESOLVED)
+        ->and($freshClassification->tier)->toBe(Tier::UNKNOWN);
+
+    // But the correction exists and will apply on next run
+    $correction = UserClassificationCorrection::where('user_id', $user->id)->first();
+    expect($correction)->not->toBeNull()
+        ->and($correction->data_nature)->toBe(DataNature::DERIVED)
+        ->and($correction->original_tier)->toBe(Tier::UNKNOWN);
+});
