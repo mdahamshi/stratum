@@ -8,6 +8,7 @@ use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\Server;
+use App\Notifications\BackupCompletedWithSkipsNotification;
 use Illuminate\Support\Facades\Config;
 
 /**
@@ -138,6 +139,18 @@ class BackupRunner
                 'completed_at' => now(),
                 'manifest' => $manifest,
             ]);
+
+            // Send notification if any database dumps were skipped
+            $skippedDumps = collect($manifest['db_dumps'])
+                ->filter(fn ($dump) => $dump['status'] === 'skipped')
+                ->all();
+
+            if (! empty($skippedDumps)) {
+                $user = $backup->server->user;
+                if ($user) {
+                    $user->notify((new BackupCompletedWithSkipsNotification($backup))->afterCommit());
+                }
+            }
 
             return $backup->fresh();
 

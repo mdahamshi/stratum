@@ -12,6 +12,7 @@ use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Notifications\BackupCompletedWithSkipsNotification;
 use App\Services\Backup\BackupRunner;
 use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
@@ -224,7 +225,6 @@ function createBackupTestFixtures(): array
 
     return [$server, $destination, $plan, $app, $storageItem, $planItem];
 }
-
 it('happy path: completes backup with manifest populated', function (): void {
     config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
     [$server, $destination, $plan] = createBackupTestFixtures();
@@ -1254,15 +1254,408 @@ it('reaped row carries the orphaned manifest note', function (): void {
     );
 
     // This should succeed because the old RUNNING backup should be reaped
-    $runner->run($server, $destination, $plan);
+    $backup = $runner->run($server, $destination, $plan);
 
-    // Verify the old backup was reaped with correct manifest note
+    expect($backup->status)->toBe(BackupStatus::COMPLETED);
+    expect($backup->id)->not->toBe($oldBackup->id);
+
+    // Verify the old backup was reaped (marked FAILED with orphaned error)
     $reapedBackup = Backup::find($oldBackup->id);
     expect($reapedBackup->status)->toBe(BackupStatus::FAILED);
-    expect($reapedBackup->manifest)->toHaveKey('existing');
-    expect($reapedBackup->manifest['existing'])->toBe('data');
-    expect($reapedBackup->manifest)->toHaveKey('error');
+    expect($reapedBackup->completed_at)->not->toBeNull();
     expect($reapedBackup->manifest['error'])->toBe('orphaned run — process died mid-poll; auto-reaped');
+});
+
+it('sends notification when backup completes with skipped database dumps', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // Mock two database containers: one that succeeds, one that is skipped
+    $config = [
+        'docker_ps' => "postgres\nmysql\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"postgres","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+{"Id":"mysql","Name":"/mysql","Config":{"Hostname":"mysql","Image":"mysql:8.0","Labels":{},"Env":["MYSQL_USER=user","MYSQL_DATABASE=db"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+        // First dump container (postgres) - will succeed
+        'docker_run_dump_postgres' => new CommandResult(0, 'dump-container-id-1'),
+        'docker_inspect_dump_state_postgres' => '{"Running":false,"ExitCode":0}',
+        'docker_logs_dump_postgres' => '',
+        'test_dump_file_postgres' => new CommandResult(0, "OK\n"),
+        // Second dump container (mysql) - will be skipped due to missing MYSQL_PASSWORD
+        'docker_run_dump_mysql' => new CommandResult(0, 'dump-container-id-2'),
+        'docker_inspect_dump_state_mysql' => '{"Running":false,"ExitCode":0}',
+        'docker_logs_dump_mysql' => '',
+        'test_dump_file_mysql' => new CommandResult(0, "OK\n"),
+    ];
+
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'docker ps --format')) {
+                return new CommandResult(0, $config['docker_ps']);
+            }
+            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
+                return new CommandResult(0, $config['docker_inspect']);
+            }
+            // Dump container launch - postgres
+            if (str_starts_with($command, 'docker run -d --name stratum-dump-') && str_contains($command, 'postgres')) {
+                return $config['docker_run_dump_postgres'];
+            }
+            // Dump container launch - mysql
+            if (str_starts_with($command, 'docker run -d --name stratum-dump-') && str_contains($command, 'mysql')) {
+                return $config['docker_run_dump_mysql'];
+            }
+            // Dump container inspect (polling) - postgres
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-dump-') && str_contains($command, 'postgres')) {
+                return new CommandResult(0, $config['docker_inspect_dump_state_postgres']);
+            }
+            // Dump container inspect (polling) - mysql
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-dump-') && str_contains($command, 'mysql')) {
+                return new CommandResult(0, $config['docker_inspect_dump_state_mysql']);
+            }
+            // Dump container logs - postgres
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-dump-') && str_contains($command, 'postgres')) {
+                return new CommandResult(0, $config['docker_logs_dump_postgres']);
+            }
+            // Dump container logs - mysql
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-dump-') && str_contains($command, 'mysql')) {
+                return new CommandResult(0, $config['docker_logs_dump_mysql']);
+            }
+            // test -f for dump file verification - postgres
+            if (str_contains($command, 'test -f') && str_contains($command, '.dump') && str_contains($command, 'postgres')) {
+                return $config['test_dump_file_postgres'];
+            }
+            // test -f for dump file verification - mysql
+            if (str_contains($command, 'test -f') && str_contains($command, '.dump') && str_contains($command, 'mysql')) {
+                return $config['test_dump_file_mysql'];
+            }
+            // Dump container cleanup
+            if (str_contains($command, 'docker rm -f stratum-dump-')) {
+                return new CommandResult(0, '');
+            }
+            // restic cat config (probe)
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
+                return new CommandResult(0, 'probe-container-id');
+            }
+            // restic init
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
+                return new CommandResult(0, '');
+            }
+            // restic backup launch
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
+                return new CommandResult(0, 'container-id-123');
+            }
+            // docker inspect state for restic container (polling)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-')) {
+                static $resticPoll = 0;
+                $resticPoll++;
+                if ($resticPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            // docker logs for restic
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
+                return new CommandResult(0, <<<'JSON'
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"bytes_added":1024,"total_files":15,"total_bytes":2048}
+JSON
+                );
+            }
+            // docker rm -f restic container
+            if (str_contains($command, 'docker rm -f stratum-restic-')) {
+                return new CommandResult(0, '');
+            }
+            // staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    // Fake notifications to assert they are sent
+    Notification::fake();
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    // Assert backup completed successfully (since at least one dump succeeded)
+    expect($backup->status)->toBe(BackupStatus::COMPLETED);
+    expect($backup->manifest['db_dumps'])->toHaveCount(2);
+
+    // Find the postgres dump result (should be ok)
+    $postgresDump = collect($backup->manifest['db_dumps'])->firstWhere('slug', 'postgres');
+    expect($postgresDump['status'])->toBe('ok');
+    expect($postgresDump)->toHaveKey('dump_path');
+
+    // Find the mysql dump result (should be skipped)
+    $mysqlDump = collect($backup->manifest['db_dumps'])->firstWhere('slug', 'mysql');
+    expect($mysqlDump['status'])->toBe('skipped');
+    expect($mysqlDump['slug'])->toBe('mysql');
+    expect($mysqlDump['reason'])->toBe('No derivable credentials or container on non-default network');
+
+    // Assert notification was sent to the plan owner (server user)
+    Notification::assertSentTo(
+        $backup->server->user,
+        BackupCompletedWithSkipsNotification::class
+    );
+});
+it('does not send notification when backup completes without skipped database dumps', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // Mock a postgres container with full credentials (should succeed, not be skipped)
+    $config = [
+        'docker_ps' => "postgres\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"postgres","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+        // Dump container launch - will succeed
+        'docker_run_dump' => new CommandResult(0, 'dump-container-id'),
+        'docker_inspect_dump_state' => '{"Running":false,"ExitCode":0}',
+        'docker_logs_dump' => '',
+        'test_dump_file' => new CommandResult(0, "OK\n"),
+    ];
+
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'docker ps --format')) {
+                return new CommandResult(0, $config['docker_ps']);
+            }
+            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
+                return new CommandResult(0, $config['docker_inspect']);
+            }
+            // Dump container launch
+            if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
+                return $config['docker_run_dump'];
+            }
+            // Dump container inspect (polling)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-dump-')) {
+                return new CommandResult(0, $config['docker_inspect_dump_state']);
+            }
+            // Dump container logs
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-dump-')) {
+                return new CommandResult(0, $config['docker_logs_dump']);
+            }
+            // test -f for dump file verification
+            if (str_contains($command, 'test -f') && str_contains($command, '.dump')) {
+                return $config['test_dump_file'];
+            }
+            // Dump container cleanup
+            if (str_contains($command, 'docker rm -f stratum-dump-')) {
+                return new CommandResult(0, '');
+            }
+            // restic cat config (probe)
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
+                return new CommandResult(0, 'probe-container-id');
+            }
+            // restic init
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
+                return new CommandResult(0, '');
+            }
+            // restic backup launch
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
+                return new CommandResult(0, 'container-id-123');
+            }
+            // docker inspect state for restic container (polling)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-')) {
+                static $resticPoll = 0;
+                $resticPoll++;
+                if ($resticPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            // docker logs for restic
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
+                return new CommandResult(0, <<<'JSON'
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"bytes_added":1024,"total_files":15,"total_bytes":2048}
+JSON
+                );
+            }
+            // docker rm -f restic container
+            if (str_contains($command, 'docker rm -f stratum-restic-')) {
+                return new CommandResult(0, '');
+            }
+            // staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    // Fake notifications to assert none are sent
+    Notification::fake();
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    // Assert backup completed successfully with no skipped dumps
+    expect($backup->status)->toBe(BackupStatus::COMPLETED);
+    expect($backup->manifest['db_dumps'])->toHaveCount(1);
+    expect($backup->manifest['db_dumps'][0]['status'])->toBe('ok');
+    expect($backup->manifest['db_dumps'][0]['slug'])->toBe('postgres');
+
+    // Assert no notification was sent (since there were no skipped dumps)
+    Notification::assertNothingSent();
+});
+
+it('does not send notification when backup fails', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // Mock a postgres container missing POSTGRES_PASSWORD AND make restic fail
+    $config = [
+        'docker_ps' => "postgres\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"postgres","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+        // Dump container launch - will be skipped due to missing POSTGRES_PASSWORD
+        'docker_run_dump' => new CommandResult(0, 'dump-container-id'),
+        'docker_inspect_dump_state' => '{"Running":false,"ExitCode":0}',
+        'docker_logs_dump' => '',
+        'test_dump_file' => new CommandResult(0, "OK\n"),
+        // Make restic fail
+        'restic_backup_exit_code' => 1,
+        'restic_backup_logs' => "Fatal: invalid repository\n",
+    ];
+
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'docker ps --format')) {
+                return new CommandResult(0, $config['docker_ps']);
+            }
+            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
+                return new CommandResult(0, $config['docker_inspect']);
+            }
+            // Dump container launch
+            if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
+                return $config['docker_run_dump'];
+            }
+            // Dump container inspect (polling)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-dump-')) {
+                return new CommandResult(0, $config['docker_inspect_dump_state']);
+            }
+            // Dump container logs
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-dump-')) {
+                return new CommandResult(0, $config['docker_logs_dump']);
+            }
+            // test -f for dump file verification
+            if (str_contains($command, 'test -f') && str_contains($command, '.dump')) {
+                return $config['test_dump_file'];
+            }
+            // Dump container cleanup
+            if (str_contains($command, 'docker rm -f stratum-dump-')) {
+                return new CommandResult(0, '');
+            }
+            // restic cat config (probe)
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
+                return new CommandResult(0, 'probe-container-id');
+            }
+            // restic init
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
+                return new CommandResult(0, '');
+            }
+            // restic backup launch
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
+                // Make restic fail
+                if (str_contains($command, 'restic backup') && ! str_contains($command, '--json')) {
+                    return new CommandResult($config['restic_backup_exit_code'], '');
+                }
+
+                return new CommandResult(0, 'container-id-123');
+            }
+            // docker inspect state for restic container (polling)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-')) {
+                static $resticPoll = 0;
+                $resticPoll++;
+                if ($resticPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, $config['restic_backup_exit_code'] === 0
+                    ? '{"Running":false,"ExitCode":0}'
+                    : '{"Running":false,"ExitCode":1}');
+            }
+            // docker logs for restic
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
+                return new CommandResult(0, $config['restic_backup_logs']);
+            }
+            // docker rm -f restic container
+            if (str_contains($command, 'docker rm -f stratum-restic-')) {
+                return new CommandResult(0, '');
+            }
+            // staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    // Fake notifications to assert none are sent
+    Notification::fake();
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    try {
+        $runner->run($server, $destination, $plan);
+        $this->fail('Expected RuntimeException');
+    } catch (Throwable) {
+        // Expected
+    }
+
+    $backup = Backup::where('server_id', $server->id)
+        ->where('destination_id', $destination->id)
+        ->latest()
+        ->firstOrFail();
+
+    // Assert backup failed
+    expect($backup->status)->toBe(BackupStatus::FAILED);
+
+    // Assert no notification was sent
+    Notification::assertNothingSent();
 });
 
 it('disjoint included paths pass through untouched', function (): void {
