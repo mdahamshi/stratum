@@ -62,3 +62,9 @@ crashes), `pest` (new logic needs new tests, not just green CI).
 
 ## Run pest/phpstan through the gates runner, or with `php -d memory_limit=1G`
 The full suite and even some single page tests exceed the PHP CLI's 128M default — a crash at ~128M in a hand-run pest is a memory artifact of YOUR invocation, not the code. Full gates are always `~/opencode/bin/gates.sh <task-id>` (it sets the headroom and writes the round's gates.json); any direct targeted run is `timeout 100 php -d memory_limit=1G ./vendor/bin/pest --filter='<name-or-list>'` (str-090 burned a debugging detour on a phantom 128M crash that was really the suite doing legit work).
+
+## pest `--filter` is a SINGLE regex — combine test names with alternation
+`--filter` accepts one PCRE pattern, not a comma list: use `--filter='^(first test|second test)$'`. Patterns are anchored (`^...$`) so a name never substring-matches a sibling (str-105: a parent/child path pair matched vacuously unanchored).
+
+## Targeted gates are DEBUG-only evidence — REPORTED needs the full detached run
+A scope=target / `--filter` run proves a single test compiles and passes; it is never acceptance evidence. A task REPORTs only on the full detached `bin/gates.sh <task-id>` run (all gates, round's gates.json, `all_passed: true`). Poll the round's `gates.json` — never run the full suite as a foreground command (it exceeds the 120s bash timeout).
