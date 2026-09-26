@@ -4,6 +4,8 @@ use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\Policy;
+use App\Exceptions\PlanBlockedException;
+use App\Jobs\RunBackupPlanJob;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
@@ -11,20 +13,25 @@ use App\Models\Server;
 use App\Services\AuditLogger;
 use App\Services\PlanDiffService;
 use App\Services\PlanFinalization;
+use App\Services\PlanItemChange;
 use App\Support\ByteSize;
 use App\Support\CronSchedule;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
-new #[Title('Backup Plans')] class extends Component {
+new #[Title('Backup Plans')] class extends Component
+{
     public $expandedServerIds = [];
 
     // Manual backup trigger state
     public $showRunBackupModal = false;
+
     public ?BackupPlan $runningBackupPlan = null;
+
     public ?int $selectedDestinationId = null;
 
     /**
@@ -62,7 +69,7 @@ new #[Title('Backup Plans')] class extends Component {
     /**
      * Get the plan diff for a given plan.
      *
-     * @return \Illuminate\Support\Collection<int, \App\Services\PlanItemChange>
+     * @return Collection<int, PlanItemChange>
      */
     #[Computed]
     public function planDiff(BackupPlan $plan): Collection
@@ -78,12 +85,41 @@ new #[Title('Backup Plans')] class extends Component {
     /**
      * Get the UNKNOWN pile trend for a given plan.
      *
-     * @return \Illuminate\Support\Collection<int, array{plan_id: int, generated_at: ?\Illuminate\Support\Carbon, unknown_item_count: int, unknown_size_bytes: int}>
+     * @return Collection<int, array{plan_id: int, generated_at: ?Carbon, unknown_item_count: int, unknown_size_bytes: int}>
      */
     #[Computed]
     public function unknownTrend(BackupPlan $plan): Collection
     {
         return app(PlanDiffService::class)->unknownPileOverTime($plan);
+    }
+
+    #[Computed]
+    public function latestBackup(BackupPlan $plan): ?Backup
+    {
+        return $plan->backups()
+            ->latest('started_at')
+            ->first();
+    }
+
+    #[Computed]
+    public function skippedDbDumps(BackupPlan $plan): Collection
+    {
+        $latestBackup = $this->latestBackup($plan);
+
+        if (! $latestBackup || ! $latestBackup->manifest) {
+            return collect();
+        }
+
+        $dbDumps = $latestBackup->manifest['db_dumps'] ?? [];
+
+        if (! is_array($dbDumps)) {
+            return collect();
+        }
+
+        return collect(array_filter($dbDumps, fn ($dump) => is_array($dump) &&
+            isset($dump['status']) &&
+            $dump['status'] === 'skipped'
+        ));
     }
 
     public function finalize(int $planId, AuditLogger $audit): void
@@ -93,7 +129,7 @@ new #[Title('Backup Plans')] class extends Component {
 
         try {
             app(PlanFinalization::class)->finalize($plan);
-            
+
             $audit->record(
                 AuditAction::PLAN_FINALIZE,
                 AuditResult::SUCCESS,
@@ -104,7 +140,7 @@ new #[Title('Backup Plans')] class extends Component {
             );
 
             $this->dispatch('toast', text: 'Plan finalized', variant: 'success');
-        } catch (\App\Exceptions\PlanBlockedException $e) {
+        } catch (PlanBlockedException $e) {
             $audit->record(
                 AuditAction::PLAN_FINALIZE,
                 AuditResult::FAILURE,
@@ -114,7 +150,7 @@ new #[Title('Backup Plans')] class extends Component {
                 ['server_id' => $plan->server_id, 'error' => $e->getMessage()]
             );
             $this->dispatch('toast', text: $e->getMessage(), variant: 'error');
-        } catch (\LogicException) {
+        } catch (LogicException) {
             $audit->record(
                 AuditAction::PLAN_FINALIZE,
                 AuditResult::FAILURE,
@@ -137,12 +173,14 @@ new #[Title('Backup Plans')] class extends Component {
         if ($plan->finalized_at === null || $plan->blocked_reason !== null) {
             $blockingItems = app(PlanFinalization::class)->blockingItems($plan);
             $this->dispatch('toast', text: 'Cannot run backup: plan is not finalized. '.($plan->blocked_reason ?? 'Blocked by UNKNOWN items.'), variant: 'error');
+
             return;
         }
 
         // Check if user has any destinations
         if ($this->userDestinations->isEmpty()) {
             $this->dispatch('toast', text: 'No backup destinations configured. Please add a destination first.', variant: 'error');
+
             return;
         }
 
@@ -157,6 +195,7 @@ new #[Title('Backup Plans')] class extends Component {
 
         if (! $this->selectedDestinationId) {
             $this->dispatch('toast', text: 'Please select a destination', variant: 'error');
+
             return;
         }
 
@@ -166,6 +205,7 @@ new #[Title('Backup Plans')] class extends Component {
         // Verify destination belongs to user
         if ($destination->user_id !== Auth::id()) {
             $this->dispatch('toast', text: 'Invalid destination', variant: 'error');
+
             return;
         }
 
@@ -177,11 +217,12 @@ new #[Title('Backup Plans')] class extends Component {
 
         if ($existingRunning) {
             $this->dispatch('toast', text: 'A backup is already running for this server and destination', variant: 'error');
+
             return;
         }
 
         // Dispatch the backup job
-        \App\Jobs\RunBackupPlanJob::dispatch($plan->id, $destination->id);
+        RunBackupPlanJob::dispatch($plan->id, $destination->id);
 
         $this->dispatch('toast', text: 'Backup started', variant: 'success');
         $this->showRunBackupModal = false;
@@ -231,6 +272,7 @@ new #[Title('Backup Plans')] class extends Component {
         // Validate cron expression if updating schedule_cron
         if ($field === 'schedule_cron' && $value !== '' && ! CronSchedule::isValid($value)) {
             $this->addError('plan.schedule_cron', __('Invalid cron expression'));
+
             return;
         }
 
@@ -344,12 +386,13 @@ new #[Title('Backup Plans')] class extends Component {
                             </flux:callout>
                     @endswitch
                 @else
-                    @php
-                        $blockingItems = app(PlanFinalization::class)->blockingItems($plan);
-                        $reviewItems = $plan->items->where('policy', Policy::REVIEW);
-                        $diff = $this->planDiff($plan);
-                        $unknownTrend = $this->unknownTrend($plan);
-                    @endphp
+@php
+            $blockingItems = app(PlanFinalization::class)->blockingItems($plan);
+            $reviewItems = $plan->items->where('policy', Policy::REVIEW);
+            $diff = $this->planDiff($plan);
+            $unknownTrend = $this->unknownTrend($plan);
+            $skippedDbDumps = $this->skippedDbDumps($plan);
+        @endphp
 
                     @if ($plan->previousPlan !== null)
                         <div class="mt-4" data-test="plan-diff-{{ $server->id }}">
@@ -558,26 +601,62 @@ new #[Title('Backup Plans')] class extends Component {
                         </div>
                     </div>
 
-                    @if ($reviewItems->isNotEmpty())
-                        <flux:callout variant="warning" class="w-full mt-2" data-test="review-items">
-                            <div class="flex items-start gap-2">
-                                <flux:icon.exclamation-triangle variant="solid" class="size-5 shrink-0 mt-0.5 text-amber-500" />
-                                <div>
-                                    <p class="font-medium">
-                                        {{ __('This plan includes :count regenerable path(s) flagged for review — they don\'t block finalization because rebuild cost is real:', ['count' => $reviewItems->count()]) }}
-                                    </p>
-                                    <div class="mt-1 font-mono text-xs text-zinc-600 dark:text-zinc-400">
-                                        {{ $reviewItems->take(5)->map(fn ($item) => $item->mount_path)->join(', ') }}
-                                        @if ($reviewItems->count() > 5)
-                                            {{ '… +'.($reviewItems->count() - 5).' more' }}
-                                        @endif
-                                    </div>
-                                </div>
-                            </div>
-                        </flux:callout>
-                    @endif
+@if ($reviewItems->isNotEmpty())
+                     <flux:callout variant="warning" class="w-full mt-2" data-test="review-items">
+                             <div class="flex items-start gap-2">
+                                 <flux:icon.exclamation-triangle variant="solid" class="size-5 shrink-0 mt-0.5 text-amber-500" />
+                                 <div>
+                                     <p class="font-medium">
+                                         {{ __('This plan includes :count regenerable path(s) flagged for review — they don\'t block finalization because rebuild cost is real:', ['count' => $reviewItems->count()]) }}
+                                     </p>
+                                     <div class="mt-1 font-mono text-xs text-zinc-600 dark:text-zinc-400">
+                                         {{ $reviewItems->take(5)->map(fn ($item) => $item->mount_path)->join(', ') }}
+                                         @if ($reviewItems->count() > 5)
+                                             {{ '… +'.($reviewItems->count() - 5).' more' }}
+                                         @endif
+                                     </div>
+                                 </div>
+                             </div>
+                         </flux:callout>
+                     @endif
 
-                    <div class="mt-4 flex items-center gap-3 flex-wrap">
+                     @if ($skippedDbDumps->isNotEmpty())
+                         <flux:callout variant="danger" class="w-full mt-2" data-test="skipped-db-dumps">
+                             <div class="flex items-start gap-2">
+                                 <flux:icon.exclamation-triangle variant="solid" class="size-5 shrink-0 mt-0.5 text-red-500" />
+                                 <div>
+                                     <p class="font-medium">
+                                         {{ __('This plan\'s latest backup skipped :count database dump(s):', ['count' => $skippedDbDumps->count()]) }}
+                                     </p>
+                                     <div class="mt-1 font-mono text-xs text-zinc-600 dark:text-zinc-400">
+                                         {{ $skippedDbDumps->take(5)->map(fn ($dump) => $dump['slug'] ?? 'unknown')->join(', ') }}
+                                         @if ($skippedDbDumps->count() > 5)
+                                             {{ '… +'.(count($skippedDbDumps) - 5).' more' }}
+                                         @endif
+                                     </div>
+                                     @if ($skippedDbDumps->isNotEmpty())
+                                         <div class="mt-2 space-y-1">
+                                             @foreach ($skippedDbDumps->take(3) as $dump)
+                                                 <div class="flex items-start gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                                                     <flux:icon.circle class="size-2.5 shrink-0 mt-0.5" />
+                                                     <div>
+                                                         <strong>{{ $dump['slug'] ?? 'unknown' }}</strong>: {{ $dump['reason'] ?? 'No reason provided' }}
+                                                     </div>
+                                                 </div>
+                                             @endforeach
+                                             @if ($skippedDbDumps->count() > 3)
+                                                 <div class="text-xs text-zinc-500 dark:text-zinc-400 italic">
+                                                     {{ __('And '.(count($skippedDbDumps) - 3).' more...') }}
+                                                 </div>
+                                             @endif
+                                         </div>
+                                     @endif
+                                 </div>
+                             </div>
+                         </flux:callout>
+                     @endif
+
+                     <div class="mt-4 flex items-center gap-3 flex-wrap">
     @if ($plan->finalized_at !== null)
         <flux:badge color="green" data-test="finalization-status">
             {{ __('Finalized') }}

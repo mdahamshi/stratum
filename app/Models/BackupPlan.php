@@ -80,6 +80,12 @@ class BackupPlan extends Model
         return $this->hasMany(BackupPlanItem::class, 'plan_id');
     }
 
+    /** @return HasMany<Backup, $this> */
+    public function backups(): HasMany
+    {
+        return $this->hasMany(Backup::class, 'plan_id');
+    }
+
     /**
      * Get the attributes that should be cast.
      *

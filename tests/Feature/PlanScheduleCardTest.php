@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\BackupStatus;
+use App\Models\Backup;
 use App\Models\BackupPlan;
 use App\Models\Server;
 use App\Models\User;
@@ -97,4 +99,144 @@ it('does not allow updating another user\'s plan schedule', function (): void {
         ->assertForbidden();
 
     expect($otherPlan->refresh()->schedule_enabled)->toBeTrue();
+});
+
+// Tests for skipped database dumps warning
+it('does not show skipped db dumps warning when latest backup has no manifest', function (): void {
+    $this->actingAs($this->user);
+
+    // Create a backup with no manifest
+    Backup::factory()->create([
+        'plan_id' => $this->plan->id,
+        'status' => BackupStatus::COMPLETED,
+        'manifest' => null,
+    ]);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
+        ->assertDontSee('This plan\'s latest backup skipped');
+});
+
+it('does not show skipped db dumps warning when latest backup has empty db_dumps', function (): void {
+    $this->actingAs($this->user);
+
+    // Create a backup with empty db_dumps
+    Backup::factory()->create([
+        'plan_id' => $this->plan->id,
+        'status' => BackupStatus::COMPLETED,
+        'manifest' => ['db_dumps' => []],
+    ]);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
+        ->assertDontSee('This plan\'s latest backup skipped');
+});
+
+it('does not show skipped db dumps warning when latest backup has successful db_dumps', function (): void {
+    $this->actingAs($this->user);
+
+    // Create a backup with successful db_dumps
+    Backup::factory()->create([
+        'plan_id' => $this->plan->id,
+        'status' => BackupStatus::COMPLETED,
+        'manifest' => [
+            'db_dumps' => [
+                [
+                    'slug' => 'postgres-db',
+                    'engine' => 'postgres',
+                    'status' => 'ok',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/postgres-db.dump',
+                ],
+                [
+                    'slug' => 'mysql-db',
+                    'engine' => 'mysql',
+                    'status' => 'ok',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/mysql-db.dump',
+                ],
+            ],
+        ],
+    ]);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
+        ->assertDontSee('This plan\'s latest backup skipped');
+});
+
+it('shows skipped db dumps warning when latest backup has skipped db_dumps', function (): void {
+    $this->actingAs($this->user);
+
+    // Create a backup with skipped db_dumps
+    Backup::factory()->create([
+        'plan_id' => $this->plan->id,
+        'status' => BackupStatus::COMPLETED,
+        'manifest' => [
+            'db_dumps' => [
+                [
+                    'slug' => 'postgres-db',
+                    'engine' => 'postgres',
+                    'status' => 'skipped',
+                    'reason' => 'No derivable credentials or container on non-default network',
+                ],
+                [
+                    'slug' => 'mysql-db',
+                    'engine' => 'mysql',
+                    'status' => 'ok',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/mysql-db.dump',
+                ],
+                [
+                    'slug' => 'mongo-db',
+                    'engine' => 'mariadb',
+                    'status' => 'skipped',
+                    'reason' => 'Container not found',
+                ],
+            ],
+        ],
+    ]);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
+        ->assertSee('This plan\'s latest backup skipped')
+        ->assertSee('2 database dump(s)')
+        ->assertSee('postgres-db')
+        ->assertSee('mongo-db')
+        ->assertSee('No derivable credentials or container on non-default network')
+        ->assertSee('Container not found');
+});
+
+it('does not show skipped db dumps warning when plan has no runs', function (): void {
+    $this->actingAs($this->user);
+
+    // No backups created for this plan
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
+        ->assertDontSee('This plan\'s latest backup skipped');
+});
+
+it('shows overflow warning with correct wording when latest backup has more than 5 skipped db_dumps', function (): void {
+    $this->actingAs($this->user);
+
+    $skippedSlugs = ['db1', 'db2', 'db3', 'db4', 'db5', 'db6'];
+    $dbDumps = collect($skippedSlugs)->map(fn ($slug) => [
+        'slug' => $slug,
+        'engine' => 'postgres',
+        'status' => 'skipped',
+        'reason' => 'Container not found',
+    ])->toArray();
+
+    Backup::factory()->create([
+        'plan_id' => $this->plan->id,
+        'status' => BackupStatus::COMPLETED,
+        'manifest' => ['db_dumps' => $dbDumps],
+    ]);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
+        ->assertSee('This plan\'s latest backup skipped')
+        ->assertSee('6 database dump(s)')
+        ->assertSee('… +1 more')
+        ->assertSee('And 3 more...')
+        ->assertSee('db1')
+        ->assertSee('db5')
+        ->assertDontSee('db6');
 });
