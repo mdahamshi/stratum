@@ -79,7 +79,45 @@ test('clicking re-classify persists a real classification row and the page rende
         ->and($planItem->policy)->not->toBeNull();
 });
 
-test('re-classifying after resolving an UNKNOWN via the UI renders the path as explicitly resolved', function (): void {
+test('resolving an UNKNOWN via the UI immediately re-classifies and renders the path as explicitly resolved', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Web Host']);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'custom-app',
+        'metadata' => ['labels' => []],
+    ]);
+    $item = StorageItem::factory()->forApplication($application, 'custom_data', '/data')
+        ->create(['server_id' => $server->id]);
+    $classification = Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        ->call('resolveUnknown', $classification->id, 'regeneratable')
+        ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'backup plan regenerated.'))
+        ->assertSee('EXPLICIT via personal correction: regeneratable, originally unknown')
+        // Latest-only display: the resolved UNKNOWN row is replaced by the fresh
+        // EXPLICIT row, never rendered beside it.
+        ->assertDontSeeHtml('data-test="resolved-correction"')
+        ->assertDontSee('Mark as persistent')
+        ->assertDontSeeHtml('data-test="unknown-resolution-actions"');
+
+    // Original unresolved + new explicit from auto-reclassify = 2
+    expect(Classification::count())->toBe(2);
+
+    $fresh = Classification::where('storage_item_id', $item->id)->latest('id')->first();
+
+    expect($fresh->tier)->toBe(Tier::EXPLICIT)
+        ->and($fresh->data_nature)->toBe(DataNature::REGENERATABLE)
+        ->and($fresh->confidence)->toBe(100)
+        ->and($fresh->reason)->toBe('EXPLICIT via personal correction: regeneratable, originally unknown');
+
+    expect(BackupPlan::count())->toBe(1);
+});
+
+test('resolving an UNKNOWN then manually re-classifying appends a second explicit row', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Web Host']);
     $application = Application::factory()->create([
@@ -98,14 +136,10 @@ test('re-classifying after resolving an UNKNOWN via the UI renders the path as e
         ->call('resolveUnknown', $classification->id, 'regeneratable')
         ->call('reclassify', $server->id)
         ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'and generated a new backup plan.'))
-        ->assertSee('EXPLICIT via personal correction: regeneratable, originally unknown')
-        // Latest-only display: the resolved UNKNOWN row is replaced by the fresh
-        // EXPLICIT row, never rendered beside it.
-        ->assertDontSeeHtml('data-test="resolved-correction"')
-        ->assertDontSee('Mark as persistent')
-        ->assertDontSeeHtml('data-test="unknown-resolution-actions"');
+        ->assertSee('EXPLICIT via personal correction: regeneratable, originally unknown');
 
-    expect(Classification::count())->toBe(2);
+    // Original unresolved + auto-reclassify from resolveUnknown + manual reclassify = 3
+    expect(Classification::count())->toBe(3);
 
     $fresh = Classification::where('storage_item_id', $item->id)->latest('id')->first();
 
@@ -114,7 +148,7 @@ test('re-classifying after resolving an UNKNOWN via the UI renders the path as e
         ->and($fresh->confidence)->toBe(100)
         ->and($fresh->reason)->toBe('EXPLICIT via personal correction: regeneratable, originally unknown');
 
-    expect(BackupPlan::count())->toBe(1);
+    expect(BackupPlan::count())->toBe(2);
 });
 
 test('reclassifying a server with only stale items toasts an info state and persists nothing', function (): void {

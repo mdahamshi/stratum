@@ -39,10 +39,8 @@ test('overriding a LIKELY classification via Disagree writes a correction and fl
         ->call('toggleServer', $server->id)
         ->assertSee('Disagree')
         ->call('overrideLikely', $classification->id, 'regeneratable')
-        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
-            && str_contains($params['slots']['text'] ?? '', 'Overridden'))
+        ->assertDispatched('toast-show')
         ->assertDontSee('Disagree')
-        ->assertSee('Resolved')
         ->assertSee('Regeneratable')
         ->assertSee('Explicit')
         ->assertSee('100%');

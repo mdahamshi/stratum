@@ -1,10 +1,13 @@
 <?php
 
+use App\Enums\DataNature;
 use App\Enums\Policy;
 use App\Enums\ServerConnectionStatus;
+use App\Enums\Tier;
 use App\Models\Application;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
+use App\Models\Classification;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
@@ -338,4 +341,151 @@ test('review pending chip renders when finalized_at is null, finalized when set'
         ->call('toggleServer', $this->server->id)
         ->assertSee('Finalized')
         ->assertDontSee('Review pending');
+});
+
+test('staleness banner appears when classifications are newer than the latest plan', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Stale Test Server']);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'testapp',
+        'metadata' => ['labels' => []],
+    ]);
+    $item = StorageItem::factory()->forApplication($application, 'testapp_data', '/data')
+        ->create(['server_id' => $server->id, 'size_bytes' => 1_000_000_000]);
+
+    // Create an initial plan
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'total_size_bytes' => 1_000_000_000,
+        'required_size_bytes' => 1_000_000_000,
+        'generated_at' => now()->subHour(),
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $item->id,
+        'classification_id' => null,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 1_000_000_000,
+        'reason' => 'TestApp /data — PERSISTENT / CONFIDENT — test',
+    ]);
+
+    // Create a NEW classification that is newer than the plan
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+        'reason' => 'CONFIDENT via curated rule: testapp:/data',
+        'created_at' => now(),
+    ]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::plans.index')
+        ->call('toggleServer', $server->id)
+        ->assertSeeHtml('data-test="stale-plan-banner-'.$server->id.'"', false)
+        ->assertSee('Classifications changed since this plan was built')
+        ->assertSeeHtml('data-test="rebuild-plan-'.$server->id.'"', false)
+        ->assertSee('Rebuild plan');
+});
+
+test('rebuild plan button regenerates the plan and clears the staleness banner', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Rebuild Test Server']);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'testapp',
+        'metadata' => ['labels' => []],
+    ]);
+    $item = StorageItem::factory()->forApplication($application, 'testapp_data', '/data')
+        ->create(['server_id' => $server->id, 'size_bytes' => 1_000_000_000]);
+
+    // Create an initial plan
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'total_size_bytes' => 1_000_000_000,
+        'required_size_bytes' => 1_000_000_000,
+        'generated_at' => now()->subHour(),
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $item->id,
+        'classification_id' => null,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 1_000_000_000,
+        'reason' => 'TestApp /data — PERSISTENT / CONFIDENT — test',
+    ]);
+
+    // Create a NEW classification that is newer than the plan
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+        'reason' => 'CONFIDENT via curated rule: testapp:/data',
+        'created_at' => now(),
+    ]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::plans.index')
+        ->call('toggleServer', $server->id)
+        ->assertSeeHtml('data-test="stale-plan-banner-'.$server->id.'"', false)
+        ->call('rebuildPlan', $server->id)
+        ->assertDispatched('toast', variant: 'success', text: 'Backup plan rebuilt')
+        ->assertDontSeeHtml('data-test="stale-plan-banner-'.$server->id.'"', false);
+
+    // Verify a new plan was created with the latest classification
+    expect(BackupPlan::where('server_id', $server->id)->count())->toBe(2);
+    $newPlan = BackupPlan::where('server_id', $server->id)->latest('id')->first();
+    expect($newPlan->previous_plan_id)->toBe($plan->id);
+    expect($newPlan->generated_at->gt($plan->generated_at))->toBeTrue();
+});
+
+test('no staleness banner when plan is newer than classifications', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Fresh Test Server']);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'testapp',
+        'metadata' => ['labels' => []],
+    ]);
+    $item = StorageItem::factory()->forApplication($application, 'testapp_data', '/data')
+        ->create(['server_id' => $server->id, 'size_bytes' => 1_000_000_000]);
+
+    // Create a classification
+    $classification = Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+        'reason' => 'CONFIDENT via curated rule: testapp:/data',
+        'created_at' => now()->subHour(),
+    ]);
+
+    // Create a plan that is NEWER than the classification
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'total_size_bytes' => 1_000_000_000,
+        'required_size_bytes' => 1_000_000_000,
+        'generated_at' => now(),
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $item->id,
+        'classification_id' => $classification->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 1_000_000_000,
+        'reason' => 'TestApp /data — PERSISTENT / CONFIDENT — test',
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $server->id)
+        ->assertDontSeeHtml('data-test="stale-plan-banner-'.$server->id.'"', false);
 });

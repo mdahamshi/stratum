@@ -16,13 +16,18 @@ uses(RefreshDatabase::class);
  * Edit-after-resolve UI (str-011, decided 2026-09-09).
  * For each of LIKELY/UNKNOWN/CONFIDENT resolved rows: Edit renders the
  * three-nature picker, picking a new nature updates the correction in place
- * (DB assert via UserClassificationCorrection), badge flips to the new nature,
- * and Cancel leaves everything untouched (no DB change, back to badge).
+ * and immediately re-classifies + rebuilds the plan. The badge flips to the
+ * new EXPLICIT classification (DB assert via UserClassificationCorrection +
+ * new Classification row), and Cancel leaves everything untouched.
  */
-test('editing a confirmed LIKELY row opens the picker and updating changes the correction', function (): void {
+test('editing a confirmed LIKELY row opens the picker and updating changes the correction and re-classifies', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
-    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'custom-app']);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'custom-app',
+        'metadata' => ['labels' => []], // No docker label so correction wins
+    ]);
     $item = StorageItem::factory()->forApplication($application, 'cache_volume', '/data/cache')
         ->create(['server_id' => $server->id]);
     $classification = Classification::factory()->likely()->create(['storage_item_id' => $item->id]);
@@ -38,11 +43,12 @@ test('editing a confirmed LIKELY row opens the picker and updating changes the c
 
     $this->actingAs($user);
 
-    // Initial state: shows Confirmed badge with Edit button
+    // Initial state: shows the effective EXPLICIT classification (from correction)
     $component = Livewire::test('pages::classifications.index')
         ->call('toggleServer', $server->id)
-        ->assertSee('Confirmed')
         ->assertSee('Derived')
+        ->assertSee('Explicit')
+        ->assertSee('100%')
         ->assertSeeHtml('data-test="edit-correction"', false);
 
     // Click Edit -> opens picker with three nature buttons + Cancel
@@ -53,24 +59,36 @@ test('editing a confirmed LIKELY row opens the picker and updating changes the c
         ->assertSeeHtml('data-test="likely-override-derived"', false)
         ->assertSeeHtml('data-test="edit-cancel"', false);
 
-    // Pick a new nature (Persistent) -> updates correction in place
+    // Pick a new nature (Persistent) -> updates correction in place AND re-classifies
     $component->call('overrideLikely', $classification->id, 'persistent')
         ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'Updated your override'))
-        ->assertSee('Resolved: Persistent')
+        ->assertSee('Persistent')
         ->assertSee('Explicit')
         ->assertSee('100%');
 
+    // Correction updated in place
     expect(UserClassificationCorrection::count())->toBe(1);
     $correction = UserClassificationCorrection::first();
     expect($correction->data_nature)->toBe(DataNature::PERSISTENT)
         ->and($correction->original_tier)->toBe(Tier::LIKELY)
         ->and($correction->path_signature)->toBe($signature);
+
+    // New EXPLICIT classification row appended
+    expect(Classification::where('storage_item_id', $item->id)->count())->toBe(2);
+    $fresh = Classification::where('storage_item_id', $item->id)->latest('id')->first();
+    expect($fresh->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($fresh->tier)->toBe(Tier::EXPLICIT)
+        ->and($fresh->confidence)->toBe(100);
 });
 
 test('canceling edit on a confirmed LIKELY row leaves correction unchanged', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
-    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'custom-app']);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'custom-app',
+        'metadata' => ['labels' => []],
+    ]);
     $item = StorageItem::factory()->forApplication($application, 'cache_volume', '/data/cache')
         ->create(['server_id' => $server->id]);
     $classification = Classification::factory()->likely()->create(['storage_item_id' => $item->id]);
@@ -94,17 +112,22 @@ test('canceling edit on a confirmed LIKELY row leaves correction unchanged', fun
     // Click Cancel -> closes picker, no DB change
     $component->call('toggleEdit', $signature)
         ->assertDontSeeHtml('data-test="edit-likely-actions"', false)
-        ->assertSee('Confirmed')
-        ->assertSee('Derived');
+        ->assertSee('Derived')
+        ->assertSee('Explicit')
+        ->assertSee('100%');
 
     $correction = UserClassificationCorrection::first();
     expect($correction->data_nature)->toBe(DataNature::DERIVED);
 });
 
-test('editing a resolved UNKNOWN row opens the picker and updating changes the correction', function (): void {
+test('editing a resolved UNKNOWN row opens the picker and updating changes the correction and re-classifies', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
-    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'custom-app']);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'custom-app',
+        'metadata' => ['labels' => []],
+    ]);
     $item = StorageItem::factory()->forApplication($application, 'data_volume', '/data')
         ->create(['server_id' => $server->id]);
     $classification = Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
@@ -122,8 +145,9 @@ test('editing a resolved UNKNOWN row opens the picker and updating changes the c
 
     $component = Livewire::test('pages::classifications.index')
         ->call('toggleServer', $server->id)
-        ->assertSee('Resolved')
         ->assertSee('Persistent')
+        ->assertSee('Explicit')
+        ->assertSee('100%')
         ->assertSeeHtml('data-test="edit-correction"', false);
 
     $component->call('toggleEdit', $signature)
@@ -135,7 +159,7 @@ test('editing a resolved UNKNOWN row opens the picker and updating changes the c
 
     $component->call('resolveUnknown', $classification->id, 'regeneratable')
         ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'Updated your correction'))
-        ->assertSee('Resolved: Regeneratable')
+        ->assertSee('Regeneratable')
         ->assertSee('Explicit')
         ->assertSee('100%');
 
@@ -144,12 +168,23 @@ test('editing a resolved UNKNOWN row opens the picker and updating changes the c
     expect($correction->data_nature)->toBe(DataNature::REGENERATABLE)
         ->and($correction->original_tier)->toBe(Tier::UNKNOWN)
         ->and($correction->path_signature)->toBe($signature);
+
+    // New EXPLICIT classification row appended
+    expect(Classification::where('storage_item_id', $item->id)->count())->toBe(2);
+    $fresh = Classification::where('storage_item_id', $item->id)->latest('id')->first();
+    expect($fresh->data_nature)->toBe(DataNature::REGENERATABLE)
+        ->and($fresh->tier)->toBe(Tier::EXPLICIT)
+        ->and($fresh->confidence)->toBe(100);
 });
 
 test('canceling edit on a resolved UNKNOWN row leaves correction unchanged', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
-    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'custom-app']);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'custom-app',
+        'metadata' => ['labels' => []],
+    ]);
     $item = StorageItem::factory()->forApplication($application, 'data_volume', '/data')
         ->create(['server_id' => $server->id]);
     $classification = Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
@@ -172,17 +207,22 @@ test('canceling edit on a resolved UNKNOWN row leaves correction unchanged', fun
 
     $component->call('toggleEdit', $signature)
         ->assertDontSeeHtml('data-test="edit-unknown-actions"', false)
-        ->assertSee('Resolved')
-        ->assertSee('Persistent');
+        ->assertSee('Persistent')
+        ->assertSee('Explicit')
+        ->assertSee('100%');
 
     $correction = UserClassificationCorrection::first();
     expect($correction->data_nature)->toBe(DataNature::PERSISTENT);
 });
 
-test('editing a resolved CONFIDENT row opens the picker and updating changes the correction', function (): void {
+test('editing a resolved CONFIDENT row opens the picker and updating changes the correction and re-classifies', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
-    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'jellyfin']);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'jellyfin',
+        'metadata' => ['labels' => []],
+    ]);
     $item = StorageItem::factory()->forApplication($application, 'jellyfin_cache', '/cache/transcodes')
         ->create(['server_id' => $server->id]);
     $classification = Classification::factory()->derived()->create([
@@ -203,8 +243,9 @@ test('editing a resolved CONFIDENT row opens the picker and updating changes the
 
     $component = Livewire::test('pages::classifications.index')
         ->call('toggleServer', $server->id)
-        ->assertSee('Resolved')
         ->assertSee('Derived')
+        ->assertSee('Explicit')
+        ->assertSee('100%')
         ->assertSeeHtml('data-test="edit-correction"', false);
 
     $component->call('toggleEdit', $signature)
@@ -216,7 +257,7 @@ test('editing a resolved CONFIDENT row opens the picker and updating changes the
 
     $component->call('overrideConfident', $classification->id, 'regeneratable')
         ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'Updated your override'))
-        ->assertSee('Resolved: Regeneratable')
+        ->assertSee('Regeneratable')
         ->assertSee('Explicit')
         ->assertSee('100%');
 
@@ -225,12 +266,23 @@ test('editing a resolved CONFIDENT row opens the picker and updating changes the
     expect($correction->data_nature)->toBe(DataNature::REGENERATABLE)
         ->and($correction->original_tier)->toBe(Tier::CONFIDENT)
         ->and($correction->path_signature)->toBe($signature);
+
+    // New EXPLICIT classification row appended
+    expect(Classification::where('storage_item_id', $item->id)->count())->toBe(2);
+    $fresh = Classification::where('storage_item_id', $item->id)->latest('id')->first();
+    expect($fresh->data_nature)->toBe(DataNature::REGENERATABLE)
+        ->and($fresh->tier)->toBe(Tier::EXPLICIT)
+        ->and($fresh->confidence)->toBe(100);
 });
 
 test('canceling edit on a resolved CONFIDENT row leaves correction unchanged', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
-    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'jellyfin']);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'jellyfin',
+        'metadata' => ['labels' => []],
+    ]);
     $item = StorageItem::factory()->forApplication($application, 'jellyfin_cache', '/cache/transcodes')
         ->create(['server_id' => $server->id]);
     $classification = Classification::factory()->derived()->create([
@@ -256,8 +308,9 @@ test('canceling edit on a resolved CONFIDENT row leaves correction unchanged', f
 
     $component->call('toggleEdit', $signature)
         ->assertDontSeeHtml('data-test="edit-confident-actions"', false)
-        ->assertSee('Resolved')
-        ->assertSee('Derived');
+        ->assertSee('Derived')
+        ->assertSee('Explicit')
+        ->assertSee('100%');
 
     $correction = UserClassificationCorrection::first();
     expect($correction->data_nature)->toBe(DataNature::DERIVED);
@@ -266,7 +319,11 @@ test('canceling edit on a resolved CONFIDENT row leaves correction unchanged', f
 test('clicking Edit on a resolved row toggles inline; clicking again cancels', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
-    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'custom-app']);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'custom-app',
+        'metadata' => ['labels' => []],
+    ]);
     $item = StorageItem::factory()->forApplication($application, 'cache_volume', '/data/cache')
         ->create(['server_id' => $server->id]);
     $classification = Classification::factory()->likely()->create(['storage_item_id' => $item->id]);
@@ -284,7 +341,9 @@ test('clicking Edit on a resolved row toggles inline; clicking again cancels', f
 
     $component = Livewire::test('pages::classifications.index')
         ->call('toggleServer', $server->id)
-        ->assertSeeHtml('data-test="confirmed-likely"', false)
+        ->assertSee('Derived')
+        ->assertSee('Explicit')
+        ->assertSee('100%')
         ->assertSeeHtml('data-test="edit-correction"', false);
 
     // First click: opens picker
@@ -294,5 +353,7 @@ test('clicking Edit on a resolved row toggles inline; clicking again cancels', f
     // Second click (same signature): cancels
     $component->call('toggleEdit', $signature)
         ->assertDontSeeHtml('data-test="edit-likely-actions"', false)
-        ->assertSeeHtml('data-test="confirmed-likely"', false);
+        ->assertSee('Derived')
+        ->assertSee('Explicit')
+        ->assertSee('100%');
 });

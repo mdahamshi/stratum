@@ -14,11 +14,12 @@ use App\Services\ClassificationEngine;
  * LIKELY confirmation UI (build-order §2). Design decided 2026-09-06:
  * confirming a LIKELY row writes a UserClassificationCorrection
  * (original_tier = LIKELY) via PathSignatureBuilder + updateOrCreate on
- * (user_id, path_signature), so the engine's step-2 matcher re-matches the
- * path at EXPLICIT on the next run — "remember per exact path afterward"
- * (classification-model.md §1). Rationale in .ai/rules/classification.md.
+ * (user_id, path_signature), AND immediately re-classifies + rebuilds the plan.
+ * The engine's step-2 matcher re-matches the path at EXPLICIT on the next run
+ * — "remember per exact path afterward" (classification-model.md §1).
+ * Rationale in .ai/rules/classification.md.
  */
-test('confirming a LIKELY classification writes a correction and flips the row to confirmed', function (): void {
+test('confirming a LIKELY classification writes a correction and immediately re-classifies to EXPLICIT', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
     $application = Application::factory()->create([
@@ -37,9 +38,8 @@ test('confirming a LIKELY classification writes a correction and flips the row t
         ->assertSee('Confirm as Derived')
         ->call('confirmLikely', $classification->id)
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
-            && str_contains($params['slots']['text'] ?? '', 'Confirmed as Derived'))
+            && str_contains($params['slots']['text'] ?? '', 'backup plan regenerated'))
         ->assertDontSee('Confirm as Derived')
-        ->assertSee('Confirmed')
         ->assertSee('Derived')
         ->assertSee('Explicit')
         ->assertSee('100%');
@@ -51,6 +51,13 @@ test('confirming a LIKELY classification writes a correction and flips the row t
         ->and($correction->data_nature)->toBe(DataNature::DERIVED)
         ->and($correction->original_tier)->toBe(Tier::LIKELY)
         ->and($correction->source_classification_resolution_id)->toBe($classification->id);
+
+    // New EXPLICIT classification row appended
+    expect(Classification::where('storage_item_id', $item->id)->count())->toBe(2);
+    $fresh = Classification::where('storage_item_id', $item->id)->latest('id')->first();
+    expect($fresh->data_nature)->toBe(DataNature::DERIVED)
+        ->and($fresh->tier)->toBe(Tier::EXPLICIT)
+        ->and($fresh->confidence)->toBe(100);
 });
 
 test('an item without a detected application stores a bare mount_path signature on confirmation', function (): void {
@@ -76,6 +83,13 @@ test('an item without a detected application stores a bare mount_path signature 
     expect($correction)->not->toBeNull()
         ->and($correction->path_signature)->toBe('/tmp')
         ->and($correction->data_nature)->toBe(DataNature::DERIVED);
+
+    // New EXPLICIT classification row appended
+    expect(Classification::where('storage_item_id', $item->id)->count())->toBe(2);
+    $fresh = Classification::where('storage_item_id', $item->id)->latest('id')->first();
+    expect($fresh->data_nature)->toBe(DataNature::DERIVED)
+        ->and($fresh->tier)->toBe(Tier::EXPLICIT)
+        ->and($fresh->confidence)->toBe(100);
 });
 
 test('a user cannot confirm a LIKELY classification on a server another user owns', function (): void {
@@ -95,7 +109,7 @@ test('a user cannot confirm a LIKELY classification on a server another user own
     expect(UserClassificationCorrection::count())->toBe(0);
 });
 
-test('confirming an already-confirmed LIKELY path updates the correction in place', function (): void {
+test('confirming an already-confirmed LIKELY path updates the correction in place and re-classifies', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
     $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'custom-app']);
@@ -120,12 +134,19 @@ test('confirming an already-confirmed LIKELY path updates the correction in plac
         ->and($correction->path_signature)->toBe('custom-app:/data/cache')
         ->and($correction->original_tier)->toBe(Tier::LIKELY)
         ->and($correction->source_classification_resolution_id)->toBe($classification->id);
+
+    // New EXPLICIT classification row appended (now 3 total: original LIKELY + first confirm + second confirm)
+    expect(Classification::where('storage_item_id', $item->id)->count())->toBe(3);
 });
 
-test('confirming a LIKELY path with a pre-existing correction overwrites it deliberately', function (): void {
+test('confirming a LIKELY path with a pre-existing correction overwrites it deliberately and re-classifies', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
-    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'custom-app']);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'custom-app',
+        'metadata' => ['labels' => []], // No docker label so correction wins
+    ]);
     $item = StorageItem::factory()->forApplication($application, 'cache_volume', '/data/cache')
         ->create(['server_id' => $server->id]);
     $classification = Classification::factory()->likely()->create(['storage_item_id' => $item->id]);
@@ -141,15 +162,17 @@ test('confirming a LIKELY path with a pre-existing correction overwrites it deli
 
     $this->actingAs($user);
 
-    // Initial state: shows Resolved (pre-existing correction differs from heuristic)
+    // Initial state: shows the effective EXPLICIT classification from pre-existing correction
     Livewire::test('pages::classifications.index')
         ->call('toggleServer', $server->id)
-        ->assertSee('Resolved')
         ->assertSee('Persistent')
+        ->assertSee('Explicit')
+        ->assertSee('100%')
         ->call('confirmLikely', $classification->id)
-        // After confirmLikely: correction updated to heuristic nature (DERIVED), shows Confirmed
-        ->assertSee('Confirmed')
-        ->assertSee('Derived');
+        // After confirmLikely: correction updated to heuristic nature (DERIVED), shows new EXPLICIT
+        ->assertSee('Derived')
+        ->assertSee('Explicit')
+        ->assertSee('100%');
 
     expect(UserClassificationCorrection::count())->toBe(1);
 
@@ -158,6 +181,13 @@ test('confirming a LIKELY path with a pre-existing correction overwrites it deli
     expect($correction->data_nature)->toBe(DataNature::DERIVED)
         ->and($correction->original_tier)->toBe(Tier::LIKELY)
         ->and($correction->source_classification_resolution_id)->toBe($classification->id);
+
+    // New EXPLICIT classification row appended
+    expect(Classification::where('storage_item_id', $item->id)->count())->toBe(2);
+    $fresh = Classification::where('storage_item_id', $item->id)->latest('id')->first();
+    expect($fresh->data_nature)->toBe(DataNature::DERIVED)
+        ->and($fresh->tier)->toBe(Tier::EXPLICIT)
+        ->and($fresh->confidence)->toBe(100);
 });
 
 test('only LIKELY classifications can be confirmed', function (): void {

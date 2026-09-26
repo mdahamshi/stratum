@@ -60,7 +60,8 @@ new #[Title('Classification Results')] class extends Component {
     }
 
     /**
-     * Count of UNRESOLVED (Tier::UNKNOWN + DataNature::UNRESOLVED) classifications per server.
+     * Count of UNRESOLVED (Tier::UNKNOWN + DataNature::UNRESOLVED) classifications per server
+     * that do NOT already have a user correction.
      *
      * Used to conditionally render the per-server "Resolve N unresolved…" control.
      * Keyed by server id for O(1) lookup in the blade view.
@@ -73,8 +74,9 @@ new #[Title('Classification Results')] class extends Component {
         $counts = [];
         foreach ($this->servers as $server) {
             $count = $server->storageItems
-                ->flatMap(fn ($item) => $item->classifications)
-                ->filter(fn ($c) => $c->tier === Tier::UNKNOWN && $c->data_nature === DataNature::UNRESOLVED)
+                ->map(fn ($item) => $this->latestClassificationFor($item))
+                ->filter(fn ($c) => $c !== null && $c->tier === Tier::UNKNOWN && $c->data_nature === DataNature::UNRESOLVED)
+                ->filter(fn ($c) => ! $this->correctedNatures->has(PathSignatureBuilder::forItem($c->storageItem)))
                 ->count();
             $counts[$server->id] = $count;
         }
@@ -150,13 +152,11 @@ new #[Title('Classification Results')] class extends Component {
      * Resolve an UNKNOWN classification via one of the three data-nature
      * buttons (classification-model.md §2.4 / §5).
      *
-     * Writes a UserClassificationCorrection for the item's path_signature so
-     * the engine's step-2 matcher settles this shape of path at EXPLICIT on
-     * the next run. Does NOT re-run the engine here — that is the separate
-     * re-classification item; this row's current Classification stays as-is
-     * until then. Duplicate resolution of the same (user, path_signature)
-     * updates the existing correction in place, re-pointing it at the row
-     * being corrected now.
+     * Writes a UserClassificationCorrection for the item's path_signature and
+     * immediately re-classifies the server + rebuilds the backup plan so the
+     * UI reflects the change without a manual re-classify click. If a scan is
+     * in flight, the correction is still written but the re-classify is
+     * deferred until the scan completes (the job pipeline will pick it up).
      */
     public function resolveUnknown(int $classificationId, string $dataNature): void
     {
@@ -173,16 +173,28 @@ new #[Title('Classification Results')] class extends Component {
             ]);
         }
 
+        $server = $classification->storageItem->server;
         $wasAlreadyCorrected = $this->correctedNatures->has(PathSignatureBuilder::forItem($classification->storageItem));
 
         $this->writeCorrection($classification, $nature);
 
-        Flux::toast(
-            variant: 'success',
-            text: $wasAlreadyCorrected
-                ? __('Updated your correction: this path is now marked as :nature. It applies on the next classification run.', ['nature' => $nature->label()])
-                : __('Marked as :nature. It applies on the next classification run.', ['nature' => $nature->label()]),
-        );
+        $result = $this->applyCorrectionsAndRebuild($server);
+
+        if ($result !== null && $result > 0) {
+            Flux::toast(
+                variant: 'success',
+                text: $wasAlreadyCorrected
+                    ? __('Updated your correction: this path is now resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()])
+                    : __('Resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()]),
+            );
+        } else {
+            Flux::toast(
+                variant: 'info',
+                text: $wasAlreadyCorrected
+                    ? __('Updated your correction: this path is now resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()])
+                    : __('Resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()]),
+            );
+        }
     }
 
     /**
@@ -206,9 +218,10 @@ new #[Title('Classification Results')] class extends Component {
      * correction table. A pre-existing correction for the signature (e.g. from
      * a prior UNKNOWN resolution on another host) is updated in place — the
      * most recent user answer wins, matching resolveUnknown()'s editing-surface
-     * semantics. Does NOT re-run the engine here — that is the separate
-     * re-classification item; this row's current Classification stays as-is
-     * until then.
+     * semantics. Immediately re-classifies the server + rebuilds the backup plan
+     * so the UI reflects the change without a manual re-classify click. If a
+     * scan is in flight, the correction is still written but the re-classify is
+     * deferred until the scan completes (the job pipeline will pick it up).
      */
     public function confirmLikely(int $classificationId): void
     {
@@ -223,16 +236,29 @@ new #[Title('Classification Results')] class extends Component {
             ]);
         }
 
+        $server = $classification->storageItem->server;
         $wasAlreadyCorrected = $this->correctedNatures->has(PathSignatureBuilder::forItem($classification->storageItem));
+        $nature = $classification->data_nature;
 
-        $this->writeCorrection($classification, $classification->data_nature);
+        $this->writeCorrection($classification, $nature);
 
-        Flux::toast(
-            variant: 'success',
-            text: $wasAlreadyCorrected
-                ? __('Updated your correction: this path is now confirmed as :nature. It applies on the next classification run.', ['nature' => $classification->data_nature->label()])
-                : __('Confirmed as :nature. It applies on the next classification run.', ['nature' => $classification->data_nature->label()]),
-        );
+        $result = $this->applyCorrectionsAndRebuild($server);
+
+        if ($result !== null && $result > 0) {
+            Flux::toast(
+                variant: 'success',
+                text: $wasAlreadyCorrected
+                    ? __('Updated your correction: this path is now resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()])
+                    : __('Resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()]),
+            );
+        } else {
+            Flux::toast(
+                variant: 'info',
+                text: $wasAlreadyCorrected
+                    ? __('Updated your correction: this path is now resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()])
+                    : __('Resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()]),
+            );
+        }
     }
 
     /**
@@ -252,6 +278,11 @@ new #[Title('Classification Results')] class extends Component {
      * deliberately NOT overridable here: step 1 runs before step 2, so app-
      * declared metadata would still win over any correction. Allowing that
      * would require reordering the frozen engine — flagged, not built.
+     *
+     * Immediately re-classifies the server + rebuilds the backup plan so the
+     * UI reflects the change without a manual re-classify click. If a scan is
+     * in flight, the correction is still written but the re-classify is
+     * deferred until the scan completes (the job pipeline will pick it up).
      */
     public function overrideConfident(int $classificationId, string $dataNature): void
     {
@@ -268,16 +299,28 @@ new #[Title('Classification Results')] class extends Component {
             ]);
         }
 
+        $server = $classification->storageItem->server;
         $wasAlreadyCorrected = $this->correctedNatures->has(PathSignatureBuilder::forItem($classification->storageItem));
 
         $this->writeCorrection($classification, $nature);
 
-        Flux::toast(
-            variant: 'success',
-            text: $wasAlreadyCorrected
-                ? __('Updated your override: this path is now marked as :nature. It applies on the next classification run.', ['nature' => $nature->label()])
-                : __('Overridden: this path is now marked as :nature. It applies on the next classification run.', ['nature' => $nature->label()]),
-        );
+        $result = $this->applyCorrectionsAndRebuild($server);
+
+        if ($result !== null && $result > 0) {
+            Flux::toast(
+                variant: 'success',
+                text: $wasAlreadyCorrected
+                    ? __('Updated your override: this path is now resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()])
+                    : __('Resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()]),
+            );
+        } else {
+            Flux::toast(
+                variant: 'info',
+                text: $wasAlreadyCorrected
+                    ? __('Updated your override: this path is now resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()])
+                    : __('Resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()]),
+            );
+        }
     }
 
     /**
@@ -289,6 +332,11 @@ new #[Title('Classification Results')] class extends Component {
      * LIKELY rows AND the Edit write for confirmed LIKELY rows — same surface.
      * Writing a UserClassificationCorrection lets the frozen engine's step-2
      * matcher settle the path at EXPLICIT on the next run.
+     *
+     * Immediately re-classifies the server + rebuilds the backup plan so the
+     * UI reflects the change without a manual re-classify click. If a scan is
+     * in flight, the correction is still written but the re-classify is
+     * deferred until the scan completes (the job pipeline will pick it up).
      */
     public function overrideLikely(int $classificationId, string $dataNature): void
     {
@@ -305,16 +353,28 @@ new #[Title('Classification Results')] class extends Component {
             ]);
         }
 
+        $server = $classification->storageItem->server;
         $wasAlreadyCorrected = $this->correctedNatures->has(PathSignatureBuilder::forItem($classification->storageItem));
 
         $this->writeCorrection($classification, $nature);
 
-        Flux::toast(
-            variant: 'success',
-            text: $wasAlreadyCorrected
-                ? __('Updated your override: this path is now marked as :nature. It applies on the next classification run.', ['nature' => $nature->label()])
-                : __('Overridden: this path is now marked as :nature. It applies on the next classification run.', ['nature' => $nature->label()]),
-        );
+        $result = $this->applyCorrectionsAndRebuild($server);
+
+        if ($result !== null && $result > 0) {
+            Flux::toast(
+                variant: 'success',
+                text: $wasAlreadyCorrected
+                    ? __('Updated your override: this path is now resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()])
+                    : __('Resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()]),
+            );
+        } else {
+            Flux::toast(
+                variant: 'info',
+                text: $wasAlreadyCorrected
+                    ? __('Updated your override: this path is now resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()])
+                    : __('Resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()]),
+            );
+        }
     }
 
     /**
@@ -346,6 +406,11 @@ new #[Title('Classification Results')] class extends Component {
      *
      * Delegates to the shared write helper so the correction logic stays DRY
      * with resolveUnknown(), confirmLikely(), overrideConfident(), overrideLikely().
+     *
+     * Immediately re-classifies the server + rebuilds the backup plan so the
+     * UI reflects the change without a manual re-classify click. If a scan is
+     * in flight, the corrections are still written but the re-classify is
+     * deferred until the scan completes (the job pipeline will pick it up).
      */
     public function bulkResolveUnresolved(): void
     {
@@ -383,13 +448,25 @@ new #[Title('Classification Results')] class extends Component {
 
         $this->closeBulkResolveModal();
 
-        Flux::toast(
-            variant: 'success',
-            text: __('Resolved :count unresolved path(s) as :nature. They apply on the next classification run.', [
-                'count' => $count,
-                'nature' => $nature->label(),
-            ]),
-        );
+        $result = $this->applyCorrectionsAndRebuild($server);
+
+        if ($result !== null && $result > 0) {
+            Flux::toast(
+                variant: 'success',
+                text: __('Resolved :count path(s) as :nature — backup plan regenerated.', [
+                    'count' => $count,
+                    'nature' => $nature->label(),
+                ]),
+            );
+        } else {
+            Flux::toast(
+                variant: 'info',
+                text: __('Resolved :count path(s) as :nature. It will apply when the current scan completes.', [
+                    'count' => $count,
+                    'nature' => $nature->label(),
+                ]),
+            );
+        }
     }
 
     public function closeBulkResolveModal(): void
@@ -441,6 +518,44 @@ new #[Title('Classification Results')] class extends Component {
         if ($this->editingSignature === $signature) {
             $this->editingSignature = null;
         }
+    }
+
+    /**
+     * Apply corrections and rebuild the backup plan for a server.
+     *
+     * Runs the scan-in-flight guard, then ClassificationRunner + BackupPlanBuilder,
+     * and drops the computed caches. Returns the count of classified items,
+     * null if scan is active, 0 if nothing was classified.
+     *
+     * The six correction actions (resolveUnknown, confirmLikely, overrideConfident,
+     * overrideLikely, bulkResolveUnresolved, reclassify) all delegate here to avoid
+     * duplicating the ~15-line sequence.
+     *
+     * @return int|null  count of classified items, null if scan active, 0 if no items
+     */
+    private function applyCorrectionsAndRebuild(Server $server): ?int
+    {
+        // Scan-in-flight guard: same logic as reclassify()
+        $scanActive = $server->connection_status?->isActive()
+            && $server->updated_at !== null
+            && $server->updated_at->gte(now()->subSeconds(\App\Jobs\ServerDiscoveryJob::MAX_SCAN_WINDOW_SECONDS));
+
+        if ($scanActive) {
+            return null;
+        }
+
+        $count = app(ClassificationRunner::class)->run($server);
+
+        unset($this->servers);
+        unset($this->correctedNatures);
+
+        if ($count === 0) {
+            return 0;
+        }
+
+        app(\App\Services\BackupPlanBuilder::class)->build($server);
+
+        return $count;
     }
 
     /**
@@ -503,12 +618,9 @@ new #[Title('Classification Results')] class extends Component {
 
         $this->authorize('update', $server);
 
-        // Scan-in-flight guard FIRST: block reclassify while a discovery scan
-        // is plausibly running (mirrors isScanActive in servers/show.blade.php).
-        if ($server->connection_status?->isActive()
-            && $server->updated_at !== null
-            && $server->updated_at->gte(now()->subSeconds(\App\Jobs\ServerDiscoveryJob::MAX_SCAN_WINDOW_SECONDS))
-        ) {
+        $count = $this->applyCorrectionsAndRebuild($server);
+
+        if ($count === null) {
             Flux::toast(
                 variant: 'info',
                 text: __('A scan is in progress — try again when it completes.'),
@@ -517,21 +629,11 @@ new #[Title('Classification Results')] class extends Component {
             return;
         }
 
-        $count = app(ClassificationRunner::class)->run($server);
-
-        // The action wrote rows the servers() computed property reads — drop the
-        // cache so the fresh classifications render without a full page reload.
-        unset($this->servers);
-
         if ($count === 0) {
             Flux::toast(variant: 'info', text: __('No storage items to classify.'));
 
             return;
         }
-
-        // Build a fresh backup plan from the new classifications (local DB
-        // transaction, no SSH — stays in-request per backup-model.md §1).
-        app(\App\Services\BackupPlanBuilder::class)->build($server);
 
         Flux::toast(
             variant: 'success',

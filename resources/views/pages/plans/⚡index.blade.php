@@ -9,8 +9,10 @@ use App\Jobs\RunBackupPlanJob;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
+use App\Models\Classification;
 use App\Models\Server;
 use App\Services\AuditLogger;
+use App\Services\BackupPlanBuilder;
 use App\Services\PlanDiffService;
 use App\Services\PlanFinalization;
 use App\Services\PlanItemChange;
@@ -26,6 +28,19 @@ use Livewire\Component;
 new #[Title('Backup Plans')] class extends Component
 {
     public $expandedServerIds = [];
+
+    /**
+     * Toggle a server accordion section open or closed.
+     *
+     * Independent per-server state: each header flips only its own section,
+     * multiple sections can be open at once, and every server starts closed.
+     */
+    public function toggleServer(int $id): void
+    {
+        $this->expandedServerIds = in_array($id, $this->expandedServerIds, true)
+            ? array_values(array_diff($this->expandedServerIds, [$id]))
+            : [...$this->expandedServerIds, $id];
+    }
 
     // Manual backup trigger state
     public $showRunBackupModal = false;
@@ -249,16 +264,54 @@ new #[Title('Backup Plans')] class extends Component
     }
 
     /**
-     * Toggle a server accordion section open or closed.
+     * Check if the latest classification for a server is newer than its latest plan.
      *
-     * Independent per-server state: each header flips only its own section,
-     * multiple sections can be open at once, and every server starts closed.
+     * Used to show a staleness banner on the plans page when classifications
+     * have changed since the plan was built.
+     *
+     * @return array<int, bool>
      */
-    public function toggleServer(int $id): void
+    #[Computed]
+    public function hasStalePlan(): array
     {
-        $this->expandedServerIds = in_array($id, $this->expandedServerIds, true)
-            ? array_values(array_diff($this->expandedServerIds, [$id]))
-            : [...$this->expandedServerIds, $id];
+        $result = [];
+        foreach ($this->servers as $server) {
+            $plan = $server->backupPlans->first();
+            if ($plan === null) {
+                $result[$server->id] = false;
+                continue;
+            }
+
+            $latestClassification = Classification::whereHas('storageItem', function ($q) use ($server) {
+                $q->where('server_id', $server->id)->where('is_stale', false);
+            })->latest('id')->first();
+
+            if ($latestClassification === null) {
+                $result[$server->id] = false;
+                continue;
+            }
+
+            $result[$server->id] = $latestClassification->created_at->gt($plan->generated_at);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Rebuild the backup plan for a server.
+     *
+     * Called from the staleness banner "Rebuild plan" button.
+     */
+    public function rebuildPlan(int $serverId): void
+    {
+        $server = Server::findOrFail($serverId);
+        $this->authorize('update', $server);
+
+        app(BackupPlanBuilder::class)->build($server);
+
+        unset($this->servers);
+
+        $this->dispatch('toast', text: 'Backup plan rebuilt', variant: 'success');
     }
 
     /**
@@ -393,6 +446,30 @@ new #[Title('Backup Plans')] class extends Component
             $unknownTrend = $this->unknownTrend($plan);
             $skippedDbDumps = $this->skippedDbDumps($plan);
         @endphp
+
+                    {{-- Staleness banner: classifications changed since plan was built --}}
+                    @if (($this->hasStalePlan[$server->id] ?? false))
+                        <flux:callout variant="warning" class="w-full mb-4" data-test="stale-plan-banner-{{ $server->id }}">
+                            <div class="flex items-center justify-between gap-4 flex-wrap">
+                                <div class="flex items-center gap-2">
+                                    <flux:icon.exclamation-triangle variant="solid" class="size-5 shrink-0 text-amber-500" />
+                                    <div>
+                                        <p class="font-medium">
+                                            {{ __('Classifications changed since this plan was built') }}
+                                        </p>
+                                    </div>
+                                </div>
+                                <flux:button
+                                    size="sm"
+                                    variant="primary"
+                                    wire:click="rebuildPlan({{ $server->id }})"
+                                    data-test="rebuild-plan-{{ $server->id }}"
+                                >
+                                    {{ __('Rebuild plan') }}
+                                </flux:button>
+                            </div>
+                        </flux:callout>
+                    @endif
 
                     @if ($plan->previousPlan !== null)
                         <div class="mt-4" data-test="plan-diff-{{ $server->id }}">
