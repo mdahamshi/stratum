@@ -1,43 +1,43 @@
 # Graph Report - stratum  (2026-09-26)
 
 ## Corpus Check
-- 647 files · ~284,158 words
+- 648 files · ~285,914 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 2770 nodes · 5848 edges · 317 communities (141 shown, 83 thin omitted)
+- 2779 nodes · 5871 edges · 312 communities (141 shown, 78 thin omitted)
 - Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 174 edges (avg confidence: 0.84)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `884cc5af`
+- Built from commit: `f35c9540`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- ServerConnectionStatus
+- Livewire\Livewire
 - DatabaseContainerDetector
-- MetricsCollector
+- MetricsCollector.php
 - Project Rules Index
 - BackupPlanItem
-- RestoreTestRunnerTest.php
-- Server
+- DiskLayoutAdvisory
+- RecoveryScoreCalculator
 - Pest Framework
 - BackupPlan
 - StorageDiscoveryService
 - package.json
 - ResticJsonParser
-- DataNature
-- Illuminate\Support\Collection
+- ServerDiscoveryJobTest.php
+- PlanFinalization
 - AuditLog
-- Illuminate\Support\Str
+- Laravel\Fortify\Features
 - ProxmoxGuestType
 - Laravel Fortify Development skill
 - AGENTS.md
 - User
 - Illuminate\Database\Eloquent\Relations\BelongsTo
 - Build Order
-- ResticRepository
+- Restore
 - Illuminate\Contracts\Queue\ShouldQueue
 - data_nature
 - Horizon Configuration Skill
@@ -47,18 +47,18 @@
 - Database Performance Best Practices
 - CI & Dependabot
 - Factories and Test Data
-- AuditResult
+- AppServiceProvider.php
 - StorageItem
 - Detection Checklist (dimensions A-J)
 - Livewire Development Skill
 - Recovery Score
 - Laravel Best Practices Skill
-- Backup
-- UserClassificationCorrection
+- Illuminate\Foundation\Testing\RefreshDatabase
+- CuratedRuleSnippetGenerator
 - Illuminate\Database\Seeder
 - Laravel Security Best Practices
 - Planner section
-- SshConnection
+- TimeoutException
 - opencode.json
 - scripts
 - Events and Notifications Best Practices
@@ -68,19 +68,19 @@
 - Illuminate\Database\Eloquent\Factories\HasFactory
 - Classification
 - Fakes, Mocks, and Determinism Rule
-- RecoveryScore
+- RecoveryScorePolicy
 - composer.json
 - require
 - require-dev
 - Testing Best Practices Skill
-- Illuminate\Database\Eloquent\Relations\HasMany
+- Server
 - EscalationResolver.php
-- AppServiceProvider.php
+- AuditResult
 - Queue and Job Best Practices
-- MountType
+- BackupDestination
 - DiskLayoutDiskMapper
 - BackupRunner
-- CreateIntegrityVerificationRunsJob
+- CreateBackupJob
 - ServerExecutor
 - Laravel Framework
 - Validation and Forms Best Practices
@@ -105,12 +105,11 @@
 - BackupRunner
 - Laravel Best Practices Skill
 - Eloquent Best Practices
-- Illuminate\Database\Schema\Blueprint
 - Convention and Style Best Practices
-- VerificationRunPolicy
+- RunVerificationNowJobTest.php
 - Collection Best Practices
 - Error Handling Best Practices
-- StorageMeasurementStore
+- Illuminate\Support\Collection
 - config
 - destinations.blade.php
 - Eloquent Best Practices
@@ -124,7 +123,7 @@
 - 2026_09_06_151137_create_user_ssh_keys_table.php
 - ⚡show.blade.php
 - Blade and View Best Practices
-- Illuminate\Database\Migrations\Migration
+- Illuminate\Database\Schema\Blueprint
 - Laravel Best Practices skill
 - Routing and Controller Best Practices
 - Laravel Convention and Style Best Practices
@@ -142,12 +141,12 @@
 - Apple Touch Icon (Laravel brand mark)
 - Factories and Test Data Rule
 - Flux UI Development Skill
-- Classification
+- ClassificationEngine
 - Collection Best Practices
 - Architecture Best Practices
 - restores/⚡create.blade.php
 - ⚡two-factor-setup-modal.blade.php
-- FortifyServiceProvider.php
+- Illuminate\Support\Str
 - Issue Tracker
 - UI Foundations
 - Stratum Site Favicon
@@ -156,23 +155,23 @@
 - Caching Best Practices
 - Restore-Safety Procedure Check
 - ⚡ssh-keys.blade.php
-- StorageMeasurementCollector
+- SshConnection
 - HostFact
 - Illuminate\Database\Eloquent\Factories\Factory
-- Restore
-- AlertEvaluator
+- RestorePolicy
+- DailyMetricSnapshot
 - SshKeyGenerator
-- .count
-- AlertEvaluatorTest.php
+- SshServerExecutor
+- BackupPlanItemPolicy
 - AppServiceProvider
-- ApplicationPolicy
+- BackupPlanPolicy
 - phase-14-analysis.md
 - UserSshKey
-- 2026_09_12_000101_add_audit_context_to_user_classification_corrections_table.php
-- 2026_09_15_034019_encrypt_backup_destination_credentials.php
+- AuditLogger.php
+- Illuminate\Support\Facades\DB
 - InteractsWithPublicKeyModal
-- ResticWrapper
-- WithinTierConfidenceAdjuster
+- ClassificationPolicy
+- .count
 - Alert
 - .opencode/opencode.json
 - 1 — Host connection & discovery
@@ -204,16 +203,14 @@
 - servers/⚡create.blade.php
 - ⚡edit.blade.php
 - Two-Step Script Flow (host/guest split)
-- ByteSize
+- StorageItemPolicy
 - gates.sh
 - Illuminate\Http\Request
 - 0 — Domain skeleton scaffold
-- CreateBackupJob
-- StorageDiscoveryService.php
-- DiskLayoutAdvisory
+- StorageItemFactory
+- BackupPlanItemFactory
 - ⚡verification.blade.php
-- DatabaseDumpEngine
-- DiskUsageSnapshot
+- StorageItemSizeSnapshot
 - resetFilters
 - 7 — Restore
 - not-a-session.md
@@ -230,26 +227,24 @@
 - phase-8-verified-restore.md
 - phase-9-demo-asset.md
 - phase-neg1-repo-analysis.md
-- Disk Layout Advisor
+- Illuminate\Database\Migrations\Migration
 - ⚡migrate.blade.php
-- StorageItemSizeSnapshot
-- FileTypeProbeParser
-- AlertFactory.php
+- AlertFactory
 - DiskLayoutAdvisoryStatus
 - ClassificationRuleFactory
-- RestoreFactory
-- VerificationRunFactory
+- Backup
+- VerificationRunFactory.php
 
 ## God Nodes (most connected - your core abstractions)
 1. `Server` - 253 edges
-2. `User` - 216 edges
+2. `User` - 219 edges
 3. `StorageItem` - 145 edges
 4. `BackupPlan` - 86 edges
 5. `Classification` - 74 edges
 6. `Application` - 70 edges
-7. `DataNature` - 61 edges
-8. `Tier` - 61 edges
-9. `Backup` - 60 edges
+7. `Backup` - 63 edges
+8. `DataNature` - 61 edges
+9. `Tier` - 61 edges
 10. `BackupDestination` - 56 edges
 
 ## Surprising Connections (you probably didn't know these)
@@ -261,8 +256,8 @@
   docs/classification-model.md → app/Services/Classification/WithinTierConfidenceAdjuster.php
 - `.backup-policy file` --references--> `ClassificationEngine`  [EXTRACTED]
   docs/architecture.md → app/Services/ClassificationEngine.php
-- `Disk Layout Advisor` --references--> `ScriptGenerator`  [EXTRACTED]
-  docs/classification-model.md → app/Services/DiskLayout/ScriptGenerator.php
+- `path_signature` --references--> `PathSignatureBuilder`  [EXTRACTED]
+  docs/classification-model.md → app/Services/PathSignatureBuilder.php
 
 ## Import Cycles
 - None detected.
@@ -316,11 +311,11 @@
 - **Laravel best-practices rule index** — skills_laravel_best_practices_skill, skills_laravel_best_practices_rules_advanced_queries, skills_laravel_best_practices_rules_architecture, skills_laravel_best_practices_rules_blade_views, skills_laravel_best_practices_rules_caching, skills_laravel_best_practices_rules_collections, skills_laravel_best_practices_rules_config, skills_laravel_best_practices_rules_db_performance, skills_laravel_best_practices_rules_eloquent, skills_laravel_best_practices_rules_error_handling, skills_laravel_best_practices_rules_events_notifications, skills_laravel_best_practices_rules_http_client, skills_laravel_best_practices_rules_mail, skills_laravel_best_practices_rules_migrations, skills_laravel_best_practices_rules_queue_jobs, skills_laravel_best_practices_rules_routing [INFERRED 0.95]
 - **Testing Best Practices Rule Suite** — _agents_skills_testing_best_practices_skill_skill, _agents_skills_testing_best_practices_rules_finding_features_finding_features, _agents_skills_testing_best_practices_rules_naming_naming, _agents_skills_testing_best_practices_rules_assertions_assertions, _agents_skills_testing_best_practices_rules_endpoint_tests_endpoint_tests, _agents_skills_testing_best_practices_rules_isolation_isolation, _agents_skills_testing_best_practices_rules_performance_performance, _agents_skills_testing_best_practices_rules_review_review [INFERRED 0.95]
 
-## Communities (317 total, 83 thin omitted)
+## Communities (312 total, 78 thin omitted)
 
-### Community 0 - "ServerConnectionStatus"
-Cohesion: 0.18
-Nodes (4): ServerConnectionStatus, Illuminate\Database\QueryException, Livewire\Livewire, Throwable
+### Community 0 - "Livewire\Livewire"
+Cohesion: 0.22
+Nodes (4): Illuminate\Auth\Access\AuthorizationException, Illuminate\Database\QueryException, Illuminate\Support\Facades\Gate, Livewire\Livewire
 
 ### Community 1 - "DatabaseContainerDetector"
 Cohesion: 0.09
@@ -331,48 +326,48 @@ Cohesion: 0.05
 Nodes (53): App Rules, Backup Planning Rules, §3.1 Classification Resolution Chain (5 steps), ClassificationEngine, Classification Rules, ClassificationRunner, Classifications UI Rules, Connection Probe Rules (+45 more)
 
 ### Community 4 - "BackupPlanItem"
-Cohesion: 0.08
-Nodes (14): Policy, BackupPlanItem, BackupPlanItemPolicy, Collection, PlanDiffService, PlanItemChange, PlanItemSnapshot, BackupPlanItemSeeder (+6 more)
+Cohesion: 0.10
+Nodes (11): Policy, BackupPlanItem, Collection, PlanDiffService, PlanItemChange, PlanItemSnapshot, BackupPlan, BackupPlanItem (+3 more)
 
-### Community 5 - "RestoreTestRunnerTest.php"
+### Community 5 - "DiskLayoutAdvisory"
 Cohesion: 0.14
-Nodes (8): LxcMountOutcome, RestoreSafetyResult, RestoreSafetyChecker, RestoreSafetyObservation, RestoreSafetyOutcome, RestoreTestRunner, cannedRestoreTestExecutor(), makeRestoreTestRunner()
-
-### Community 6 - "Server"
-Cohesion: 0.16
-Nodes (11): Server, RecoveryScoreCalculator, Illuminate\Database\Eloquent\ModelNotFoundException, metricsServerMatches(), Closure, Closure, serverMatches(), jobCannedRestoreTestExecutor() (+3 more)
+Nodes (7): LxcMountOutcome, RestoreSafetyResult, DiskLayoutAdvisory, DiskLayoutAdvisoryPolicy, RestoreSafetyChecker, RestoreSafetyObservation, RestoreSafetyOutcome
 
 ### Community 7 - "Pest Framework"
 Cohesion: 0.31
 Nodes (14): HTTP Client Best Practices, Laravel HTTP Client, Assertions Rules, Endpoint Tests Rules, Test Framework Features Rules, Fakes, Mocks, and Determinism Rules, Mockery, Model Factories (+6 more)
 
 ### Community 8 - "BackupPlan"
-Cohesion: 0.13
-Nodes (8): VerificationRunKind, VerificationRunStatus, BackupPlan, VerificationRun, VerificationCadence, Carbon\CarbonInterface, Illuminate\Foundation\Testing\RefreshDatabase, TestCase
+Cohesion: 0.11
+Nodes (12): VerificationRunKind, VerificationRunStatus, BackupPlan, RecoveryScore, VerificationRun, VerificationCadence, Carbon\CarbonInterface, RecoveryScoreFactory (+4 more)
+
+### Community 9 - "StorageDiscoveryService"
+Cohesion: 0.04
+Nodes (13): MountType, SizeUnresolvedReason, BackupPolicyDeclarationParser, DockerVolumeSizeParser, DuSizeParser, FileTypeProbeParser, MountTypeDetector, StorageDiscoveryService (+5 more)
 
 ### Community 10 - "package.json"
 Cohesion: 0.06
 Nodes (35): dependencies, concurrently, @laravel/passkeys, laravel-vite-plugin, tailwindcss, @tailwindcss/vite, vite, vite-plus (+27 more)
 
-### Community 12 - "DataNature"
-Cohesion: 0.11
-Nodes (11): DataNature, Tier, BackupPlanBuilder, BackupPolicyResolver, UserClassificationCorrectionFactory, Backup Planner, Plan Finalization, Policy Resolution Matrix (+3 more)
+### Community 11 - "ResticJsonParser"
+Cohesion: 0.09
+Nodes (3): ResticJsonParser, ResticWrapper, ResticJsonParserTest
 
-### Community 13 - "Illuminate\Support\Collection"
-Cohesion: 0.22
-Nodes (8): PlanBlockedException, PlanFinalization, Illuminate\Support\Collection, correctionsFor(), emptyCorrections(), Collection, matcherCorrections(), Collection
+### Community 12 - "ServerDiscoveryJobTest.php"
+Cohesion: 0.18
+Nodes (8): BackupPlanBuilder, BackupPolicyResolver, ClassificationRunner, Backup Planner, Plan Finalization, Policy Resolution Matrix, __construct(), runScanJob()
 
 ### Community 14 - "AuditLog"
-Cohesion: 0.13
-Nodes (4): AuditLog, Illuminate\Support\Facades\RateLimiter, AuditLogModelTest, AuditSessionEventsTest
+Cohesion: 0.14
+Nodes (3): AuditLog, AuditLogModelTest, AuditSessionEventsTest
 
-### Community 15 - "Illuminate\Support\Str"
-Cohesion: 0.09
-Nodes (11): static, UserFactory, Illuminate\Auth\Events\Verified, Illuminate\Auth\Notifications\ResetPassword, Illuminate\Support\Facades\Event, Illuminate\Support\Facades\Hash, Illuminate\Support\Facades\Notification, Illuminate\Support\Facades\URL (+3 more)
+### Community 15 - "Laravel\Fortify\Features"
+Cohesion: 0.12
+Nodes (8): static, UserFactory, Illuminate\Auth\Events\Verified, Illuminate\Auth\Notifications\ResetPassword, Illuminate\Support\Facades\Hash, Illuminate\Support\Facades\Notification, Illuminate\Support\Facades\URL, Laravel\Fortify\Features
 
 ### Community 16 - "ProxmoxGuestType"
 Cohesion: 0.08
-Nodes (9): ProxmoxGuestType, ConnectionProbe, DiskLayoutParser, DockerVersionParser, OsParser, ProxmoxGuestDetector, HostFactFactory, static (+1 more)
+Nodes (8): ProxmoxGuestType, ConnectionProbe, DiskLayoutParser, DockerVersionParser, OsParser, ProxmoxGuestDetector, HostFactFactory, static
 
 ### Community 17 - "Laravel Fortify Development skill"
 Cohesion: 0.22
@@ -383,32 +378,32 @@ Cohesion: 0.08
 Nodes (31): AgentServerExecutor, BackupPlanItem, BackupPolicyResolver, BackupRecommendation (rejected), ClassificationEngine, data_nature, Disk Layout Advisor, Docker volumes (+23 more)
 
 ### Community 19 - "User"
-Cohesion: 0.09
-Nodes (10): User, BackupDestinationPolicy, BackupPlanPolicy, StorageItemPolicy, Illuminate\Foundation\Auth\User, Illuminate\Notifications\Notifiable, Laravel\Fortify\Contracts\PasskeyUser, Laravel\Fortify\PasskeyAuthenticatable (+2 more)
+Cohesion: 0.07
+Nodes (10): User, ApplicationPolicy, BackupDestinationPolicy, VerificationRunPolicy, Illuminate\Foundation\Auth\User, Illuminate\Notifications\Notifiable, Laravel\Fortify\Contracts\PasskeyUser, Laravel\Fortify\PasskeyAuthenticatable (+2 more)
 
 ### Community 21 - "Build Order"
 Cohesion: 0.09
 Nodes (29): Build Order, BackupRunner, ClassificationRunner, CleanupOldBackupsJob, CommandResult, ConnectionProbe, CreateBackupJob, CuratedRuleMatcher (+21 more)
 
-### Community 22 - "ResticRepository"
-Cohesion: 0.19
-Nodes (8): ResticRepository, RestoreRunner, cannedCrossHostRestoreExecutor(), cannedRestoreExecutor(), createRestorableFixtures(), makeCrossHostRestoreRunner(), makeRestoreRunner(), Closure
+### Community 22 - "Restore"
+Cohesion: 0.15
+Nodes (12): RestoreStatus, RunRestoreJob, Restore, RestoreRunner, Restore, RestoreStatus Enum, cannedCrossHostRestoreExecutor(), cannedRestoreExecutor() (+4 more)
 
 ### Community 23 - "Illuminate\Contracts\Queue\ShouldQueue"
-Cohesion: 0.23
-Nodes (13): CollectStorageMeasurementsJob, RecordDailyMetricsJob, RunBackupPlanJob, RunMigrationJob, RunRestoreJob, RunVerificationNowJob, ServerDiscoveryJob, Illuminate\Bus\Queueable (+5 more)
+Cohesion: 0.14
+Nodes (20): CollectStorageMeasurementsJob, CreateIntegrityVerificationRunsJob, RecordDailyMetricsJob, RunBackupPlanJob, RunMigrationJob, RunVerificationNowJob, ServerDiscoveryJob, Carbon\Carbon (+12 more)
 
 ### Community 24 - "data_nature"
-Cohesion: 0.13
-Nodes (26): config/classification_rules.php (curated table), Backup policy (data_nature,tier), .backup-policy file, Classification logging, Classification Model, ClassificationRule, Confidence score, CONFIDENT (tier) (+18 more)
+Cohesion: 0.05
+Nodes (36): ScriptGenerator, ByteSize, self, config/classification_rules.php (curated table), Disk Layout Advisor, Restore-Safety Warning, Two-Script Split (Hypervisor vs Guest), ScriptGenerator (+28 more)
 
 ### Community 25 - "Horizon Configuration Skill"
 Cohesion: 0.10
 Nodes (22): Horizon Snapshot Scheduling, Metrics & Snapshots, Trim Snapshots Config, LongWaitDetected Event, Horizon Notification Routing, Notifications & Alerts, Waits Config, Balance Cooldown (+14 more)
 
 ### Community 26 - "BackupDriver"
-Cohesion: 0.09
-Nodes (8): BackupDriver, StoreBackupDestinationRequest, StoreServerRequest, UpdateBackupDestinationRequest, UpdateServerRequest, Illuminate\Contracts\Validation\ValidationRule, Illuminate\Foundation\Http\FormRequest, Illuminate\Validation\Rule
+Cohesion: 0.08
+Nodes (9): BackupDriver, StoreBackupDestinationRequest, StoreServerRequest, UpdateBackupDestinationRequest, UpdateServerRequest, Illuminate\Contracts\Validation\ValidationRule, Illuminate\Foundation\Http\FormRequest, Illuminate\Validation\Rule (+1 more)
 
 ### Community 27 - "Horizon Configuration"
 Cohesion: 0.06
@@ -430,13 +425,13 @@ Nodes (20): Dependabot Configuration (dependabot.yml), Dependabot update cooldow
 Cohesion: 0.13
 Nodes (17): Security Tests, Cross-Tenant Access, Endpoint Tests (rules/endpoint-tests.md), Escaping User-Provided Content, Injection into Dynamic Query Components, Laravel Defenses (mass assignment / unauthorized access / unescaped output), Organization Factory, QuotaApproaching Notification (+9 more)
 
-### Community 32 - "AuditResult"
-Cohesion: 0.12
-Nodes (10): AuditResult, FailedListener, LockoutListener, LoginListener, LogoutListener, AuditLogger, Illuminate\Auth\Events\Failed, Illuminate\Auth\Events\Lockout (+2 more)
+### Community 32 - "AppServiceProvider.php"
+Cohesion: 0.14
+Nodes (11): FailedListener, LockoutListener, LoginListener, LogoutListener, AuditLogger, Illuminate\Auth\Events\Failed, Illuminate\Auth\Events\Lockout, Illuminate\Auth\Events\Login (+3 more)
 
 ### Community 33 - "StorageItem"
-Cohesion: 0.10
-Nodes (13): Application, StorageItem, CuratedRuleMatcher, UserClassificationCorrectionLookupMatcher, StorageItemSeeder, Illuminate\Support\Facades\DB, curatedDbRuleItem(), curatedMediaStackRuleItem() (+5 more)
+Cohesion: 0.08
+Nodes (27): DataNature, Tier, Application, Classification, StorageItem, UserClassificationCorrection, UserClassificationCorrectionFactory, StorageItemSeeder (+19 more)
 
 ### Community 34 - "Detection Checklist (dimensions A-J)"
 Cohesion: 0.13
@@ -454,17 +449,13 @@ Nodes (19): VerificationRunKind Enum, VerificationRunStatus Enum, RecoveryScore 
 Cohesion: 0.10
 Nodes (22): Database Migrations, Migration Best Practices, Composite Index Design, Advanced Query Best Practices, Correlated Subqueries & Conditional Aggregates, Component Attribute Bag & @pushOnce, Blade and View Best Practices, View Composers & @aware (+14 more)
 
-### Community 38 - "Backup"
-Cohesion: 0.14
-Nodes (11): BackupStatus, RestoreStatus, Backup, BackupDestination, Carbon\Carbon, BackupFactory, Illuminate\Contracts\Bus\Dispatcher, Illuminate\Support\Facades\Bus (+3 more)
-
-### Community 39 - "UserClassificationCorrection"
+### Community 38 - "Illuminate\Foundation\Testing\RefreshDatabase"
 Cohesion: 0.18
-Nodes (8): UserClassificationCorrection, CuratedRuleSnippetGenerator, ClassificationRunner, makeCorrectionWithFullChain(), makeCorrectionWithMissingApplication(), makeCorrectionWithMissingSourceResolutionRelation(), makeCorrectionWithMissingStorageItem(), makeCorrectionWithoutSourceResolution()
+Nodes (6): BackupStatus, ServerConnectionStatus, Illuminate\Contracts\Bus\Dispatcher, Illuminate\Foundation\Testing\RefreshDatabase, Illuminate\Support\Facades\Queue, dueBackupSetup()
 
 ### Community 40 - "Illuminate\Database\Seeder"
-Cohesion: 0.07
-Nodes (15): ApplicationSeeder, BackupDestinationSeeder, BackupPlanSeeder, BackupSeeder, ClassificationRuleSeeder, ClassificationSeeder, DatabaseSeeder, DiskLayoutAdvisorySeeder (+7 more)
+Cohesion: 0.06
+Nodes (16): ApplicationSeeder, BackupDestinationSeeder, BackupPlanItemSeeder, BackupPlanSeeder, BackupSeeder, ClassificationRuleSeeder, ClassificationSeeder, DatabaseSeeder (+8 more)
 
 ### Community 41 - "Laravel Security Best Practices"
 Cohesion: 0.14
@@ -474,9 +465,9 @@ Nodes (16): Authorization (Policies and Gates), Blade Output Escaping, Composer 
 Cohesion: 0.22
 Nodes (8): Build-order narrative, Explicitly don't build (user-owned scope), Foreman context — stratum, Frozen docs (escalate, never edit without the user), laravel-boost tool denials (why), Planner section, Quality gates (what the deck runs), Worker section (injected into the worker bootstrap)
 
-### Community 43 - "SshConnection"
-Cohesion: 0.12
-Nodes (12): AuthenticationException, ConnectionException, HostKeyMismatchException, SshConnection, SshServerExecutor, phpseclib4\Crypt\RSA, phpseclib4\Exception\ConnectionClosedException, phpseclib4\Exception\NoKeyLoadedException (+4 more)
+### Community 43 - "TimeoutException"
+Cohesion: 0.21
+Nodes (11): AuthenticationException, ConnectionException, HostKeyMismatchException, TimeoutException, phpseclib4\Crypt\RSA, phpseclib4\Exception\ConnectionClosedException, phpseclib4\Exception\NoKeyLoadedException, phpseclib4\Exception\ServiceUnavailableException (+3 more)
 
 ### Community 44 - "opencode.json"
 Cohesion: 0.20
@@ -499,8 +490,8 @@ Cohesion: 0.18
 Nodes (13): Security Tests Rule, Cross-Tenant Access Testing, Escaping User-Provided Content, Injection Into Dynamic Query Components, Mass Assignment Defense Testing, Unexpected Key Testing, Unprivileged Role Testing, Factories and Test Data Rule (+5 more)
 
 ### Community 50 - "Illuminate\Database\Eloquent\Factories\HasFactory"
-Cohesion: 0.22
-Nodes (6): ClassificationRule, Illuminate\Database\Eloquent\Attributes\Fillable, Illuminate\Database\Eloquent\Attributes\Hidden, Illuminate\Database\Eloquent\Factories\HasFactory, Illuminate\Database\Eloquent\Model, Illuminate\Support\Carbon
+Cohesion: 0.24
+Nodes (5): ClassificationRule, Illuminate\Database\Eloquent\Attributes\Fillable, Illuminate\Database\Eloquent\Factories\HasFactory, Illuminate\Database\Eloquent\Model, Illuminate\Support\Carbon
 
 ### Community 51 - "Classification"
 Cohesion: 0.18
@@ -509,10 +500,6 @@ Nodes (9): BackupPlanItem, .backup-policy file, Classification, DataNature, Disk
 ### Community 52 - "Fakes, Mocks, and Determinism Rule"
 Cohesion: 0.22
 Nodes (9): HTTP Client Best Practices, Explicit HTTP Client Timeouts, HTTP Request Pooling, HTTP Client Testing Fakes, Fakes, Mocks, and Determinism Rule, Time and Randomness Control, Framework Fakes, Mocking (+1 more)
-
-### Community 53 - "RecoveryScore"
-Cohesion: 0.21
-Nodes (5): RecoveryScore, RecoveryScorePolicy, RecoveryScoreSeeder, buildFixture41(), buildFixture94()
 
 ### Community 54 - "composer.json"
 Cohesion: 0.17
@@ -530,33 +517,37 @@ Nodes (12): require-dev, fakerphp/faker, larastan/larastan, laravel/boost, larav
 Cohesion: 0.11
 Nodes (20): Mail Best Practices, After-Commit Mail Dispatch, Markdown Mailables, Queued Mailables, Assertions Rule, Arrange-Act-Assert, Assert a Known Value, Subject-Specific Assertions (+12 more)
 
-### Community 59 - "EscalationResolver.php"
-Cohesion: 0.19
-Nodes (6): EscalationResolver, PathSignatureBuilder, Disk Layout Advisor, Host-context escalation (Proxmox), path_signature, Illuminate\Database\Eloquent\Collection
+### Community 58 - "Server"
+Cohesion: 0.08
+Nodes (5): Server, Illuminate\Database\Eloquent\Relations\HasMany, cannedRestoreTestExecutor(), createRestoreTestFixtures(), makeRestoreTestRunner()
 
-### Community 60 - "AppServiceProvider.php"
-Cohesion: 0.18
-Nodes (6): ClassificationPolicy, Illuminate\Cache\RateLimiting\Limit, Illuminate\Support\Facades\Date, Illuminate\Support\Facades\Route, Livewire\Mechanisms\HandleRequests\HandleRequests, Livewire\Mechanisms\HandleRequests\RequireLivewireHeaders
+### Community 59 - "EscalationResolver.php"
+Cohesion: 0.32
+Nodes (3): EscalationResolver, PathSignatureBuilder, Illuminate\Database\Eloquent\Collection
+
+### Community 60 - "AuditResult"
+Cohesion: 0.15
+Nodes (5): AuditResult, Illuminate\Cache\RateLimiting\Limit, Illuminate\Support\Facades\RateLimiter, Illuminate\Support\Facades\Route, Livewire\Mechanisms\HandleRequests\HandleRequests
 
 ### Community 61 - "Queue and Job Best Practices"
 Cohesion: 0.20
 Nodes (10): Idempotent Retry, Migration Best Practices, Immutable Migrations, Design Indexes for Real Queries, Staged Schema Changes, Queue and Job Best Practices, Laravel Horizon, Job Batches (Bus::batch) (+2 more)
 
-### Community 62 - "MountType"
-Cohesion: 0.10
-Nodes (7): MountType, DockerVolumeSizeParser, DuSizeParser, Bind mount, Named volume, StorageItem, tmpfs mount
+### Community 62 - "BackupDestination"
+Cohesion: 0.22
+Nodes (3): BackupDestination, ResticRepository, BackupFactory
 
 ### Community 64 - "BackupRunner"
 Cohesion: 0.20
 Nodes (10): BackupRunner, BackupStatus Enum (RUNNING/COMPLETED/FAILED), CleanupOldBackupsJob, CreateBackupJob, CronSchedule, DatabaseContainerDetector, Detached Container Execution Pattern (launch-poll-finalize), Parse on Laravel Side, Never on Host (+2 more)
 
-### Community 65 - "CreateIntegrityVerificationRunsJob"
-Cohesion: 0.18
-Nodes (5): CreateIntegrityVerificationRunsJob, CreateRestoreTestVerificationRunsJob, Illuminate\Console\Scheduling\Schedule, Illuminate\Foundation\Configuration\Exceptions, Illuminate\Foundation\Configuration\Middleware
+### Community 65 - "CreateBackupJob"
+Cohesion: 0.17
+Nodes (7): CreateBackupJob, CreateRestoreTestVerificationRunsJob, Per-Plan Schedule, Preferred Destination Per Server, Illuminate\Console\Scheduling\Schedule, Illuminate\Foundation\Configuration\Exceptions, Illuminate\Foundation\Configuration\Middleware
 
 ### Community 68 - "ServerExecutor"
-Cohesion: 0.18
-Nodes (6): ServerExecutor, TimeoutException, HostConnectionTester, Illuminate\Support\Facades\Config, makeFakeExecutor(), makeTesterServer()
+Cohesion: 0.13
+Nodes (6): ServerExecutor, DatabaseDumpEngine, HostConnectionTester, Illuminate\Support\Facades\Config, makeFakeExecutor(), makeTesterServer()
 
 ### Community 69 - "Laravel Framework"
 Cohesion: 0.40
@@ -631,8 +622,8 @@ Cohesion: 0.25
 Nodes (7): Error Handling Best Practices, bootstrap/app.php handler callbacks, context() structured exception data, Exception report()/render() methods, JSON exception rendering policy, Exception report throttling (Lottery/Limit), ShouldntReport
 
 ### Community 89 - "BackupRunner"
-Cohesion: 0.11
-Nodes (12): CleanupOldBackupsJob, BackupRunner, BackupDriver Enum, Backup Engine, BackupStatus Enum, Detached Launch + Poll Pattern, RESTIC_PASSWORD + Env Contract, One-RUNNING Guard (+4 more)
+Cohesion: 0.12
+Nodes (10): CleanupOldBackupsJob, BackupRunner, BackupDriver Enum, Backup Engine, BackupStatus Enum, Detached Launch + Poll Pattern, RESTIC_PASSWORD + Env Contract, One-RUNNING Guard (+2 more)
 
 ### Community 90 - "Laravel Best Practices Skill"
 Cohesion: 0.13
@@ -646,6 +637,10 @@ Nodes (7): Attribute Casts Method, Eloquent Best Practices, Global Scopes Sparin
 Cohesion: 0.29
 Nodes (7): Convention and Style Best Practices, Laravel Helpers and Utilities, Project Naming Conventions, Tailwind CSS Development Skill, CSS-First Configuration (@theme), Tailwind Dark Mode, Tailwind CSS v4
 
+### Community 94 - "RunVerificationNowJobTest.php"
+Cohesion: 0.22
+Nodes (5): RestoreTestRunner, Illuminate\Database\Eloquent\ModelNotFoundException, jobCannedRestoreTestExecutor(), jobMakeRunner(), makeCalculator()
+
 ### Community 95 - "Collection Best Practices"
 Cohesion: 0.43
 Nodes (7): cursor() vs lazy() Tradeoff, Collection Best Practices, Higher-Order Collection Messages, lazy()/lazyById() Chunked Iteration, Database Performance Best Practices, preventLazyLoading Development Guard, N+1 Prevention & Eager Loading
@@ -653,6 +648,10 @@ Nodes (7): cursor() vs lazy() Tradeoff, Collection Best Practices, Higher-Order 
 ### Community 96 - "Error Handling Best Practices"
 Cohesion: 0.40
 Nodes (5): Error Handling Best Practices, Exception Context, Exception Report/Render Methods, ShouldntReport Interface, Throttle Exception Reports
+
+### Community 97 - "Illuminate\Support\Collection"
+Cohesion: 0.08
+Nodes (10): PlanBlockedException, AlertEvaluator, StorageMeasurementCollector, StorageMeasurementStore, Illuminate\Support\Collection, correctionsFor(), emptyCorrections(), Collection (+2 more)
 
 ### Community 98 - "config"
 Cohesion: 0.29
@@ -691,8 +690,8 @@ Cohesion: 0.33
 Nodes (6): Larastan, Laravel 13, Livewire 4, Pest, PHP 8.5, Pint
 
 ### Community 107 - "CommandResult"
-Cohesion: 0.16
-Nodes (8): CommandResult, Mockery\MockInterface, cannedBackupExecutor(), createBackupTestFixtures(), cannedProbeExecutor(), bindServingExecutorForPicker(), bindServingExecutor(), cannedDiscoveryExecutor()
+Cohesion: 0.17
+Nodes (8): CommandResult, Mockery\MockInterface, cannedBackupExecutor(), cannedProbeExecutor(), bindServingExecutorForPicker(), userWithKeyForPicker(), bindServingExecutor(), createUserWithKey()
 
 ### Community 108 - "2026_09_06_151137_create_user_ssh_keys_table.php"
 Cohesion: 0.26
@@ -766,9 +765,9 @@ Nodes (4): Datasets and Bound Datasets, Parameterized Datasets, Eloquent Factori
 Cohesion: 0.50
 Nodes (4): Flux UI Components, Flux UI Free Edition, Flux UI Development Skill, Heroicons/Lucide Icon Integration
 
-### Community 130 - "Classification"
-Cohesion: 0.13
-Nodes (9): Classification, ExplicitMetadataMatcher, HeuristicPatternMatcher, NotBackablePathMatcher, UnknownFallbackMatcher, ClassificationEngine, classificationSignature(), resolveStoreItem() (+1 more)
+### Community 130 - "ClassificationEngine"
+Cohesion: 0.14
+Nodes (8): CuratedRuleMatcher, ExplicitMetadataMatcher, HeuristicPatternMatcher, NotBackablePathMatcher, UnknownFallbackMatcher, UserClassificationCorrectionLookupMatcher, ClassificationEngine, storageItemFor()
 
 ### Community 131 - "Collection Best Practices"
 Cohesion: 0.40
@@ -786,9 +785,9 @@ Nodes (3): confirmRestore, openConfirm, closeConfirm
 Cohesion: 0.50
 Nodes (3): confirmTwoFactor, resetVerification, showVerificationIfNecessary
 
-### Community 135 - "FortifyServiceProvider.php"
-Cohesion: 0.29
-Nodes (3): FortifyServiceProvider, Illuminate\Support\ServiceProvider, Laravel\Fortify\Fortify
+### Community 135 - "Illuminate\Support\Str"
+Cohesion: 0.16
+Nodes (5): FortifyServiceProvider, Illuminate\Support\ServiceProvider, Illuminate\Support\Str, Laravel\Fortify\Fortify, Pdo\Mysql
 
 ### Community 136 - "Issue Tracker"
 Cohesion: 0.50
@@ -819,68 +818,64 @@ Cohesion: 0.67
 Nodes (3): DiskLayoutAdvisory Model, Restore-Safety Procedure Check, Restore-Safety Procedure Verified
 
 ### Community 149 - "HostFact"
-Cohesion: 0.19
-Nodes (6): HostFact, HostFactPolicy, Illuminate\Foundation\Testing\TestCase, makeAdvisoryUiHostFixture(), makeAdvisoryUiServer(), makeVerificationPageServer()
+Cohesion: 0.29
+Nodes (3): HostFact, HostFactPolicy, HostFactSeeder
 
 ### Community 151 - "Illuminate\Database\Eloquent\Factories\Factory"
-Cohesion: 0.08
-Nodes (13): ApplicationFactory, BackupDestinationFactory, BackupPlanFactory, static, BackupPlanItemFactory, static, DailyMetricSnapshotFactory, DiskLayoutAdvisoryFactory (+5 more)
-
-### Community 154 - "Restore"
-Cohesion: 0.22
-Nodes (3): Restore, RestorePolicy, Illuminate\Database\Eloquent\Builder
+Cohesion: 0.11
+Nodes (9): ApplicationFactory, BackupDestinationFactory, BackupPlanFactory, static, DiskUsageSnapshotFactory, StorageItemSizeSnapshotFactory, UserSshKeyFactory, Illuminate\Database\Eloquent\Attributes\Hidden (+1 more)
 
 ### Community 159 - "SshKeyGenerator"
-Cohesion: 0.09
-Nodes (12): CreateNewUser, ResetUserPassword, PasswordValidationRules, ProfileValidationRules, SshKeyGenerator, UserSshKeyFactory, Illuminate\Support\Facades\Validator, Illuminate\Validation\Rules\Password (+4 more)
+Cohesion: 0.11
+Nodes (10): CreateNewUser, ResetUserPassword, PasswordValidationRules, ProfileValidationRules, SshKeyGenerator, Illuminate\Support\Facades\Validator, Laravel\Fortify\Contracts\CreatesNewUsers, Laravel\Fortify\Contracts\ResetsUserPasswords (+2 more)
 
 ### Community 166 - "AppServiceProvider"
 Cohesion: 0.19
 Nodes (4): AppServiceProvider, HorizonServiceProvider, Laravel\Horizon\Horizon, Laravel\Horizon\HorizonApplicationServiceProvider
 
 ### Community 171 - "UserSshKey"
-Cohesion: 0.12
-Nodes (9): UserSshKey, UserSshKeyPolicy, static, ServerFactory, UserSshKeySeeder, userWithKeyForPicker(), createUserWithKey(), boundUserSshKey() (+1 more)
+Cohesion: 0.14
+Nodes (7): UserSshKey, UserSshKeyPolicy, static, ServerFactory, UserSshKeySeeder, boundUserSshKey(), serverBoundToKey()
 
-### Community 173 - "2026_09_12_000101_add_audit_context_to_user_classification_corrections_table.php"
-Cohesion: 0.32
+### Community 173 - "AuditLogger.php"
+Cohesion: 0.28
 Nodes (5): Logout, Illuminate\Http\RedirectResponse, Illuminate\Support\Facades\Auth, Illuminate\Support\Facades\Session, Livewire\Features\SupportRedirects\Redirector
 
-### Community 177 - "WithinTierConfidenceAdjuster"
-Cohesion: 0.29
-Nodes (3): WithinTierConfidenceAdjuster, Within-tier adjustments, storageItem()
+### Community 174 - "Illuminate\Support\Facades\DB"
+Cohesion: 0.20
+Nodes (3): Illuminate\Contracts\Encryption\DecryptException, Illuminate\Support\Facades\Crypt, Illuminate\Support\Facades\DB
+
+### Community 177 - ".count"
+Cohesion: 0.17
+Nodes (4): WithinTierConfidenceAdjuster, StorageSignalParser, Within-tier adjustments, storageItem()
 
 ### Community 178 - "Alert"
-Cohesion: 0.22
-Nodes (4): Alert, AlertPolicy, Illuminate\Auth\Access\AuthorizationException, Illuminate\Support\Facades\Gate
+Cohesion: 0.19
+Nodes (3): AlertType, Alert, AlertPolicy
 
 ### Community 180 - "1 — Host connection & discovery"
 Cohesion: 0.20
 Nodes (9): 1.1 — SshServerExecutor implementation, 1.2 — Host fact model + connection probe, 1.3 — Proxmox guest detection (same probe, separate parse), 1.4 — Storage discovery service, 1.5 — Phase 1 quality gate, 1.6 — UI foundation (do this before any feature UI), 1.7 — UI additions (Host connection & discovery), 1.8 — Per-user SSH key management ✅ (+1 more)
 
-### Community 256 - "ByteSize"
-Cohesion: 0.12
-Nodes (3): ScriptGenerator, ByteSize, self
-
 ### Community 258 - "Illuminate\Http\Request"
 Cohesion: 0.31
-Nodes (5): DispatchLockoutEvent, Closure, Illuminate\Foundation\Application, Illuminate\Http\Request, Symfony\Component\HttpFoundation\Response
+Nodes (6): DispatchLockoutEvent, Closure, Illuminate\Foundation\Application, Illuminate\Http\Request, Illuminate\Support\Facades\Event, Symfony\Component\HttpFoundation\Response
 
 ### Community 259 - "0 — Domain skeleton scaffold"
 Cohesion: 0.33
 Nodes (5): 0.1 — Resolve version drift first (blocks everything below), 0.2 — Enums, 0.3 — Migrations & models (12–15 models per `architecture.md`'s frozen list), 0.4 — Execution & policy scaffolds, 0 — Domain skeleton scaffold
 
-### Community 262 - "StorageDiscoveryService.php"
-Cohesion: 0.12
-Nodes (3): SizeUnresolvedReason, BackupPolicyDeclarationParser, MountTypeDetector
-
-### Community 291 - "Disk Layout Advisor"
-Cohesion: 0.50
-Nodes (4): Disk Layout Advisor, Restore-Safety Warning, Two-Script Split (Hypervisor vs Guest), ScriptGenerator
-
 ### Community 293 - "⚡migrate.blade.php"
 Cohesion: 0.50
 Nodes (3): confirmMigration, closeConfirm, $set(
+
+### Community 310 - "DiskLayoutAdvisoryStatus"
+Cohesion: 0.22
+Nodes (3): DiskLayoutAdvisoryStatus, DiskLayoutAdvisoryFactory, static
+
+### Community 312 - "Backup"
+Cohesion: 0.17
+Nodes (8): Backup, BackupCompletedWithSkipsNotification, static, RestoreFactory, Illuminate\Notifications\Messages\MailMessage, Illuminate\Notifications\Notification, MailMessage, jobCreateServerFixtures()
 
 ## Ambiguous Edges - Review These
 - `Shared Head Partial (links favicons)` → `Apple Touch Icon (Laravel brand mark)`  [AMBIGUOUS]
@@ -892,8 +887,8 @@ Nodes (3): confirmMigration, closeConfirm, $set(
 
 ## Knowledge Gaps
 - **601 isolated node(s):** `gates.sh script`, `$schema`, `Controller`, `$schema`, `name` (+596 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1068 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **83 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1070 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **78 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
@@ -904,11 +899,11 @@ _Questions this graph is uniquely positioned to answer:_
   _Edge tagged AMBIGUOUS (relation: conceptually_related_to) - confidence is low._
 - **What is the exact relationship between `Livewire 4` and `Tailwind CSS v4`?**
   _Edge tagged AMBIGUOUS (relation: conceptually_related_to) - confidence is low._
-- **Why does `Server` connect `Server` to `ServerConnectionStatus`, `ByteSize`, `MetricsCollector`, `Classification`, `BackupPlanItem`, `RestoreTestRunnerTest.php`, `StorageDiscoveryService.php`, `BackupPlan`, `StorageDiscoveryService`, `DatabaseDumpEngine`, `DiskUsageSnapshot`, `DataNature`, `ProxmoxGuestType`, `User`, `StorageMeasurementCollector`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `ResticRepository`, `Illuminate\Contracts\Queue\ShouldQueue`, `Illuminate\Database\Eloquent\Factories\Factory`, `HostFact`, `Restore`, `AlertEvaluator`, `AuditResult`, `StorageItem`, `AlertEvaluatorTest.php`, `Backup`, `UserClassificationCorrection`, `Illuminate\Database\Seeder`, `SshConnection`, `UserSshKey`, `ResticWrapper`, `ServerPolicy`, `Illuminate\Database\Eloquent\Factories\HasFactory`, `FileTypeProbeParser`, `Alert`, `AlertFactory.php`, `RecoveryScore`, `RestoreFactory`, `VerificationRunFactory`, `Illuminate\Database\Eloquent\Relations\HasMany`, `EscalationResolver.php`, `AppServiceProvider.php`, `MountType`, `ServerExecutor`, `BackupRunner`, `StorageMeasurementStore`, `CommandResult`, `ConnectionCheckResult`?**
-  _High betweenness centrality (0.096) - this node is a cross-community bridge._
-- **Why does `User` connect `User` to `ServerConnectionStatus`, `Classification`, `CreateBackupJob`, `BackupPlanItem`, `DiskLayoutAdvisory`, `BackupPlan`, `DataNature`, `AuditLog`, `Illuminate\Support\Str`, `ProxmoxGuestType`, `StorageMeasurementCollector`, `HostFact`, `Illuminate\Contracts\Queue\ShouldQueue`, `Illuminate\Database\Eloquent\Factories\Factory`, `Restore`, `BackupDriver`, `SshKeyGenerator`, `AuditResult`, `StorageItem`, `AlertEvaluatorTest.php`, `Backup`, `ApplicationPolicy`, `Illuminate\Database\Seeder`, `UserClassificationCorrection`, `UserSshKey`, `SshConnection`, `ServerPolicy`, `Illuminate\Database\Eloquent\Factories\HasFactory`, `Alert`, `RecoveryScore`, `BackupPolicy`, `Illuminate\Database\Eloquent\Relations\HasMany`, `AppServiceProvider.php`, `CreateIntegrityVerificationRunsJob`, `UserClassificationCorrectionPolicy`, `BackupRunner`, `VerificationRunPolicy`, `CommandResult`, `2026_09_06_151137_create_user_ssh_keys_table.php`?**
-  _High betweenness centrality (0.086) - this node is a cross-community bridge._
-- **Why does `Laravel Fortify Development skill` connect `Laravel Fortify Development skill` to `Illuminate\Support\Str`?**
-  _High betweenness centrality (0.076) - this node is a cross-community bridge._
+- **Why does `User` connect `User` to `StorageItemPolicy`, `Livewire\Livewire`, `BackupPlanItem`, `DiskLayoutAdvisory`, `BackupPlan`, `ServerDiscoveryJobTest.php`, `AuditLog`, `Laravel\Fortify\Features`, `ProxmoxGuestType`, `HostFact`, `Restore`, `Illuminate\Contracts\Queue\ShouldQueue`, `Illuminate\Database\Eloquent\Factories\Factory`, `RestorePolicy`, `BackupDriver`, `DailyMetricSnapshot`, `SshKeyGenerator`, `AppServiceProvider.php`, `StorageItem`, `BackupPlanItemPolicy`, `Illuminate\Foundation\Testing\RefreshDatabase`, `BackupPlanPolicy`, `Illuminate\Database\Seeder`, `UserSshKey`, `TimeoutException`, `Illuminate\Support\Facades\DB`, `ClassificationPolicy`, `ServerPolicy`, `Illuminate\Database\Eloquent\Factories\HasFactory`, `Alert`, `RecoveryScorePolicy`, `BackupPolicy`, `Backup`, `AuditResult`, `BackupDestination`, `CreateBackupJob`, `UserClassificationCorrectionPolicy`, `BackupRunner`, `Illuminate\Support\Collection`, `CommandResult`, `2026_09_06_151137_create_user_ssh_keys_table.php`?**
+  _High betweenness centrality (0.101) - this node is a cross-community bridge._
+- **Why does `Server` connect `Server` to `Livewire\Livewire`, `MetricsCollector.php`, `ClassificationEngine`, `BackupPlanItem`, `DiskLayoutAdvisory`, `RecoveryScoreCalculator`, `StorageItemFactory`, `BackupPlan`, `StorageDiscoveryService`, `ResticJsonParser`, `ServerDiscoveryJobTest.php`, `StorageItemSizeSnapshot`, `ProxmoxGuestType`, `Restore`, `Illuminate\Contracts\Queue\ShouldQueue`, `Illuminate\Database\Eloquent\Factories\Factory`, `DailyMetricSnapshot`, `AppServiceProvider.php`, `StorageItem`, `SshServerExecutor`, `Illuminate\Foundation\Testing\RefreshDatabase`, `Illuminate\Database\Seeder`, `TimeoutException`, `UserSshKey`, `Illuminate\Support\Facades\DB`, `ServerPolicy`, `Illuminate\Database\Eloquent\Factories\HasFactory`, `Alert`, `AlertFactory`, `Backup`, `VerificationRunFactory.php`, `BackupDestination`, `ServerExecutor`, `BackupRunner`, `RunVerificationNowJobTest.php`, `Illuminate\Support\Collection`, `CommandResult`, `ConnectionCheckResult`?**
+  _High betweenness centrality (0.070) - this node is a cross-community bridge._
+- **Why does `Laravel Fortify Development skill` connect `Laravel Fortify Development skill` to `Laravel\Fortify\Features`?**
+  _High betweenness centrality (0.061) - this node is a cross-community bridge._
 - **What connects `gates.sh script`, `$schema`, `Controller` to the rest of the system?**
   _601 weakly-connected nodes found - possible documentation gaps or missing edges._
