@@ -113,7 +113,7 @@ class BackupRunner
             $repoConfig = $this->resticRepository->build($destination);
             $this->resticWrapper->initIfNeeded($server, $repoConfig['env']);
 
-            // Prepare paths for restic: included mount paths + staging dump dir
+            // Prepare paths for restic: included host paths + staging dump dir
             $resticPaths = array_merge($includedPaths, [$stagingDir]);
 
             // Run restic backup
