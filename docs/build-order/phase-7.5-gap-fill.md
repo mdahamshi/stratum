@@ -126,13 +126,29 @@ Gap-fill round 4 (2026-09-27, from a live plans-page question — grill session,
 design pre-approved inline; numbered GF-17 because the `gf16` taskwarrior tag
 space was taken by the 2026-09-25 accordion round (str-095..098), which was
 closed without a phase-file row here — pre-existing reconciliation gap, left
-as-is). Root cause: discovery/classification is strictly
-per-server and has no concept of shared storage. A host ZFS dataset exported via
-NFS to VMs (or bind-mounted into containers) is discovered AGAIN on every consumer
-as an ordinary storage item, classified by path heuristics, and can be REQUIRED —
-the same bytes classified and backed up N times from N servers, restic dedup never
-crossing plans/repos. The Excluded bucket also absorbs covered-by-parent (nested)
-items, so the plans-page Excluded card can read far larger than the user expects.
+as-is). Root cause: discovery/classification is strictly per-server and has no
+concept of shared storage. A host ZFS dataset exported via NFS to VMs (or
+bind-mounted into containers) is discovered AGAIN on every consumer as an ordinary
+storage item, classified by path heuristics, and can be REQUIRED — the same bytes
+classified and backed up N times from N servers, restic dedup never crossing
+plans/repos. The Excluded bucket also absorbs covered-by-parent (nested) items,
+so the plans-page Excluded card can read far larger than the user expects.
+Confirmed live on plan 17 (server Home, 2026-09-27): Excluded 1.117TB of a
+1.118TB total, Required 0.74GB — the INCLUDED set protects configs only. The
+nesting dedupe matched an EQUAL container mount_path across applications: Immich
+`/data` (378GB, photos, user-corrected PERSISTENT/EXPLICIT/REQUIRED) was "covered
+by parent" Redis's unrelated `/data` (5KB volume); Jellyfin `/data/photos`
+(378GB, same dataset, second bind) chained onto it. The loop also mutates
+`included` in place while iterating, making the outcome order-dependent. User
+fact: in-VM mount paths are arbitrary (host dataset is `/mnt_server/data/photos`;
+`/mnt/photos` matching on two VMs was coincidence), so `host_path` equality is
+NOT an identity key either. User decisions 2026-09-27: identity is the RESOLVED
+SOURCE (NFS export for remote mounts, bind `host_path` subtree for local,
+docker volume name for volumes) — never a container-internal mount path;
+REQUIRED items excluded without a real included same-source ancestor block
+finalization (`blocked_reason`, review-pending — mirrors AGENTS rule 7 one
+level up: the engine never silently drops data the user claimed); the fix is
+folded into this round (no separate hotfix, user opted b).
 User decisions 2026-09-27: back up shared data exactly once, at the owning server;
 consumers' plans mask the mount with a reason; a shared mount whose source host is
 NOT a Stratum server must surface for review (ASK), never silent-EXCLUDE — same
@@ -148,6 +164,20 @@ environment, NOT a data_nature judgment (frozen rule 4 — never collapse dimens
       Stratum server → EXCLUDE with reason "shared from <source>, backed up at
       owner"; unresolvable/external source → ASK (blocks finalization, review
       pending — never silently excluded).
+- [ ] **GF-17e — Plan-builder source-identity dedupe + REQUIRED blocking.**
+      Replace `BackupPlanBuilder`'s cross-application `mount_path` prefix/equality
+      nesting (the coveredBy pass, builder lines 76–104) with resolved-source
+      identity: group plan items by NFS export source / bind `host_path` subtree /
+      docker volume name; one dataset bound into N containers = ONE plan unit (the
+      largest view), the other binds become annotations on it, never separate
+      rows. Two-pass rewrite — no in-place `included` mutation mid-iteration
+      (plan 17 showed order-dependent outcomes). Blocking invariant: a REQUIRED
+      item that ends up not-included with no real included same-source ancestor
+      must set `blocked_reason` (review-pending), never land silently in the
+      Excluded bucket. Regression fixtures from plan 17: Redis `/data` (5KB) must
+      NOT cover Immich `/data` (378GB); the photos dataset bound into two
+      containers must produce one included unit, counted once; included-flag
+      order must not change the plan.
 - [ ] **GF-17b — Discovery: record `mount_scope` on StorageItem.** Verify the live
       findmnt host-fact shape first (does the array already carry fstype?); if yes,
       derive the fact from it, else add a batched probe mirroring the GF-13
