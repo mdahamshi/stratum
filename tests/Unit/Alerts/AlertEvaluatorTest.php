@@ -470,3 +470,292 @@ describe('Combined evaluate()', function (): void {
             ->and($messages)->toContain('Disk at 85% — build cache: +21 GB, logs: +4 GB');
     });
 });
+
+describe('Required mount gone alert', function (): void {
+    it('creates alert for stale PERSISTENT item with mount, server, and stale_since in message', function (): void {
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'postgres',
+            'slug' => 'postgres',
+        ]);
+
+        $staleItem = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'name' => 'PostgreSQL data',
+            'mount_path' => '/var/lib/postgresql/data',
+            'host_path' => '/var/lib/docker/volumes/pg_data/_data',
+            'size_bytes' => 10 * (1024 ** 3),
+            'is_stale' => true,
+            'stale_since' => Carbon::now()->subDays(2),
+            'is_not_backable' => false,
+        ]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $staleItem->id,
+            'data_nature' => DataNature::PERSISTENT,
+        ]);
+
+        $alerts = $this->evaluator->evaluateRequiredMountGone($this->server);
+
+        expect($alerts)->toHaveCount(1);
+        $alert = $alerts->first();
+        expect($alert->alert_type)->toBe(AlertType::REQUIRED_MOUNT_GONE)
+            ->and($alert->storage_item_id)->toBe($staleItem->id)
+            ->and($alert->message)->toContain('PostgreSQL data')
+            ->and($alert->message)->toContain($this->server->name)
+            ->and($alert->message)->toContain($staleItem->stale_since->format('Y-m-d'))
+            ->and($alert->message)->toContain($staleItem->host_path ?? $staleItem->mount_path)
+            ->and($alert->context['data_nature'])->toBe('persistent')
+            ->and($alert->context['mount'])->toBe($staleItem->host_path ?? $staleItem->mount_path);
+    });
+
+    it('creates alert for stale REGENERATABLE item', function (): void {
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'redis',
+            'slug' => 'redis',
+        ]);
+
+        $staleItem = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'name' => 'Redis cache',
+            'mount_path' => '/data',
+            'host_path' => '/var/lib/docker/volumes/redis_data/_data',
+            'size_bytes' => 5 * (1024 ** 3),
+            'is_stale' => true,
+            'stale_since' => Carbon::now()->subDays(1),
+            'is_not_backable' => false,
+        ]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $staleItem->id,
+            'data_nature' => DataNature::REGENERATABLE,
+        ]);
+
+        $alerts = $this->evaluator->evaluateRequiredMountGone($this->server);
+
+        expect($alerts)->toHaveCount(1);
+        $alert = $alerts->first();
+        expect($alert->alert_type)->toBe(AlertType::REQUIRED_MOUNT_GONE)
+            ->and($alert->context['data_nature'])->toBe('regeneratable');
+    });
+
+    it('does not alert for stale DERIVED item', function (): void {
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'jellyfin',
+            'slug' => 'jellyfin',
+        ]);
+
+        $staleItem = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'name' => 'Jellyfin cache',
+            'mount_path' => '/cache',
+            'host_path' => '/var/lib/docker/volumes/jellyfin_cache/_data',
+            'size_bytes' => 35 * (1024 ** 3),
+            'is_stale' => true,
+            'stale_since' => Carbon::now()->subDays(2),
+            'is_not_backable' => false,
+        ]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $staleItem->id,
+            'data_nature' => DataNature::DERIVED,
+        ]);
+
+        $alerts = $this->evaluator->evaluateRequiredMountGone($this->server);
+
+        expect($alerts)->toHaveCount(0);
+    });
+
+    it('does not alert for stale NOT_BACKABLE item', function (): void {
+        $staleItem = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'Device node',
+            'mount_path' => '/dev/sda',
+            'host_path' => '/dev/sda',
+            'size_bytes' => 100 * (1024 ** 3),
+            'is_stale' => true,
+            'stale_since' => Carbon::now()->subDays(2),
+            'is_not_backable' => true,
+        ]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $staleItem->id,
+            'data_nature' => DataNature::NOT_BACKABLE,
+        ]);
+
+        $alerts = $this->evaluator->evaluateRequiredMountGone($this->server);
+
+        expect($alerts)->toHaveCount(0);
+    });
+
+    it('does not alert for stale UNRESOLVED item', function (): void {
+        $staleItem = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'Unknown data',
+            'mount_path' => '/unknown',
+            'host_path' => '/var/lib/docker/volumes/unknown/_data',
+            'size_bytes' => 10 * (1024 ** 3),
+            'is_stale' => true,
+            'stale_since' => Carbon::now()->subDays(2),
+            'is_not_backable' => false,
+        ]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $staleItem->id,
+            'data_nature' => DataNature::UNRESOLVED,
+        ]);
+
+        $alerts = $this->evaluator->evaluateRequiredMountGone($this->server);
+
+        expect($alerts)->toHaveCount(0);
+    });
+
+    it('does not alert for non-stale PERSISTENT item', function (): void {
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'postgres',
+            'slug' => 'postgres',
+        ]);
+
+        $item = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'name' => 'PostgreSQL data',
+            'mount_path' => '/var/lib/postgresql/data',
+            'host_path' => '/var/lib/docker/volumes/pg_data/_data',
+            'size_bytes' => 10 * (1024 ** 3),
+            'is_stale' => false,
+            'stale_since' => null,
+            'is_not_backable' => false,
+        ]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $item->id,
+            'data_nature' => DataNature::PERSISTENT,
+        ]);
+
+        $alerts = $this->evaluator->evaluateRequiredMountGone($this->server);
+
+        expect($alerts)->toHaveCount(0);
+    });
+
+    it('deduplicates within the configured dedup_hours (24h)', function (): void {
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'postgres',
+            'slug' => 'postgres',
+        ]);
+
+        $staleItem = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'name' => 'PostgreSQL data',
+            'mount_path' => '/var/lib/postgresql/data',
+            'host_path' => '/var/lib/docker/volumes/pg_data/_data',
+            'size_bytes' => 10 * (1024 ** 3),
+            'is_stale' => true,
+            'stale_since' => Carbon::now()->subDays(2),
+            'is_not_backable' => false,
+        ]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $staleItem->id,
+            'data_nature' => DataNature::PERSISTENT,
+        ]);
+
+        // First evaluation
+        $alerts1 = $this->evaluator->evaluateRequiredMountGone($this->server);
+        expect($alerts1)->toHaveCount(1);
+
+        // Second evaluation within dedup window (24 hours)
+        $alerts2 = $this->evaluator->evaluateRequiredMountGone($this->server);
+        expect($alerts2)->toHaveCount(0);
+
+        // Total alerts in DB should be 1
+        expect(Alert::query()->where('server_id', $this->server->id)->count())->toBe(1);
+    });
+
+    it('allows new alert after dedup window expires', function (): void {
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'postgres',
+            'slug' => 'postgres',
+        ]);
+
+        $staleItem = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'name' => 'PostgreSQL data',
+            'mount_path' => '/var/lib/postgresql/data',
+            'host_path' => '/var/lib/docker/volumes/pg_data/_data',
+            'size_bytes' => 10 * (1024 ** 3),
+            'is_stale' => true,
+            'stale_since' => Carbon::now()->subDays(2),
+            'is_not_backable' => false,
+        ]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $staleItem->id,
+            'data_nature' => DataNature::PERSISTENT,
+        ]);
+
+        // Manually create an old alert outside the dedup window (25 hours ago)
+        Alert::factory()->create([
+            'server_id' => $this->server->id,
+            'alert_type' => AlertType::REQUIRED_MOUNT_GONE,
+            'storage_item_id' => $staleItem->id,
+            'message' => 'Old alert',
+            'dedup_key' => "required_mount_gone:{$staleItem->id}",
+            'created_at' => Carbon::now()->subHours(25),
+        ]);
+
+        // First evaluation should create a new alert since the old one is outside the window
+        $alerts1 = $this->evaluator->evaluateRequiredMountGone($this->server);
+        expect($alerts1)->toHaveCount(1);
+
+        // Second evaluation within dedup window should deduplicate
+        $alerts2 = $this->evaluator->evaluateRequiredMountGone($this->server);
+        expect($alerts2)->toHaveCount(0);
+
+        // Total alerts in DB should be 2 (the old one + the new one)
+        expect(Alert::query()->where('server_id', $this->server->id)->count())->toBe(2);
+    });
+});
+
+describe('Combined evaluate() includes required mount gone', function (): void {
+    it('evaluate() returns required mount gone alerts alongside others', function (): void {
+        // Setup required mount gone (stale PERSISTENT)
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'postgres',
+            'slug' => 'postgres',
+        ]);
+
+        $staleItem = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'name' => 'PostgreSQL data',
+            'mount_path' => '/var/lib/postgresql/data',
+            'host_path' => '/var/lib/docker/volumes/pg_data/_data',
+            'size_bytes' => 10 * (1024 ** 3),
+            'is_stale' => true,
+            'stale_since' => Carbon::now()->subDays(2),
+            'is_not_backable' => false,
+        ]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $staleItem->id,
+            'data_nature' => DataNature::PERSISTENT,
+        ]);
+
+        $alerts = $this->evaluator->evaluate($this->server);
+
+        $types = $alerts->pluck('alert_type')->map->value->toArray();
+        expect($types)->toContain(AlertType::REQUIRED_MOUNT_GONE->value);
+    });
+});

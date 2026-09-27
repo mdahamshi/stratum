@@ -81,4 +81,18 @@ return [
          */
         'dedup_hours' => 6,
     ],
+
+    /*
+     * Required mount gone alerts — fire when a classified storage item
+     * that should be backed up (PERSISTENT or REGENERATABLE) goes stale.
+     */
+    'required_mount_gone' => [
+
+        /*
+         * Deduplication window in hours. A second evaluation within this
+         * window for the same storage item produces no new alert.
+         * A daily nag while the coverage gap persists is deliberate.
+         */
+        'dedup_hours' => 24,
+    ],
 ];

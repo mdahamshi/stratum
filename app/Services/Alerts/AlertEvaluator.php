@@ -30,6 +30,7 @@ class AlertEvaluator
 
         $alerts = $alerts->merge($this->evaluateVolumeGrowth($server));
         $alerts = $alerts->merge($this->evaluateDiskUsage($server));
+        $alerts = $alerts->merge($this->evaluateRequiredMountGone($server));
 
         return $alerts;
     }
@@ -204,6 +205,89 @@ class AlertEvaluator
         $normalized = Str::slug(trim($mountTarget, '/'), '_');
 
         return "disk_usage:{$normalized}";
+    }
+
+    /**
+     * Evaluate required mount gone alerts for all stale storage items on the server.
+     *
+     * Alerts when a storage item has stale_since set AND its latest classification's
+     * data_nature is PERSISTENT or REGENERATABLE — the natures that default to backed up
+     * (REQUIRED/REVIEW policies). DERIVED / NOT_BACKABLE / UNRESOLVED never alert.
+     *
+     * @return Collection<int, Alert>
+     */
+    public function evaluateRequiredMountGone(Server $server): Collection
+    {
+        $config = config('alerts.required_mount_gone');
+        $dedupHours = $config['dedup_hours'];
+
+        $items = $server->storageItems()
+            ->where('is_stale', true)
+            ->whereNotNull('stale_since')
+            ->where('is_not_backable', false)
+            ->get();
+
+        $alerts = collect();
+
+        foreach ($items as $item) {
+            $classification = $item->classifications()->latest('created_at')->first();
+            $dataNature = $classification !== null ? $classification->data_nature : DataNature::UNRESOLVED;
+
+            // Only alert for PERSISTENT or REGENERATABLE — the natures that default to backed up
+            if (! in_array($dataNature, [DataNature::PERSISTENT, DataNature::REGENERATABLE], true)) {
+                continue;
+            }
+
+            $dedupKey = $this->requiredMountGoneDedupKey($item);
+
+            if ($this->isDeduped($server, $dedupKey, $dedupHours)) {
+                continue;
+            }
+
+            $message = $this->formatRequiredMountGoneMessage($item, $server);
+
+            $alert = Alert::create([
+                'server_id' => $server->id,
+                'alert_type' => AlertType::REQUIRED_MOUNT_GONE,
+                'storage_item_id' => $item->id,
+                'message' => $message,
+                'context' => [
+                    'growth_bytes' => null,
+                    'window_hours' => null,
+                    'used_pct' => null,
+                    'mount' => $item->host_path ?? $item->mount_path,
+                    'contributions' => [],
+                    'data_nature' => $dataNature->value,
+                    'stale_since' => $item->stale_since?->toIso8601String(),
+                ],
+                'dedup_key' => $dedupKey,
+            ]);
+
+            $alerts->push($alert);
+        }
+
+        return $alerts;
+    }
+
+    /**
+     * Generate dedup key for required mount gone alerts.
+     * Format: required_mount_gone:{storage_item_id}
+     */
+    protected function requiredMountGoneDedupKey(StorageItem $item): string
+    {
+        return "required_mount_gone:{$item->id}";
+    }
+
+    /**
+     * Format required mount gone message.
+     * "PostgreSQL data at /var/lib/postgresql/data on server-1 has been stale since 2025-01-15 — backup coverage gap"
+     */
+    protected function formatRequiredMountGoneMessage(StorageItem $item, Server $server): string
+    {
+        $mount = $item->host_path ?? $item->mount_path;
+        $staleSince = $item->stale_since?->format('Y-m-d') ?? 'unknown';
+
+        return "{$item->name} at {$mount} on {$server->name} has been stale since {$staleSince} — backup coverage gap";
     }
 
     /**
