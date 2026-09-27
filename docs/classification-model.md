@@ -121,6 +121,10 @@ only the two recognized values above fire the EXPLICIT signal. Unrecognized cont
 stored but treated as no signal, so the path falls through to §3.1's later steps rather
 than being guessed at.
 
+#### Host fact: `mount_scope` → `shared_remote` | `local`
+
+Detected during discovery from `findmnt` fstype: `nfs`, `nfs4`, `cifs`, `smb2`/`smb3`, `9p`, `virtiofs`, `fuse.sshfs` → `shared_remote`; the exporting host's own ZFS dataset stays `local`. Like `is_tmpfs`, `mount_scope` never sets `data_nature` or `tier` by itself; its policy consumption is defined in `backup-model.md` §1.
+
 ### 2.2 CONFIDENT — curated app table
 
 Hand-written rules for ~25 apps, matched via detected image/process name + known path:

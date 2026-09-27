@@ -5,7 +5,7 @@
 Consumes classification output directly — the planner has no classification logic of its own. The policy for each path is a pure function of the classification's `data_nature` and `tier` (see `classification-model.md` §0), resolved fresh whenever a plan is built rather than stored as a separate persisted "recommendation" record:
 
 ```
-                        EXPLICIT     CONFIDENT     LIKELY        UNKNOWN
+                         EXPLICIT     CONFIDENT     LIKELY        UNKNOWN
 PERSISTENT              REQUIRED     REQUIRED      REQUIRED      REQUIRED
 DERIVED                 EXCLUDE      EXCLUDE       ASK           ASK
 NOT_BACKABLE            EXCLUDE      EXCLUDE       EXCLUDE       EXCLUDE
@@ -14,6 +14,8 @@ UNRESOLVED              — *          ASK           ASK           ASK
 ```
 
 \* `UNRESOLVED×EXPLICIT` cannot occur: every path to EXPLICIT tier (docker label §2.1, `.backup-policy` file §2.1, `UserClassificationCorrection` §3.1) also sets a concrete `data_nature`. The resolver throws if this combination is reached.
+
+Shared mounts are handled as a planner early step keyed on `mount_scope` — a host fact read like `is_tmpfs`, not a `data_nature`. A `shared_remote` item's policy is decided by whether the mount's source host resolves to a Stratum server — never by tier. If the source resolves to a Stratum server, the item is EXCLUDE with reason `shared from <source>, backed up at owner`; otherwise it is ASK (blocks finalization, review pending). This gate runs before the matrix lookup, mirroring the `NOT_BACKABLE` host-fact early step.
 
 The originally documented rows and the inferred additions:
 
@@ -30,6 +32,8 @@ The originally documented rows and the inferred additions:
 | NOT_BACKABLE + any tier | EXCLUDE | Never copyable (device nodes, sockets, single-file bind mounts) — an EXPLICIT host fact, nothing to copy (`classification-model.md` §0.1) |
 | REGENERATABLE + EXPLICIT | REVIEW | EXPLICIT doesn't override the rebuild-cost argument — REVIEW is why REGENERATABLE exists separately from DERIVED |
 | REGENERATABLE + UNKNOWN | ASK | No rule, no confirmation |
+| `mount_scope = shared_remote` + source host resolvable to Stratum server | EXCLUDE | shared from <source>, backed up at owner |
+| `mount_scope = shared_remote` + unresolvable/external source | ASK | Shared mount whose source is not a Stratum server — review pending |
 
 `REGENERATABLE` defaulting to include-with-a-warning rather than silent exclude is the point of splitting it out from `DERIVED` in the first place — data that's technically re-creatable but expensive to lose (large-library thumbnails, re-encoded transcodes, ML embeddings) shouldn't be dropped from a backup plan with the same confidence as a `.next/cache` directory. This distinction lives entirely in the classification model; the planner just reads it.
 
