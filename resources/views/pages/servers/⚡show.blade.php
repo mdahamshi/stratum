@@ -2,6 +2,7 @@
 
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
+use App\Enums\DataNature;
 use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\ProxmoxGuestType;
 use App\Enums\ServerConnectionStatus;
@@ -22,7 +23,8 @@ use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
-new #[Title('Server')] class extends Component {
+new #[Title('Server')] class extends Component
+{
     public Server $server;
 
     /**
@@ -33,6 +35,8 @@ new #[Title('Server')] class extends Component {
     public array $selectedPool = [];
 
     public bool $showAcceptHostKeyModal = false;
+
+    public bool $showStaleItems = false;
 
     public function mount(Server $server): void
     {
@@ -151,9 +155,31 @@ new #[Title('Server')] class extends Component {
     }
 
     /**
+     * Non-stale storage items (those with is_stale = false).
+     *
+     * @return Collection<int, StorageItem>
+     */
+    #[Computed]
+    public function nonStaleItems(): Collection
+    {
+        return $this->storageItems->reject(fn (StorageItem $item): bool => $item->is_stale)->values();
+    }
+
+    /**
+     * Stale storage items (those with is_stale = true).
+     *
+     * @return Collection<int, StorageItem>
+     */
+    #[Computed]
+    public function staleItems(): Collection
+    {
+        return $this->storageItems->filter(fn (StorageItem $item): bool => $item->is_stale)->values();
+    }
+
+    /**
      * Current user's classification corrections, keyed by path_signature.
      *
-     * @return Collection<string, \App\Enums\DataNature>
+     * @return Collection<string, DataNature>
      */
     #[Computed]
     public function correctedNatures(): Collection
@@ -243,6 +269,14 @@ new #[Title('Server')] class extends Component {
     public function closeAcceptHostKeyModal(): void
     {
         $this->showAcceptHostKeyModal = false;
+    }
+
+    /**
+     * Toggle the stale items expander open/closed.
+     */
+    public function toggleStaleItems(): void
+    {
+        $this->showStaleItems = ! $this->showStaleItems;
     }
 
     /**
@@ -701,7 +735,7 @@ new #[Title('Server')] class extends Component {
                 </flux:table.columns>
 
                 <flux:table.rows>
-                    @forelse ($this->storageItems as $item)
+                    @forelse ($this->nonStaleItems as $item)
                         <flux:table.row :key="$item->id">
                             <flux:table.cell>{{ $item->application?->name ?? '—' }}</flux:table.cell>
                             <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
@@ -721,9 +755,7 @@ new #[Title('Server')] class extends Component {
                                 @endif
                             </flux:table.cell>
                             <flux:table.cell>
-                                @if ($item->is_stale)
-                                    <flux:badge color="amber">{{ __('Stale') }}</flux:badge>
-                                @elseif ($item->is_tmpfs)
+                                @if ($item->is_tmpfs)
                                     <flux:badge color="zinc">{{ __('tmpfs') }}</flux:badge>
                                 @else
                                     <flux:badge color="blue">{{ __('Volume') }}</flux:badge>
@@ -731,13 +763,81 @@ new #[Title('Server')] class extends Component {
                             </flux:table.cell>
                         </flux:table.row>
                     @empty
-                        <flux:table.row>
-                            <flux:table.cell colspan="5">{{ __('No storage items discovered yet.') }}</flux:table.cell>
-                        </flux:table.row>
+                        @if ($this->staleItems->isNotEmpty())
+                            {{-- All items are stale, they'll render in the expander below --}}
+                        @else
+                            <flux:table.row>
+                                <flux:table.cell colspan="5">{{ __('No storage items discovered yet.') }}</flux:table.cell>
+                            </flux:table.row>
+                        @endif
                     @endforelse
                 </flux:table.rows>
             </flux:table>
         </div>
+
+        @if ($this->staleItems->isNotEmpty())
+            <div class="mt-4" data-test="stale-items-expander">
+                <button
+                    type="button"
+                    wire:click="toggleStaleItems"
+                    class="flex items-center gap-2 text-sm font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white"
+                    data-test="stale-items-toggle"
+                >
+                    <flux:icon :name="$this->showStaleItems ? 'chevron-up' : 'chevron-down'" variant="mini" class="size-4 shrink-0" />
+                    <span>{{ count($this->staleItems) }} {{ Str::plural(__('stale mount'), count($this->staleItems)) }}</span>
+                </button>
+
+                @if ($this->showStaleItems)
+                    <div class="mt-2">
+                        <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
+                            <flux:table>
+                                <flux:table.columns>
+                                    <flux:table.column>{{ __('Application') }}</flux:table.column>
+                                    <flux:table.column>{{ __('Mount path') }}</flux:table.column>
+                                    <flux:table.column>{{ __('Name') }}</flux:table.column>
+                                    <flux:table.column align="end">{{ __('Size') }}</flux:table.column>
+                                    <flux:table.column>{{ __('Type') }}</flux:table.column>
+                                </flux:table.columns>
+
+                                <flux:table.rows>
+                                    @foreach ($this->staleItems as $item)
+                                        <flux:table.row :key="$item->id">
+                                            <flux:table.cell>{{ $item->application?->name ?? '—' }}</flux:table.cell>
+                                            <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
+                                            <flux:table.cell>{{ $item->name }}</flux:table.cell>
+                                            <flux:table.cell align="end">
+                                                @if ($item->size_bytes !== null)
+                                                    {{ \App\Support\ByteSize::from($item->size_bytes)->toNullableHuman() }}
+                                                @elseif ($item->size_unresolved_reason !== null)
+                                                    <span class="inline-flex items-center gap-1.5">
+                                                        <span class="text-zinc-400">—</span>
+                                                        <flux:badge :color="$item->size_unresolved_reason->badgeColor()" size="sm">
+                                                            {{ $item->size_unresolved_reason->label() }}
+                                                        </flux:badge>
+                                                    </span>
+                                                @else
+                                                    <span class="text-zinc-400">—</span>
+                                                @endif
+                                            </flux:table.cell>
+                                            <flux:table.cell>
+                                                <div class="flex flex-col gap-1">
+                                                    <flux:badge color="amber">{{ __('Stale') }}</flux:badge>
+                                                    @if ($item->stale_since)
+                                                        <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">
+                                                            {{ __('Stale since') }} {{ $item->stale_since->format('M j, Y') }}
+                                                        </flux:text>
+                                                    @endif
+                                                </div>
+                                            </flux:table.cell>
+                                        </flux:table.row>
+                                    @endforeach
+                                </flux:table.rows>
+                            </flux:table>
+                        </div>
+                    </div>
+                @endif
+            </div>
+        @endif
     </div>
 
     @if ($this->hostFact?->is_proxmox_guest && count($this->flaggedItems) > 0)

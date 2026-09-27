@@ -8,6 +8,7 @@ use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 
@@ -285,4 +286,125 @@ test('not_backable storage items are hidden from the storage table', function ()
         ->assertSeeText('/data')
         ->assertDontSeeText('docker_sock')
         ->assertDontSeeText('/var/run/docker.sock');
+});
+
+test('stale storage items are collapsed behind a stale mounts expander with stale_since date', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'os' => 'Linux',
+        'kernel' => '6.8.0-51-generic',
+        'probed_at' => now()->subDay(),
+    ]);
+
+    // Create 3 stale items
+    $staleSince1 = Carbon::parse('2024-01-15 10:00:00');
+    $staleSince2 = Carbon::parse('2024-02-20 14:30:00');
+    $staleSince3 = Carbon::parse('2024-03-10 09:15:00');
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'stale_data_1',
+        'mount_path' => '/stale1',
+        'is_stale' => true,
+        'stale_since' => $staleSince1,
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'stale_data_2',
+        'mount_path' => '/stale2',
+        'is_stale' => true,
+        'stale_since' => $staleSince2,
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'stale_data_3',
+        'mount_path' => '/stale3',
+        'is_stale' => true,
+        'stale_since' => $staleSince3,
+    ]);
+
+    // Create 2 non-stale items
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'active_data_1',
+        'mount_path' => '/active1',
+        'is_stale' => false,
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'active_data_2',
+        'mount_path' => '/active2',
+        'is_stale' => false,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk()
+        // Expander renders with correct count and pluralization
+        ->assertSee('3 stale mounts')
+        ->assertSee('stale-items-expander')
+        ->assertSee('stale-items-toggle')
+        // Stale items are NOT in the main table (they're in the collapsed section)
+        ->assertDontSeeText('stale_data_1')
+        ->assertDontSeeText('stale_data_2')
+        ->assertDontSeeText('stale_data_3')
+        // Non-stale items render in the main table
+        ->assertSeeText('active_data_1')
+        ->assertSeeText('active_data_2')
+        ->assertSeeText('/active1')
+        ->assertSeeText('/active2');
+
+    // Test via Livewire that clicking the toggle shows stale items with stale_since dates
+    Livewire::test('pages::servers.show', ['server' => $server])
+        // Initially collapsed - stale items not visible
+        ->assertDontSeeText('stale_data_1')
+        ->assertDontSeeText('Stale since Jan 15, 2024')
+        ->assertDontSeeText('Stale since Feb 20, 2024')
+        ->assertDontSeeText('Stale since Mar 10, 2024')
+        // Click to expand
+        ->call('toggleStaleItems')
+        // Now stale items should be visible with their stale_since dates
+        ->assertSeeText('stale_data_1')
+        ->assertSeeText('stale_data_2')
+        ->assertSeeText('stale_data_3')
+        ->assertSeeText('Stale since Jan 15, 2024')
+        ->assertSeeText('Stale since Feb 20, 2024')
+        ->assertSeeText('Stale since Mar 10, 2024')
+        // Stale badge should still be present
+        ->assertSee('Stale')
+        // Non-stale items should still render unchanged
+        ->assertSeeText('active_data_1')
+        ->assertSeeText('active_data_2');
+});
+
+test('stale items expander shows singular label when only one stale item exists', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'os' => 'Linux',
+        'kernel' => '6.8.0-51-generic',
+        'probed_at' => now()->subDay(),
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'single_stale',
+        'mount_path' => '/single',
+        'is_stale' => true,
+        'stale_since' => Carbon::parse('2024-05-01 12:00:00'),
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk()
+        ->assertSee('1 stale mount')
+        ->assertDontSee('1 stale mounts');
 });
