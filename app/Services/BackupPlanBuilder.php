@@ -5,7 +5,10 @@ namespace App\Services;
 use App\Enums\Policy;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
+use App\Models\HostFact;
 use App\Models\Server;
+use App\Models\StorageItem;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -19,6 +22,7 @@ class BackupPlanBuilder
 {
     public function __construct(
         protected BackupPolicyResolver $resolver,
+        protected SharedMountPolicyResolver $sharedMounts,
     ) {}
 
     /**
@@ -50,6 +54,17 @@ class BackupPlanBuilder
                 ->where('is_stale', false)
                 ->get();
 
+            // Shared-mount early step inputs (backup-model.md §1). Loaded once
+            // per build, and only when the plan actually holds a shared_remote
+            // item — the common all-local case pays no extra queries.
+            $hasSharedMount = $items->contains(
+                fn (StorageItem $item): bool => $item->mount_scope === 'shared_remote'
+            );
+            $findmnt = $hasSharedMount ? $this->findmntFor($server) : [];
+            $ownerServers = $hasSharedMount
+                ? Server::query()->where('user_id', $server->user_id)->get()
+                : new Collection;
+
             // First pass: resolve policy for every non-stale, classified item
             $resolved = [];
             foreach ($items as $item) {
@@ -59,10 +74,17 @@ class BackupPlanBuilder
                     continue;
                 }
 
-                $policy = $this->resolver->resolve(
-                    $classification->data_nature,
-                    $classification->tier
-                );
+                // The shared-mount gate runs BEFORE the (data_nature, tier)
+                // matrix lookup and overrides it: a shared_remote item's policy
+                // is decided by whose data it is, never by its tier.
+                $sharedMount = $this->sharedMounts->resolve($item, $findmnt, $ownerServers);
+
+                $policy = $sharedMount !== null
+                    ? $sharedMount->policy
+                    : $this->resolver->resolve(
+                        $classification->data_nature,
+                        $classification->tier
+                    );
 
                 $resolved[] = [
                     'item' => $item,
@@ -70,6 +92,7 @@ class BackupPlanBuilder
                     'policy' => $policy,
                     'included' => $this->includedFromPolicy($policy),
                     'size' => $item->size_bytes ?? 0,
+                    'sharedReason' => $sharedMount?->reason,
                 ];
             }
 
@@ -128,6 +151,10 @@ class BackupPlanBuilder
                     $classification->reason
                 );
 
+                if ($entry['sharedReason'] !== null) {
+                    $reason .= ' — '.$entry['sharedReason'];
+                }
+
                 if (isset($entry['coveredBy'])) {
                     $reason .= ' — covered by parent '.$entry['coveredBy'];
                 }
@@ -163,6 +190,27 @@ class BackupPlanBuilder
 
             return $plan->load('items');
         });
+    }
+
+    /**
+     * The server's persisted `findmnt -J` table, or an empty array when the
+     * server has no HostFact row yet.
+     *
+     * Same read StorageDiscoveryService::findmntFor() does, from the planning
+     * side — the shared-mount gate needs the mount sources discovery already
+     * probed, and planning must never re-probe the host (architecture rule 1).
+     *
+     * @return array<int, mixed>
+     */
+    private function findmntFor(Server $server): array
+    {
+        $hostFact = HostFact::where('server_id', $server->getKey())->first();
+
+        if ($hostFact === null || ! is_array($hostFact->disk_layout['findmnt'] ?? null)) {
+            return [];
+        }
+
+        return $hostFact->disk_layout['findmnt'];
     }
 
     /**

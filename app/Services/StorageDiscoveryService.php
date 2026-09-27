@@ -15,6 +15,7 @@ use App\Services\StorageDiscovery\ContainerMountParser;
 use App\Services\StorageDiscovery\DockerVolumeSizeParser;
 use App\Services\StorageDiscovery\DuSizeParser;
 use App\Services\StorageDiscovery\FileTypeProbeParser;
+use App\Services\StorageDiscovery\MountSourceResolver;
 use App\Services\StorageDiscovery\MountTypeDetector;
 use App\Services\StorageDiscovery\StorageSignalParser;
 use Illuminate\Support\Collection;
@@ -305,10 +306,7 @@ class StorageDiscoveryService
             return 'local';
         }
 
-        return match ($bestMatch) {
-            'nfs', 'nfs4', 'cifs', 'smb2', 'smb3', '9p', 'virtiofs', 'fuse.sshfs' => 'shared_remote',
-            default => 'local',
-        };
+        return MountSourceResolver::isSharedRemote($bestMatch) ? 'shared_remote' : 'local';
     }
 
     /**

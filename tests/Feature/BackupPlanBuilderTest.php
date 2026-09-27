@@ -12,6 +12,7 @@ use App\Models\StorageItem;
 use App\Models\User;
 use App\Services\BackupPlanBuilder;
 use App\Services\BackupPolicyResolver;
+use App\Services\SharedMountPolicyResolver;
 
 beforeEach(function (): void {
     $this->user = User::factory()->create();
@@ -248,11 +249,11 @@ test('idempotent + transactional: on a simulated failure mid-build nothing is pe
 
     $resolver = new BackupPolicyResolver;
 
-    $builder = new class($resolver) extends BackupPlanBuilder
+    $builder = new class($resolver, new SharedMountPolicyResolver) extends BackupPlanBuilder
     {
-        public function __construct(BackupPolicyResolver $resolver)
+        public function __construct(BackupPolicyResolver $resolver, SharedMountPolicyResolver $sharedMounts)
         {
-            parent::__construct($resolver);
+            parent::__construct($resolver, $sharedMounts);
         }
 
         protected function includedFromPolicy(Policy $policy): bool
