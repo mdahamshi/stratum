@@ -223,7 +223,7 @@ transition must SURFACE as an alert — surfacing before hiding; (b) stale rows 
 behind an expander on the server page; (c) no user-facing delete/dismiss action for
 now (provenance).
 
-- [ ] **GF-22a — `stale_since` transition fact.** Migration adding a nullable
+- [x] **GF-22a — `stale_since` transition fact.** Migration adding a nullable
       `stale_since` timestamp to `storage_items` (precedent:
       `add_mount_scope_to_storage_items_table` shape). `markAbsentItemsStale`
       sets `stale_since = now()` ONLY on rows transitioning `is_stale`
@@ -231,7 +231,7 @@ now (provenance).
       columns); the un-stale upsert in `upsertMount` clears it back to null.
       `StorageItem` fillable + datetime cast. This durable transition record
       is what the alert (GF-22b) and the UI (GF-22c) consume.
-- [ ] **GF-22b — REQUIRED-mount-gone alert.** `AlertType::REQUIRED_MOUNT_GONE` +
+- [x] **GF-22b — REQUIRED-mount-gone alert.** `AlertType::REQUIRED_MOUNT_GONE` +
       an `evaluateRequiredMountGone($server)` arm on `AlertEvaluator`, wired
       into `evaluate()` (which already runs from `CollectStorageMeasurementsJob`):
       alert when an item has `stale_since` set AND its latest classification is
@@ -241,7 +241,7 @@ now (provenance).
       `config/alerts.php → required_mount_gone.dedup_hours = 24` key (a daily
       nag while the coverage gap persists is deliberate — the gap is real until
       the user acts). The message names the mount, the server, and `stale_since`.
-- [ ] **GF-22c — Server-page collapsed stale section.** On
+- [x] **GF-22c — Server-page collapsed stale section.** On
       `resources/views/pages/servers/⚡show.blade.php` the storage list collapses
       stale items behind a `N stale mounts` expander (each row inside keeps the
       existing stale badge and gains the `stale_since` date); non-stale rows
