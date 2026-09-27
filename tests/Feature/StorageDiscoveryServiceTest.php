@@ -11,6 +11,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Services\StorageDiscovery\MountTypeDetector;
 use App\Services\StorageDiscoveryService;
+use Carbon\Carbon;
 
 /**
  * Build a canned ServerExecutor whose execute() is dispatched on the exact
@@ -315,6 +316,10 @@ $tmpfsFindmnt = [
 
 beforeEach(function (): void {
     $this->server = Server::factory()->create();
+});
+
+afterEach(function (): void {
+    Carbon::setTestNow();
 });
 
 it('discovers applications and storage items end to end', function () use ($paths, $dockerPs, $inspectOutput, $dfOutput, $tmpfsFindmnt): void {
@@ -1439,4 +1444,139 @@ TXT;
     expect($nfsItem->mount_scope)->toBe('shared_remote');
     // /mnt (ext4) for /mnt/local/data
     expect($localItem->mount_scope)->toBe('local');
+});
+
+it('stamps stale_since on the is_stale transition and clears it when the mount reappears', function (): void {
+    // stale_since is a TRANSITION fact: the moment a row first goes stale, not a
+    // "is stale right now" mirror. A mount still present in the same run must get
+    // NEITHER column, and a re-appearing mount must have its window closed.
+    $alphaInspect = '{"Id":"alpha","Name":"/alpha","Config":{"Hostname":"alpha","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"volume","Name":"vol_alpha","Source":"/var/lib/docker/volumes/vol_alpha/_data","Destination":"/opt/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}';
+
+    $betaInspect = '{"Id":"beta","Name":"/beta","Config":{"Hostname":"beta","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"volume","Name":"vol_beta","Source":"/var/lib/docker/volumes/vol_beta/_data","Destination":"/var/lib/beta","Driver":"local","Mode":"","RW":true,"Propagation":""}]}';
+
+    $dockerPs = "alpha\nbeta\n";
+    $inspectOutput = $alphaInspect."\n".$betaInspect."\n";
+
+    $paths = [
+        'alpha' => '/var/lib/docker/volumes/vol_alpha/_data',
+        'beta' => '/var/lib/docker/volumes/vol_beta/_data',
+    ];
+    // Both mounts are named volumes — sized from df-v, so there is no du map.
+    $sizes = [];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+NAME LINKS SIZE
+vol_alpha 1 100 B
+vol_beta 1 200 B
+TXT;
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 3,
+    );
+
+    $service = new StorageDiscoveryService($executor);
+
+    $betaItem = fn () => StorageItem::where('server_id', $this->server->id)
+        ->where('mount_path', '/var/lib/beta')->firstOrFail();
+
+    $alphaItem = fn () => StorageItem::where('server_id', $this->server->id)
+        ->where('mount_path', '/opt/data')->firstOrFail();
+
+    // Run 1 — both mounts present: nothing is stale, so nothing is stamped.
+    Carbon::setTestNow(Carbon::create(2026, 9, 20, 8, 0, 0, 'UTC'));
+    $service->discover($this->server);
+
+    expect($alphaItem()->is_stale)->toBeFalse()
+        ->and($alphaItem()->stale_since)->toBeNull()
+        ->and($betaItem()->is_stale)->toBeFalse()
+        ->and($betaItem()->stale_since)->toBeNull();
+
+    // Run 2 — beta's container leaves the docker ps set: a real false→true
+    // transition, so it gets stamped with the moment it went.
+    $wentStaleAt = Carbon::create(2026, 9, 21, 9, 30, 0, 'UTC');
+    Carbon::setTestNow($wentStaleAt);
+    $dockerPs = "alpha\n";
+    $inspectOutput = $alphaInspect."\n";
+
+    $service->discover($this->server);
+
+    expect($betaItem()->is_stale)->toBeTrue()
+        ->and($betaItem()->stale_since?->toDateTimeString())->toBe($wentStaleAt->toDateTimeString())
+        // The still-present mount in the SAME run gets neither column written.
+        ->and($alphaItem()->is_stale)->toBeFalse()
+        ->and($alphaItem()->stale_since)->toBeNull();
+
+    // Run 3 — beta reappears: the un-stale upsert closes the window, so the
+    // next transition (if any) starts a fresh one.
+    Carbon::setTestNow(Carbon::create(2026, 9, 22, 10, 0, 0, 'UTC'));
+    $dockerPs = "alpha\nbeta\n";
+    $inspectOutput = $alphaInspect."\n".$betaInspect."\n";
+
+    $service->discover($this->server);
+
+    expect($betaItem()->is_stale)->toBeFalse()
+        ->and($betaItem()->stale_since)->toBeNull()
+        ->and(StorageItem::where('server_id', $this->server->id)->count())->toBe(2);
+});
+
+it('does not re-stamp stale_since for a mount that stays absent across runs', function (): void {
+    // The transition is the fact. A row already stale in an earlier run keeps
+    // the timestamp from THAT run — a bulk re-stamp on every scan would push
+    // stale_since forward forever and the outage could never age.
+    $alphaInspect = '{"Id":"alpha","Name":"/alpha","Config":{"Hostname":"alpha","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"volume","Name":"vol_alpha","Source":"/var/lib/docker/volumes/vol_alpha/_data","Destination":"/opt/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}';
+
+    $betaInspect = '{"Id":"beta","Name":"/beta","Config":{"Hostname":"beta","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"volume","Name":"vol_beta","Source":"/var/lib/docker/volumes/vol_beta/_data","Destination":"/var/lib/beta","Driver":"local","Mode":"","RW":true,"Propagation":""}]}';
+
+    $dockerPs = "alpha\nbeta\n";
+    $inspectOutput = $alphaInspect."\n".$betaInspect."\n";
+
+    $paths = [
+        'alpha' => '/var/lib/docker/volumes/vol_alpha/_data',
+        'beta' => '/var/lib/docker/volumes/vol_beta/_data',
+    ];
+    $sizes = [];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+NAME LINKS SIZE
+vol_alpha 1 100 B
+vol_beta 1 200 B
+TXT;
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 3,
+    );
+
+    $service = new StorageDiscoveryService($executor);
+
+    $betaItem = fn () => StorageItem::where('server_id', $this->server->id)
+        ->where('mount_path', '/var/lib/beta')->firstOrFail();
+
+    Carbon::setTestNow(Carbon::create(2026, 9, 20, 8, 0, 0, 'UTC'));
+    $service->discover($this->server);
+
+    $wentStaleAt = Carbon::create(2026, 9, 21, 9, 30, 0, 'UTC');
+    Carbon::setTestNow($wentStaleAt);
+    $dockerPs = "alpha\n";
+    $inspectOutput = $alphaInspect."\n";
+
+    $service->discover($this->server);
+
+    expect($betaItem()->stale_since?->toDateTimeString())->toBe($wentStaleAt->toDateTimeString());
+
+    // Still absent two days later — is_stale stays true, stale_since does NOT move.
+    Carbon::setTestNow(Carbon::create(2026, 9, 23, 11, 0, 0, 'UTC'));
+    $service->discover($this->server);
+
+    expect($betaItem()->is_stale)->toBeTrue()
+        ->and($betaItem()->stale_since?->toDateTimeString())->toBe($wentStaleAt->toDateTimeString());
 });

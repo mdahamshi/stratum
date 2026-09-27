@@ -57,6 +57,9 @@ use Illuminate\Support\Collection;
  * absent from the latest docker inspect output are soft-marked is_stale = true
  * (never hard-deleted — Phase 2 Classification and BackupPlanItem rows may
  * reference them); a mount that reappears on a later run is un-staled again.
+ * Each staleness is also dated: stale_since is stamped once, on the run where
+ * is_stale actually flips false→true, and cleared again when the mount
+ * reappears — so it records WHEN the mount went, not "it is gone right now".
  *
  * Discovery opens its own ServerExecutor session (reusing a cached one if a
  * prior probe left it open, otherwise fresh — see architecture.md's host
@@ -225,17 +228,23 @@ class StorageDiscoveryService
      */
     private function markAbsentItemsStale(Server $server, Collection $items): void
     {
-        $currentIds = $items->pluck('id');
+        $absent = StorageItem::where('server_id', $server->getKey());
 
-        if ($currentIds->isEmpty()) {
-            StorageItem::where('server_id', $server->getKey())->update(['is_stale' => true]);
+        if (! $items->isEmpty()) {
+            $absent->whereNotIn('id', $items->pluck('id')->all());
+        }
 
+        /** @var list<int> $transitioningIds */
+        $transitioningIds = $absent->where('is_stale', false)->pluck('id')->all();
+
+        if ($transitioningIds === []) {
             return;
         }
 
-        StorageItem::where('server_id', $server->getKey())
-            ->whereNotIn('id', $currentIds->all())
-            ->update(['is_stale' => true]);
+        StorageItem::whereIn('id', $transitioningIds)->update([
+            'is_stale' => true,
+            'stale_since' => now(),
+        ]);
     }
 
     /**
@@ -351,6 +360,9 @@ class StorageDiscoveryService
                 'is_tmpfs' => MountTypeDetector::detect($mount['type'], $hostPath ?? '', $findmnt),
                 'is_not_backable' => false,
                 'is_stale' => false,
+                // A mount that reappears un-stales in place, so its staleness
+                // window closes here — the next transition starts a fresh one.
+                'stale_since' => null,
                 'mount_scope' => $this->mountScopeFor($hostPath, $findmnt),
             ],
         );
