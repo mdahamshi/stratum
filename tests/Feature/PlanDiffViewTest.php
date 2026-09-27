@@ -590,3 +590,113 @@ test('server with a plan renders no plan status badge', function (): void {
 
     expect($html)->not->toContain('data-test="server-plan-status-'.$server->id.'"');
 });
+
+test('shared-mount and covered-by-parent items render honesty annotations and split the Excluded card', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    // Shared mount owned by one of the account's servers (GF-17c EXCLUDE path).
+    $sharedItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_shared', '/mnt/tank/photos')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    // Nested child under an included parent — bucketed EXCLUDE by the builder
+    // even though its own policy resolves to REQUIRED (BackupPlanBuilderTest).
+    $coveredItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_child', '/srv/data/db')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 5368709120]);
+
+    // Plain rule exclusion.
+    $ruleItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_cache', '/cache')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 1073741824]);
+
+    // Shared mount whose source host is not a Stratum server — ASK policy, so
+    // it must NOT be counted into the Excluded card's shared bucket.
+    $unownedSharedItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_stranger', '/mnt/stranger/photos')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 3221225472]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'total_size_bytes' => 20401094656,
+        'required_size_bytes' => 0,
+        'excluded_size_bytes' => 17179869184,
+        'review_size_bytes' => 0,
+        'unknown_size_bytes' => 3221225472,
+    ]);
+
+    $sharedPlanItem = BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $sharedItem->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'size_bytes' => 10737418240,
+        'reason' => 'Jellyfin /mnt/tank/photos — PERSISTENT / EXPLICIT — EXPLICIT via personal correction: '
+            .'persistent, originally unknown — shared from home-nas, backed up at owner',
+    ]);
+
+    $coveredPlanItem = BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $coveredItem->id,
+        'policy' => Policy::REQUIRED,
+        'included' => false,
+        'size_bytes' => 5368709120,
+        'reason' => 'Jellyfin /srv/data/db — PERSISTENT / CONFIDENT — CONFIDENT via curated rule: '
+            .'jellyfin:/srv/data/db — covered by parent /srv/data',
+    ]);
+
+    $rulePlanItem = BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $ruleItem->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'size_bytes' => 1073741824,
+        'reason' => 'Jellyfin /cache — DERIVED / CONFIDENT — CONFIDENT via curated rule: jellyfin:/cache',
+    ]);
+
+    $unownedPlanItem = BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $unownedSharedItem->id,
+        'policy' => Policy::ASK,
+        'included' => false,
+        'size_bytes' => 3221225472,
+        'reason' => 'Jellyfin /mnt/stranger/photos — PERSISTENT / EXPLICIT — EXPLICIT via personal correction: '
+            .'persistent, originally unknown — shared from stranger-nas, source is not a Stratum server',
+    ]);
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id);
+
+    // Item-row annotations (both kinds, for every row whose reason says so).
+    $component
+        ->assertSee('data-test="shared-row-'.$sharedPlanItem->id.'"', false)
+        ->assertSee('data-test="covered-row-'.$coveredPlanItem->id.'"', false)
+        ->assertSee('data-test="shared-row-'.$unownedPlanItem->id.'"', false)
+        ->assertDontSee('data-test="shared-row-'.$rulePlanItem->id.'"', false)
+        ->assertDontSee('data-test="covered-row-'.$rulePlanItem->id.'"', false);
+
+    // Excluded card is split into its three buckets.
+    $component
+        ->assertSee('Excluded')
+        ->assertSee('data-test="excluded-shared"', false)
+        ->assertSee('data-test="excluded-covered"', false)
+        ->assertSee('data-test="excluded-rule"', false);
+
+    $html = $component->html();
+
+    $sizeOf = function (string $html, string $dataTest): ?string {
+        $pattern = '/data-test="'.$dataTest.'".*?(\d[\d.]*\s(?:B|KB|MB|GB|TB|PB))/s';
+
+        return preg_match($pattern, $html, $matches) === 1 ? $matches[1] : null;
+    };
+
+    // Shared bucket holds ONLY the owned shared mount: the ASK shared item
+    // (10 GB + 3 GB would read 13 GB) must not leak in.
+    expect($sizeOf($html, 'excluded-shared'))->toBe('10 GB')
+        // Covered-by-parent is bucketed EXCLUDE by the builder regardless of
+        // the item's own policy, so it must appear here (5 GB, not 0 B).
+        ->and($sizeOf($html, 'excluded-covered'))->toBe('5 GB')
+        ->and($sizeOf($html, 'excluded-rule'))->toBe('1 GB');
+});

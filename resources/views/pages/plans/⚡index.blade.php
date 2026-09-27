@@ -137,6 +137,25 @@ new #[Title('Backup Plans')] class extends Component
         ));
     }
 
+    /**
+     * Spec-verbatim reason fragment for a shared mount (GF-17c):
+     * 'shared from <source>, backed up at owner' / '… source is not a
+     * Stratum server'. Matched case-sensitively as emitted by the builder.
+     */
+    private function isSharedMount(string $reason): bool
+    {
+        return str_contains($reason, 'shared from');
+    }
+
+    /**
+     * Spec-verbatim reason fragment for a path nested under an included
+     * ancestor (BackupPlanBuilder nesting dedupe): ' covered by parent <path>'.
+     */
+    private function isCoveredByParent(string $reason): bool
+    {
+        return str_contains($reason, 'covered by parent');
+    }
+
     public function finalize(int $planId, AuditLogger $audit): void
     {
         $plan = BackupPlan::findOrFail($planId);
@@ -578,9 +597,40 @@ new #[Title('Backup Plans')] class extends Component
                             {{ __('Excluded') }}
                         </flux:heading>
                         <div class="mt-1 flex items-baseline gap-2">
-                            <flux:badge :color="Policy::EXCLUDE->badgeColor()" class="text-sm">
-                                {{ \App\Support\ByteSize::from($plan->excluded_size_bytes)->toNullableHuman() }}
-                            </flux:badge>
+                            @php
+                                $excludedShared = 0;
+                                $excludedCovered = 0;
+                                $excludedRule = 0;
+                            @endphp
+                            @foreach ($plan->items as $item)
+                                {{-- Counted into excluded_size_bytes by the builder: a
+                                     covered-by-parent path is bucketed EXCLUDE whatever its
+                                     own policy, and only EXCLUDE-policy items can be shared-
+                                     owned or rule-excluded (an ASK shared mount is not here). --}}
+                                @if ($this->isCoveredByParent($item->reason) || $item->policy === Policy::EXCLUDE)
+                                    @if ($this->isCoveredByParent($item->reason))
+                                        @php $excludedCovered += $item->size_bytes; @endphp
+                                    @elseif ($this->isSharedMount($item->reason))
+                                        @php $excludedShared += $item->size_bytes; @endphp
+                                    @else
+                                        @php $excludedRule += $item->size_bytes; @endphp
+                                    @endif
+                                @endif
+                            @endforeach
+                            <div class="flex flex-wrap items-center gap-2">
+                                <flux:badge :color="Policy::EXCLUDE->badgeColor()" class="text-sm">
+                                    {{ \App\Support\ByteSize::from($plan->excluded_size_bytes)->toNullableHuman() }}
+                                </flux:badge>
+                                <flux:badge :color="Policy::EXCLUDE->badgeColor()" class="text-xs" data-test="excluded-shared" title="{{ __('Shared mount — backed up by its owner') }}">
+                                    {{ \App\Support\ByteSize::from($excludedShared)->toNullableHuman() }} {{ __('shared') }}
+                                </flux:badge>
+                                <flux:badge :color="Policy::EXCLUDE->badgeColor()" class="text-xs" data-test="excluded-covered" title="{{ __('Covered by an included parent path') }}">
+                                    {{ \App\Support\ByteSize::from($excludedCovered)->toNullableHuman() }} {{ __('covered') }}
+                                </flux:badge>
+                                <flux:badge :color="Policy::EXCLUDE->badgeColor()" class="text-xs" data-test="excluded-rule" title="{{ __('Excluded by a classification rule') }}">
+                                    {{ \App\Support\ByteSize::from($excludedRule)->toNullableHuman() }} {{ __('rule') }}
+                                </flux:badge>
+                            </div>
                         </div>
                     </div>
 
@@ -824,6 +874,15 @@ new #[Title('Backup Plans')] class extends Component
                                             <span class="font-mono text-xs text-zinc-500 dark:text-zinc-400">
                                                 {{ $item->reason }}
                                             </span>
+                                            @if ($this->isSharedMount($item->reason))
+                                                <flux:badge color="slate" class="ml-2 align-middle text-xs" data-test="shared-row-{{ $item->id }}">
+                                                    {{ __('Shared mount') }}
+                                                </flux:badge>
+                                            @elseif ($this->isCoveredByParent($item->reason))
+                                                <flux:badge color="zinc" class="ml-2 align-middle text-xs" data-test="covered-row-{{ $item->id }}">
+                                                    {{ __('Covered by parent') }}
+                                                </flux:badge>
+                                            @endif
                                         </flux:table.cell>
                                     </flux:table.row>
                                 @endforeach
