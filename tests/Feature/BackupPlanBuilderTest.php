@@ -351,10 +351,10 @@ test('nested item under included parent gets excluded with covered-by-parent rea
     ]);
 
     $parentItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_parent', '/srv/data')
-        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+        ->create(['server_id' => $this->server->id, 'host_path' => '/srv/data', 'size_bytes' => 10737418240]);
 
     $childItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_child', '/srv/data/db')
-        ->create(['server_id' => $this->server->id, 'size_bytes' => 5368709120]);
+        ->create(['server_id' => $this->server->id, 'host_path' => '/srv/data/db', 'size_bytes' => 5368709120]);
 
     Classification::factory()->persistent()->create([
         'storage_item_id' => $parentItem->id,
@@ -391,4 +391,198 @@ test('nested item under included parent gets excluded with covered-by-parent rea
         ->and($plan->excluded_size_bytes)->toBe(5368709120)
         ->and($plan->review_size_bytes)->toBe(0)
         ->and($plan->unknown_size_bytes)->toBe(0);
+});
+
+test('equal container mount paths across apps never nest (plan-17 regression: Redis /data must not cover Immich /data)', function (): void {
+    $redis = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'redis',
+        'name' => 'Redis',
+    ]);
+
+    $immich = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'immich',
+        'name' => 'Immich',
+    ]);
+
+    // Same container-internal mount_path, UNRELATED host sources — the exact
+    // plan-17 shape: Redis /data (5KB volume-data bind) "covered" Immich
+    // /data (378GB of photos) because the old dedupe matched mount_path.
+    $redisItem = StorageItem::factory()->forApplication($redis, 'redis_data', '/data')
+        ->create(['server_id' => $this->server->id, 'host_path' => '/srv/redis-data', 'size_bytes' => 5242880]);
+
+    $immichItem = StorageItem::factory()->forApplication($immich, 'immich_data', '/data')
+        ->create(['server_id' => $this->server->id, 'host_path' => '/srv/immich-data', 'size_bytes' => 405_713_054_720]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $redisItem->id]);
+    Classification::factory()->persistent()->create(['storage_item_id' => $immichItem->id]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $redisPlanItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $redisItem->id)->firstOrFail();
+    $immichPlanItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $immichItem->id)->firstOrFail();
+
+    // Both included: identity (host bind source), not mount_path, decides.
+    expect($redisPlanItem->included)->toBeTrue()
+        ->and($redisPlanItem->reason)->not->toContain('covered by parent')
+        ->and($immichPlanItem->included)->toBeTrue()
+        ->and($immichPlanItem->reason)->not->toContain('covered by parent');
+
+    $plan->refresh();
+    expect($plan->required_size_bytes)->toBe(405_713_054_720 + 5242880)
+        ->and($plan->excluded_size_bytes)->toBe(0);
+});
+
+test('one dataset bound into two apps yields ONE included unit counted once', function (): void {
+    $immich = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'immich',
+        'name' => 'Immich',
+    ]);
+
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    // The same host dataset bind-mounted into two containers — in-VM mount
+    // paths differ (arbitrary), the bind source is the identity.
+    $immichItem = StorageItem::factory()->forApplication($immich, 'immich_photos', '/data')
+        ->create(['server_id' => $this->server->id, 'host_path' => '/mnt/tank/photos', 'size_bytes' => 405_713_054_720]);
+
+    $jellyfinItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_photos', '/mnt_server/data/photos')
+        ->create(['server_id' => $this->server->id, 'host_path' => '/mnt/tank/photos', 'size_bytes' => 405_713_054_720]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $immichItem->id]);
+    Classification::factory()->persistent()->create(['storage_item_id' => $jellyfinItem->id]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $immichPlanItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $immichItem->id)->firstOrFail();
+    $jellyfinPlanItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $jellyfinItem->id)->firstOrFail();
+
+    $includedCount = collect([$immichPlanItem, $jellyfinPlanItem])->filter(fn ($i) => $i->included)->count();
+
+    // Equal sizes → the tie-break (lowest item id) elects the unit; the other
+    // bind annotates it and is never a second included row.
+    expect($includedCount)->toBe(1)
+        ->and($immichPlanItem->included)->toBeTrue()
+        ->and($jellyfinPlanItem->included)->toBeFalse()
+        ->and($jellyfinPlanItem->reason)->toEndWith('— covered by parent /mnt/tank/photos');
+
+    // Counted ONCE: the covered duplicate rides in the Excluded bucket, the
+    // unit in Required — total never double-counts the dataset.
+    $plan->refresh();
+    expect($plan->required_size_bytes)->toBe(405_713_054_720)
+        ->and($plan->excluded_size_bytes)->toBe(405_713_054_720)
+        ->and($plan->total_size_bytes)->toBe(2 * 405_713_054_720);
+});
+
+test('named volume bound into two apps yields one included unit regardless of creation order', function (): void {
+    $redis = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'redis',
+        'name' => 'Redis',
+    ]);
+
+    $immich = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'immich',
+        'name' => 'Immich',
+    ]);
+
+    // Same named volume, different du views (cache drift), different in-VM
+    // mount paths — the volume name is the identity, the LARGER du view wins
+    // the unit, and item creation order must not matter.
+    $makeItems = function () use ($redis, $immich): array {
+        $redisItem = StorageItem::factory()->forApplication($redis, 'photos_volume', '/data')
+            ->asDockerVolume()
+            ->create(['server_id' => $this->server->id, 'docker_volume_name' => 'photos', 'size_bytes' => 300_000_000_000]);
+
+        $immichItem = StorageItem::factory()->forApplication($immich, 'photos_volume', '/photos')
+            ->asDockerVolume()
+            ->create(['server_id' => $this->server->id, 'docker_volume_name' => 'photos', 'size_bytes' => 378_000_000_000]);
+
+        Classification::factory()->persistent()->create(['storage_item_id' => $redisItem->id]);
+        Classification::factory()->persistent()->create(['storage_item_id' => $immichItem->id]);
+
+        return [$redisItem, $immichItem];
+    };
+
+    $summarize = fn (BackupPlan $plan) => $plan->items->map(
+        fn ($i) => [$i->storageItem->application->name, $i->included, $i->size_bytes,
+            str_contains($i->reason, 'covered by parent') ? 'covered' : 'unit']
+    )->sortBy(fn ($r) => $r[0])->values()->all();
+
+    // Creation order A: Redis (smaller) first.
+    [$redisItemA, $immichItemA] = $makeItems();
+    $planA = app(BackupPlanBuilder::class)->build($this->server);
+    $summaryA = $summarize($planA);
+    $redisItemA->delete();
+    $immichItemA->delete();
+
+    // Creation order B: Immich (larger) first — ids swap, sizes do not.
+    [$redisItemB, $immichItemB] = $makeItems();
+    $planB = app(BackupPlanBuilder::class)->build($this->server);
+    $summaryB = $summarize($planB);
+
+    // Both orders: exactly one included unit — the LARGER du view (Immich,
+    // 378GB) — the smaller bind annotates it. Outcome identical.
+    $unitA = $planA->items->firstWhere('included', true);
+    $unitB = $planB->items->firstWhere('included', true);
+
+    expect($planA->items->where('included', true)->count())->toBe(1)
+        ->and($unitA->size_bytes)->toBe(378_000_000_000)
+        ->and($planB->items->where('included', true)->count())->toBe(1)
+        ->and($unitB->size_bytes)->toBe(378_000_000_000)
+        ->and($summaryA)->toBe($summaryB);
+});
+
+test('a REQUIRED item excluded without an included same-source ancestor blocks the plan instead of the Excluded bucket', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $item = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_photos', '/photos')
+        ->create(['server_id' => $this->server->id, 'host_path' => '/mnt/tank/photos', 'size_bytes' => 405_713_054_720]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $item->id]);
+
+    // Force the orphan condition the same way the transactional test forces a
+    // mid-build failure: a builder subclass whose REQUIRED items resolve
+    // not-included. Structurally unreachable from the dedupe (it only
+    // excludes with a real included same-source ancestor) — this pins the
+    // contract: such an item must NEVER be silently bucketed as Excluded.
+    $resolver = new BackupPolicyResolver;
+    $builder = new class($resolver, new SharedMountPolicyResolver) extends BackupPlanBuilder
+    {
+        protected function includedFromPolicy(Policy $policy): bool
+        {
+            return $policy !== Policy::REQUIRED ? parent::includedFromPolicy($policy) : false;
+        }
+    };
+
+    $plan = $builder->build($this->server);
+
+    $planItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $item->id)->firstOrFail();
+
+    $plan->refresh();
+
+    // Not Excluded: keeps the REQUIRED bucket AND blocks via blocked_reason.
+    expect($planItem->included)->toBeFalse()
+        ->and($planItem->reason)->not->toContain('covered by parent')
+        ->and($plan->required_size_bytes)->toBe(405_713_054_720)
+        ->and($plan->excluded_size_bytes)->toBe(0)
+        ->and($plan->blocked_reason)->toBe(
+            'Blocked by 1 REQUIRED path(s) excluded without an included same-source ancestor: /photos'
+        );
 });

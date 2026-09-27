@@ -2,12 +2,15 @@
 
 namespace App\Services;
 
+use App\Enums\MountType;
 use App\Enums\Policy;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
+use App\Models\Classification;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Services\StorageDiscovery\MountSourceResolver;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -56,7 +59,8 @@ class BackupPlanBuilder
 
             // Shared-mount early step inputs (backup-model.md §1). Loaded once
             // per build, and only when the plan actually holds a shared_remote
-            // item — the common all-local case pays no extra queries.
+            // item — the common all-local case pays no extra queries. The same
+            // findmnt table is the identity source for the dedupe below.
             $hasSharedMount = $items->contains(
                 fn (StorageItem $item): bool => $item->mount_scope === 'shared_remote'
             );
@@ -65,7 +69,11 @@ class BackupPlanBuilder
                 ? Server::query()->where('user_id', $server->user_id)->get()
                 : new Collection;
 
-            // First pass: resolve policy for every non-stale, classified item
+            // Pass 1: resolve policy + resolved-source identity for every
+            // non-stale, classified item. No inclusion decision mutates here —
+            // the dedupe (passes 2-4) only reads this snapshot, so the outcome
+            // is a pure function of the facts and is order-independent.
+            /** @var array<int, array{item: StorageItem, classification: Classification, policy: Policy, included: bool, originallyIncluded: bool, size: int, sharedReason: string|null, identity: string|null, coveredBy: string|null, coveredByItem: int|null, representative: bool, orphaned: bool}> $resolved */
             $resolved = [];
             foreach ($items as $item) {
                 $classification = $item->classifications()->latest('id')->first();
@@ -86,45 +94,150 @@ class BackupPlanBuilder
                         $classification->tier
                     );
 
+                $included = $this->includedFromPolicy($policy);
+
                 $resolved[] = [
                     'item' => $item,
                     'classification' => $classification,
                     'policy' => $policy,
-                    'included' => $this->includedFromPolicy($policy),
+                    'included' => $included,
+                    'originallyIncluded' => $included,
                     'size' => $item->size_bytes ?? 0,
                     'sharedReason' => $sharedMount?->reason,
+                    'identity' => $this->resolvedSourceIdentity($item, $findmnt),
+                    'coveredBy' => null,
+                    'coveredByItem' => null,
+                    'representative' => true,
+                    'orphaned' => false,
                 ];
             }
 
-            // Nesting dedupe: a child whose mount_path is a path-boundary
-            // descendant of another included item gets excluded.
-            // Find the NEAREST included ancestor for each included item.
-            foreach ($resolved as &$entry) {
-                if (! $entry['included']) {
+            // Pass 2 — equal-identity grouping: one dataset bound into N
+            // containers is ONE plan unit (the largest du view; tie → lowest
+            // item id). Every other bind of the same dataset annotates the
+            // unit and is never a separate included row.
+            $byIdentity = [];
+            foreach ($resolved as $i => $entry) {
+                if ($entry['originallyIncluded'] && $entry['identity'] !== null) {
+                    $byIdentity[$entry['identity']][] = $i;
+                }
+            }
+
+            foreach ($byIdentity as $identity => $indexes) {
+                if (count($indexes) < 2) {
                     continue;
                 }
 
-                $nearestAncestor = null;
+                // PHP sorts are stable: id ascending first, then size
+                // descending — equal sizes keep the lowest item id.
+                $unitIdx = collect($indexes)
+                    ->sortBy(fn (int $i): int => (int) $resolved[$i]['item']->getKey())
+                    ->sortByDesc(fn (int $i): int => $resolved[$i]['size'])
+                    ->first();
+
+                foreach ($indexes as $i) {
+                    if ($i !== $unitIdx) {
+                        $member = $resolved[$i];
+                        $member['included'] = false;
+                        $member['coveredBy'] = $identity;
+                        $member['coveredByItem'] = $unitIdx;
+                        $member['representative'] = false;
+                        $resolved[$i] = $member;
+                    }
+                }
+            }
+
+            // Pass 3 — subtree nesting among representatives, shortest
+            // identity first: an item whose resolved source is a strict
+            // subtree of another FINALLY-INCLUDED representative's resolved
+            // source is covered by the nearest (longest) such ancestor.
+            // Processing shortest-first means every candidate's inclusion is
+            // already final when it is consulted — no mid-iteration mutation
+            // feedback, no order dependence.
+            $repIndexes = array_keys(array_filter(
+                $resolved,
+                fn (array $entry): bool => $entry['representative']
+                    && $entry['originallyIncluded']
+                    && $entry['identity'] !== null
+            ));
+            usort($repIndexes, fn (int $a, int $b): int => strlen($resolved[$a]['identity']) <=> strlen($resolved[$b]['identity']));
+
+            foreach ($repIndexes as $i) {
+                $nearest = null;
                 $nearestLen = 0;
-                foreach ($resolved as $other) {
-                    if ($other === $entry || ! $other['included']) {
+
+                foreach ($repIndexes as $j) {
+                    if ($j === $i || ! $resolved[$j]['included']) {
                         continue;
                     }
-                    if ($entry['item']->mount_path === $other['item']->mount_path
-                        || str_starts_with($entry['item']->mount_path, $other['item']->mount_path.'/')) {
-                        if (strlen($other['item']->mount_path) > $nearestLen) {
-                            $nearestLen = strlen($other['item']->mount_path);
-                            $nearestAncestor = $other;
-                        }
+
+                    if (strlen($resolved[$j]['identity']) >= strlen($resolved[$i]['identity'])) {
+                        continue; // a strict subtree ancestor is always shorter
+                    }
+
+                    if ($this->isSubtreeIdentity($resolved[$j]['identity'], $resolved[$i]['identity'])
+                        && strlen($resolved[$j]['identity']) > $nearestLen) {
+                        $nearestLen = strlen($resolved[$j]['identity']);
+                        $nearest = $j;
                     }
                 }
 
-                if ($nearestAncestor !== null) {
-                    $entry['included'] = false;
-                    $entry['coveredBy'] = $nearestAncestor['item']->mount_path;
+                if ($nearest !== null) {
+                    $covered = $resolved[$i];
+                    $covered['included'] = false;
+                    $covered['coveredBy'] = $resolved[$nearest]['identity'];
+                    $covered['coveredByItem'] = $nearest;
+                    $resolved[$i] = $covered;
                 }
             }
-            unset($entry);
+
+            // Pass 4 — re-point group members whose unit did not survive the
+            // subtree pass: walk up to the nearest finally-included
+            // same-source ancestor so the annotation always names an item
+            // that really is in the backup.
+            foreach (array_keys($resolved) as $i) {
+                $entry = $resolved[$i];
+
+                if ($entry['representative'] || ! $entry['originallyIncluded']) {
+                    continue;
+                }
+
+                $unitIdx = $entry['coveredByItem'];
+
+                if ($unitIdx === null || $resolved[$unitIdx]['included']) {
+                    continue;
+                }
+
+                $repointed = null;
+                $nearestLen = 0;
+
+                foreach ($repIndexes as $j) {
+                    $other = $resolved[$j];
+
+                    if (! $other['included']) {
+                        continue;
+                    }
+
+                    if ($this->isSubtreeIdentity($other['identity'], $entry['identity'])
+                        && strlen($other['identity']) > $nearestLen) {
+                        $nearestLen = strlen($other['identity']);
+                        $repointed = $j;
+                    }
+                }
+
+                if ($repointed !== null) {
+                    $entry['coveredBy'] = $resolved[$repointed]['identity'];
+                    $entry['coveredByItem'] = $repointed;
+                } else {
+                    // Defensive: structurally unreachable while the dedupe only
+                    // excludes with a real included same-source ancestor. If it
+                    // ever fires, the REQUIRED item must not vanish into the
+                    // Excluded bucket (AGENTS rule 7 one level up).
+                    $entry['orphaned'] = true;
+                }
+
+                $resolved[$i] = $entry;
+            }
 
             $totals = [
                 'total' => 0,
@@ -133,6 +246,8 @@ class BackupPlanBuilder
                 'review' => 0,
                 'unknown' => 0,
             ];
+
+            $orphanedRequired = [];
 
             foreach ($resolved as $entry) {
                 $item = $entry['item'];
@@ -155,8 +270,8 @@ class BackupPlanBuilder
                     $reason .= ' — '.$entry['sharedReason'];
                 }
 
-                if (isset($entry['coveredBy'])) {
-                    $reason .= ' — covered by parent '.$entry['coveredBy'];
+                if ($entry['coveredBy'] !== null) {
+                    $reason .= ' — covered by parent '.$this->identityValue($entry['coveredBy']);
                 }
 
                 BackupPlanItem::create([
@@ -171,7 +286,28 @@ class BackupPlanBuilder
 
                 $totals['total'] += $size;
 
-                $bucketPolicy = isset($entry['coveredBy']) ? Policy::EXCLUDE : $policy;
+                // A dedupe-covered item's bytes ride along with its included
+                // unit, so it counts in the Excluded bucket — but a REQUIRED
+                // item that ended up not-included with no real included
+                // same-source ancestor is NEVER silently Excluded: it keeps
+                // its REQUIRED bucket and blocks finalization via
+                // blocked_reason (review pending).
+                $orphaned = $entry['orphaned']
+                    || ($policy === Policy::REQUIRED
+                        && ! $included
+                        && ($entry['coveredByItem'] === null
+                            || ! $resolved[$entry['coveredByItem']]['included']));
+
+                if ($orphaned) {
+                    $orphanedRequired[] = $item->mount_path;
+                }
+
+                $bucketPolicy = match (true) {
+                    $orphaned => Policy::REQUIRED,
+                    $entry['coveredBy'] !== null => Policy::EXCLUDE,
+                    default => $policy,
+                };
+
                 match ($bucketPolicy) {
                     Policy::REQUIRED => $totals['required'] += $size,
                     Policy::EXCLUDE => $totals['excluded'] += $size,
@@ -186,10 +322,82 @@ class BackupPlanBuilder
                 'excluded_size_bytes' => $totals['excluded'],
                 'review_size_bytes' => $totals['review'],
                 'unknown_size_bytes' => $totals['unknown'],
+                'blocked_reason' => $orphanedRequired === []
+                    ? null
+                    : 'Blocked by '.count($orphanedRequired).' REQUIRED path(s) excluded without an included same-source ancestor: '
+                        .implode(', ', array_slice($orphanedRequired, 0, 5))
+                        .(count($orphanedRequired) > 5 ? ' … +'.(count($orphanedRequired) - 5).' more' : ''),
             ]);
 
             return $plan->load('items');
         });
+    }
+
+    /**
+     * The resolved-source identity of a storage item — where the bytes
+     * actually live, NEVER a container-internal mount path (in-VM mount paths
+     * are arbitrary; plan 17 proved equal mount paths across unrelated apps).
+     *
+     *   shared_remote  → the findmnt entry's remote source (the NFS export /
+     *                    CIFS share the consumer mounts through)
+     *   volume         → the docker volume name (one named volume = one
+     *                    dataset regardless of which container binds it)
+     *   bind           → the host-side bind source (the real host path the
+     *                    container mounts; discovery records it as host_path)
+     *
+     * The prefixes namespace the three shapes so a volume name can never
+     * collide with a path. Null = no reliable identity (tmpfs, undetermined
+     * source) — the item takes no part in the dedupe.
+     *
+     * @param  array<int, mixed>  $findmnt  HostFact.disk_layout['findmnt']
+     */
+    protected function resolvedSourceIdentity(StorageItem $item, array $findmnt): ?string
+    {
+        if ($item->mount_scope === 'shared_remote') {
+            $source = MountSourceResolver::sourceFor($findmnt, $item);
+
+            return $source !== null && $source !== '' ? 'source:'.$source : null;
+        }
+
+        if ($item->mount_type === MountType::VOLUME) {
+            return $item->docker_volume_name !== null && $item->docker_volume_name !== ''
+                ? 'volume:'.$item->docker_volume_name
+                : null;
+        }
+
+        if ($item->mount_type === MountType::BIND) {
+            return $item->host_path !== null && $item->host_path !== ''
+                ? 'bind:'.$item->host_path
+                : null;
+        }
+
+        return null;
+    }
+
+    /**
+     * True when $identity is a strict subtree of $ancestorIdentity — same
+     * shape prefix, then a path boundary. Equal identities are NOT ancestry
+     * (equal-identity duplicates are grouped in pass 2, not nested), and
+     * sibling prefixes never match ('bind:/mnt/tank' does not contain
+     * 'bind:/mnt/tankette').
+     */
+    private function isSubtreeIdentity(string $ancestorIdentity, string $identity): bool
+    {
+        if ($ancestorIdentity === $identity || ! str_starts_with($identity, $ancestorIdentity)) {
+            return false;
+        }
+
+        return $identity[strlen($ancestorIdentity)] === '/';
+    }
+
+    /**
+     * The human-readable value of an identity (prefix stripped) for the
+     * plan-item reason: the host path for binds, the export for remote
+     * sources, the volume name for volumes.
+     */
+    private function identityValue(string $identity): string
+    {
+        return str_contains($identity, ':') ? explode(':', $identity, 2)[1] : $identity;
     }
 
     /**
