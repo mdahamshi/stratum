@@ -1305,3 +1305,138 @@ TXT;
         ->and($localtime->is_not_backable)->toBeTrue()
         ->and($data->is_not_backable)->toBeFalse();
 });
+
+it('records mount_scope from findmnt fstype: shared_remote for nfs/cifs/smb/9p/virtiofs/sshfs, local otherwise', function (): void {
+    // Real findmnt fixture shape (from DiskLayoutParserTest.php and ConnectionProbeTest.php):
+    // findmnt -J outputs { "filesystems": [ { "target": "...", "source": "...", "fstype": "...", "options": "...", "children": [...] } ] }
+    // The HostFact.disk_layout['findmnt'] stores the parsed .filesystems array.
+    $dockerPs = "app\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"app","Name":"/app","Config":{"Hostname":"app","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"bind","Name":"","Source":"/mnt/nfs-share/data","Destination":"/nfs-data","Mode":"","RW":true,"Propagation":"rprivate"},{"Type":"bind","Name":"","Source":"/mnt/cifs-share/data","Destination":"/cifs-data","Mode":"","RW":true,"Propagation":"rprivate"},{"Type":"bind","Name":"","Source":"/mnt/local-ext4/data","Destination":"/local-data","Mode":"","RW":true,"Propagation":"rprivate"},{"Type":"bind","Name":"","Source":"/mnt/zfs-pool/data","Destination":"/zfs-data","Mode":"","RW":true,"Propagation":"rprivate"},{"Type":"bind","Name":"","Source":"/dev/shm/work","Destination":"/tmpfs-data","Mode":"","RW":true,"Propagation":"rprivate"},{"Type":"volume","Name":"app_config","Source":"/var/lib/docker/volumes/app_config/_data","Destination":"/config","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    // Real findmnt fixture matching the inspect output above
+    $findmntFixture = [
+        ['target' => '/', 'source' => '/dev/sda1', 'fstype' => 'ext4', 'options' => 'rw,relatime', 'children' => [
+            ['target' => '/mnt/nfs-share', 'source' => '192.168.1.100:/export', 'fstype' => 'nfs', 'options' => 'rw,vers=4'],
+            ['target' => '/mnt/cifs-share', 'source' => '//server/share', 'fstype' => 'cifs', 'options' => 'rw,vers=3.0'],
+            ['target' => '/mnt/local-ext4', 'source' => '/dev/sdb1', 'fstype' => 'ext4', 'options' => 'rw,relatime'],
+            ['target' => '/mnt/zfs-pool', 'source' => 'zpool/data', 'fstype' => 'zfs', 'options' => 'rw,xattr'],
+            ['target' => '/dev/shm', 'source' => 'tmpfs', 'fstype' => 'tmpfs', 'options' => 'rw,nosuid,nodev'],
+            ['target' => '/var/lib/docker', 'source' => '/dev/sda1', 'fstype' => 'ext4', 'options' => 'rw,relatime'],
+        ]],
+    ];
+
+    HostFact::factory()->create([
+        'server_id' => $this->server->id,
+        'disk_layout' => ['lsblk' => [], 'findmnt' => $findmntFixture, 'df' => []],
+    ]);
+
+    $paths = [
+        'nfs' => '/mnt/nfs-share/data',
+        'cifs' => '/mnt/cifs-share/data',
+        'local' => '/mnt/local-ext4/data',
+        'zfs' => '/mnt/zfs-pool/data',
+        'tmpfs' => '/dev/shm/work',
+        'volume' => '/var/lib/docker/volumes/app_config/_data',
+    ];
+
+    // tmpfs mounts are excluded from du (MountTypeDetector filters them out)
+    $sizes = [
+        $paths['nfs'] => "1024\t{$paths['nfs']}\n",
+        $paths['cifs'] => "2048\t{$paths['cifs']}\n",
+        $paths['local'] => "4096\t{$paths['local']}\n",
+        $paths['zfs'] => "8192\t{$paths['zfs']}\n",
+    ];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+NAME LINKS SIZE
+app_config 1 12 MB
+TXT;
+    $executed = [];
+
+    [$executor, $expectedCommands] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed,
+    );
+
+    $items = (new StorageDiscoveryService($executor))->discover($this->server);
+
+    // Verify mount_scope for each item
+    $nfsItem = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/nfs-data')->firstOrFail();
+    $cifsItem = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/cifs-data')->firstOrFail();
+    $localItem = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/local-data')->firstOrFail();
+    $zfsItem = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/zfs-data')->firstOrFail();
+    $tmpfsItem = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/tmpfs-data')->firstOrFail();
+    $volumeItem = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/config')->firstOrFail();
+
+    // Shared remote filesystems → shared_remote
+    expect($nfsItem->mount_scope)->toBe('shared_remote')
+        ->and($cifsItem->mount_scope)->toBe('shared_remote');
+
+    // Local filesystems → local
+    expect($localItem->mount_scope)->toBe('local')
+        ->and($zfsItem->mount_scope)->toBe('local');
+
+    // tmpfs mount → local (is_tmpfs handles tmpfs semantics separately)
+    expect($tmpfsItem->mount_scope)->toBe('local')
+        ->and($tmpfsItem->is_tmpfs)->toBeTrue();
+
+    // Volume mount (no host path) → local
+    expect($volumeItem->mount_scope)->toBe('local');
+});
+
+it('records mount_scope for nested mounts: deepest match wins', function (): void {
+    // Nested mounts: /mnt (ext4) → /mnt/nfs (nfs)
+    // A bind mount at /mnt/nfs/data should match the nfs mount (shared_remote)
+    // A bind mount at /mnt/local/data should match the ext4 mount (local)
+    $dockerPs = "app\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"app","Name":"/app","Config":{"Hostname":"app","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"bind","Name":"","Source":"/mnt/nfs/data","Destination":"/nfs-data","Mode":"","RW":true,"Propagation":"rprivate"},{"Type":"bind","Name":"","Source":"/mnt/local/data","Destination":"/local-data","Mode":"","RW":true,"Propagation":"rprivate"}]}
+TXT;
+
+    $nestedFindmnt = [
+        ['target' => '/mnt', 'source' => '/dev/sdb1', 'fstype' => 'ext4', 'options' => 'rw,relatime', 'children' => [
+            ['target' => '/mnt/nfs', 'source' => '192.168.1.100:/export', 'fstype' => 'nfs', 'options' => 'rw,vers=4'],
+        ]],
+    ];
+
+    HostFact::factory()->create([
+        'server_id' => $this->server->id,
+        'disk_layout' => ['lsblk' => [], 'findmnt' => $nestedFindmnt, 'df' => []],
+    ]);
+
+    $paths = [
+        'nfs' => '/mnt/nfs/data',
+        'local' => '/mnt/local/data',
+    ];
+
+    $sizes = [
+        $paths['nfs'] => "1024\t{$paths['nfs']}\n",
+        $paths['local'] => "2048\t{$paths['local']}\n",
+    ];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $dfOutput = '';
+    $executed = [];
+
+    [$executor, $expectedCommands] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, expectsDf: false,
+    );
+
+    $items = (new StorageDiscoveryService($executor))->discover($this->server);
+
+    $nfsItem = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/nfs-data')->firstOrFail();
+    $localItem = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/local-data')->firstOrFail();
+
+    // Deepest match wins: /mnt/nfs (nfs) for /mnt/nfs/data
+    expect($nfsItem->mount_scope)->toBe('shared_remote');
+    // /mnt (ext4) for /mnt/local/data
+    expect($localItem->mount_scope)->toBe('local');
+});

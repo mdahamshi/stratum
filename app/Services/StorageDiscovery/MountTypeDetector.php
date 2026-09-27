@@ -48,7 +48,7 @@ class MountTypeDetector
      * @param  array<int, mixed>  $filesystems
      * @return list<array<string, mixed>>
      */
-    private static function flatten(array $filesystems): array
+    public static function flatten(array $filesystems): array
     {
         $flat = [];
 

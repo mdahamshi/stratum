@@ -29,6 +29,7 @@ class StorageItemFactory extends Factory
             'mount_type' => MountType::BIND,
             'size_bytes' => fake()->numberBetween(1_000_000, 100_000_000_000),
             'is_not_backable' => false,
+            'mount_scope' => 'local',
         ];
     }
 

@@ -30,6 +30,7 @@ use Illuminate\Support\Carbon;
  * @property bool $is_tmpfs
  * @property bool $is_not_backable
  * @property bool $is_stale
+ * @property string $mount_scope
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -50,6 +51,7 @@ use Illuminate\Support\Carbon;
     'is_tmpfs',
     'is_not_backable',
     'is_stale',
+    'mount_scope',
 ])]
 class StorageItem extends Model
 {
@@ -109,6 +111,7 @@ class StorageItem extends Model
             'is_tmpfs' => 'boolean',
             'is_not_backable' => 'boolean',
             'is_stale' => 'boolean',
+            'mount_scope' => 'string',
         ];
     }
 }
