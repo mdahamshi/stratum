@@ -122,6 +122,50 @@ tasks (explicit taskwarrior depends edges, user decision 2026-09-14).
       re-scan link; CONNECTED → informational "no classified storage to plan
       for" (an empty host is not an error).
 
+Gap-fill round 4 (2026-09-27, from a live plans-page question — grill session,
+design pre-approved inline; numbered GF-17 because the `gf16` taskwarrior tag
+space was taken by the 2026-09-25 accordion round (str-095..098), which was
+closed without a phase-file row here — pre-existing reconciliation gap, left
+as-is). Root cause: discovery/classification is strictly
+per-server and has no concept of shared storage. A host ZFS dataset exported via
+NFS to VMs (or bind-mounted into containers) is discovered AGAIN on every consumer
+as an ordinary storage item, classified by path heuristics, and can be REQUIRED —
+the same bytes classified and backed up N times from N servers, restic dedup never
+crossing plans/repos. The Excluded bucket also absorbs covered-by-parent (nested)
+items, so the plans-page Excluded card can read far larger than the user expects.
+User decisions 2026-09-27: back up shared data exactly once, at the owning server;
+consumers' plans mask the mount with a reason; a shared mount whose source host is
+NOT a Stratum server must surface for review (ASK), never silent-EXCLUDE — same
+philosophy as UNKNOWN blocking. "Shared" is a where-the-data-lives fact from the
+environment, NOT a data_nature judgment (frozen rule 4 — never collapse dimensions).
+
+- [ ] **GF-17a — Spec docs: shared-storage model.** Add `mount_scope`
+      (`local` | `shared_remote`) as a discovery-time StorageItem host fact in
+      `classification-model.md` (§2.1 facts area — detected from findmnt fstype:
+      nfs/nfs4/cifs/smb*/9p/virtiofs/fuse.sshfs; the exporting host's own ZFS
+      dataset stays `local`), and the shared-mount policy handling in
+      `backup-model.md` §1: `shared_remote` with a source host resolvable to a
+      Stratum server → EXCLUDE with reason "shared from <source>, backed up at
+      owner"; unresolvable/external source → ASK (blocks finalization, review
+      pending — never silently excluded).
+- [ ] **GF-17b — Discovery: record `mount_scope` on StorageItem.** Verify the live
+      findmnt host-fact shape first (does the array already carry fstype?); if yes,
+      derive the fact from it, else add a batched probe mirroring the GF-13
+      `stat -c %F` pattern. Migration + model fillable/cast + factory default,
+      precedent `add_is_not_backable_to_storage_items_table`.
+- [ ] **GF-17c — Policy resolution for shared mounts.** Early-step matcher in the
+      classification/policy path (precedent: GF-13's NOT_BACKABLE matcher shape):
+      `shared_remote` × source-host-in-Stratum → EXCLUDE + reason; external/unknown
+      source → ASK. BackupPolicyResolver matrix rows per GF-17a's spec text;
+      BackupPlanBuilder reason strings follow the existing convention.
+- [ ] **GF-17d — Plans-page honesty annotations.** On the plans page: plan items
+      that are shared mounts or covered-by-parent nestings render a visible
+      annotation (badge/tooltip), and the Excluded card no longer reads as a
+      single opaque number — split or annotate "shared (owned elsewhere)" vs
+      "nested (covered by parent)" vs rule-excluded so a 1TB Excluded figure is
+      self-explaining. Precedent: `resources/views/pages/plans/⚡index.blade.php`
+      tier cards + item reason rendering.
+
 Deferred / parked (2026-09-12, recorded here so they don't resurface as drift):
 
 - **Deferred: PostgreSQL production switch.** Dev stays sqlite (Phase 0.1 decision,
