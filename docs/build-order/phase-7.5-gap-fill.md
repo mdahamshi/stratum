@@ -155,7 +155,7 @@ NOT a Stratum server must surface for review (ASK), never silent-EXCLUDE — sam
 philosophy as UNKNOWN blocking. "Shared" is a where-the-data-lives fact from the
 environment, NOT a data_nature judgment (frozen rule 4 — never collapse dimensions).
 
-- [ ] **GF-17a — Spec docs: shared-storage model.** Add `mount_scope`
+- [x] **GF-17a — Spec docs: shared-storage model.** Add `mount_scope`
       (`local` | `shared_remote`) as a discovery-time StorageItem host fact in
       `classification-model.md` (§2.1 facts area — detected from findmnt fstype:
       nfs/nfs4/cifs/smb*/9p/virtiofs/fuse.sshfs; the exporting host's own ZFS
@@ -164,7 +164,7 @@ environment, NOT a data_nature judgment (frozen rule 4 — never collapse dimens
       Stratum server → EXCLUDE with reason "shared from <source>, backed up at
       owner"; unresolvable/external source → ASK (blocks finalization, review
       pending — never silently excluded).
-- [ ] **GF-17e — Plan-builder source-identity dedupe + REQUIRED blocking.**
+- [x] **GF-17e — Plan-builder source-identity dedupe + REQUIRED blocking.**
       Replace `BackupPlanBuilder`'s cross-application `mount_path` prefix/equality
       nesting (the coveredBy pass, builder lines 76–104) with resolved-source
       identity: group plan items by NFS export source / bind `host_path` subtree /
@@ -178,23 +178,34 @@ environment, NOT a data_nature judgment (frozen rule 4 — never collapse dimens
       NOT cover Immich `/data` (378GB); the photos dataset bound into two
       containers must produce one included unit, counted once; included-flag
       order must not change the plan.
-- [ ] **GF-17b — Discovery: record `mount_scope` on StorageItem.** Verify the live
+- [x] **GF-17b — Discovery: record `mount_scope` on StorageItem.** Verify the live
       findmnt host-fact shape first (does the array already carry fstype?); if yes,
       derive the fact from it, else add a batched probe mirroring the GF-13
       `stat -c %F` pattern. Migration + model fillable/cast + factory default,
       precedent `add_is_not_backable_to_storage_items_table`.
-- [ ] **GF-17c — Policy resolution for shared mounts.** Early-step matcher in the
+- [x] **GF-17c — Policy resolution for shared mounts.** Early-step matcher in the
       classification/policy path (precedent: GF-13's NOT_BACKABLE matcher shape):
       `shared_remote` × source-host-in-Stratum → EXCLUDE + reason; external/unknown
       source → ASK. BackupPolicyResolver matrix rows per GF-17a's spec text;
       BackupPlanBuilder reason strings follow the existing convention.
-- [ ] **GF-17d — Plans-page honesty annotations.** On the plans page: plan items
+- [x] **GF-17d — Plans-page honesty annotations.** On the plans page: plan items
       that are shared mounts or covered-by-parent nestings render a visible
       annotation (badge/tooltip), and the Excluded card no longer reads as a
       single opaque number — split or annotate "shared (owned elsewhere)" vs
       "nested (covered by parent)" vs rule-excluded so a 1TB Excluded figure is
       self-explaining. Precedent: `resources/views/pages/plans/⚡index.blade.php`
       tier cards + item reason rendering.
+
+Round 4 complete (2026-09-27): GF-17a `str-113`/`297d94b`; GF-17e `str-117`/`3fd5d0d`;
+GF-17b `str-114`/`0d4897f`; GF-17c `str-115`/`176c0ad`; GF-17d `str-116`/`92701d6`.
+Implementation notes vs the rows above: the GF-17c policy arms live as a planner
+early step BEFORE the (data_nature, tier) matrix (a `BackupPolicyResolver` arm is
+impossible without breaking frozen rule 4 — its signature can't see
+`mount_scope`); the dedupe's unit election is largest-du-view with lowest-item-id
+tie-break and passes are ordered shortest-identity-first so the outcome is
+order-independent; the REQUIRED-orphan guard is defensive (structurally
+unreachable from a correct dedupe) and is contract-tested via
+`includedFromPolicy` injection.
 
 Deferred / parked (2026-09-12, recorded here so they don't resurface as drift):
 
