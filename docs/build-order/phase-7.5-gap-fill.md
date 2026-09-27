@@ -207,6 +207,47 @@ order-independent; the REQUIRED-orphan guard is defensive (structurally
 unreachable from a correct dedupe) and is contract-tested via
 `includedFromPolicy` injection.
 
+Gap-fill round 5 (2026-09-27, from a live Home.l stale-mount discussion — user-approved
+inline). Root cause: staleness is a SILENT coverage drop at the plan level — a REQUIRED
+item whose mount disappears is skipped by the builder's `is_stale` filter with no
+`blocked_reason`, no annotation, and no alert (`AlertEvaluator` also skips stale
+items); the only trace is the plan-diff's removed row and a stale badge on the server
+page. Confirmed live on Home.l: `/home/google` and `/home/next` (both user-corrected
+REQUIRED) removed from their containers; plan 19 still declared the binds to
+`docker inspect` so `du` recorded `DU_NO_DATA` ("Path unreadable or no size reported")
+while the host paths were already gone. Hard-deleting stale rows is explicitly
+rejected: `Classification` + `BackupPlanItem` reference StorageItems (FK provenance —
+finalized plans must keep rendering), and a re-appearing mount un-stales in place with
+its classification history intact. User decisions 2026-09-27: (a) the REQUIRED/REGENERATABLE→stale
+transition must SURFACE as an alert — surfacing before hiding; (b) stale rows collapse
+behind an expander on the server page; (c) no user-facing delete/dismiss action for
+now (provenance).
+
+- [ ] **GF-22a — `stale_since` transition fact.** Migration adding a nullable
+      `stale_since` timestamp to `storage_items` (precedent:
+      `add_mount_scope_to_storage_items_table` shape). `markAbsentItemsStale`
+      sets `stale_since = now()` ONLY on rows transitioning `is_stale`
+      false→true (select the transitioning ids first, then update both
+      columns); the un-stale upsert in `upsertMount` clears it back to null.
+      `StorageItem` fillable + datetime cast. This durable transition record
+      is what the alert (GF-22b) and the UI (GF-22c) consume.
+- [ ] **GF-22b — REQUIRED-mount-gone alert.** `AlertType::REQUIRED_MOUNT_GONE` +
+      an `evaluateRequiredMountGone($server)` arm on `AlertEvaluator`, wired
+      into `evaluate()` (which already runs from `CollectStorageMeasurementsJob`):
+      alert when an item has `stale_since` set AND its latest classification is
+      PERSISTENT or REGENERATABLE — the natures that default to backed up
+      (REQUIRED/REVIEW); DERIVED / NOT_BACKABLE / UNRESOLVED never alert. Dedup
+      via the existing `isDeduped` with a new
+      `config/alerts.php → required_mount_gone.dedup_hours = 24` key (a daily
+      nag while the coverage gap persists is deliberate — the gap is real until
+      the user acts). The message names the mount, the server, and `stale_since`.
+- [ ] **GF-22c — Server-page collapsed stale section.** On
+      `resources/views/pages/servers/⚡show.blade.php` the storage list collapses
+      stale items behind a `N stale mounts` expander (each row inside keeps the
+      existing stale badge and gains the `stale_since` date); non-stale rows
+      render exactly as today. This is the tasteful hiding that GF-22b makes
+      safe — a REQUIRED→stale item is what the alert points at.
+
 Deferred / parked (2026-09-12, recorded here so they don't resurface as drift):
 
 - **Deferred: PostgreSQL production switch.** Dev stays sqlite (Phase 0.1 decision,
