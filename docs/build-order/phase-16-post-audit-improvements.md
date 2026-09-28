@@ -1,0 +1,146 @@
+## 16 — Post-audit improvements (2026-09-28 deep audit)
+
+Source: full post-Phase-13 repository audit (2026-09-28). Items are deduped
+against gap round 8 (GF-25a–f, GF-26 — commit d242aeb): GF-25c already closes the
+dispatch-time duplicate-run window, and GF-25b/d surface `manifest['error']`
+tails in email/UI, which makes **16a a hard prerequisite** — redact before those
+tails are persisted, not after they are displayed.
+
+Relationship to phase 14: this phase *is* the concrete output the 14a/14c audits
+would have produced (spec drift, security hot-spots), so its findings lists need
+not re-derive them. Note for 14c: its headline item "backup-destination
+credentials stored plaintext" is already resolved — encrypted casts
+(`BackupDestination.php:79-81`, `UserSshKey.php:52`) + backfill migration
+`2026_09_15_034019_encrypt_backup_destination_credentials.php`. Do not re-do it.
+
+### Must fix before real-world testing
+
+- [ ] **16a — Secret redaction in SSH exceptions and persistence sinks.**
+      `SshConnection::exec()` (:162-194) embeds the full command string into
+      `TimeoutException`/`ConnectionException` messages; restic/dump commands
+      carry `-e 'RESTIC_PASSWORD=…'` / `-e 'PGPASSWORD=…'` / AWS/B2 keys
+      (`ResticWrapper::buildResticCommand` :344-358; `DatabaseDumpEngine` :170/:199).
+      Those messages are persisted by `BackupRunner.php:161` (`Backup.manifest.error`),
+      `RunBackupPlanJob.php:61` + `:73`, `RestoreRunner.php:145` (`Restore.error`),
+      `RestoreTestRunner.php:129` (`VerificationRun.results`), and reach
+      `servers.last_scan_error` + `failed_jobs.exception`. Fix: redact the command
+      payload at the `SshConnection` throw sites (fingerprint/first-N-chars only)
+      and scrub `-e`/`--password` segments in `ResticJsonParser::tailErrorOutput`
+      so already-stored tails are safe. Test required: leak-regression test
+      asserting `RESTIC_PASSWORD`/`PGPASSWORD`/`AWS_SECRET_ACCESS_KEY` substrings
+      never appear in `manifest`, `Restore.error`, `VerificationRun.results`, or logs.
+      **Blocks GF-25b/25d going live.**
+- [ ] **16b — Fail-closed plan build for unclassified items.**
+      `BackupPlanBuilder::build()` (:81-83) silently skips non-stale `StorageItem`s
+      with no Classification row; the plans-page rebuild (`⚡index.blade.php:328`)
+      calls `build()` directly with no classification pass. Result: a newly
+      discovered path vanishes from the plan with no ASK block — silent backup
+      omission. Fix: throw (or set `blocked_reason`) when any non-stale item lacks
+      a latest classification, or run classification inline in the builder.
+      Test required: item without classification → plan must not finalize.
+- [ ] **16c — Restore-page ownership scoping (read-side IDOR).**
+      `pages/restores/⚡create.blade.php` — `backups()` (:73-79),
+      `recentRestores()` (:176-181), `serverHasActiveRestore()` (:157-162) query
+      only by the public `serverId` Livewire prop: cross-user exposure of
+      snapshot IDs, manifests, target paths, error text. Write actions are safe
+      (they resolve through `$this->servers`). Fix: scope all three computeds to
+      owned servers. Test required: non-owner serverId → empty results.
+- [ ] **16d — `RunBackupPlanJob` must only fail its own row.**
+      The catch (:54-67) flips **any** RUNNING `Backup` for `(server, destination)`
+      to FAILED — with GF-25c's QUEUED row at dispatch, a concurrent/manual run's
+      live row can be killed by a second job's failure. Fix: the runner passes the
+      specific `Backup` id it created/adopted; the catch touches only that row.
+      Test required: two concurrent runs, one fails → only its own row flips.
+- [ ] **16e — Symlink-safe file-type probe (false NOT_BACKABLE).**
+      `StorageDiscoveryService::batchFileTypes()` (:850) marks
+      `is_not_backable = $type !== 'directory'` from `stat -c '%F'`, which does
+      not dereference: a symlinked bind source → `symbolic link` → EXCLUDED at
+      EXPLICIT tier with a misstating reason. Fix: resolve with `readlink -f`
+      (or `stat -L`) before the directory test. Test required: symlinked bind
+      source whose target is a directory → `is_not_backable === false`.
+
+### Should fix before beta
+
+- [ ] **16f — Phase-13 metric correctness: UNKNOWN rate must read current state.**
+      Classification rows are append-only (`ClassificationRunner` — one fresh row
+      per item per run), but `MetricsCollector::collect()` (:47-49, :93-98) counts
+      **all rows ever** for `classified_items`/`unknown_items` — resolving an
+      UNKNOWN can never lower the dashboard rate, and every re-run inflates it.
+      Fix: latest-classification-per-non-stale-item basis (or reuse
+      `PlanDiffService::unknownPileOverTime()`). Also de-duplicate the
+      cumulative-snapshot sums for restore/verification rates
+      (`⚡index.blade.php:115-118, :132-135`). Test required: resolve an UNKNOWN →
+      next snapshot's rate drops.
+- [ ] **16g — Recovery Score: verify snapshot content, not plan state.**
+      `RecoveryScoreCalculator` — `persistentVolumesScore` (:62-84) checks plan
+      `included`, `derivedExcludedScore` (:86-102) plan inclusion, `dbDumpIntegrityScore`
+      (:35-60) manifest status; spec §2 says "present in snapshot" / "restic
+      checksum verified". Fix: verify included paths exist in `snapshotPaths()`
+      and dumps exist in the snapshot (cheap `restic ls` during scoring or at
+      backup completion). Test required: REQUIRED path missing from snapshot →
+      persistent score 0.
+- [ ] **16h — Retry semantics for failed scheduled backups.**
+      `CreateBackupJob::alreadyRanToday` (:107-115) counts FAILED rows → one
+      transient failure = 24 h unprotected. Fix (needs a one-line spec decision):
+      guard on COMPLETED only + bounded same-day retry, or document no-retry.
+      Test required: FAILED backup this morning → scheduled run retried today.
+- [ ] **16i — Restore/scratch data cleanup + scratch isolation.**
+      `RestoreTestRunner` never removes `buildScratchTarget` (:141-146; `finally`
+      :132-135 removes only the container) — a full restored snapshot leaks to the
+      host per verification run; failed `Restore` runs leave the partial tree at
+      `target_path` (`RestoreRunner::run` finally only disconnects); the scratch
+      container (:88-90) has no `--network`/resource flags. Fix: remove the
+      target dir on FAILED and after PASSED teardown (retention policy in config);
+      add `--network` isolation + memory/CPU caps to the scratch container.
+      Test required: cleanup asserted on pass/fail/timeouts; disk-space guard
+      before restore (see 16j note — needs a base-dir space check).
+- [ ] **16j — Discovery failure surfacing.**
+      `StorageDiscoveryService::discover()` (:169-173) returns an empty collection
+      when `docker ps` fails (silent "empty host", server CONNECTED, no
+      `last_scan_error`), and :181-190 never checks `$inspect->failed()` — a
+      transient daemon blip stales the whole fleet. Fix: failed `docker ps` →
+      scan error state (like the host-key/auth failures); failed `docker inspect`
+      → abort without staling. Test required: daemon-down → FAILED scan, items
+      untouched; inspect-failure → no mass-stale.
+- [ ] **16k — Destination delete pre-check.**
+      `backups.destination_id` is `restrictOnDelete` (`2026_09_01_000010:14`);
+      `⚡destinations.blade.php::delete` (:226-236) has no pre-check → FK-violation
+      500 (same for user deletion, which cascades destinations but not backups).
+      Fix: block with a toast listing referencing backups (or switch to
+      nullOnDelete with an explicit history-preservation decision). Test required.
+- [ ] **16l — Job-outcome audit entries.**
+      `AuditLogger` has zero call sites in `app/Services`/`app/Jobs` — backup
+      execution, restore, verification, and plan finalization are unaudited (only
+      Livewire actions + session events are). Fix: audit records at the same
+      lifecycle points that already write status rows (runner/job completion +
+      failure). Test required: FAILED backup → audit row exists.
+- [ ] **16m — Schema hygiene migration (Postgres-ready, pairs with 15a).**
+      DB-level enum check constraints for `data_nature`/`tier`/`policy`/status
+      columns (core-IP invariant is PHP-only today); missing FK indexes
+      (`storage_item_size_snapshots.storage_item_id`, `restores.target_server_id`,
+      `disk_layout_advisories.storage_item_id`, composite
+      `(server_id, destination_id, status)` on `backups`); review
+      `restores.backup_id` cascade and `alerts.storage_item_id` cascade
+      (history erasure). Test required: migration + a constraint-violation test.
+
+### Can defer
+
+- **Dump-command quoting** — `DatabaseDumpEngine` :176/:204 interpolate
+  `credentials['host'/'user'/'database']` unquoted inside the `sh -c` string
+  (self-scope, server-fact input; breaks on names with spaces/metacharacters).
+- **Docker-label normalization** — `ExplicitMetadataMatcher` matches label values
+  raw/case-sensitively while file declarations are `strtolower(trim())`-normalized.
+- **Retention sweep continue-on-error** — `CleanupOldBackupsJob::cleanupDestination`
+  (:107-114) rethrows inside the loops; one locked/failing repo aborts the rest of
+  the day's sweep, and `forget --prune` (exclusive lock) races running backups.
+- **No-HEALTHCHECK verified restore** — `RestoreTestRunner::pollHealth` can only
+  pass `healthy` or exit-0 containers; long-running apps without HEALTHCHECK
+  time out → Recovery Score staleness-capped at 50 for most real hosts. Needs a
+  product decision (e.g. accept "running & serving" after N seconds).
+- **STALE-advisory scoring** — `restoreSafetyScore()`/`hasEscalatedAdvisory()`
+  match any advisory regardless of status; `handleRestoreSafety` takes an
+  unordered `->first()`.
+- **Dead code / drift** — unused `app/Models/ClassificationRule.php` + factory;
+  ignored per-rule `reason` fields in `config/classification_rules.php`;
+  curated corpus 18 apps vs the "~25" claims (dev-infra category missing);
+  `mount_scope` as bare string; `Restore::$fillable` `target_path` narrowing.
