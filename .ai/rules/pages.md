@@ -28,5 +28,7 @@ Flux button slots wrap content in a `<span>` during loading, and the Tailwind pr
 
 **Never use slot icons on `wire:click` buttons** — always use the `icon=` prop instead.
 
+- **Buttons: variant & size hierarchy** — `ui-foundations.md` "Buttons: variant & size hierarchy"
+
 ## No trailing ?> after the HTML section of a Volt SFC
 Volt full-page components (pages/*/⚡*.blade.php) must end at their closing `</section>` (or last Blade tag) with a newline — never a stray `?>`. A `?>` after the Blade HTML is emitted verbatim into the rendered page since no `<?php` encloses it. Only the file's single top `<?php ... ?>` PHP block is allowed. Other pages (classifications, servers, settings) don't have one; adding it caused a visible `?>` at the bottom of the backup-plans list.

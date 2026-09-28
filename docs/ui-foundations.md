@@ -233,6 +233,22 @@ Flux button slots wrap content in a `<span>` during loading, and the Tailwind pr
 
 **Unsafe: slot icons on `wire:click` buttons** — always use `icon=` prop instead. The 8 shipped-broken buttons are listed in `.ai/rules/pages.md` §Flux button icons.
 
+## Buttons: variant & size hierarchy
+Variant encodes action weight per view region, not global page identity. (1) One
+primary per view region — the region's single main action. (2) primary is for:
+page-header main actions (Re-scan, Add Destination), form submits, empty-state CTAs,
+modal confirm buttons. (3) outline/filled for secondary actions beside a primary.
+(4) danger for destructive actions (delete, revoke). (5) Row-level/inline actions:
+size=xs + outline (or ghost for icon-only); never default-size buttons inside rows.
+(6) Sizes: size=xs is for row-level only — every other action renders at Flux's
+default size; no size=sm on page-level or modal-confirm buttons. (7) Same action
+family keeps the same icon everywhere (arrow-path for scan/classify, play for run
+actions) regardless of variant. Documented deliberate exception: a row's single
+corrective action may be size=xs variant=primary to draw the eye — currently only
+classifications/⚡index: Resolve N unresolved. Never add a second primary to the
+same row/region. Re-classify (xs outline, row header) vs Re-scan (primary, page
+header) is an intentional context difference, not drift.
+
 ## General screen rules
 - **Responsive:** Flux sidebar owns mobile collapse; grids follow the `sm:grid-cols-2 lg:grid-cols-4` rhythm like the server host-facts grid. Tables scroll inside `ui-table-scroll-area`; never a separate mobile table layout.
 - **Dark/light:** Flux native `dark:` variants — every color carries its `dark:` pair. `html.dark` is the default shell; appearance via `window.Flux.applyAppearance`. Eyeball every new screen in both themes.
