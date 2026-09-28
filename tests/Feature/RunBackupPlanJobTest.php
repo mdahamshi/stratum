@@ -6,9 +6,13 @@ use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\Server;
+use App\Models\User;
+use App\Notifications\BackupFailedNotification;
+use App\Services\Backup\BackupRunner;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 
 uses(RefreshDatabase::class);
@@ -74,6 +78,40 @@ it('can be dispatched with Queue::fake', function (): void {
         return $job->planId === $this->plan->id
             && $job->destinationId === $this->destination->id;
     });
+});
+
+it('sends BackupFailedNotification to the server user and marks the backup FAILED when the runner throws', function (): void {
+    Notification::fake();
+
+    $user = User::factory()->create();
+    $this->server->update(['user_id' => $user->id]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now(),
+    ]);
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldReceive('run')
+        ->once()
+        ->andThrow(new RuntimeException('restic blew up'));
+
+    $job = new RunBackupPlanJob($this->plan->id, $this->destination->id);
+
+    try {
+        $job->handle($runner);
+        $this->fail('The runner exception should propagate out of handle().');
+    } catch (RuntimeException) {
+        // expected — handle() marks FAILED, notifies, then rethrows
+    }
+
+    Notification::assertSentTo($user, BackupFailedNotification::class, 1);
+
+    $backup->refresh();
+    expect($backup->status)->toBe(BackupStatus::FAILED)
+        ->and($backup->manifest)->toHaveKey('error');
 });
 
 it('routes onto the redis-long connection and backup queue', function (): void {

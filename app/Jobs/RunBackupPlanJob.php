@@ -7,6 +7,7 @@ use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\Server;
+use App\Notifications\BackupFailedNotification;
 use App\Services\Backup\BackupRunner;
 use App\Services\Backup\ResticJsonParser;
 use Illuminate\Bus\Queueable;
@@ -15,6 +16,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 
 /**
  * Job to run a backup plan against a destination.
@@ -65,6 +67,11 @@ class RunBackupPlanJob implements ShouldQueue
                     'completed_at' => now(),
                     'manifest' => $errorManifest,
                 ]);
+
+                Notification::send(
+                    $runningBackup->server->user,
+                    new BackupFailedNotification($runningBackup)
+                );
             }
 
             Log::error('Backup run failed', [
