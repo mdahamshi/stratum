@@ -656,7 +656,7 @@ new #[Title('Server')] class extends Component
                 {{ $server->last_scan_error ?? __('The scan could not complete.') }}
             </flux:callout.text>
 
-            <flux:button wire:click="retryScan" variant="danger" size="sm" data-test="retry-scan" icon="arrow-path">
+            <flux:button wire:click="retryScan" variant="danger" data-test="retry-scan" icon="arrow-path">
                 {{ __('Retry scan') }}
             </flux:button>
         </flux:callout>
@@ -1053,7 +1053,7 @@ new #[Title('Server')] class extends Component
                                             </flux:button>
                                             @if ($advisory->host_confirmed_at)
                                                 <flux:modal.trigger name="confirm-run-{{ $advisory->id }}">
-                                                    <flux:button variant="primary" size="sm" data-test="confirm-run-trigger-{{ $advisory->id }}">
+                                                    <flux:button variant="primary" data-test="confirm-run-trigger-{{ $advisory->id }}">
                                                         <flux:icon.check variant="mini" />
                                                         {{ __('I\'ve run this') }}
                                                     </flux:button>
