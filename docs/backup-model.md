@@ -145,7 +145,7 @@ The `CreateBackupJob` runs every minute via Laravel Scheduler and:
 - Enforces once-per-day guard: skips if a `Backup` row already exists for the current calendar day
 - Requires the plan's server to have a `preferred_backup_destination_id` set
 - Dispatches `RunBackupPlanJob(planId, destinationId)` for eligible plans
-- Plans without a preferred destination are skipped (logged at info level)
+- A scheduled run on a plan without a resolvable preferred destination skips and sends the user a once-per-day mail notification (cache key `schedule-skip-notified:{plan_id}:{Y-m-d}`, TTL to end of day); schedule stays enabled; no synthetic Backup row
 
 ### 3.2 Per-destination retention
 
@@ -165,7 +165,7 @@ The `CleanupOldBackupsJob` runs daily at 03:30 via Laravel Scheduler and:
 
 ### 3.3 Preferred destination per server
 
-Each `Server` has a nullable `preferred_backup_destination_id` FK → `backup_destinations` (nullOnDelete). The Server create/edit form includes a dropdown of the user's own destinations (scoped to `user_id`), labeled "Preferred backup destination (used by the daily schedule)", with a "— none —" option. A server with no preferred destination simply has its scheduled jobs skipped.
+Each `Server` has a nullable `preferred_backup_destination_id` FK → `backup_destinations` (nullOnDelete). The Server create/edit form includes a dropdown of the user's own destinations (scoped to `user_id`), labeled "Preferred backup destination (used by the daily schedule)", with a "— none —" option. A server with no resolvable preferred destination has its scheduled jobs skipped with a once-per-day mail notification.
 
 ## 4. Restore (Phase 8)
 

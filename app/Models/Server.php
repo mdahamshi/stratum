@@ -85,6 +85,28 @@ class Server extends Model
         return $this->hasMany(Backup::class);
     }
 
+    /**
+     * Get the preferred backup destination if it exists and belongs to the given user.
+     */
+    public function resolvablePreferredDestination(User $user): ?BackupDestination
+    {
+        if (! $this->preferred_backup_destination_id) {
+            return null;
+        }
+
+        $destination = $this->preferredBackupDestination;
+
+        if (! $destination) {
+            return null;
+        }
+
+        if ($destination->user_id !== $user->id) {
+            return null;
+        }
+
+        return $destination;
+    }
+
     /** @return HasMany<VerificationRun, $this> */
     public function verificationRuns(): HasMany
     {

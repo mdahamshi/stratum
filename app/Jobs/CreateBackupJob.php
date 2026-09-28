@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\Backup;
 use App\Models\BackupPlan;
 use App\Models\User;
+use App\Notifications\BackupPlanSkippedNotification;
 use App\Support\CronSchedule;
 use Carbon\Carbon;
 use Illuminate\Bus\Queueable;
@@ -12,7 +13,9 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 
 /**
  * Scheduled job that finds due backup plans and dispatches RunBackupPlanJob for each.
@@ -111,35 +114,41 @@ class CreateBackupJob implements ShouldQueue
             return; // Already ran today
         }
 
-        // Check if server has a preferred destination
         $server = $plan->server;
-        if (! $server || ! $server->preferred_backup_destination_id) {
-            Log::info('CreateBackupJob: skipping plan - server has no preferred backup destination', [
-                'plan_id' => $plan->id,
-                'server_id' => $server?->id,
-            ]);
+
+        if (! $server) {
+            Log::warning('CreateBackupJob: plan has no server', ['plan_id' => $plan->id]);
 
             return;
         }
 
-        $destination = $server->preferredBackupDestination;
-        if (! $destination) {
-            Log::warning('CreateBackupJob: preferred destination not found', [
+        // Use the new predicate to check for resolvable preferred destination
+        $user = User::find($userId);
+
+        if (! $user) {
+            Log::warning('CreateBackupJob: user no longer exists, skipping plan', [
                 'plan_id' => $plan->id,
                 'server_id' => $server->id,
-                'destination_id' => $server->preferred_backup_destination_id,
+                'user_id' => $userId,
             ]);
 
             return;
         }
 
-        // Verify destination belongs to the same user
-        if ($destination->user_id !== $userId) {
-            Log::warning('CreateBackupJob: preferred destination belongs to different user', [
+        $destination = $server->resolvablePreferredDestination($user);
+
+        if (! $destination) {
+            // Check if we've already sent a notification for this plan today
+            $cacheKey = sprintf('schedule-skip-notified:%d:%s', $plan->id, $now->toDateString());
+            if (Cache::add($cacheKey, true, $now->copy()->endOfDay())) {
+                // Send notification only if we successfully set the cache (first writer wins)
+                $user->notify(new BackupPlanSkippedNotification($plan, $server));
+            }
+
+            Log::info('CreateBackupJob: skipping plan - no resolvable preferred destination', [
                 'plan_id' => $plan->id,
-                'destination_id' => $destination->id,
-                'destination_user_id' => $destination->user_id,
-                'expected_user_id' => $userId,
+                'server_id' => $server->id,
+                'user_id' => $userId,
             ]);
 
             return;

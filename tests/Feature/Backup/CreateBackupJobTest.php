@@ -8,6 +8,7 @@ use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\Server;
 use App\Models\User;
+use App\Notifications\BackupPlanSkippedNotification;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
@@ -159,4 +160,145 @@ it('uses the plan timezone for due-gating when set', function (): void {
     (new CreateBackupJob($user->id))->handle();
 
     Queue::assertNotPushed(RunBackupPlanJob::class);
+});
+
+it('sends exactly one notification when server has no preferred destination', function (): void {
+    Queue::fake();
+    Notification::fake();
+
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    // No preferred backup destination set
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+        'schedule_cron' => '0 2 * * *',
+    ]);
+
+    (new CreateBackupJob($user->id))->handle();
+
+    // Should not dispatch backup job
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+
+    // Should send exactly one notification
+    Notification::assertSentTo($user, BackupPlanSkippedNotification::class, 1);
+});
+
+it('does not send second notification on same day', function (): void {
+    Queue::fake();
+    Notification::fake();
+
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    // No preferred backup destination set
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+        'schedule_cron' => '0 2 * * *',
+    ]);
+
+    // First run
+    (new CreateBackupJob($user->id))->handle();
+    Notification::assertSentTo($user, BackupPlanSkippedNotification::class);
+
+    // Second run same day - should not send another notification
+    (new CreateBackupJob($user->id))->handle();
+    Notification::assertSentTo($user, BackupPlanSkippedNotification::class, 1); // Exactly one
+});
+
+it('sends notification again next day', function (): void {
+    Queue::fake();
+    Notification::fake();
+
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    // No preferred backup destination set
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+        'schedule_cron' => '0 2 * * *',
+    ]);
+
+    // First run
+    Carbon::setTestNow(Carbon::create(2026, 9, 11, 5, 0, 0, 'UTC'));
+    (new CreateBackupJob($user->id))->handle();
+    Notification::assertSentTo($user, BackupPlanSkippedNotification::class);
+
+    // Second run next day
+    Carbon::setTestNow(Carbon::create(2026, 9, 12, 5, 0, 0, 'UTC'));
+    (new CreateBackupJob($user->id))->handle();
+    Notification::assertSentTo($user, BackupPlanSkippedNotification::class, 2); // Total of two
+
+    Carbon::setTestNow();
+});
+
+it('sends notification when preferred destination points to deleted row', function (): void {
+    Queue::fake();
+    Notification::fake();
+
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server->update(['preferred_backup_destination_id' => $destination->id]);
+    $destination->delete(); // Destination no longer exists
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+        'schedule_cron' => '0 2 * * *',
+    ]);
+
+    (new CreateBackupJob($user->id))->handle();
+
+    // Should not dispatch backup job
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+
+    // Should send exactly one notification
+    Notification::assertSentTo($user, BackupPlanSkippedNotification::class, 1);
+});
+
+it('sends notification when preferred destination belongs to different user', function (): void {
+    Queue::fake();
+    Notification::fake();
+
+    $user = User::factory()->create();
+    $otherUser = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create(['user_id' => $otherUser->id]); // Owned by different user
+    $server->update(['preferred_backup_destination_id' => $destination->id]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+        'schedule_cron' => '0 2 * * *',
+    ]);
+
+    (new CreateBackupJob($user->id))->handle();
+
+    // Should not dispatch backup job
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+
+    // Should send exactly one notification
+    Notification::assertSentTo($user, BackupPlanSkippedNotification::class, 1);
+});
+
+it('dispatches RunBackupPlanJob and sends no notification on happy path', function (): void {
+    Queue::fake();
+    Notification::fake();
+    ['user' => $user, 'plan' => $plan, 'destination' => $destination] = dueBackupSetup();
+
+    (new CreateBackupJob($user->id))->handle();
+
+    // Should dispatch backup job
+    Queue::assertPushed(RunBackupPlanJob::class, function (RunBackupPlanJob $job) use ($plan, $destination): bool {
+        return $job->planId === $plan->id && $job->destinationId === $destination->id;
+    });
+
+    // Should send NO notification on the happy path
+    Notification::assertNothingSent();
 });
