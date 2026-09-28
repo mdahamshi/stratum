@@ -14,13 +14,19 @@ use App\Support\ByteSize;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
 
 new #[Title('Backup Destinations')] class extends Component {
     use WithPagination;
 
-public $activeTab = 'destinations';
+    /**
+     * Deep-linkable so other pages can send a user straight to Run History
+     * (e.g. the plans page's FAILED-last-run callout) instead of to Destinations.
+     */
+    #[Url(as: 'tab', history: true)]
+    public $activeTab = 'destinations';
     public $search = '';
     public $perPage = 10;
     public $historySearch = '';

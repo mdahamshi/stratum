@@ -138,6 +138,35 @@ new #[Title('Backup Plans')] class extends Component
     }
 
     /**
+     * The latest run's failure summary, or null when the latest run is not FAILED.
+     *
+     * The error is whatever `RunBackupPlanJob`'s catch wrote into
+     * `manifest['error']` — already a tail via `ResticJsonParser::tailErrorOutput`.
+     * A FAILED row with no recorded error (e.g. a reaped orphan) still surfaces,
+     * with a placeholder, so the failure is never silently invisible.
+     *
+     * @return array{error: string, failed_at: ?Carbon}|null
+     */
+    #[Computed]
+    public function lastRunFailure(BackupPlan $plan): ?array
+    {
+        $latestBackup = $this->latestBackup($plan);
+
+        if (! $latestBackup || $latestBackup->status !== BackupStatus::FAILED) {
+            return null;
+        }
+
+        $error = $latestBackup->manifest['error'] ?? null;
+
+        return [
+            'error' => is_string($error) && trim($error) !== ''
+                ? $error
+                : 'No error details were recorded for this run.',
+            'failed_at' => $latestBackup->completed_at,
+        ];
+    }
+
+    /**
      * Spec-verbatim reason fragment for a shared mount (GF-17c):
      * 'shared from <source>, backed up at owner' / '… source is not a
      * Stratum server'. Matched case-sensitively as emitted by the builder.
@@ -502,6 +531,7 @@ new #[Title('Backup Plans')] class extends Component
             $diff = $this->planDiff($plan);
             $unknownTrend = $this->unknownTrend($plan);
             $skippedDbDumps = $this->skippedDbDumps($plan);
+            $lastRunFailure = $this->lastRunFailure($plan);
         @endphp
 
                     {{-- Staleness banner: classifications changed since plan was built --}}
@@ -823,6 +853,32 @@ new #[Title('Backup Plans')] class extends Component
                                          @if ($reviewItems->count() > 5)
                                              {{ '… +'.($reviewItems->count() - 5).' more' }}
                                          @endif
+                                     </div>
+                                 </div>
+                             </div>
+                         </flux:callout>
+                     @endif
+
+                     @if ($lastRunFailure !== null)
+                         <flux:callout variant="danger" class="w-full mt-2" data-test="last-run-failed">
+                             <div class="flex items-start gap-2">
+                                 <flux:icon.exclamation-triangle variant="solid" class="size-5 shrink-0 mt-0.5 text-red-500" />
+                                 <div>
+                                     <p class="font-medium">
+                                         {{ __('This plan\'s latest backup run FAILED') }}
+                                         @if ($lastRunFailure['failed_at'])
+                                             <span class="font-normal text-xs text-zinc-500 dark:text-zinc-400" data-test="last-run-failed-at">
+                                                 {{ $lastRunFailure['failed_at']->diffForHumans() }}
+                                             </span>
+                                         @endif
+                                     </p>
+                                     <div class="mt-1 font-mono text-xs text-zinc-600 dark:text-zinc-400 whitespace-pre-wrap break-words" data-test="last-run-failed-error">
+                                         {{ $lastRunFailure['error'] }}
+                                     </div>
+                                     <div class="mt-2">
+                                         <flux:link :href="route('backups.destinations', ['tab' => 'history'])" wire:navigate data-test="last-run-failed-history-link">
+                                             {{ __('View run history') }}
+                                         </flux:link>
                                      </div>
                                  </div>
                              </div>
