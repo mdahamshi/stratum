@@ -348,6 +348,13 @@ new #[Title('Backup Plans')] class extends Component
             return;
         }
 
+        // Validate timezone if updating schedule_timezone (empty string = inherit app timezone)
+        if ($field === 'schedule_timezone' && $value !== '' && ! (\is_string($value) && CronSchedule::isValidTimezone($value))) {
+            $this->addError('plan.schedule_timezone', __('Use an IANA timezone, e.g. Asia/Jerusalem or UTC'));
+
+            return;
+        }
+
         $plan->update([$field => $value]);
 
         // Clear error if validation passed
@@ -359,6 +366,13 @@ new #[Title('Backup Plans')] class extends Component
 ?>
 
 <section class="w-full">
+    {{-- Shared autocomplete source for every schedule-timezone input on the page --}}
+    <datalist id="timezone-options">
+        @foreach (timezone_identifiers_list() as $identifier)
+            <option value="{{ $identifier }}"></option>
+        @endforeach
+    </datalist>
+
     <div class="flex items-center justify-between">
         <div>
             <flux:heading level="1" class="mb-2">{{ __('Backup Plans') }}</flux:heading>
@@ -698,12 +712,35 @@ new #[Title('Backup Plans')] class extends Component
                                     :value="$plan->schedule_timezone"
                                     wire:change="$wire.updatePlanSchedule({{ $plan->id }}, 'schedule_timezone', $event.target.value)"
                                     placeholder="{{ config('app.timezone') }}"
+                                    list="timezone-options"
                                     class="max-w-xs"
                                     data-test="schedule-timezone-{{ $plan->id }}"
                                 />
                                 <flux:text class="text-xs text-zinc-500 dark:text-zinc-400 mt-1">{{ __('Optional. Uses server/app timezone when empty.') }}</flux:text>
                                 <flux:error name="plan.schedule_timezone" />
                             </flux:field>
+
+                            @if ($plan->schedule_timezone !== null && $plan->schedule_timezone !== '' && ! \App\Support\CronSchedule::isValidTimezone($plan->schedule_timezone))
+                                <flux:callout variant="warning" data-test="schedule-timezone-invalid-{{ $plan->id }}">
+                                    <div class="flex items-start gap-2">
+                                        <flux:icon.exclamation-triangle variant="solid" class="size-5 shrink-0 mt-0.5 text-amber-500" />
+                                        <div>
+                                            <p class="font-medium">
+                                                {{ __('Schedule timezone ":tz" is not recognized — next run can\'t be computed.', ['tz' => $plan->schedule_timezone]) }}
+                                            </p>
+                                            <flux:button
+                                                size="xs"
+                                                variant="subtle"
+                                                class="mt-2"
+                                                wire:click="$wire.updatePlanSchedule({{ $plan->id }}, 'schedule_timezone', '')"
+                                                data-test="schedule-timezone-reset-{{ $plan->id }}"
+                                            >
+                                                {{ __('Use app timezone (:tz)', ['tz' => config('app.timezone', 'UTC')]) }}
+                                            </flux:button>
+                                        </div>
+                                    </div>
+                                </flux:callout>
+                            @endif
 
                             <div class="flex items-center gap-3 pt-2 border-t border-zinc-200 dark:border-zinc-700">
                                 @php

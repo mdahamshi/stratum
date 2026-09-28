@@ -31,6 +31,11 @@ class CronSchedule
         }
 
         $timezone = $tz ?? config('app.timezone', 'UTC');
+
+        if (! self::isValidTimezone($timezone)) {
+            return null;
+        }
+
         $reference = $from ?? CarbonImmutable::now($timezone);
 
         // Ensure we're working in the correct timezone
@@ -45,6 +50,20 @@ class CronSchedule
         }
 
         return CarbonImmutable::instance($nextRun)->setTimezone($timezone);
+    }
+
+    /**
+     * Check if a timezone identifier is valid.
+     *
+     * Null or an empty string is considered valid — it means "inherit the app timezone".
+     */
+    public static function isValidTimezone(?string $tz): bool
+    {
+        if ($tz === null || $tz === '') {
+            return true;
+        }
+
+        return in_array($tz, timezone_identifiers_list(), true);
     }
 
     /**

@@ -59,6 +59,30 @@ class CronScheduleTest extends TestCase
         $this->assertNull(CronSchedule::nextRun('not a cron', 'UTC'));
     }
 
+    public function test_invalid_timezone_returns_null(): void
+    {
+        $this->assertNull(CronSchedule::nextRun('0 2 * * *', 'il'));
+    }
+
+    public function test_valid_timezone_is_valid(): void
+    {
+        $this->assertTrue(CronSchedule::isValidTimezone('Asia/Jerusalem'));
+        $this->assertTrue(CronSchedule::isValidTimezone('UTC'));
+        $this->assertTrue(CronSchedule::isValidTimezone('Europe/Berlin'));
+    }
+
+    public function test_empty_timezone_is_valid_and_inherits_app_timezone(): void
+    {
+        $this->assertTrue(CronSchedule::isValidTimezone(null));
+        $this->assertTrue(CronSchedule::isValidTimezone(''));
+    }
+
+    public function test_invalid_timezone_is_invalid(): void
+    {
+        $this->assertFalse(CronSchedule::isValidTimezone('il'));
+        $this->assertFalse(CronSchedule::isValidTimezone('Not/AZone'));
+    }
+
     public function test_invalid_cron_is_invalid(): void
     {
         $this->assertFalse(CronSchedule::isValid('bogus'));

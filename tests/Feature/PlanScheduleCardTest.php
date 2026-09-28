@@ -87,6 +87,39 @@ it('persists a timezone change via updatePlanSchedule', function (): void {
     expect($this->plan->refresh()->schedule_timezone)->toBe('Europe/Berlin');
 });
 
+it('rejects an invalid timezone with an error and no persistence', function (): void {
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('updatePlanSchedule', $this->plan->id, 'schedule_timezone', 'il')
+        ->assertHasErrors('plan.schedule_timezone');
+
+    expect($this->plan->refresh()->schedule_timezone)->toBeNull();
+});
+
+it('allows clearing the timezone to inherit the app timezone', function (): void {
+    $this->plan->update(['schedule_timezone' => 'Europe/Berlin']);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('updatePlanSchedule', $this->plan->id, 'schedule_timezone', '')
+        ->assertHasNoErrors('plan.schedule_timezone');
+
+    expect($this->plan->refresh()->schedule_timezone)->toBe('');
+});
+
+it('shows an invalid-timezone warning with a reset action when a stored timezone is not recognized', function (): void {
+    $this->plan->update(['schedule_timezone' => 'il']);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
+        ->assertSee('Schedule timezone "il" is not recognized')
+        ->assertSee('Use app timezone (UTC)');
+});
+
 it('does not allow updating another user\'s plan schedule', function (): void {
     $otherUser = User::factory()->create();
     $otherServer = Server::factory()->create(['user_id' => $otherUser->id]);
