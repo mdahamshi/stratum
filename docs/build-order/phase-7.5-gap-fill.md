@@ -248,6 +248,91 @@ now (provenance).
       render exactly as today. This is the tasteful hiding that GF-22b makes
       safe — a REQUIRED→stale item is what the alert points at.
 
+Gap-fill round 6 (2026-09-28, from a live 15:00 scheduled no-run — grill session,
+design pre-approved inline). Root cause: `BackupPlan` carries no destination;
+scheduled runs resolve `servers.preferred_backup_destination_id` at run time, and
+`CreateBackupJob::processPlan()` silently returns (log line only) when it is absent
+or unresolvable — a finalized, schedule-enabled plan with no destination ticks by
+at 15:00 with no user-visible trace. Finalization gates only on ASK items
+(`PlanFinalization`, backup-model.md §1) and never considers destinations. User
+decisions 2026-09-28: destination stays server-level (no FK on `BackupPlan`); the
+gate lives on **schedule-enable**, not finalize (a manually-run plan legitimately
+needs no preferred destination, and finalize stays ASK-only — frozen doc
+untouched); missed runs surface as mail notification + plan blocked banner, never
+a synthetic `Backup` row; `schedule_enabled` is never auto-disabled (silent state
+mutation is the same disease as silent skipping); blocked state is computed on the
+fly, never persisted; notification once per plan per calendar day; server
+create/edit get an empty-state "Add new destination" modal with auto-select.
+
+- [ ] **GF-23a — Resolvable-destination predicate + skip notification in the
+      scheduler.** Collapse `CreateBackupJob::processPlan()`'s three silent skip
+      branches (no `preferred_backup_destination_id`; destination row missing;
+      destination owned by a different user) into one predicate on `Server` —
+      e.g. `resolvablePreferredDestination(User $user): ?BackupDestination` —
+      that all three checks fold into. On skipping a due plan, send a mail
+      notification (shape precedent: `BackupCompletedWithSkipsNotification`)
+      naming the plan, the server, and the fix ("set a preferred backup
+      destination on the server page"). Cadence: once per plan per calendar day
+      via a cache key (`schedule-skip-notified:{plan_id}:{Y-m-d}`, TTL to the
+      plan's end of day) — no schema change; redis eviction inside the day is
+      the accepted duplicate-mail risk. Never auto-disable `schedule_enabled`,
+      never write a synthetic `Backup` row.
+- [ ] **GF-23b — Plans-page schedule gate, blocked banner, finalize warning.**
+      All in `resources/views/pages/plans/⚡index.blade.php` (the plans page hosts
+      the schedule toggle, the finalization UI, and the run-now modal):
+      (1) `updatePlanSchedule` refuses enabling the schedule when the plan's
+      server has no resolvable preferred destination — error toast naming the
+      fix; **delegate to GF-23a's `Server::resolvablePreferredDestination()`**,
+      never re-implement the predicate. (2) A computed blocked banner on
+      schedule-enabled plans whose server has no resolvable destination
+      (`finalized_at && schedule_enabled && no resolvable destination`):
+      "schedule armed but runs will skip — no preferred destination" + link to
+      the server edit page. (3) The finalization modal gains an amber warning
+      banner when the server has no resolvable destination, linking to server
+      edit — finalization itself stays ASK-only. Banner state computed on the
+      fly, never persisted; a destination deleted later re-derives the banner
+      with no stored flag. Depends on GF-23a.
+- [ ] **GF-23c — Server create/edit: empty-state "Add new destination" modal.**
+      On `resources/views/pages/servers/⚡create.blade.php` +
+      `⚡edit.blade.php`, when the user has no backup destinations at all, render
+      an "Add new destination" button (in place of / beside the empty preferred-
+      destination select) opening a `flux:modal` that **reuses the existing
+      `pages.backups.partials.destination-form` partial** (modal precedent:
+      `⚡destinations.blade.php:466` create modal) with a `store` action on the
+      server component; on success the new destination is auto-selected as
+      `preferred_backup_destination_id` — never make the user re-pick what they
+      just created. When destinations exist, today's select renders unchanged.
+
+Gap-fill round 7 (2026-09-28, from a live UI button-consistency question — grill
+session, design pre-approved inline). Trigger: the user read the classification
+page's `xs outline` Re-classify against the server page's default-size `primary`
+Re-scan as inconsistency. Sweep of ~30 `flux:button` usages across all pages found
+the codebase contextually consistent but **governed by no written rule**: variant
+and size are accidents of context, not decisions. `docs/ui-foundations.md` has an
+icon rule but no variant/size hierarchy; `.ai/rules/pages.md` mirrors the icon
+rule only. Contradiction audit clean: `views.md` (variant enumeration),
+`classifications.md` (row Edit = outline), and `pages.md`'s icon section are
+factual/instantce-level, none normative on hierarchy. User decisions 2026-09-28:
+Re-classify stays `xs outline` (contextual difference is correct — row-level vs
+page-level); write the hierarchy rule; row-level `xs primary` is allowed only as
+a documented deliberate exception (today: `classifications/⚡index: Resolve N
+unresolved…` — never a second primary in one row/region); rule is normative in
+`docs/ui-foundations.md` with a pointer bullet in `.ai/rules/pages.md`
+(dual-home pattern, same as the icons rule); normalize the shipped `size="sm"`
+deviants on `servers/⚡show.blade.php` in the same round.
+
+- [ ] **GF-24a — Button variant & size hierarchy rule.** New "Buttons: variant &
+      size hierarchy" section in `docs/ui-foundations.md` (after the icons
+      section), text verbatim from the task spec; one pointer bullet in
+      `.ai/rules/pages.md`. Full text + contradiction-check instruction in the
+      task annotations.
+- [ ] **GF-24b — Normalize shipped `size="sm"` deviants on
+      `servers/⚡show.blade.php`.** The advisory confirm-run trigger
+      (`:1055`, `size="sm" variant="primary"` — every other modal confirm in
+      the codebase renders default size) and the page-level Retry scan button
+      (`size="sm" variant="danger"`) lose `size="sm"` → default. Row-level
+      `xs` buttons elsewhere are untouched. One file, markup-only.
+
 Deferred / parked (2026-09-12, recorded here so they don't resurface as drift):
 
 - **Deferred: PostgreSQL production switch.** Dev stays sqlite (Phase 0.1 decision,
