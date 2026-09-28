@@ -333,6 +333,95 @@ deviants on `servers/⚡show.blade.php` in the same round.
       (`size="sm" variant="danger"`) lose `size="sm"` → default. Row-level
       `xs` buttons elsewhere are untouched. One file, markup-only.
 
+Gap-fill round 8 (2026-09-28, from a live "run backup did nothing + destinations
+page 500" — grill session, design pre-approved inline). Root-cause chain confirmed
+in storage/logs/laravel.log: a dummy destination (empty `repository_password` —
+create validation makes everything but name/driver nullable) failed at restic init
+(ResticWrapper.php:88 "an empty password is not allowed"), the `backups` row flipped
+to FAILED with the error in `manifest['error']`, and (1) the failure was
+user-invisible — the success toast at dispatch is the last UI signal (no poll, no
+status badge, no `failed()` handler, no user notification; the modal submit
+button's `:loading` is bound to `showRunBackupModal` instead of the run action) —
+and (2) the first FAILED history row crashed the destinations/history page:
+`⚡destinations.blade.php:576` calls `$backup->status->label()` but `BackupStatus`
+has no `label()` method (ViewException: Call to undefined method). Adjacent
+findings folded in by user decision: the un-parenthesized `orWhere` chain in
+`backupHistory()` search (scope leak, same file); the queue trap (all six jobs
+hardcode `onConnection('redis-long')` while `.env.example:38` defaults
+`QUEUE_CONNECTION=database` — with redis up but Horizon down, dispatch succeeds and
+the job sits in redis forever, indistinguishable from a broken button). User
+decisions 2026-09-28: failure contract = FAILED row always visible + email on
+failure + `failed()` hook; the `backups` row is created QUEUED at dispatch time
+(the `QUEUED` enum case is currently dead code) so the history tab shows the run
+before the worker picks it up; per-driver required-fields validation at
+destination create/edit (no network call — a full connectivity probe is a feature,
+GF-26, not validation); queue = commit to Horizon: `.env.example` default flips to
+redis and a pre-dispatch health check converts the silent "Horizon down" case into
+a loud toast. Timezone `il` crash from the same log: already fixed by 878d3bc
+earlier today — verified, no duplicate work.
+
+- [ ] **GF-25a — `BackupStatus::label()`/`badgeColor()` + history-render regression
+      test.** Add `label()` and `badgeColor()` to `app/Enums/BackupStatus.php`
+      (shape precedent: `App\Enums\BackupDriver` — exhaustive over the four cases;
+      colors matching the view's local `getStatusBadgeColor` match, which may then
+      delegate to the enum method). Switch `⚡destinations.blade.php:576` to
+      `->label()`. Fix the `backupHistory()` search scoping: wrap the
+      `orWhere` chain in `->where(fn ($q) => $q->…)` so server/destination/
+      snapshot terms can't leak across `whereHas` scopes. Regression guard:
+      a Pest feature test seeding a FAILED `Backup` row and rendering
+      `/backups/destinations` with the history tab active (200 + failed badge
+      visible) — this test is the actual lesson: the tab was unreachable with
+      data and shipped green.
+- [ ] **GF-25b — `BackupFailedNotification` on both run paths.** New
+      `app/Notifications/BackupFailedNotification.php` (shape precedent:
+      `BackupCompletedWithSkipsNotification`, `['mail']` to the user's account
+      email) naming plan, server, destination, and the error tail from
+      `manifest['error']`. Wire it from `RunBackupPlanJob`'s catch (which already
+      writes the manifest tail) and verify live where the *scheduled* path fails
+      (`CreateBackupJob`) so scheduled failures notify too. No `Queue::failing`
+      global hook — the per-job catch is the single wiring point (user decision).
+- [ ] **GF-25c — Create the `backups` row QUEUED at dispatch time.** In
+      `runBackupNow` (`⚡index.blade.php` ~258): create the `Backup` row with
+      `status = QUEUED`, `started_at = null` before
+      `RunBackupPlanJob::dispatch()`; `BackupRunner` adopts the QUEUED row
+      (flips to RUNNING) instead of `Backup::create` at BackupRunner.php:81-91;
+      the duplicate-run guard counts QUEUED+RUNNING; toast becomes "Backup
+      queued". Kills the "toast said started but no row exists" window (with
+      redis up and Horizon down the history tab would now show a stuck QUEUED
+      row instead of nothing).
+- [ ] **GF-25d — Plans-page last-run FAILED callout.** Extend the latest-backup
+      callout block (`⚡index.blade.php:119-138` computed, `:817-851` markup):
+      when the latest backup for the plan is FAILED, render a danger callout with
+      the `manifest['error']` tail and a link to the history tab — same pattern
+      as the existing `skipped-db-dumps` callout, the only thing a user who
+      ignores email will ever see. Depends on GF-25c (same file, run-area edits).
+- [ ] **GF-25e — Destination per-driver required-fields validation.** In
+      `StoreBackupDestinationRequest` + the `⚡destinations.blade.php` create/edit
+      validation arrays: required for every driver = `access_key`, `secret_key`,
+      `repository_password` (the exact failure hit live); `endpoint`/`bucket`
+      required for the S3-compatible drivers as actually consumed by
+      `ResticRepository::build()` — the implementer reads build() live and states
+      the per-driver matrix in the report, never invents one. Edit path symmetric.
+- [ ] **GF-25f — Commit to Horizon: redis default + pre-dispatch queue health
+      check.** `.env.example:38` flips to `QUEUE_CONNECTION=redis` (comment
+      updated to match). Before `RunBackupPlanJob::dispatch()`, `runBackupNow`
+      probes the `redis-long` connection and refuses with an error toast
+      ("backup queue is not running — start Horizon") instead of a lying success
+      toast. New seam `app/Support/BackupQueueHealth::online(): bool` (minimal
+      ping probe; implementer picks the cheapest reliable check and states it).
+      Depends on GF-25c (same method).
+
+**GF-26 — Destination "Test connection" probe (feature — documented, to be
+decomposed by the next planner).** An on-demand "Test connection" action on the
+destination create/edit modal that runs a real read-only probe (credentials +
+reachability, e.g. `restic cat config` against the destination) and surfaces the
+result inline in the form. Hard constraint: restic runs inside an ephemeral
+docker container ON the target server (ResticWrapper via SSH), so any probe that
+replicates the real run must go through the `ServerExecutor` boundary (AGENTS
+rule 1) — a Laravel-side S3 ping validates credentials but NOT the server's
+reachability, and the row text must keep that distinction explicit. Next planner
+decomposes with the `codebase-design` skill (probe seam vs `BackupRunner` reuse).
+
 Deferred / parked (2026-09-12, recorded here so they don't resurface as drift):
 
 - **Deferred: PostgreSQL production switch.** Dev stays sqlite (Phase 0.1 decision,
