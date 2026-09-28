@@ -355,6 +355,123 @@ test('run backup now: finalized plan + owned destination dispatches RunBackupPla
     });
 });
 
+test('run backup now: creates the row QUEUED before any worker runs, and hands its id to the job', function (): void {
+    Queue::fake();
+
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    app(PlanFinalization::class)->finalize($plan);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'driver' => 's3',
+        'bucket' => 'my-bucket',
+        'region' => 'us-east-1',
+    ]);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('openRunBackupModal', $plan)
+        ->set('selectedDestinationId', $destination->id)
+        ->call('runBackupNow')
+        ->assertDispatched('toast', text: 'Backup queued', variant: 'success');
+
+    // Queue::fake() means no worker ever runs the job, so whatever is in the table
+    // right now is exactly what the dispatch site wrote — one QUEUED row, unstarted.
+    $rows = Backup::where('server_id', $this->server->id)
+        ->where('destination_id', $destination->id)
+        ->get();
+
+    expect($rows)->toHaveCount(1);
+
+    $queued = $rows->first();
+    expect($queued->status)->toBe(BackupStatus::QUEUED)
+        ->and($queued->started_at)->toBeNull()
+        ->and($queued->completed_at)->toBeNull()
+        ->and($queued->plan_id)->toBe($plan->id);
+
+    // The job carries the row's identity — the runner adopts it, no re-derivation.
+    Queue::assertPushed(RunBackupPlanJob::class, function ($job) use ($plan, $destination, $queued) {
+        return $job->planId === $plan->id
+            && $job->destinationId === $destination->id
+            && $job->backupId === $queued->id;
+    });
+});
+
+test('run backup now: an already QUEUED backup for the same server/destination blocks a second dispatch', function (): void {
+    Queue::fake();
+
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    app(PlanFinalization::class)->finalize($plan);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'driver' => 's3',
+        'bucket' => 'my-bucket',
+        'region' => 'us-east-1',
+    ]);
+
+    // A first dispatch is already queued and not yet picked up by a worker.
+    Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::plans.index')
+        ->call('openRunBackupModal', $plan)
+        ->set('selectedDestinationId', $destination->id)
+        ->call('runBackupNow');
+
+    // Modal stays open (refused) and the pre-existing QUEUED row is left alone.
+    expect($component->get('showRunBackupModal'))->toBeTrue();
+
+    $component->assertDispatched(
+        'toast',
+        text: 'A backup is already queued or running for this server and destination',
+        variant: 'error'
+    );
+
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+
+    expect(Backup::where('server_id', $this->server->id)
+        ->where('destination_id', $destination->id)
+        ->get())->toHaveCount(1);
+});
+
 test('run backup now: non-finalized plan shows error toast and does not dispatch job', function (): void {
     Queue::fake();
 

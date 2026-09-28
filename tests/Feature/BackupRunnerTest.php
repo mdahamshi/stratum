@@ -5,6 +5,7 @@ use App\Contracts\ServerExecutor;
 use App\Enums\BackupStatus;
 use App\Enums\MountType;
 use App\Enums\Policy;
+use App\Jobs\RunBackupPlanJob;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupDestination;
@@ -23,7 +24,8 @@ use App\Services\Backup\ResticWrapper;
  *
  * Mocks ServerExecutor following the exact-command-dispatch stub pattern
  * from StorageDiscoveryServiceTest. Asserts full expected command sequence + order:
- * guard → row → dumps launched → init probe → restic launch → poll inspect → logs → cleanup.
+ * guard → row adopted (or created) → dumps launched → init probe → restic launch
+ * → poll inspect → logs → cleanup.
  */
 
 /**
@@ -415,6 +417,178 @@ it('already RUNNING row: refuses to start (no commands dispatched)', function ()
         $this->fail('Expected LogicException');
     } catch (LogicException $e) {
         expect($e->getMessage())->toContain('RUNNING backup already exists');
+    }
+});
+
+it('adopts the QUEUED row handed off by the dispatch site: RUNNING in flight, no second row', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // Exactly what the dispatch site (runBackupNow) writes before dispatching:
+    // a QUEUED row with no started_at.
+    $queued = Backup::factory()->create([
+        'server_id' => $server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    $executed = [];
+    $inFlightStatus = null;
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, &$inFlightStatus, $queued): CommandResult {
+            $executed[] = $command;
+
+            // The first host command of a run happens after the row is adopted —
+            // observe the row mid-flight, not just at the end.
+            $inFlightStatus ??= Backup::find($queued->id)?->status;
+
+            if (str_starts_with($command, 'docker ps --format')) {
+                return new CommandResult(0, '');
+            }
+            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
+                return new CommandResult(0, '');
+            }
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
+                return new CommandResult(0, 'probe-container-id');
+            }
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
+                return new CommandResult(0, 'init-container-id');
+            }
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
+                return new CommandResult(0, 'container-id-123');
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-init-')) {
+                static $initPoll = 0;
+                $initPoll++;
+
+                return new CommandResult(0, $initPoll === 1
+                    ? '{"Running":true,"ExitCode":0}'
+                    : ($initPoll === 2 ? '{"Running":false,"ExitCode":1}' : '{"Running":false,"ExitCode":0}'));
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-')) {
+                static $resticPoll = 0;
+                $resticPoll++;
+
+                return new CommandResult(0, $resticPoll === 1
+                    ? '{"Running":true,"ExitCode":0}'
+                    : '{"Running":false,"ExitCode":0}');
+            }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
+                return new CommandResult(0, <<<'JSON'
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"bytes_added":1024,"total_files":15,"total_bytes":2048}
+JSON
+                );
+            }
+            if (str_contains($command, 'docker rm -f stratum-restic-')) {
+                return new CommandResult(0, '');
+            }
+            if (str_contains($command, 'rm -rf')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->once()
+        ->with(Mockery::on(fn ($disconnected) => $disconnected->id === $server->id));
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    // The real job seam carries the row identity from the dispatch into the runner.
+    (new RunBackupPlanJob($plan->id, $destination->id, $queued->id))->handle($runner);
+
+    // Adopted, not created: the row was RUNNING by the time host work began.
+    expect($inFlightStatus)->toBe(BackupStatus::RUNNING);
+
+    $rows = Backup::where('server_id', $server->id)
+        ->where('destination_id', $destination->id)
+        ->get();
+
+    expect($rows)->toHaveCount(1)
+        ->and($rows->first()->id)->toBe($queued->id)
+        ->and($rows->first()->status)->toBe(BackupStatus::COMPLETED)
+        ->and($rows->first()->started_at)->not->toBeNull()
+        ->and($rows->first()->snapshot_id)->toBe('abc123');
+});
+
+it('a QUEUED row for the same server/destination blocks a second run', function (): void {
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+    ]);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')->never();
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    try {
+        $runner->run($server, $destination, $plan);
+        $this->fail('Expected LogicException');
+    } catch (LogicException $e) {
+        expect($e->getMessage())->toContain('QUEUED or RUNNING backup already exists');
+    }
+
+    // The guard refuses the run — it does not adopt or consume someone else's QUEUED row.
+    $rows = Backup::where('server_id', $server->id)
+        ->where('destination_id', $destination->id)
+        ->get();
+
+    expect($rows)->toHaveCount(1)
+        ->and($rows->first()->status)->toBe(BackupStatus::QUEUED)
+        ->and($rows->first()->started_at)->toBeNull();
+});
+
+it('refuses to adopt a handed-off row that is not QUEUED', function (): void {
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $running = Backup::factory()->create([
+        'server_id' => $server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now(),
+    ]);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')->never();
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    try {
+        $runner->run($server, $destination, $plan, $running);
+        $this->fail('Expected InvalidArgumentException');
+    } catch (InvalidArgumentException $e) {
+        expect($e->getMessage())->toContain('is not QUEUED')
+            ->and($e->getMessage())->toContain('refusing to adopt');
     }
 });
 

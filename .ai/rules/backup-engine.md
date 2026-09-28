@@ -40,15 +40,15 @@ Container names are deterministic: `stratum-restic-<serverId>-<backupId>` / `str
 - `restic backup --json` emits one JSON object per line (status/summary messages). AFTER `docker logs`, parse the FINAL `summary` message: `snapshot_id`, `files_new`, `bytes_added`, `total_files`, `total_bytes`. Put it in `Backup.manifest` (e.g. `manifest.snapshot`), and stderr tail (capped, e.g. last 4KB) into `manifest.error` on failure.
 - Exit-code contract: container `State.ExitCode` 0 → `BackupStatus::COMPLETED` + `snapshot_id` + `completed_at`; non-zero or killed → `BackupStatus::FAILED` + `completed_at` + error.
 
-## D6 — One-RUNNING guard + row lifecycle
+## D6 — One-in-flight guard + row lifecycle
 
-- `BackupRunner` refuses to start when a RUNNING backup already exists for the same `(server_id, destination_id)`.
-- Row lifecycle: create `Backup` (RUNNING, started_at=now) FIRST (its id names the containers), update to COMPLETED/FAILED + completed_at + manifest at the end. A thrown exception still marks the row FAILED (try/finally-ish; wrap the whole run).
+- `BackupRunner` refuses to start when a `QUEUED` **or** `RUNNING` backup already exists for the same `(server_id, destination_id)`. A run that was handed a row is exempt from its own guard (`whereKeyNot`).
+- Row lifecycle: the **manual trigger** (`runBackupNow`) creates the `Backup` row `QUEUED`, `started_at = null`, BEFORE `RunBackupPlanJob::dispatch()`, and hands the row id to the job — so the run shows in history even when no worker picks the job up. `BackupRunner::run($server, $destination, $plan, ?Backup $queuedBackup = null)` **adopts** that row (flip to `RUNNING` + `started_at = now`) instead of `Backup::create`; a mismatched/non-QUEUED row is refused (`InvalidArgumentException`, fail-closed). The **scheduled path** (`CreateBackupJob`) dispatches without an id and still gets the create-in-runner row (RUNNING, started_at=now) whose id names the containers. Update to COMPLETED/FAILED + completed_at + manifest at the end; a thrown exception still marks the row FAILED (try/finally-ish; wrap the whole run).
 
 ## D7 — Scope line
 
 - `BackupRunner::run(Server $server, BackupDestination $destination, BackupPlan $plan)` — plan MUST be finalized (`finalized_at` set, `blocked_reason` null) else throw a `LogicException`/`InvalidArgumentException` with a message naming the blocker. Included paths = `$plan->items()->where('included', true)` → `storageItem.host_path`. The runner also throws a `LogicException` when two included paths are path-boundary nested (sibling-guard register).
-- `RunBackupPlanJob implements ShouldQueue` (`handle(BackupPlan $plan, BackupDestination $destination)`) → resolves the server via the plan, delegates to `BackupRunner`, and on any throwable ensures the backup row (if created) is FAILED. This job is what the later manual-trigger UI (next worker round) will dispatch. Do not build schedules (`CreateBackupJob`/`CleanupOldBackupsJob` are §6).
+- `RunBackupPlanJob implements ShouldQueue` (`handle(BackupRunner $runner)`) → resolves the server via the plan, resolves the handed-off row when `backupId` is set, delegates to `BackupRunner`, and on any throwable ensures *its own* row (if created/adopted) is FAILED. This job is what the manual-trigger UI dispatches. Do not build schedules (`CreateBackupJob`/`CleanupOldBackupsJob` are §6).
 - New enum `App\Enums\BackupDriver` (backed string): `s3`, `b2`, `r2`, `wasabi`, `minio`, `hetzner`. New service dir `app/Services/Backup/`.
 - New `config/backup.php`: `restic_image` (`restic/restic:latest`), `pg_image`, `mysql_image`, `staging_dir` (`/var/tmp/stratum`), `poll_interval_ms` (5000), `max_run_seconds` (7200).
 

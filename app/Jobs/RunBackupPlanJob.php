@@ -24,6 +24,11 @@ use Illuminate\Support\Facades\Notification;
  * Delegates to BackupRunner and ensures any throwable flips an existing
  * RUNNING backup row to FAILED. This job is what the manual-trigger UI
  * will dispatch; schedules are handled separately in Phase 6.
+ *
+ * When the dispatch site already created the row (manual trigger, GF-25c),
+ * `backupId` carries that identity so the runner ADOPTS the QUEUED row
+ * instead of creating a second one. The scheduled path dispatches without
+ * an id and keeps the runner's create-on-run behaviour.
  */
 class RunBackupPlanJob implements ShouldQueue
 {
@@ -32,6 +37,7 @@ class RunBackupPlanJob implements ShouldQueue
     public function __construct(
         public int $planId,
         public int $destinationId,
+        public ?int $backupId = null,
     ) {
         $this->onConnection('redis-long');
         $this->onQueue('backup');
@@ -49,14 +55,26 @@ class RunBackupPlanJob implements ShouldQueue
             return;
         }
 
+        // Fail closed: a handed-off row that no longer exists must not silently
+        // fall back to creating a fresh one.
+        $queuedBackup = $this->backupId !== null
+            ? Backup::findOrFail($this->backupId)
+            : null;
+
         try {
-            $runner->run($server, $destination, $plan);
+            $runner->run($server, $destination, $plan, $queuedBackup);
         } catch (\Throwable $e) {
-            // Ensure any RUNNING backup row for this server/destination is marked FAILED
-            $runningBackup = Backup::where('server_id', $server->getKey())
-                ->where('destination_id', $destination->getKey())
-                ->where('status', BackupStatus::RUNNING)
-                ->first();
+            // Ensure this job's own RUNNING row is marked FAILED. With a handed-off
+            // row that is the row it was given; the scheduled path has to look it up
+            // by server/destination.
+            $runningBackup = $queuedBackup !== null
+                ? Backup::whereKey($queuedBackup->getKey())
+                    ->where('status', BackupStatus::RUNNING)
+                    ->first()
+                : Backup::where('server_id', $server->getKey())
+                    ->where('destination_id', $destination->getKey())
+                    ->where('status', BackupStatus::RUNNING)
+                    ->first();
 
             if ($runningBackup !== null) {
                 $errorManifest = $runningBackup->manifest ?? [];
@@ -77,6 +95,7 @@ class RunBackupPlanJob implements ShouldQueue
             Log::error('Backup run failed', [
                 'plan_id' => $this->planId,
                 'destination_id' => $this->destinationId,
+                'backup_id' => $this->backupId,
                 'error' => $e->getMessage(),
             ]);
 

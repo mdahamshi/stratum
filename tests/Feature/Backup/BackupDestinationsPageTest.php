@@ -402,3 +402,28 @@ it('shows failed badge in history when backup has failed status', function (): v
         $destination->name,
     ]);
 });
+
+it('shows a queued backup in history before any worker has started it', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+    ]);
+
+    // The row the dispatch site writes: QUEUED, no started_at, no completed_at.
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history');
+
+    $component->assertSeeInOrder([
+        'Queued',
+        $destination->name,
+    ]);
+});

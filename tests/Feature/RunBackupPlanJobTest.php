@@ -114,6 +114,54 @@ it('sends BackupFailedNotification to the server user and marks the backup FAILE
         ->and($backup->manifest)->toHaveKey('error');
 });
 
+it('fails only the row it was handed off, not any other RUNNING row for the same server/destination', function (): void {
+    Notification::fake();
+
+    $user = User::factory()->create();
+    $this->server->update(['user_id' => $user->id]);
+
+    // An unrelated RUNNING row for the same server/destination, created FIRST so a
+    // server+destination lookup would pick it over the handed-off row.
+    $decoy = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now(),
+    ]);
+
+    $queued = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+    ]);
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldReceive('run')
+        ->once()
+        ->andReturnUsing(function (Server $server, BackupDestination $destination, BackupPlan $plan, ?Backup $adopted) use ($queued): void {
+            // The real runner adopts the QUEUED row before any host work.
+            expect($adopted?->id)->toBe($queued->id);
+
+            $queued->update(['status' => BackupStatus::RUNNING, 'started_at' => now()]);
+
+            throw new RuntimeException('restic blew up');
+        });
+
+    $job = new RunBackupPlanJob($this->plan->id, $this->destination->id, $queued->id);
+
+    try {
+        $job->handle($runner);
+        $this->fail('The runner exception should propagate out of handle().');
+    } catch (RuntimeException) {
+        // expected
+    }
+
+    expect($queued->refresh()->status)->toBe(BackupStatus::FAILED)
+        ->and($queued->manifest)->toHaveKey('error')
+        ->and($decoy->refresh()->status)->toBe(BackupStatus::RUNNING);
+});
+
 it('routes onto the redis-long connection and backup queue', function (): void {
     Queue::fake();
 

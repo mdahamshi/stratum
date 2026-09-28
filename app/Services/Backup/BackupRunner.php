@@ -29,12 +29,23 @@ class BackupRunner
     /**
      * Run a backup for the given server, destination, and plan.
      *
-     * @throws \InvalidArgumentException If plan is not finalized
-     * @throws \LogicException If a RUNNING backup already exists for (server_id, destination_id),
+     * When `$queuedBackup` is given (the dispatch site created the row QUEUED
+     * before dispatching, GF-25c) the run ADOPTS that row — flipping it to
+     * RUNNING — instead of creating a second one. Without it the row is created
+     * here, RUNNING, as the scheduled path still does.
+     *
+     * @throws \InvalidArgumentException If plan is not finalized, or the handed-off row
+     *                                   is not a matching QUEUED row
+     * @throws \LogicException If a QUEUED or RUNNING backup already exists for
+     *                         (server_id, destination_id) other than the handed-off row,
      *                         or an included path is a path-boundary descendant of another
      */
-    public function run(Server $server, BackupDestination $destination, BackupPlan $plan): Backup
-    {
+    public function run(
+        Server $server,
+        BackupDestination $destination,
+        BackupPlan $plan,
+        ?Backup $queuedBackup = null,
+    ): Backup {
         try {
             // D7: Plan must be finalized
             if ($plan->finalized_at === null || $plan->blocked_reason !== null) {
@@ -65,30 +76,36 @@ class BackupRunner
                 ]);
             }
 
-            // D6: One-RUNNING guard
-            $existingRunning = Backup::where('server_id', $server->getKey())
+            // D6: One-in-flight guard. A QUEUED row blocks a second dispatch just
+            // like a RUNNING one does — the run it represents is still outstanding.
+            // The row handed to this run is exempt: this IS that run.
+            $inFlightQuery = Backup::where('server_id', $server->getKey())
                 ->where('destination_id', $destination->getKey())
-                ->where('status', BackupStatus::RUNNING)
-                ->exists();
+                ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING]);
 
-            if ($existingRunning) {
+            if ($queuedBackup !== null) {
+                $inFlightQuery->whereKeyNot($queuedBackup->getKey());
+            }
+
+            if ($inFlightQuery->exists()) {
                 throw new \LogicException(
-                    "A RUNNING backup already exists for server {$server->getKey()} and destination {$destination->getKey()}"
+                    "A QUEUED or RUNNING backup already exists for server {$server->getKey()} and destination {$destination->getKey()}"
                 );
             }
 
-            // D6: Create backup row FIRST (RUNNING, started_at=now)
-            $backup = Backup::create([
-                'server_id' => $server->getKey(),
-                'plan_id' => $plan->getKey(),
-                'destination_id' => $destination->getKey(),
-                'status' => BackupStatus::RUNNING,
-                'started_at' => now(),
-                'manifest' => [
-                    'db_dumps' => [],
-                    'snapshot' => null,
-                ],
-            ]);
+            $backup = $queuedBackup !== null
+                ? $this->adoptQueuedBackup($queuedBackup, $server, $destination, $plan)
+                : Backup::create([
+                    'server_id' => $server->getKey(),
+                    'plan_id' => $plan->getKey(),
+                    'destination_id' => $destination->getKey(),
+                    'status' => BackupStatus::RUNNING,
+                    'started_at' => now(),
+                    'manifest' => [
+                        'db_dumps' => [],
+                        'snapshot' => null,
+                    ],
+                ]);
 
             $stagingDir = $this->buildStagingDir($server->getKey(), $backup->getKey());
 
@@ -201,6 +218,42 @@ class BackupRunner
             $keepWeekly,
             $keepMonthly,
         );
+    }
+
+    /**
+     * Adopt a row the dispatch site created QUEUED: flip it to RUNNING and stamp
+     * started_at. Fails closed on a row that isn't actually a QUEUED row for this
+     * (server, destination, plan) — adopting a RUNNING/FAILED/foreign row would
+     * attribute a run's manifest and container names to the wrong backup.
+     *
+     * @throws \InvalidArgumentException
+     */
+    private function adoptQueuedBackup(
+        Backup $queuedBackup,
+        Server $server,
+        BackupDestination $destination,
+        BackupPlan $plan,
+    ): Backup {
+        if ($queuedBackup->status !== BackupStatus::QUEUED) {
+            throw new \InvalidArgumentException(
+                "Backup row {$queuedBackup->getKey()} is not QUEUED (status: {$queuedBackup->status->value}) — refusing to adopt it"
+            );
+        }
+
+        if ($queuedBackup->server_id !== $server->getKey()
+            || $queuedBackup->destination_id !== $destination->getKey()
+            || $queuedBackup->plan_id !== $plan->getKey()) {
+            throw new \InvalidArgumentException(
+                "Backup row {$queuedBackup->getKey()} does not belong to server {$server->getKey()}, destination {$destination->getKey()}, plan {$plan->getKey()} — refusing to adopt it"
+            );
+        }
+
+        $queuedBackup->update([
+            'status' => BackupStatus::RUNNING,
+            'started_at' => now(),
+        ]);
+
+        return $queuedBackup;
     }
 
     /**

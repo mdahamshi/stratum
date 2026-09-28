@@ -243,22 +243,37 @@ new #[Title('Backup Plans')] class extends Component
             return;
         }
 
-        // Check if a backup is already running for this server/destination
-        $existingRunning = Backup::where('server_id', $plan->server_id)
+        // Check if a backup is already queued or running for this server/destination
+        $existingInFlight = Backup::where('server_id', $plan->server_id)
             ->where('destination_id', $destination->id)
-            ->where('status', BackupStatus::RUNNING)
+            ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
             ->exists();
 
-        if ($existingRunning) {
-            $this->dispatch('toast', text: 'A backup is already running for this server and destination', variant: 'error');
+        if ($existingInFlight) {
+            $this->dispatch('toast', text: 'A backup is already queued or running for this server and destination', variant: 'error');
 
             return;
         }
 
-        // Dispatch the backup job
-        RunBackupPlanJob::dispatch($plan->id, $destination->id);
+        // Create the row QUEUED *before* dispatching so the run is visible in the
+        // history tab even if no worker ever picks the job up. The runner adopts
+        // this row (flips it to RUNNING) rather than creating a second one.
+        $backup = Backup::create([
+            'server_id' => $plan->server_id,
+            'plan_id' => $plan->id,
+            'destination_id' => $destination->id,
+            'status' => BackupStatus::QUEUED,
+            'started_at' => null,
+            'manifest' => [
+                'db_dumps' => [],
+                'snapshot' => null,
+            ],
+        ]);
 
-        $this->dispatch('toast', text: 'Backup started', variant: 'success');
+        // Dispatch the backup job, handing off the QUEUED row's identity
+        RunBackupPlanJob::dispatch($plan->id, $destination->id, $backup->id);
+
+        $this->dispatch('toast', text: 'Backup queued', variant: 'success');
         $this->showRunBackupModal = false;
         $this->runningBackupPlan = null;
         $this->selectedDestinationId = null;
@@ -272,13 +287,13 @@ new #[Title('Backup Plans')] class extends Component
     }
 
     /**
-     * Check if a backup is currently running for the given plan and destination.
+     * Check if a backup is queued or running for the given plan and destination.
      */
     public function isBackupRunning(BackupPlan $plan, BackupDestination $destination): bool
     {
         return Backup::where('server_id', $plan->server_id)
             ->where('destination_id', $destination->id)
-            ->where('status', BackupStatus::RUNNING)
+            ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
             ->exists();
     }
 
@@ -1059,7 +1074,7 @@ new #[Title('Backup Plans')] class extends Component
                     <div class="flex items-start gap-2">
                         <flux:icon.exclamation-triangle variant="solid" class="size-5 shrink-0 mt-0.5 text-red-500" />
                         <div>
-                            <p class="font-medium">{{ __('A backup is already running for this server and destination') }}</p>
+                            <p class="font-medium">{{ __('A backup is already queued or running for this server and destination') }}</p>
                             <p class="text-sm text-zinc-600 dark:text-zinc-400 mt-1">
                                 {{ __('Please wait for the current backup to complete before starting a new one.') }}
                             </p>
