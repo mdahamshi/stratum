@@ -411,16 +411,36 @@ earlier today — verified, no duplicate work.
       ping probe; implementer picks the cheapest reliable check and states it).
       Depends on GF-25c (same method).
 
-**GF-26 — Destination "Test connection" probe (feature — documented, to be
-decomposed by the next planner).** An on-demand "Test connection" action on the
-destination create/edit modal that runs a real read-only probe (credentials +
-reachability, e.g. `restic cat config` against the destination) and surfaces the
-result inline in the form. Hard constraint: restic runs inside an ephemeral
-docker container ON the target server (ResticWrapper via SSH), so any probe that
-replicates the real run must go through the `ServerExecutor` boundary (AGENTS
-rule 1) — a Laravel-side S3 ping validates credentials but NOT the server's
-reachability, and the row text must keep that distinction explicit. Next planner
-decomposes with the `codebase-design` skill (probe seam vs `BackupRunner` reuse).
+**GF-26 — Destination "Test connection" probe** (decomposed same session, user
+decision 2026-09-28). An on-demand "Test connection" action in the destination
+create/edit modal. Grilled and decided 2026-09-28: the probe is **server-side**
+`restic cat config` in a throwaway docker container run ON a Stratum server via
+the `ServerExecutor` boundary (AGENTS rule 1) — a Laravel-side S3/B2 ping needs a
+new SDK dep, hand-rolled SigV4, and validates the wrong network path (backups run
+from the server, not from Laravel); precedent shape is `HostConnectionTester`
+(transient unsaved model from form data, sync in the Livewire action) and the
+`ResticWrapper` throwaway-container pattern. Decisions: server picked from a
+dropdown of the user's CONNECTED servers inside the destination form (disable +
+"add a server first" hint when none); three-way result surfaced verbatim —
+"Connected — repository initialized" / "Connected — repository will be
+initialized on first backup" (config-not-found is success for a new destination)
+/ "Failed: <stderr tail>"; edit-mode secrets merge (typed values override, blanks
+fall back to the saved destination's decrypted values — what the run would use);
+sync in the action, bounded by the execute timeout (~60s), no queue; results are
+ephemeral form feedback — nothing persisted on the destination row.
+
+- [ ] **GF-26a — `DestinationConnectionTester` service.** Transient
+      `BackupDestination` + `Server` in → three-way result value out;
+      repository URL + env **delegate to `ResticRepository::build()`** (never
+      re-implement the per-driver mapping); `restic cat config` in a throwaway
+      container via `ServerExecutor::execute(..., timeoutSeconds)`; container
+      naming + `docker rm -f` cleanup mirror `ResticWrapper`; `disconnect()` in
+      `finally` (HostConnectionTester shape).
+- [ ] **GF-26b — Destinations-form wiring.** In `⚡destinations.blade.php`
+      create/edit modal: CONNECTED-servers dropdown + Test button (`wire:loading`)
+      + inline three-way result; transient model from typed form data, edit-mode
+      secret merge per GF-26's decision; delegate to GF-26a's tester. Depends on
+      GF-26a.
 
 Deferred / parked (2026-09-12, recorded here so they don't resurface as drift):
 
