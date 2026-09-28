@@ -2,6 +2,8 @@
 
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
+use App\Enums\BackupStatus;
+use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -374,4 +376,29 @@ it('updates retention values via edit', function (): void {
     expect($destination->keep_daily)->toBe(21)
         ->and($destination->keep_weekly)->toBe(8)
         ->and($destination->keep_monthly)->toBe(11);
+});
+
+it('shows failed badge in history when backup has failed status', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    // Create a backup destination for the backup to belong to
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+    ]);
+
+    // Seed a FAILED backup row
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::FAILED,
+    ]);
+
+    // Activate the history tab via Livewire state
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history');
+
+    $component->assertSeeInOrder([
+        'Failed',
+        $destination->name,
+    ]);
 });

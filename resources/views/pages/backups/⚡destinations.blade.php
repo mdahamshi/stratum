@@ -81,9 +81,11 @@ public $activeTab = 'destinations';
             ->whereHas('destination', fn ($q) => $q->where('user_id', Auth::id()))
             ->with(['server', 'destination', 'plan'])
             ->when($this->historySearch, function ($q) {
-                $q->whereHas('server', fn ($sq) => $sq->where('name', 'like', "%{$this->historySearch}%"))
-                  ->orWhereHas('destination', fn ($dq) => $dq->where('name', 'like', "%{$this->historySearch}%"))
-                  ->orWhere('snapshot_id', 'like', "%{$this->historySearch}%");
+                $q->where(function ($query) {
+                    $query->whereHas('server', fn ($sq) => $sq->where('name', 'like', "%{$this->historySearch}%"))
+                          ->orWhereHas('destination', fn ($dq) => $dq->where('name', 'like', "%{$this->historySearch}%"))
+                          ->orWhere('snapshot_id', 'like', "%{$this->historySearch}%");
+                });
             })
             ->latest('started_at');
 
@@ -294,16 +296,6 @@ public $activeTab = 'destinations';
         $this->keep_monthly = 12;
         $this->editingDestination = null;
         $this->resetValidation();
-    }
-
-    public function getStatusBadgeColor(BackupStatus $status): string
-    {
-        return match ($status) {
-            BackupStatus::QUEUED => 'gray',
-            BackupStatus::RUNNING => 'blue',
-            BackupStatus::COMPLETED => 'green',
-            BackupStatus::FAILED => 'red',
-        };
     }
 
     public function getManifestSize(Backup $backup): string
@@ -572,7 +564,7 @@ public $activeTab = 'destinations';
                         @foreach ($this->backupHistory as $backup)
                             <flux:table.row :key="$backup->id" class="cursor-pointer" wire:click="toggleDetails({{ $backup->id }})">
                                 <flux:table.cell>
-                                    <flux:badge :color="$this->getStatusBadgeColor($backup->status)">
+                                    <flux:badge :color="$backup->status->badgeColor()">
                                         {{ $backup->status->label() }}
                                     </flux:badge>
                                 </flux:table.cell>
