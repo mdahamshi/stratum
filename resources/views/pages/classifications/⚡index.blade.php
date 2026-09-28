@@ -1296,7 +1296,7 @@ new #[Title('Classification Results')] class extends Component {
                 <div>
                     <flux:heading size="lg">{{ __('Resolve :count unresolved path(s)?', ['count' => count($unresolvedClassifications)]) }}</flux:heading>
                     <flux:subheading class="mt-2">
-                        {{ __('This will mark all unresolved paths on <strong>:server</strong> as the chosen data nature. The correction applies on the next classification run — no engine re-run happens now.', ['server' => $server?->name ?? 'this server']) }}
+                        {{ __('This will mark all unresolved paths on') }} <strong>{{ $server?->name ?? 'this server' }}</strong> {{ __('as the chosen data nature. The correction applies on the next classification run — no engine re-run happens now.') }}
                     </flux:subheading>
                 </div>
 

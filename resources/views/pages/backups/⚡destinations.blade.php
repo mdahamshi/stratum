@@ -512,7 +512,7 @@ public $activeTab = 'destinations';
                 <div>
                     <flux:heading size="lg">{{ __('Delete destination?') }}</flux:heading>
                     <flux:subheading>
-                        {{ __('Are you sure you want to delete <strong>:name</strong>? This action cannot be undone.', ['name' => $deletingDestination?->name ?? '']) }}
+                        {{ __('Are you sure you want to delete') }} <strong>{{ $deletingDestination?->name ?? '' }}</strong>? {{ __('This action cannot be undone.') }}
                     </flux:subheading>
                 </div>
 

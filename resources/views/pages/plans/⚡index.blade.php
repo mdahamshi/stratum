@@ -934,7 +934,9 @@ new #[Title('Backup Plans')] class extends Component
                                     <flux:heading size="lg">{{ __('Finalize this plan?') }}</flux:heading>
 
                                     <flux:subheading>
-                                        {{ __('This will lock the manifest in for the server <strong>:server</strong>. The plan will be marked as finalized and scheduled backups will use this exact policy set. UNKNOWN items (ASK policy) would block this action — there are currently none.', ['server' => $server->name]) }}
+                                        {{ __('This will lock the manifest in for the server') }}
+                                        <strong>{{ $server->name }}</strong>.
+                                        {{ __('The plan will be marked as finalized and scheduled backups will use this exact policy set. UNKNOWN items (ASK policy) would block this action — there are currently none.') }}
                                     </flux:subheading>
                                 </div>
 
@@ -978,7 +980,7 @@ new #[Title('Backup Plans')] class extends Component
                 <flux:heading size="lg">{{ __('Run backup now?') }}</flux:heading>
 
                 <flux:subheading>
-                    {{ __('This will start a manual backup for <strong>:server</strong> using the selected destination.', ['server' => $runningBackupPlan?->server?->name ?? '']) }}
+                    {{ __('This will start a manual backup for') }} <strong>{{ $runningBackupPlan?->server?->name ?? '' }}</strong> {{ __('using the selected destination.') }}
                 </flux:subheading>
             </div>
 
