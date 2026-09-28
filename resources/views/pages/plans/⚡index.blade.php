@@ -341,6 +341,15 @@ new #[Title('Backup Plans')] class extends Component
         $plan = BackupPlan::findOrFail($planId);
         $this->authorize('update', $plan);
 
+        // Schedule-enable gate: refuse enabling schedule when server has no resolvable preferred destination
+        if ($field === 'schedule_enabled' && $value === true) {
+            $user = Auth::user();
+            if (! $plan->server->resolvablePreferredDestination($user)) {
+                $this->dispatch('toast', text: __('Cannot enable schedule: no preferred destination configured for this server.'), variant: 'error');
+                return;
+            }
+        }
+
         // Validate cron expression if updating schedule_cron
         if ($field === 'schedule_cron' && $value !== '' && ! CronSchedule::isValid($value)) {
             $this->addError('plan.schedule_cron', __('Invalid cron expression'));
@@ -500,6 +509,27 @@ new #[Title('Backup Plans')] class extends Component
                                 >
                                     {{ __('Rebuild plan') }}
                                 </flux:button>
+                            </div>
+                        </flux:callout>
+                    @endif
+
+                    @php
+                        $hasResolvableDestination = $plan->server->resolvablePreferredDestination(Auth::user());
+                    @endphp
+                    @if ($plan->finalized_at && $plan->schedule_enabled && ! $hasResolvableDestination)
+                        <flux:callout variant="warning" class="w-full mb-4" data-test="blocked-schedule-banner-{{ $plan->id }}">
+                            <div class="flex items-start gap-2">
+                                <flux:icon.exclamation-triangle variant="solid" class="size-5 shrink-0 mt-0.5 text-amber-500" />
+                                <div>
+                                    <p class="font-medium">
+                                        {{ __('schedule armed but runs will skip — no preferred destination') }}
+                                    </p>
+                                    <div class="mt-1">
+                                        <flux:link :href="route('servers.show', $plan->server)" wire:navigate>
+                                            {{ __('Edit server settings') }}
+                                        </flux:link>
+                                    </div>
+                                </div>
                             </div>
                         </flux:callout>
                     @endif
@@ -938,6 +968,27 @@ new #[Title('Backup Plans')] class extends Component
                                         <strong>{{ $server->name }}</strong>.
                                         {{ __('The plan will be marked as finalized and scheduled backups will use this exact policy set. UNKNOWN items (ASK policy) would block this action — there are currently none.') }}
                                     </flux:subheading>
+
+                                    @php
+                                        $hasResolvableDestination = $plan->server->resolvablePreferredDestination(Auth::user());
+                                    @endphp
+                                    @if (! $hasResolvableDestination)
+                                        <flux:callout variant="warning" class="mb-4" data-test="finalize-warning-{{ $plan->id }}">
+                                            <div class="flex items-start gap-2">
+                                                <flux:icon.exclamation-triangle variant="solid" class="size-5 shrink-0 mt-0.5 text-amber-500" />
+                                                <div>
+                                                    <p class="font-medium">
+                                                        {{ __('Cannot guarantee backup destination — finalize anyway?') }}
+                                                    </p>
+                                                    <div class="mt-1">
+                                                        <flux:link :href="route('servers.show', $plan->server)" wire:navigate>
+                                                            {{ __('Edit server settings') }}
+                                                        </flux:link>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </flux:callout>
+                                    @endif
                                 </div>
 
                                 <div class="flex justify-end space-x-2 rtl:space-x-reverse">

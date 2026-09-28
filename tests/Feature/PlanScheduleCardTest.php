@@ -273,3 +273,64 @@ it('shows overflow warning with correct wording when latest backup has more than
         ->assertSee('db5')
         ->assertDontSee('db6');
 });
+
+// Tests for schedule-enable gate (GF-23b)
+it('does not enable schedule when server has no resolvable preferred destination', function (): void {
+    $this->actingAs($this->user);
+
+    // Ensure server has no preferred backup destination set
+    $this->server->update(['preferred_backup_destination_id' => null]);
+
+    // Force schedule_enabled to false first so the gate can be tested
+    $this->plan->update(['schedule_enabled' => false]);
+
+    Livewire::test('pages::plans.index')
+        ->call('updatePlanSchedule', $this->plan->id, 'schedule_enabled', true)
+        ->assertHasNoErrors()
+        ->assertDispatched('toast', variant: 'error')
+        ->assertDontSee('Scheduled backups are active');
+
+    expect($this->plan->refresh()->schedule_enabled)->toBeFalse();
+});
+
+it('shows blocked schedule banner for finalized plan with schedule enabled but no resolvable destination', function (): void {
+    $this->actingAs($this->user);
+
+    // Ensure server has no preferred backup destination set
+    $this->server->update(['preferred_backup_destination_id' => null]);
+
+    // Ensure plan is finalized and schedule is enabled
+    $this->plan->update([
+        'finalized_at' => now(),
+        'schedule_enabled' => true,
+    ]);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
+        ->assertSee(__('schedule armed but runs will skip — no preferred destination'))
+        ->assertSee(__('Edit server settings'))
+        ->assertSee(route('servers.show', $this->server));
+});
+
+it('still finalizes a plan when server has no resolvable destination', function (): void {
+    $this->actingAs($this->user);
+
+    // Ensure server has no preferred backup destination set
+    $this->server->update(['preferred_backup_destination_id' => null]);
+
+    // Ensure plan is not finalized, has no ASK items (can be finalized),
+    // schedule is enabled
+    $this->plan->update([
+        'finalized_at' => null,
+        'schedule_enabled' => true,
+        'blocked_reason' => null,
+    ]);
+
+    // Finalization should still succeed despite no resolvable destination
+    Livewire::test('pages::plans.index')
+        ->call('finalize', $this->plan->id)
+        ->assertOk();
+
+    // After finalization, the plan should be finalized (finalized_at set)
+    expect($this->plan->fresh()->finalized_at)->not()->toBeNull();
+});

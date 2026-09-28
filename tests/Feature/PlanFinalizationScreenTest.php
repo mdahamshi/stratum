@@ -533,3 +533,45 @@ test('run backup now: no destinations configured shows error toast and modal sta
 
     Queue::assertNotPushed(RunBackupPlanJob::class);
 });
+
+// Tests for finalize-modal warning (GF-23b)
+it('shows warning banner in finalize modal when server has no resolvable preferred destination but still allows finalization', function (): void {
+    $this->actingAs($this->user);
+
+    // Create a plan that's ready to be finalized (not finalized yet, no blocking items)
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    // Ensure server has no preferred backup destination set
+    $this->server->update(['preferred_backup_destination_id' => null]);
+
+    // Open the finalization modal and check for warning banner
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
+        ->assertSee(__('Finalize this plan?'))
+        ->assertSee(__('Cannot guarantee backup destination — finalize anyway?'))
+        ->assertSee(__('Edit server settings'))
+        ->assertSee(route('servers.show', $this->server))
+        ->assertSee(__('This will lock the manifest in for the server'));
+
+    // Finalize the plan - should succeed even without preferred destination
+    Livewire::test('pages::plans.index')
+        ->call('finalize', $plan->id)
+        ->assertDispatched('toast', variant: 'success');
+
+    expect($plan->refresh()->finalized_at)->not->toBeNull();
+    expect($plan->refresh()->blocked_reason)->toBeNull();
+});
