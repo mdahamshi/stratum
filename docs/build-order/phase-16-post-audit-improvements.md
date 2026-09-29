@@ -30,7 +30,7 @@ credentials stored plaintext" is already resolved — encrypted casts
       asserting `RESTIC_PASSWORD`/`PGPASSWORD`/`AWS_SECRET_ACCESS_KEY` substrings
       never appear in `manifest`, `Restore.error`, `VerificationRun.results`, or logs.
       **Blocks GF-25b/25d going live.**
-- [ ] **16b — Fail-closed plan build for unclassified items.**
+- [x] **16b — Fail-closed plan build for unclassified items.**
       `BackupPlanBuilder::build()` (:81-83) silently skips non-stale `StorageItem`s
       with no Classification row; the plans-page rebuild (`⚡index.blade.php:328`)
       calls `build()` directly with no classification pass. Result: a newly
