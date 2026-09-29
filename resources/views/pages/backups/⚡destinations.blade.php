@@ -4,13 +4,18 @@ use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupDriver;
 use App\Enums\BackupStatus;
+use App\Enums\DestinationCheckStatus;
+use App\Enums\ServerConnectionStatus;
 use App\Http\Requests\StoreBackupDestinationRequest;
 use App\Http\Requests\UpdateBackupDestinationRequest;
 use App\Models\Backup;
 use App\Models\BackupDestination;
+use App\Models\Server;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\Backup\DestinationConnectionTester;
 use App\Support\ByteSize;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
@@ -53,6 +58,13 @@ new #[Title('Backup Destinations')] class extends Component {
     public $keep_weekly = 4;
     public $keep_monthly = 12;
     public $expandedBackupId = null;
+
+    // Connection-test state. The verdict is deliberately ephemeral: it reports
+    // on the values currently sitting in the form, so it is form feedback and
+    // never an attribute of the destination.
+    public $testServerId = '';
+    public $testStatus = null;
+    public $testMessage = null;
 
     protected function rules(): array
     {
@@ -114,6 +126,26 @@ new #[Title('Backup Destinations')] class extends Component {
     public function drivers(): array
     {
         return BackupDriver::cases();
+    }
+
+    /**
+     * The only servers the probe may run from: the authenticated user's own
+     * hosts that are currently CONNECTED.
+     *
+     * The action resolves its server out of this same collection rather than
+     * querying on `testServerId`, so a hand-crafted id naming another user's
+     * host — or a host of this user's that has since gone FAILED — simply is
+     * not there and no probe is attempted.
+     */
+    #[Computed]
+    public function connectedServers(): Collection
+    {
+        return Server::query()
+            ->where('user_id', Auth::id())
+            ->where('connection_status', ServerConnectionStatus::CONNECTED)
+            ->orderBy('name')
+            ->get()
+            ->each(fn (Server $server) => $this->authorize('view', $server));
     }
 
     #[Computed]
@@ -204,6 +236,7 @@ new #[Title('Backup Destinations')] class extends Component {
         $this->keep_weekly = $destination->keep_weekly ?? 4;
         $this->keep_monthly = $destination->keep_monthly ?? 12;
         $this->keepSecrets = true;
+        $this->resetConnectionTest();
         $this->showEditModal = true;
     }
 
@@ -279,6 +312,59 @@ new #[Title('Backup Destinations')] class extends Component {
         $this->driver = $value;
     }
 
+    /**
+     * Probe the destination currently described by this form, synchronously.
+     *
+     * The build, the `restic cat config` call and the interpretation of its
+     * output all belong to DestinationConnectionTester (GF-26a); this only
+     * hands it a transient destination plus the chosen server and renders the
+     * verdict. Nothing is queued and nothing is persisted: on a create the
+     * destination does not exist yet, and on an edit the stored row is not this
+     * form's business — the probe must not write before the user saves.
+     */
+    public function testConnection(DestinationConnectionTester $tester): void
+    {
+        $server = $this->connectedServers->firstWhere('id', (int) $this->testServerId);
+
+        // No server chosen, or one outside this user's connected set: the
+        // dropdown disables the button, so this is the fail-closed backstop.
+        if (! $server instanceof Server) {
+            return;
+        }
+
+        $result = $tester->test($server, $this->probeDestination());
+
+        $this->testStatus = $result->status->value;
+        $this->testMessage = $result->status === DestinationCheckStatus::FAILED
+            ? $result->message()
+            : null;
+    }
+
+    /**
+     * The verdict belongs to the host that produced it, so a different choice
+     * must not keep displaying the previous server's result.
+     */
+    public function updatedTestServerId(): void
+    {
+        $this->testStatus = null;
+        $this->testMessage = null;
+    }
+
+    /**
+     * The three verdicts as the user reads them. Only FAILED carries a reason;
+     * the two successful outcomes are facts about the repository, not prose.
+     */
+    #[Computed]
+    public function testResultMessage(): ?string
+    {
+        return match ($this->testStatus) {
+            DestinationCheckStatus::INITIALIZED->value => __('Connected — repository initialized'),
+            DestinationCheckStatus::UNINITIALIZED->value => __('Connected — repository will be initialized on first backup'),
+            DestinationCheckStatus::FAILED->value => __('Failed: :reason', ['reason' => $this->testMessage]),
+            default => null,
+        };
+    }
+
     public function setActiveTab(string $tab): void
     {
         $this->activeTab = $tab;
@@ -324,7 +410,47 @@ new #[Title('Backup Destinations')] class extends Component {
         $this->keep_weekly = 4;
         $this->keep_monthly = 12;
         $this->editingDestination = null;
+        $this->resetConnectionTest();
         $this->resetValidation();
+    }
+
+    /**
+     * A destination model for the probe: the typed form values, never a write.
+     *
+     * Credentials are the interesting part. On create there is nothing stored
+     * yet, so the typed values are all there is — which is why a blank field
+     * stays blank here and surfaces as the tester's own failure. On edit a blank
+     * field means "unchanged", and the stored value (decrypted by the cast) is
+     * the honest answer to give the probe. A typed value always wins, so
+     * retyping a key tests the new key rather than the saved one.
+     */
+    private function probeDestination(): BackupDestination
+    {
+        $saved = $this->editingDestination;
+
+        return new BackupDestination([
+            'name' => $this->name,
+            'driver' => $this->driver,
+            'endpoint' => $this->endpoint !== '' ? $this->endpoint : null,
+            'bucket' => $this->bucket !== '' ? $this->bucket : null,
+            'region' => $this->region !== '' ? $this->region : null,
+            'access_key' => $this->probeCredential($this->accessKey, $saved?->access_key),
+            'secret_key' => $this->probeCredential($this->secretKey, $saved?->secret_key),
+            'repository' => $this->repository !== '' ? $this->repository : null,
+            'repository_password' => $this->probeCredential($this->repositoryPassword, $saved?->repository_password),
+        ]);
+    }
+
+    private function probeCredential(string $typed, ?string $stored): ?string
+    {
+        return $typed !== '' ? $typed : $stored;
+    }
+
+    private function resetConnectionTest(): void
+    {
+        $this->testServerId = '';
+        $this->testStatus = null;
+        $this->testMessage = null;
     }
 
     public function getManifestSize(Backup $backup): string
@@ -493,6 +619,8 @@ new #[Title('Backup Destinations')] class extends Component {
 
                 @include('pages.backups.partials.destination-form', ['drivers' => $this->drivers, 'editingDestination' => null, 'keepSecrets' => false])
 
+                @include('pages.backups.partials.destination-test-connection')
+
                 <div class="flex justify-end space-x-2 rtl:space-x-reverse">
                     <flux:modal.close>
                         <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
@@ -514,6 +642,8 @@ new #[Title('Backup Destinations')] class extends Component {
                 </div>
 
                 @include('pages.backups.partials.destination-form', ['drivers' => $this->drivers, 'editingDestination' => $this->editingDestination, 'keepSecrets' => $this->keepSecrets])
+
+                @include('pages.backups.partials.destination-test-connection')
 
                 <div class="flex justify-end space-x-2 rtl:space-x-reverse">
                     <flux:modal.close>

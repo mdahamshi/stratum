@@ -1,0 +1,344 @@
+<?php
+
+use App\Enums\BackupDriver;
+use App\Enums\ServerConnectionStatus;
+use App\Models\BackupDestination;
+use App\Models\Server;
+use App\Models\User;
+use App\Services\Backup\DestinationCheckResult;
+use App\Services\Backup\DestinationConnectionTester;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+use Livewire\Livewire;
+use Mockery\MockInterface;
+
+/**
+ * GF-26b — the connection test on the Destinations create/edit modals.
+ *
+ * The probe itself is GF-26a's (DestinationConnectionTester), so these tests
+ * stub the tester and assert on the two things this layer owns: what the form
+ * hands it (a transient destination, with edit-mode credential fallback) and
+ * what the user is shown (the three verdicts, verbatim).
+ *
+ * A stubbed tester also keeps the test hermetic — no ServerExecutor, no SSH,
+ * no docker.
+ */
+uses(RefreshDatabase::class);
+
+/**
+ * Bind a tester double that answers $result and records every (server,
+ * destination) pair it was handed into $calls.
+ *
+ * @param  list<array{server: Server, destination: BackupDestination}>  $calls
+ */
+function bindProbeTester(DestinationCheckResult $result, array &$calls): MockInterface
+{
+    $tester = Mockery::mock(DestinationConnectionTester::class);
+    $tester->shouldReceive('test')
+        ->andReturnUsing(function (Server $server, BackupDestination $destination) use ($result, &$calls): DestinationCheckResult {
+            $calls[] = ['server' => $server, 'destination' => $destination];
+
+            return $result;
+        });
+
+    app()->instance(DestinationConnectionTester::class, $tester);
+
+    return $tester;
+}
+
+/**
+ * The opening <select> tag carrying the probe's server picker, so assertions
+ * can talk about that control's `disabled` attribute and not about any other
+ * select — nor about the `disabled:` Tailwind variants in its class list.
+ */
+function probeServerSelectTag(string $html): string
+{
+    preg_match('/<select[^>]*data-test="test-connection-server"[^>]*>/', $html, $matches);
+
+    return $matches[0] ?? '';
+}
+
+/**
+ * Every opening <button> tag carrying the probe's trigger (one per modal).
+ *
+ * @return list<string>
+ */
+function probeButtonTags(string $html): array
+{
+    preg_match_all('/<button[^>]*data-test="test-connection-button"[^>]*>/', $html, $matches);
+
+    return $matches[0];
+}
+
+/**
+ * A create-modal form filled with plausible values, server chosen.
+ */
+function fillProbeForm(string $serverId): array
+{
+    return [
+        'name' => 'Offsite',
+        'driver' => BackupDriver::S3->value,
+        'endpoint' => 'acct.example.com',
+        'bucket' => 'stratum-backups',
+        'region' => 'us-east-1',
+        'accessKey' => 'AKIATYPED',
+        'secretKey' => 'typed-secret',
+        'repository' => 'rest:https://acct.example.com/stratum-backups',
+        'repositoryPassword' => 'typed-passphrase',
+        'testServerId' => $serverId,
+    ];
+}
+
+it('renders each verdict verbatim, persisting and queueing nothing', function (
+    DestinationCheckResult $result,
+    string $expected,
+): void {
+    Queue::fake();
+
+    $user = User::factory()->create();
+    $server = Server::factory()->for($user)->create(['name' => 'Web Host']);
+    $this->actingAs($user);
+
+    $calls = [];
+    bindProbeTester($result, $calls);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('name', 'Offsite')
+        ->set('driver', BackupDriver::S3->value)
+        ->set('endpoint', 'acct.example.com')
+        ->set('bucket', 'stratum-backups')
+        ->set('region', 'us-east-1')
+        ->set('accessKey', 'AKIATYPED')
+        ->set('secretKey', 'typed-secret')
+        ->set('repository', 'rest:https://acct.example.com/stratum-backups')
+        ->set('repositoryPassword', 'typed-passphrase')
+        ->set('testServerId', (string) $server->id)
+        ->call('testConnection')
+        ->assertOk()
+        ->assertSee($expected)
+        ->assertSeeHtml('data-test="test-connection-result"');
+
+    // The probe is a read, in-request, and nothing it saw may leak into storage.
+    Queue::assertNothingPushed();
+    $this->assertDatabaseCount('backup_destinations', 0);
+    $this->assertDatabaseCount('backups', 0);
+
+    expect($calls)->toHaveCount(1)
+        ->and($calls[0]['server']->is($server))->toBeTrue()
+        ->and($calls[0]['destination'])->toBeInstanceOf(BackupDestination::class)
+        ->and($calls[0]['destination']->exists)->toBeFalse()
+        ->and($calls[0]['destination']->name)->toBe('Offsite')
+        ->and($calls[0]['destination']->endpoint)->toBe('acct.example.com')
+        ->and($calls[0]['destination']->bucket)->toBe('stratum-backups')
+        ->and($calls[0]['destination']->region)->toBe('us-east-1')
+        ->and($calls[0]['destination']->repository)->toBe('rest:https://acct.example.com/stratum-backups')
+        ->and($calls[0]['destination']->access_key)->toBe('AKIATYPED')
+        ->and($calls[0]['destination']->secret_key)->toBe('typed-secret')
+        ->and($calls[0]['destination']->repository_password)->toBe('typed-passphrase');
+})->with([
+    'initialized' => fn () => [
+        DestinationCheckResult::initialized(),
+        'Connected — repository initialized',
+    ],
+    'uninitialized' => fn () => [
+        DestinationCheckResult::uninitialized(),
+        'Connected — repository will be initialized on first backup',
+    ],
+    'failed' => fn () => [
+        DestinationCheckResult::failed('restic: unable to open config file: /repository'),
+        'Failed: restic: unable to open config file: /repository',
+    ],
+]);
+
+it('probes the stored secrets when the edit form leaves them blank, and typed ones when it does not', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->for($user)->create();
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'access_key' => 'AKIASTORED',
+        'secret_key' => 'stored-secret',
+        'repository_password' => 'stored-passphrase',
+    ]);
+    $this->actingAs($user);
+
+    $calls = [];
+    bindProbeTester(DestinationCheckResult::uninitialized(), $calls);
+
+    // Edit() blanks every credential field: blank means "unchanged", so the
+    // probe has to be given the stored (decrypted) values, not nulls.
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->set('testServerId', (string) $server->id)
+        ->call('testConnection')
+        ->assertOk()
+        ->assertSee('Connected — repository will be initialized on first backup');
+
+    expect($calls)->toHaveCount(1)
+        ->and($calls[0]['destination']->access_key)->toBe('AKIASTORED')
+        ->and($calls[0]['destination']->secret_key)->toBe('stored-secret')
+        ->and($calls[0]['destination']->repository_password)->toBe('stored-passphrase');
+
+    // A retyped key is what the user wants tested, and only that key.
+    $calls = [];
+
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->set('testServerId', (string) $server->id)
+        ->set('secretKey', 'rotated-secret')
+        ->call('testConnection')
+        ->assertOk();
+
+    expect($calls)->toHaveCount(1)
+        ->and($calls[0]['destination']->secret_key)->toBe('rotated-secret')
+        ->and($calls[0]['destination']->access_key)->toBe('AKIASTORED')
+        ->and($calls[0]['destination']->exists)->toBeFalse();
+
+    // Reading the stored secrets for a probe must not rewrite the row.
+    $destination->refresh();
+    expect($destination->secret_key)->toBe('stored-secret');
+});
+
+it('offers only the current user\'s connected servers', function (): void {
+    $user = User::factory()->create();
+    Server::factory()->for($user)->create(['name' => 'Alpha Host']);
+    Server::factory()->for($user)->create([
+        'name' => 'Broken Host',
+        'connection_status' => ServerConnectionStatus::FAILED,
+    ]);
+    Server::factory()->create(['name' => 'Someone Elses Host']);
+    $this->actingAs($user);
+
+    $html = Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->assertSee('Alpha Host')
+        ->assertDontSee('Broken Host')
+        ->assertDontSee('Someone Elses Host')
+        ->html();
+
+    // One picker per modal (create + edit), neither disabled: there is a server
+    // to probe from.
+    expect(substr_count($html, 'data-test="test-connection-server"'))->toBe(2)
+        ->and(probeServerSelectTag($html))->not->toContain('disabled="disabled"');
+});
+
+it('disables the probe and points at adding a server when none is connected', function (): void {
+    $user = User::factory()->create();
+    Server::factory()->for($user)->create([
+        'name' => 'Broken Host',
+        'connection_status' => ServerConnectionStatus::PENDING,
+    ]);
+    $this->actingAs($user);
+
+    $html = Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->assertSee('Add a server first')
+        ->assertSeeHtml('data-test="test-connection-no-servers"')
+        ->html();
+
+    expect(probeServerSelectTag($html))->toContain('disabled="disabled"')
+        ->and(probeButtonTags($html))->toHaveCount(2);
+
+    foreach (probeButtonTags($html) as $button) {
+        expect($button)->toContain('disabled="disabled"');
+    }
+});
+
+it('probes nothing when no server is chosen', function (): void {
+    $user = User::factory()->create();
+    Server::factory()->for($user)->create();
+    $this->actingAs($user);
+
+    $calls = [];
+    bindProbeTester(DestinationCheckResult::initialized(), $calls);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('testServerId', '')
+        ->call('testConnection')
+        ->assertOk()
+        ->assertDontSeeHtml('data-test="test-connection-result"');
+
+    expect($calls)->toBe([]);
+});
+
+it('refuses to probe a server outside the user\'s connected set', function (): void {
+    $user = User::factory()->create();
+    $mine = Server::factory()->for($user)->create(['name' => 'Alpha Host']);
+    $someoneElses = Server::factory()->create(['name' => 'Victim Host']);
+    $this->actingAs($user);
+
+    $calls = [];
+    bindProbeTester(DestinationCheckResult::initialized(), $calls);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('testServerId', (string) $someoneElses->id)
+        ->call('testConnection')
+        ->assertOk();
+
+    expect($calls)->toBe([]);
+
+    // A server of the user's that has since gone FAILED is equally off-limits.
+    $mine->update(['connection_status' => ServerConnectionStatus::FAILED]);
+
+    $calls = [];
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('testServerId', (string) $mine->id)
+        ->call('testConnection')
+        ->assertOk();
+
+    expect($calls)->toBe([]);
+});
+
+it('drops a verdict when the server it came from is changed', function (): void {
+    $user = User::factory()->create();
+    $first = Server::factory()->for($user)->create(['name' => 'Alpha Host']);
+    Server::factory()->for($user)->create(['name' => 'Beta Host']);
+    $this->actingAs($user);
+
+    $calls = [];
+    bindProbeTester(DestinationCheckResult::initialized(), $calls);
+
+    $otherId = Server::query()
+        ->where('user_id', $user->id)
+        ->where('name', 'Beta Host')
+        ->value('id');
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('testServerId', (string) $first->id)
+        ->call('testConnection')
+        ->assertSee('Connected — repository initialized')
+        ->set('testServerId', (string) $otherId)
+        ->assertSet('testStatus', null)
+        ->assertSet('testMessage', null)
+        ->assertDontSee('Connected — repository initialized');
+});
+
+it('wires the probe for a live round trip in both modals', function (): void {
+    $user = User::factory()->create();
+    Server::factory()->for($user)->create();
+    $this->actingAs($user);
+
+    $html = Livewire::test('pages::backups.destinations')->html();
+
+    expect(substr_count($html, 'data-test="test-connection-button"'))->toBe(2)
+        ->and(substr_count($html, 'data-test="test-connection-server"'))->toBe(2)
+        ->and(substr_count($html, 'data-test="test-connection-loading"'))->toBe(2)
+        // The explicit wire:loading feedback beside the button...
+        ->and(substr_count($html, 'wire:loading wire:target="testConnection"'))->toBe(2);
+
+    foreach (probeButtonTags($html) as $button) {
+        // ...and Flux's own loading state on the button itself, scoped to this
+        // action so the two never show each other's spinner. type=button keeps
+        // the click out of the surrounding wire:submit form.
+        expect($button)
+            ->toContain('type="button"')
+            ->toContain('wire:click="testConnection"')
+            ->toContain('wire:target="testConnection"')
+            ->toContain('wire:loading.attr="data-flux-loading"');
+    }
+});
