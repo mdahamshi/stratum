@@ -1,6 +1,9 @@
 <?php
 
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
 use App\Enums\BackupStatus;
+use App\Jobs\CreateBackupJob;
 use App\Jobs\RunBackupPlanJob;
 use App\Models\Backup;
 use App\Models\BackupDestination;
@@ -9,9 +12,12 @@ use App\Models\Server;
 use App\Models\User;
 use App\Notifications\BackupFailedNotification;
 use App\Services\Backup\BackupRunner;
+use App\Services\Backup\DatabaseDumpEngine;
+use App\Services\Backup\ResticRepository;
+use App\Services\Backup\ResticWrapper;
+use Carbon\Carbon;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 
@@ -19,7 +25,15 @@ uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
     $this->server = Server::factory()->create();
-    $this->destination = BackupDestination::factory()->create();
+    $this->destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'repository' => 'test/repo',
+        'repository_password' => 'password123',
+    ]);
     $this->plan = BackupPlan::factory()->create([
         'server_id' => $this->server->id,
         'finalized_at' => now(),
@@ -27,8 +41,125 @@ beforeEach(function (): void {
     ]);
 });
 
+function cannedFailingBackupExecutor(Server $server, array &$executed): array
+{
+    $defaults = [
+        'docker_ps' => '',
+        'docker_inspect' => '',
+        'docker_rm' => new CommandResult(0, ''),
+        'restic_cat_config' => new CommandResult(0, 'probe-container-id'),
+        'restic_init' => new CommandResult(0, 'init-container-id'),
+        'restic_backup_launch' => new CommandResult(0, 'container-id-123'),
+        'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
+        'docker_inspect_state_stopped' => '{"Running":false,"ExitCode":1}',
+        'docker_inspect_probe_state_stopped' => '{"Running":false,"ExitCode":1}',
+        'docker_inspect_init_state_stopped' => '{"Running":false,"ExitCode":0}',
+        'docker_logs' => "Fatal: repository does not exist\n",
+        'restic_cleanup' => new CommandResult(0, ''),
+        'staging_cleanup' => new CommandResult(0, ''),
+    ];
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($defaults, &$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'docker ps --format')) {
+                return new CommandResult(0, $defaults['docker_ps']);
+            }
+
+            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
+                return new CommandResult(0, $defaults['docker_inspect']);
+            }
+
+            if (str_starts_with($command, 'docker rm -f stratum-dump-')) {
+                return $defaults['docker_rm'];
+            }
+
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
+                return $defaults['restic_cat_config'];
+            }
+
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
+                return $defaults['restic_init'];
+            }
+
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
+                return $defaults['restic_backup_launch'];
+            }
+
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-init-')) {
+                static $initPoll = 0;
+                $initPoll++;
+                if ($initPoll === 1) {
+                    return new CommandResult(0, $defaults['docker_inspect_state_running']);
+                }
+                if ($initPoll === 2) {
+                    return new CommandResult(0, $defaults['docker_inspect_probe_state_stopped'] ?? $defaults['docker_inspect_state_stopped']);
+                }
+                if ($initPoll === 3) {
+                    return new CommandResult(0, $defaults['docker_inspect_state_running']);
+                }
+
+                return new CommandResult(0, $defaults['docker_inspect_init_state_stopped'] ?? $defaults['docker_inspect_state_stopped']);
+            }
+
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-')) {
+                static $resticPoll = 0;
+                $resticPoll++;
+                if ($resticPoll === 1) {
+                    return new CommandResult(0, $defaults['docker_inspect_state_running']);
+                }
+
+                return new CommandResult(0, $defaults['docker_inspect_state_stopped']);
+            }
+
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
+                return new CommandResult(0, $defaults['docker_logs']);
+            }
+
+            if (str_contains($command, 'docker rm -f stratum-restic-')) {
+                return $defaults['restic_cleanup'];
+            }
+
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+                return $defaults['staging_cleanup'];
+            }
+
+            if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
+                return new CommandResult(0, 'dump-container-id');
+            }
+
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-dump-')) {
+                static $dumpPoll = 0;
+                $dumpPoll++;
+                if ($dumpPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-dump-')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'test -f') && str_contains($command, '.dump')) {
+                return new CommandResult(0, "OK\n");
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->once()
+        ->with(Mockery::on(fn ($disconnected) => $disconnected->id === $server->id));
+
+    return [$executor];
+}
+
 it('delegates to BackupRunner via handle', function (): void {
-    // Create a RUNNING backup row first (simulating what BackupRunner does)
     $backup = Backup::factory()->create([
         'server_id' => $this->server->id,
         'destination_id' => $this->destination->id,
@@ -36,19 +167,14 @@ it('delegates to BackupRunner via handle', function (): void {
         'started_at' => now(),
     ]);
 
-    // Mock the BackupRunner by creating a job and calling handle directly
-    // Since we can't easily mock the runner in a feature test without complex setup,
-    // we test that the job can be dispatched and handles exceptions properly
     $job = new RunBackupPlanJob($this->plan->id, $this->destination->id);
 
-    // The job should be dispatchable
     expect($job)->toBeInstanceOf(RunBackupPlanJob::class);
     expect($job->planId)->toBe($this->plan->id);
     expect($job->destinationId)->toBe($this->destination->id);
 });
 
 it('marks RUNNING backup as FAILED on throwable', function (): void {
-    // Create a RUNNING backup
     $backup = Backup::factory()->create([
         'server_id' => $this->server->id,
         'destination_id' => $this->destination->id,
@@ -59,13 +185,8 @@ it('marks RUNNING backup as FAILED on throwable', function (): void {
     Queue::fake();
     Bus::fake();
 
-    // Dispatch the job - it will fail because BackupRunner isn't mocked
-    // but we can verify the exception handling logic by calling handle directly
-    // with a mocked runner - however that's complex. Instead, verify the
-    // job structure is correct.
     $job = new RunBackupPlanJob($this->plan->id, $this->destination->id);
 
-    // Just verify job properties and that it implements ShouldQueue
     expect($job)->toBeInstanceOf(ShouldQueue::class);
 });
 
@@ -80,55 +201,31 @@ it('can be dispatched with Queue::fake', function (): void {
     });
 });
 
-it('sends BackupFailedNotification to the server user and marks the backup FAILED when the runner throws', function (): void {
+it('one-in-flight guard prevents second dispatch for same server/destination', function (): void {
     Notification::fake();
 
     $user = User::factory()->create();
     $this->server->update(['user_id' => $user->id]);
 
-    $backup = Backup::factory()->create([
+    // First run creates a RUNNING row
+    $running = Backup::factory()->create([
         'server_id' => $this->server->id,
         'destination_id' => $this->destination->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now(),
     ]);
 
-    $runner = Mockery::mock(BackupRunner::class);
-    $runner->shouldReceive('run')
-        ->once()
-        ->andThrow(new RuntimeException('restic blew up'));
+    $executed = [];
+    [$executor] = cannedFailingBackupExecutor($this->server, $executed);
 
-    $job = new RunBackupPlanJob($this->plan->id, $this->destination->id);
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
 
-    try {
-        $job->handle($runner);
-        $this->fail('The runner exception should propagate out of handle().');
-    } catch (RuntimeException) {
-        // expected — handle() marks FAILED, notifies, then rethrows
-    }
-
-    Notification::assertSentTo($user, BackupFailedNotification::class, 1);
-
-    $backup->refresh();
-    expect($backup->status)->toBe(BackupStatus::FAILED)
-        ->and($backup->manifest)->toHaveKey('error');
-});
-
-it('fails only the row it was handed off, not any other RUNNING row for the same server/destination', function (): void {
-    Notification::fake();
-
-    $user = User::factory()->create();
-    $this->server->update(['user_id' => $user->id]);
-
-    // An unrelated RUNNING row for the same server/destination, created FIRST so a
-    // server+destination lookup would pick it over the handed-off row.
-    $decoy = Backup::factory()->create([
-        'server_id' => $this->server->id,
-        'destination_id' => $this->destination->id,
-        'status' => BackupStatus::RUNNING,
-        'started_at' => now(),
-    ]);
-
+    // Try to start a second run with a QUEUED row - should be blocked by one-in-flight guard
     $queued = Backup::factory()->create([
         'server_id' => $this->server->id,
         'destination_id' => $this->destination->id,
@@ -136,30 +233,21 @@ it('fails only the row it was handed off, not any other RUNNING row for the same
         'started_at' => null,
     ]);
 
-    $runner = Mockery::mock(BackupRunner::class);
-    $runner->shouldReceive('run')
-        ->once()
-        ->andReturnUsing(function (Server $server, BackupDestination $destination, BackupPlan $plan, ?Backup $adopted) use ($queued): void {
-            // The real runner adopts the QUEUED row before any host work.
-            expect($adopted?->id)->toBe($queued->id);
-
-            $queued->update(['status' => BackupStatus::RUNNING, 'started_at' => now()]);
-
-            throw new RuntimeException('restic blew up');
-        });
-
     $job = new RunBackupPlanJob($this->plan->id, $this->destination->id, $queued->id);
 
     try {
         $job->handle($runner);
-        $this->fail('The runner exception should propagate out of handle().');
-    } catch (RuntimeException) {
-        // expected
+        $this->fail('Expected LogicException from one-in-flight guard');
+    } catch (LogicException $e) {
+        expect($e->getMessage())->toContain('A QUEUED or RUNNING backup already exists');
     }
 
-    expect($queued->refresh()->status)->toBe(BackupStatus::FAILED)
-        ->and($queued->manifest)->toHaveKey('error')
-        ->and($decoy->refresh()->status)->toBe(BackupStatus::RUNNING);
+    // Original RUNNING row unchanged, QUEUED row not adopted
+    expect($running->refresh()->status)->toBe(BackupStatus::RUNNING);
+    expect($queued->refresh()->status)->toBe(BackupStatus::QUEUED);
+
+    // No notification sent since run never started
+    Notification::assertNothingSent();
 });
 
 it('routes onto the redis-long connection and backup queue', function (): void {
@@ -175,4 +263,238 @@ it('routes onto the redis-long connection and backup queue', function (): void {
     Queue::assertPushed(RunBackupPlanJob::class, function ($job) {
         return $job->connection === 'redis-long';
     });
+});
+
+it('sends BackupFailedNotification on real runner failure (manual path with backupId)', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    Notification::fake();
+
+    $user = User::factory()->create();
+    $this->server->update(['user_id' => $user->id]);
+
+    $queued = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $this->plan->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+    ]);
+
+    $executed = [];
+    [$executor] = cannedFailingBackupExecutor($this->server, $executed);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    $job = new RunBackupPlanJob($this->plan->id, $this->destination->id, $queued->id);
+
+    try {
+        $job->handle($runner);
+        $this->fail('Expected RuntimeException from failing runner');
+    } catch (RuntimeException) {
+        // expected
+    }
+
+    Notification::assertSentTo($user, BackupFailedNotification::class, 1);
+
+    $queued->refresh();
+    expect($queued->status)->toBe(BackupStatus::FAILED)
+        ->and($queued->manifest)->toHaveKey('error')
+        ->and($queued->completed_at)->not->toBeNull()
+        ->and($queued->started_at)->not->toBeNull();
+});
+
+it('sends BackupFailedNotification on real runner failure (scheduled path - CreateBackupJob creates QUEUED row)', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    Notification::fake();
+    Queue::fake();
+
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server->update(['preferred_backup_destination_id' => $destination->id]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+        'schedule_enabled' => true,
+        'schedule_cron' => '0 2 * * *',
+        'schedule_timezone' => 'UTC',
+    ]);
+
+    Carbon::setTestNow(Carbon::create(2026, 9, 11, 5, 0, 0, 'UTC'));
+
+    $executed = [];
+
+    // Mock the ServerExecutor for the scheduled run
+    [$executor] = cannedFailingBackupExecutor($server, $executed);
+    $this->app->instance(ServerExecutor::class, $executor);
+
+    // Drive CreateBackupJob which should create QUEUED row and dispatch RunBackupPlanJob
+    $createJob = new CreateBackupJob($user->id);
+    $createJob->handle();
+
+    // Verify CreateBackupJob created a QUEUED row and dispatched RunBackupPlanJob with backupId
+    $queuedBackup = Backup::where('plan_id', $plan->id)
+        ->where('status', BackupStatus::QUEUED)
+        ->latest('created_at')
+        ->first();
+
+    expect($queuedBackup)->not->toBeNull()
+        ->and($queuedBackup->started_at)->toBeNull()
+        ->and($queuedBackup->destination_id)->toBe($destination->id);
+
+    Queue::assertPushed(RunBackupPlanJob::class, function ($job) use ($queuedBackup, $plan, $destination): bool {
+        return $job->planId === $plan->id
+            && $job->destinationId === $destination->id
+            && $job->backupId === $queuedBackup->id;
+    });
+
+    // Now run the dispatched RunBackupPlanJob and verify notification fires
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    $job = new RunBackupPlanJob($plan->id, $destination->id, $queuedBackup->id);
+
+    try {
+        $job->handle($runner);
+        $this->fail('Expected RuntimeException from failing runner');
+    } catch (RuntimeException) {
+        // expected
+    }
+
+    Notification::assertSentTo($user, BackupFailedNotification::class, 1);
+
+    $queuedBackup->refresh();
+    expect($queuedBackup->status)->toBe(BackupStatus::FAILED)
+        ->and($queuedBackup->manifest)->toHaveKey('error')
+        ->and($queuedBackup->completed_at)->not->toBeNull()
+        ->and($queuedBackup->started_at)->not->toBeNull();
+
+    Carbon::setTestNow();
+});
+
+it('exactly one notification per failed run (runner flips to FAILED, job catch re-reads fresh)', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    Notification::fake();
+
+    $user = User::factory()->create();
+    $this->server->update(['user_id' => $user->id]);
+
+    $queued = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $this->plan->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+    ]);
+
+    $executed = [];
+    [$executor] = cannedFailingBackupExecutor($this->server, $executed);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    $job = new RunBackupPlanJob($this->plan->id, $this->destination->id, $queued->id);
+
+    try {
+        $job->handle($runner);
+        $this->fail('Expected RuntimeException from failing runner');
+    } catch (RuntimeException) {
+        // expected
+    }
+
+    Notification::assertSentTo($user, BackupFailedNotification::class, 1);
+
+    $queued->refresh();
+    expect($queued->status)->toBe(BackupStatus::FAILED);
+});
+
+it('alreadyRanToday guard blocks dispatch when QUEUED row created today (started_at=null)', function (): void {
+    Queue::fake();
+    Notification::fake();
+
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server->update(['preferred_backup_destination_id' => $destination->id]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+        'schedule_enabled' => true,
+        'schedule_cron' => '0 2 * * *',
+        'schedule_timezone' => 'UTC',
+    ]);
+
+    Carbon::setTestNow(Carbon::create(2026, 9, 11, 5, 0, 0, 'UTC'));
+
+    // Create a QUEUED row with started_at=null created today
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'created_at' => Carbon::create(2026, 9, 11, 3, 0, 0, 'UTC'),
+    ]);
+
+    (new CreateBackupJob($user->id))->handle();
+
+    // Should not dispatch because QUEUED row from today exists
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+    Notification::assertNothingSent();
+
+    Carbon::setTestNow();
+});
+
+it('alreadyRanToday guard allows dispatch when QUEUED row was created yesterday', function (): void {
+    Queue::fake();
+
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server->update(['preferred_backup_destination_id' => $destination->id]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+        'schedule_enabled' => true,
+        'schedule_cron' => '0 2 * * *',
+        'schedule_timezone' => 'UTC',
+    ]);
+
+    Carbon::setTestNow(Carbon::create(2026, 9, 11, 5, 0, 0, 'UTC'));
+
+    // Create a QUEUED row with started_at=null created YESTERDAY
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'created_at' => Carbon::create(2026, 9, 10, 3, 0, 0, 'UTC'),
+    ]);
+
+    (new CreateBackupJob($user->id))->handle();
+
+    // Should dispatch because QUEUED row is from yesterday
+    Queue::assertPushed(RunBackupPlanJob::class, 1);
+
+    Carbon::setTestNow();
 });

@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Enums\BackupStatus;
 use App\Models\Backup;
 use App\Models\BackupPlan;
 use App\Models\User;
@@ -103,15 +104,25 @@ class CreateBackupJob implements ShouldQueue
             return;
         }
 
-        // Check if we already ran this plan in the plan's current calendar day
+        // Check if we already ran this plan in the plan's current calendar day,
+        // OR if a QUEUED row was created today (to prevent double-dispatch on
+        // next scheduler tick when a run is still queued).
         $alreadyRanToday = Backup::query()
             ->where('plan_id', $plan->id)
-            ->where('started_at', '>=', $now->copy()->startOfDay())
-            ->where('started_at', '<=', $now->copy()->endOfDay())
+            ->where(function ($q) use ($now) {
+                $q->where(function ($q2) use ($now) {
+                    $q2->where('started_at', '>=', $now->copy()->startOfDay())
+                        ->where('started_at', '<=', $now->copy()->endOfDay());
+                })->orWhere(function ($q2) use ($now) {
+                    $q2->where('status', BackupStatus::QUEUED)
+                        ->where('created_at', '>=', $now->copy()->startOfDay())
+                        ->where('created_at', '<=', $now->copy()->endOfDay());
+                });
+            })
             ->exists();
 
         if ($alreadyRanToday) {
-            return; // Already ran today
+            return; // Already ran today (or QUEUED run created today)
         }
 
         $server = $plan->server;
@@ -154,13 +165,25 @@ class CreateBackupJob implements ShouldQueue
             return;
         }
 
-        // Dispatch the backup job
-        RunBackupPlanJob::dispatch($plan->id, $destination->id);
+        // Create QUEUED row (GF-25c shape) and pass its id to RunBackupPlanJob
+        $queued = Backup::create([
+            'server_id' => $server->id,
+            'plan_id' => $plan->id,
+            'destination_id' => $destination->id,
+            'status' => BackupStatus::QUEUED,
+            'started_at' => null,
+            'completed_at' => null,
+            'manifest' => null,
+        ]);
+
+        // Dispatch the backup job with the QUEUED row identity
+        RunBackupPlanJob::dispatch($plan->id, $destination->id, $queued->id);
 
         Log::info('CreateBackupJob: dispatched RunBackupPlanJob', [
             'plan_id' => $plan->id,
             'destination_id' => $destination->id,
             'server_id' => $server->id,
+            'backup_id' => $queued->id,
         ]);
     }
 }
