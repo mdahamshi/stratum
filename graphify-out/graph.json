@@ -4705,7 +4705,7 @@
       "file_type": "code",
       "norm_label": ".adoptqueuedbackup()",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L231"
+      "source_location": "L258"
     },
     {
       "id": "app_services_backup_backuprunner_backuprunner_buildstagingdir",
@@ -4717,7 +4717,7 @@
       "file_type": "code",
       "norm_label": ".buildstagingdir()",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L325"
+      "source_location": "L352"
     },
     {
       "id": "app_services_backup_backuprunner_backuprunner_cleanupstagingdir",
@@ -4729,7 +4729,7 @@
       "file_type": "code",
       "norm_label": ".cleanupstagingdir()",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L335"
+      "source_location": "L362"
     },
     {
       "id": "app_services_backup_backuprunner_backuprunner_detectdatabases",
@@ -4741,7 +4741,7 @@
       "file_type": "code",
       "norm_label": ".detectdatabases()",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L301"
+      "source_location": "L328"
     },
     {
       "id": "app_services_backup_backuprunner_backuprunner_forget",
@@ -4753,7 +4753,7 @@
       "file_type": "code",
       "norm_label": ".forget()",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L205"
+      "source_location": "L232"
     },
     {
       "id": "app_services_backup_backuprunner_backuprunner_getincludedpaths",
@@ -4765,7 +4765,7 @@
       "file_type": "code",
       "norm_label": ".getincludedpaths()",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L266"
+      "source_location": "L293"
     },
     {
       "id": "app_services_backup_backuprunner_backuprunner_run",
@@ -4789,7 +4789,7 @@
       "file_type": "code",
       "norm_label": ".shellquote()",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L347"
+      "source_location": "L374"
     },
     {
       "id": "app_services_backup_resticrepository_resticrepository_addb2credentials",
@@ -20391,7 +20391,7 @@
       "node_kind": "heading",
       "norm_label": "consequences",
       "source_file": "docs/adr/0001-orphan-reaper-and-create-queued-before-dispatch.md",
-      "source_location": "L52"
+      "source_location": "L53"
     },
     {
       "id": "docs_adr_0001_orphan_reaper_and_create_queued_before_dispatch_context",
@@ -39822,67 +39822,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L214",
-      "weight": 1.0
-    },
-    {
-      "source": "app_services_backup_backuprunner_backuprunner_run",
-      "target": "app_services_backup_backuprunner_backuprunner_buildstagingdir",
-      "relation": "calls",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L110",
-      "weight": 1.0
-    },
-    {
-      "source": "app_services_backup_backuprunner_backuprunner_run",
-      "target": "app_services_backup_backuprunner_backuprunner_getincludedpaths",
-      "relation": "calls",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L113",
-      "weight": 1.0
-    },
-    {
-      "source": "app_services_backup_backuprunner_backuprunner_run",
-      "target": "app_services_backup_backuprunner_backuprunner_detectdatabases",
-      "relation": "calls",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L116",
-      "weight": 1.0
-    },
-    {
-      "source": "app_services_backup_backuprunner_backuprunner_run",
-      "target": "app_notifications_backupcompletedwithskipsnotification_backupcompletedwithskipsnotification",
-      "relation": "calls",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L168",
-      "weight": 1.0
-    },
-    {
-      "source": "app_services_backup_backuprunner_backuprunner_run",
-      "target": "app_services_backup_backuprunner_backuprunner_cleanupstagingdir",
-      "relation": "calls",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L193",
+      "source_location": "L241",
       "weight": 1.0
     },
     {
@@ -39894,7 +39834,67 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L97",
+      "source_location": "L124",
+      "weight": 1.0
+    },
+    {
+      "source": "app_services_backup_backuprunner_backuprunner_run",
+      "target": "app_services_backup_backuprunner_backuprunner_buildstagingdir",
+      "relation": "calls",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "source_file": "app/Services/Backup/BackupRunner.php",
+      "source_location": "L137",
+      "weight": 1.0
+    },
+    {
+      "source": "app_services_backup_backuprunner_backuprunner_run",
+      "target": "app_services_backup_backuprunner_backuprunner_getincludedpaths",
+      "relation": "calls",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "source_file": "app/Services/Backup/BackupRunner.php",
+      "source_location": "L140",
+      "weight": 1.0
+    },
+    {
+      "source": "app_services_backup_backuprunner_backuprunner_run",
+      "target": "app_services_backup_backuprunner_backuprunner_detectdatabases",
+      "relation": "calls",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "source_file": "app/Services/Backup/BackupRunner.php",
+      "source_location": "L143",
+      "weight": 1.0
+    },
+    {
+      "source": "app_services_backup_backuprunner_backuprunner_run",
+      "target": "app_notifications_backupcompletedwithskipsnotification_backupcompletedwithskipsnotification",
+      "relation": "calls",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "source_file": "app/Services/Backup/BackupRunner.php",
+      "source_location": "L195",
+      "weight": 1.0
+    },
+    {
+      "source": "app_services_backup_backuprunner_backuprunner_run",
+      "target": "app_services_backup_backuprunner_backuprunner_cleanupstagingdir",
+      "relation": "calls",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "source_file": "app/Services/Backup/BackupRunner.php",
+      "source_location": "L220",
       "weight": 1.0
     },
     {
@@ -75258,7 +75258,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L231",
+      "source_location": "L258",
       "weight": 1.0
     },
     {
@@ -75270,7 +75270,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L231",
+      "source_location": "L258",
       "weight": 1.0
     },
     {
@@ -75282,7 +75282,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L231",
+      "source_location": "L258",
       "weight": 1.0
     },
     {
@@ -75294,7 +75294,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L335",
+      "source_location": "L362",
       "weight": 1.0
     },
     {
@@ -75354,7 +75354,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L301",
+      "source_location": "L328",
       "weight": 1.0
     },
     {
@@ -75366,7 +75366,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L205",
+      "source_location": "L232",
       "weight": 1.0
     },
     {
@@ -75378,7 +75378,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L205",
+      "source_location": "L232",
       "weight": 1.0
     },
     {
@@ -75390,7 +75390,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L266",
+      "source_location": "L293",
       "weight": 1.0
     },
     {
@@ -79470,7 +79470,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L231",
+      "source_location": "L258",
       "weight": 1.0
     },
     {
@@ -85020,7 +85020,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "docs/adr/0001-orphan-reaper-and-create-queued-before-dispatch.md",
-      "source_location": "L52",
+      "source_location": "L53",
       "weight": 1.0
     },
     {
@@ -91493,17 +91493,6 @@
     },
     {
       "source": "app_services_backup_backuprunner_backuprunner",
-      "target": "app_services_backup_backuprunner_backuprunner_forget",
-      "relation": "method",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L205",
-      "weight": 1.0
-    },
-    {
-      "source": "app_services_backup_backuprunner_backuprunner",
       "target": "app_services_backup_backuprunner_backuprunner_construct",
       "relation": "method",
       "_origin": "ast",
@@ -91515,13 +91504,24 @@
     },
     {
       "source": "app_services_backup_backuprunner_backuprunner",
+      "target": "app_services_backup_backuprunner_backuprunner_forget",
+      "relation": "method",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "app/Services/Backup/BackupRunner.php",
+      "source_location": "L232",
+      "weight": 1.0
+    },
+    {
+      "source": "app_services_backup_backuprunner_backuprunner",
       "target": "app_services_backup_backuprunner_backuprunner_adoptqueuedbackup",
       "relation": "method",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L231",
+      "source_location": "L258",
       "weight": 1.0
     },
     {
@@ -91532,7 +91532,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L266",
+      "source_location": "L293",
       "weight": 1.0
     },
     {
@@ -91543,7 +91543,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L301",
+      "source_location": "L328",
       "weight": 1.0
     },
     {
@@ -91554,7 +91554,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L325",
+      "source_location": "L352",
       "weight": 1.0
     },
     {
@@ -91565,7 +91565,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L335",
+      "source_location": "L362",
       "weight": 1.0
     },
     {
@@ -91576,7 +91576,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L347",
+      "source_location": "L374",
       "weight": 1.0
     },
     {
@@ -97857,7 +97857,7 @@
       "confidence_score": 0.85,
       "context": "call",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L238",
+      "source_location": "L265",
       "weight": 1.0
     },
     {
@@ -97869,7 +97869,7 @@
       "confidence_score": 0.85,
       "context": "call",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L319",
+      "source_location": "L346",
       "weight": 1.0
     },
     {
@@ -97881,7 +97881,7 @@
       "confidence_score": 0.85,
       "context": "call",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L278",
+      "source_location": "L305",
       "weight": 1.0
     },
     {
@@ -97893,7 +97893,7 @@
       "confidence_score": 0.85,
       "context": "call",
       "source_file": "app/Services/Backup/BackupRunner.php",
-      "source_location": "L178",
+      "source_location": "L205",
       "weight": 1.0
     },
     {
@@ -111718,5 +111718,5 @@
       "source_file": ".agents/skills/testing-best-practices/SKILL.md"
     }
   ],
-  "built_at_commit": "5385324f7506834fa77945c4b42fa70eff5dd031"
+  "built_at_commit": "1b0dafd8e7de20537065d5d17d26642d7ebdb3fb"
 }
