@@ -2,6 +2,8 @@
 
 namespace App\Services\Backup;
 
+use App\Support\CommandRedactor;
+
 /**
  * Parses restic --json output and docker container state JSON.
  *
@@ -200,18 +202,26 @@ class ResticJsonParser
     /**
      * Extract the last N kilobytes of stderr/stdout for error reporting.
      *
+     * Credential assignments are masked first, then the tail is cut: this tail is
+     * persisted into `manifest['error']` and surfaced in email/UI, so a tail that
+     * was already stored before the redaction seam existed (ADR 0001) must still
+     * be safe on re-display. Redacting before the cut also means a credential
+     * cannot be sliced in half by it.
+     *
      * @param  string  $output  Raw output
      * @param  int  $maxKb  Maximum kilobytes to return (default 4KB)
      */
     public static function tailErrorOutput(string $output, int $maxKb = 4): string
     {
+        $redacted = CommandRedactor::redact($output);
+
         $maxBytes = $maxKb * 1024;
-        $length = strlen($output);
+        $length = strlen($redacted);
 
         if ($length <= $maxBytes) {
-            return $output;
+            return $redacted;
         }
 
-        return '...'.substr($output, -$maxBytes);
+        return '...'.substr($redacted, -$maxBytes);
     }
 }

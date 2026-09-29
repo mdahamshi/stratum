@@ -6,6 +6,7 @@ use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
 use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\TimeoutException;
+use App\Support\CommandRedactor;
 use phpseclib4\Crypt\PublicKeyLoader;
 use phpseclib4\Exception\ConnectionClosedException;
 use phpseclib4\Exception\NoKeyLoadedException;
@@ -150,30 +151,38 @@ class SshConnection
     /**
      * Execute a command over the SSH channel.
      *
+     * Every failure message here embeds the remote command, and restic/dump
+     * commands carry credentials as `-e KEY='value'`. Those messages are
+     * persisted (Backup.manifest.error, Restore.error, VerificationRun.results)
+     * and logged, so the command is redacted at this source seam before it is
+     * embedded — see App\Support\CommandRedactor and ADR 0001 decision 4.
+     *
      * @param  SSH2  $connection  SSH session handle from connect()
      * @return SSH2 Channel handle consumed by readStream()
      */
     public function exec(mixed $connection, string $command): mixed
     {
+        $redacted = CommandRedactor::redact($command);
+
         try {
             $stdout = $connection->exec($command);
             $stderr = $connection->getStdError();
             $exitCode = $connection->getExitStatus() ?? 0;
         } catch (SshTimeoutException $e) {
             throw new TimeoutException(
-                "SSH command timed out: {$command}",
+                "SSH command timed out: {$redacted}",
                 0,
                 $e,
             );
         } catch (ConnectionClosedException $e) {
             throw new ConnectionException(
-                "SSH connection closed during command: {$command}",
+                "SSH connection closed during command: {$redacted}",
                 0,
                 $e,
             );
         } catch (ServiceUnavailableException $e) {
             throw new ConnectionException(
-                "SSH connection unavailable during command: {$command}",
+                "SSH connection unavailable during command: {$redacted}",
                 0,
                 $e,
             );
@@ -189,7 +198,7 @@ class SshConnection
         // possibly empty, result.
         if ($connection->isTimeout()) {
             throw new TimeoutException(
-                "SSH command timed out: {$command}",
+                "SSH command timed out: {$redacted}",
             );
         }
 

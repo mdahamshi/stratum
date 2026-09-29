@@ -1,0 +1,320 @@
+<?php
+
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
+use App\Enums\BackupStatus;
+use App\Enums\RestoreStatus;
+use App\Enums\VerificationRunStatus;
+use App\Exceptions\ConnectionException;
+use App\Exceptions\TimeoutException;
+use App\Jobs\RunBackupPlanJob;
+use App\Models\Backup;
+use App\Models\BackupDestination;
+use App\Models\Server;
+use App\Services\Backup\BackupRunner;
+use App\Services\Backup\DatabaseDumpEngine;
+use App\Services\Backup\ResticRepository;
+use App\Services\Backup\ResticWrapper;
+use App\Services\Restore\RestoreRunner;
+use App\Services\Verification\RestoreSafetyChecker;
+use App\Services\Verification\RestoreTestRunner;
+use App\Support\CommandRedactor;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
+
+/**
+ * Leak regression: an SSH failure mid-container-launch must never carry a
+ * credential into anything that gets persisted or logged.
+ *
+ * ADR 0001 decision 4 — redaction happens at the SOURCE seam
+ * (SshConnection::exec()), because a secondary scrubber at manifest-write time
+ * cannot know which messages embed secrets and only manufactures false
+ * confidence. The seam itself is pinned by tests/Unit/SshConnectionTest.php
+ * (real SshConnection + mocked phpseclib); this file covers everything DOWNSTREAM
+ * of the seam: Backup.manifest, Restore.error, VerificationRun.results, and the
+ * job log — the four sinks the done-when names.
+ *
+ * The double below stands in for the layer BELOW the seam only: it throws
+ * exactly what SshConnection::exec() throws on a phpseclib timeout/close, built
+ * from the command through the same redactor the seam uses. Everything above it
+ * (BackupRunner, RestoreRunner, RestoreTestRunner, RunBackupPlanJob) is real
+ * production code.
+ */
+const LEAK_CANARY = 'LEAKCANARY-7f3a91';
+
+/**
+ * Replace a destination's credentials with canary values so any leak is
+ * greppable in a failed assertion. Persisted, because the restore/verification
+ * paths re-read the destination from the DB via $backup->destination.
+ */
+function leakCanaryCredentials(BackupDestination $destination): BackupDestination
+{
+    $destination->update([
+        'repository_password' => LEAK_CANARY.'-restic-pw',
+        'access_key' => LEAK_CANARY.'-aws-key',
+        'secret_key' => LEAK_CANARY.'-aws-secret',
+    ]);
+
+    return $destination->fresh();
+}
+
+function leakCanaryExecutor(array &$executed, array $overrides = []): ServerExecutor
+{
+    $config = array_merge([
+        'docker_ps' => '',
+        'docker_inspect' => '',
+        'failure' => 'timeout',
+    ], $overrides);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'docker ps --format')) {
+                return new CommandResult(0, $config['docker_ps']);
+            }
+
+            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
+                return new CommandResult(0, $config['docker_inspect']);
+            }
+
+            if (str_contains($command, 'docker rm -f') || str_contains($command, 'rm -rf') || str_contains($command, 'docker kill')) {
+                return new CommandResult(0, '');
+            }
+
+            // The channel dies on the first container launch — exactly where
+            // restic/dump credentials ride in the command string.
+            if (str_starts_with($command, 'docker run -d')) {
+                $message = 'SSH '.($config['failure'] === 'closed' ? 'connection closed during command' : 'command timed out')
+                    .': '.CommandRedactor::redact($command);
+
+                throw $config['failure'] === 'closed'
+                    ? new ConnectionException($message)
+                    : new TimeoutException($message);
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->zeroOrMoreTimes()
+        ->with(Mockery::type(Server::class));
+
+    return $executor;
+}
+
+/**
+ * Assert a persisted payload carries the mask for every credential key, never a
+ * value. The trailing `not->toMatch('/KEY=(?!\*\*\*)/')` is the load-bearing
+ * one: it fails if the key is ever followed by anything but the mask, which a
+ * bare "the value is absent" check cannot distinguish from "the key vanished".
+ */
+function expectOnlyMaskedCredentials(string $payload, array $keys): void
+{
+    expect($payload)->not->toContain(LEAK_CANARY);
+
+    foreach ($keys as $key) {
+        expect($payload)->toContain("-e {$key}=***")
+            ->and($payload)->not->toMatch('/'.preg_quote($key, '/').'=(?!\*\*\*)/');
+    }
+}
+
+it('keeps restic + S3 credentials out of Backup.manifest when the channel times out mid-launch', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+
+    [$server, $destination, $plan] = createBackupTestFixtures();
+    $destination = leakCanaryCredentials($destination);
+
+    $executed = [];
+    $executor = leakCanaryExecutor($executed);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    try {
+        $runner->run($server, $destination, $plan);
+        $this->fail('Expected the SSH timeout to abort the run');
+    } catch (TimeoutException) {
+        // expected
+    }
+
+    $backup = Backup::where('server_id', $server->id)
+        ->where('destination_id', $destination->id)
+        ->latest()
+        ->firstOrFail();
+
+    expect($backup->status)->toBe(BackupStatus::FAILED);
+
+    // Whole manifest, not just manifest['error'] — the payload is what ships.
+    expectOnlyMaskedCredentials(
+        json_encode($backup->manifest) ?: '',
+        ['RESTIC_PASSWORD', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'],
+    );
+
+    // The command stays legible — redaction must not cost the debugging signal.
+    expect($backup->manifest['error'])->toContain('restic/restic')
+        ->and($backup->manifest['error'])->toContain('SSH command timed out:');
+});
+
+it('keeps the PostgreSQL dump password out of Backup.manifest when the dump launch fails', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+
+    [$server, $destination, $plan] = createBackupTestFixtures();
+    $destination = leakCanaryCredentials($destination);
+
+    $executed = [];
+    $executor = leakCanaryExecutor($executed, [
+        'docker_ps' => "postgres\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"postgres","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=LEAKCANARY-7f3a91-pg-pw"],"HostConfig":{"NetworkMode":"bridge"}}}
+JSON,
+        // A ConnectionException (not TimeoutException) is what actually escapes
+        // DatabaseDumpEngine::runSingleDump — it only catches the timeout — so
+        // the pg_dump command message is the one that reaches manifest['error'].
+        'failure' => 'closed',
+    ]);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    try {
+        $runner->run($server, $destination, $plan);
+        $this->fail('Expected the SSH connection to fail the run');
+    } catch (ConnectionException) {
+        // expected
+    }
+
+    $backup = Backup::where('server_id', $server->id)
+        ->where('destination_id', $destination->id)
+        ->latest()
+        ->firstOrFail();
+
+    expect($backup->status)->toBe(BackupStatus::FAILED);
+
+    expectOnlyMaskedCredentials(json_encode($backup->manifest) ?: '', ['PGPASSWORD']);
+
+    expect($backup->manifest['error'])->toContain('pg_dump')
+        ->and($backup->manifest['error'])->toContain('SSH connection closed during command:');
+});
+
+it('keeps credentials out of Restore.error when the channel dies during a restore run', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+
+    [$server, $destination, $backup, $restore] = createRestorableFixtures();
+    leakCanaryCredentials($destination);
+
+    $executed = [];
+    $executor = leakCanaryExecutor($executed);
+
+    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor));
+
+    try {
+        $runner->run($restore);
+        $this->fail('Expected the SSH timeout to abort the restore');
+    } catch (TimeoutException) {
+        // expected
+    }
+
+    $restore->refresh();
+
+    expect($restore->status)->toBe(RestoreStatus::FAILED);
+
+    expectOnlyMaskedCredentials(
+        $restore->error ?? '',
+        ['RESTIC_PASSWORD', 'AWS_SECRET_ACCESS_KEY'],
+    );
+});
+
+it('keeps credentials out of VerificationRun.results when a verified restore test dies mid-launch', function (): void {
+    config([
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+    leakCanaryCredentials($destination);
+
+    $executed = [];
+    $executor = leakCanaryExecutor($executed);
+
+    $runner = new RestoreTestRunner(
+        $executor,
+        new ResticRepository,
+        new ResticWrapper($executor),
+        new RestoreSafetyChecker,
+    );
+
+    $runner->run($run);
+
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED);
+
+    expectOnlyMaskedCredentials(
+        json_encode($run->results) ?: '',
+        ['RESTIC_PASSWORD', 'AWS_SECRET_ACCESS_KEY'],
+    );
+
+    expect($run->results['health_check'])->toBe('error');
+});
+
+it('keeps credentials out of the backup failure log written by the job', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    Notification::fake();
+    Log::spy();
+
+    [$server, $destination, $plan] = createBackupTestFixtures();
+    $destination = leakCanaryCredentials($destination);
+
+    $queued = Backup::factory()->create([
+        'server_id' => $server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    $executed = [];
+    $executor = leakCanaryExecutor($executed);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    try {
+        (new RunBackupPlanJob($plan->id, $destination->id, $queued->id))->handle($runner);
+        $this->fail('Expected the SSH timeout to abort the run');
+    } catch (TimeoutException) {
+        // expected — the job rethrows after recording the failure
+    }
+
+    $contexts = [];
+    Log::shouldHaveReceived('error')->withArgs(function (string $message, array $context) use (&$contexts): bool {
+        if ($message === 'Backup run failed') {
+            $contexts[] = $context;
+        }
+
+        return true;
+    });
+
+    expect($contexts)->not->toBeEmpty();
+
+    expectOnlyMaskedCredentials(
+        json_encode($contexts) ?: '',
+        ['RESTIC_PASSWORD', 'AWS_SECRET_ACCESS_KEY'],
+    );
+});

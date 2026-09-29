@@ -67,7 +67,7 @@ Container names are deterministic: `stratum-restic-<serverId>-<backupId>` / `str
 ## Tracked gap
 
 - `repository_password` is stored plaintext at rest; encryption is explicitly deferred to Phase 12 (Security & hardening). Do not add encryption in this phase — flag clearly in docs and report.
-- `SshConnection` failure messages embedding full commands (secrets via `-e`) are a tracked gap until the seam-redaction task lands (ADR 0001).
+- The `SshConnection` command-embedding gap is **closed**: `App\Support\CommandRedactor` masks every `-e KEY=value` (and `--password`) at the four `SshConnection::exec()` throw sites, and `ResticJsonParser::tailErrorOutput()` scrubs an already-stored tail. Keep it that way — no key allowlist, because an allowlist drifts the moment a backend adds one and a drifted allowlist fails *silently* (redaction is the security control; leaking is the default).
 
 ## D8 — Schedules & retention (str-017)
 

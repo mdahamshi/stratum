@@ -127,6 +127,52 @@ JSON;
         $this->assertStringEndsWith(substr($output, -4096), $result);
     }
 
+    /**
+     * A tail stored BEFORE the SshConnection redaction seam existed still gets
+     * scrubbed here: manifest['error'] is surfaced in email and UI, so a
+     * re-displayed tail must not carry the credential (ADR 0001 decision 4).
+     */
+    public function test_tail_error_output_scrubs_credentials(): void
+    {
+        $output = "Fatal: unable to open config file\n"
+            .'SSH command timed out: docker run -d --name stratum-restic-1-2'
+            ." -e RESTIC_PASSWORD='hunter2' -e AWS_SECRET_ACCESS_KEY='shhh'"
+            ." restic/restic backup --json /srv/data\n";
+
+        $result = ResticJsonParser::tailErrorOutput($output, 4);
+
+        $this->assertStringNotContainsString('hunter2', $result);
+        $this->assertStringNotContainsString('shhh', $result);
+        $this->assertStringContainsString('-e RESTIC_PASSWORD=***', $result);
+        $this->assertStringContainsString('-e AWS_SECRET_ACCESS_KEY=***', $result);
+        $this->assertStringContainsString('restic/restic backup --json /srv/data', $result);
+    }
+
+    public function test_tail_error_output_scrubs_password_flag(): void
+    {
+        $result = ResticJsonParser::tailErrorOutput('restic --password s3cret backup failed');
+
+        $this->assertStringNotContainsString('s3cret', $result);
+        $this->assertStringContainsString('--password=***', $result);
+    }
+
+    /**
+     * Redaction runs BEFORE the 4KB cut, so a credential can never be sliced in
+     * half by the truncation and left half-visible in the stored tail.
+     */
+    public function test_tail_error_output_scrubs_a_credential_in_a_long_output(): void
+    {
+        $output = str_repeat('x', 5000)
+            ."\ndocker run -d --name stratum-restic-1-2"
+            ." -e RESTIC_PASSWORD='hunter2' restic/restic backup --json /srv/data";
+
+        $result = ResticJsonParser::tailErrorOutput($output, 4);
+
+        $this->assertStringNotContainsString('hunter2', $result);
+        $this->assertStringContainsString('-e RESTIC_PASSWORD=***', $result);
+        $this->assertStringContainsString('restic/restic backup --json /srv/data', $result);
+    }
+
     public function test_parse_forget_output_from_real_restic_json_document(): void
     {
         // restic forget --json prints a SINGLE JSON document (array of

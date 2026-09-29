@@ -95,6 +95,128 @@ it('translates a silent internal exec timeout into TimeoutException', function (
     $this->connection->exec($ssh, 'sleep 40');
 })->throws(TimeoutException::class, 'SSH command timed out: sleep 40');
 
+// --- Credential redaction (ADR 0001 decision 4) --------------------------------
+//
+// Every one of exec()'s four throw sites embeds the remote command, and restic /
+// dump commands carry credentials as `-e KEY='value'` (ResticWrapper::buildResticCommand,
+// DatabaseDumpEngine::buildPostgresDumpCommand). The message is persisted
+// (Backup.manifest.error, Restore.error, VerificationRun.results) and logged, so
+// redaction has to happen HERE, at the source seam — not at manifest-write time.
+
+/**
+ * The real command shape ResticWrapper::buildResticCommand() produces, credentials included.
+ */
+function resticCommandWithCredentials(): string
+{
+    return 'docker run -d --name stratum-restic-1-2'
+        ." -e RESTIC_REPOSITORY='s3:bucket/path'"
+        ." -e RESTIC_PASSWORD='hunter2-correct-horse'"
+        ." -e AWS_ACCESS_KEY_ID='AKIAEXAMPLE'"
+        ." -e AWS_SECRET_ACCESS_KEY='aws-secret-value'"
+        .' restic/restic backup --json /srv/data';
+}
+
+it('redacts -e credential assignments from a phpseclib exec timeout message', function (): void {
+    $command = resticCommandWithCredentials();
+
+    $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('exec')->andThrow(new SshTimeoutException('timed out'));
+
+    $handle = $this->connection->connect('192.168.1.100', 22);
+
+    try {
+        $this->connection->exec($ssh, $command);
+        $this->fail('Expected TimeoutException');
+    } catch (TimeoutException $e) {
+        expect($e->getMessage())
+            ->not->toContain('hunter2-correct-horse')
+            ->not->toContain('aws-secret-value')
+            ->not->toContain('AKIAEXAMPLE')
+            // The mask, and the surrounding command, stay visible — it is the
+            // whole debugging signal (D3 "redact", not "delete").
+            ->toContain('-e RESTIC_PASSWORD=***')
+            ->toContain('-e AWS_SECRET_ACCESS_KEY=***')
+            ->toContain('restic/restic backup --json /srv/data')
+            ->toContain('stratum-restic-1-2');
+    }
+});
+
+it('redacts -e credential assignments from the silent-internal-timeout message', function (): void {
+    $command = resticCommandWithCredentials();
+
+    $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('exec')->andReturn('');
+    $ssh->shouldReceive('getStdError')->andReturn('');
+    $ssh->shouldReceive('getExitStatus')->andReturnNull();
+    $ssh->shouldReceive('isTimeout')->andReturnTrue();
+
+    $handle = $this->connection->connect('192.168.1.100', 22);
+
+    try {
+        $this->connection->exec($ssh, $command);
+        $this->fail('Expected TimeoutException');
+    } catch (TimeoutException $e) {
+        expect($e->getMessage())
+            ->not->toContain('hunter2-correct-horse')
+            ->not->toContain('aws-secret-value')
+            ->toContain('-e RESTIC_PASSWORD=***');
+    }
+});
+
+it('redacts -e credential assignments from a connection-closed-during-command message', function (): void {
+    $command = resticCommandWithCredentials();
+
+    $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('exec')->andThrow(new ConnectionClosedException('closed'));
+
+    $handle = $this->connection->connect('192.168.1.100', 22);
+
+    try {
+        $this->connection->exec($ssh, $command);
+        $this->fail('Expected ConnectionException');
+    } catch (ConnectionException $e) {
+        expect($e->getMessage())
+            ->not->toContain('hunter2-correct-horse')
+            ->not->toContain('aws-secret-value')
+            ->toContain('-e RESTIC_PASSWORD=***')
+            ->toContain('SSH connection closed during command');
+    }
+});
+
+it('redacts -e credential assignments from a connection-unavailable-during-command message', function (): void {
+    $command = resticCommandWithCredentials();
+
+    $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('exec')->andThrow(new ServiceUnavailableException('unavailable'));
+
+    $handle = $this->connection->connect('192.168.1.100', 22);
+
+    try {
+        $this->connection->exec($ssh, $command);
+        $this->fail('Expected ConnectionException');
+    } catch (ConnectionException $e) {
+        expect($e->getMessage())
+            ->not->toContain('hunter2-correct-horse')
+            ->not->toContain('aws-secret-value')
+            ->toContain('-e AWS_SECRET_ACCESS_KEY=***')
+            ->toContain('SSH connection unavailable during command');
+    }
+});
+
+it('leaves a credential-free command untouched in the failure message', function (): void {
+    $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('exec')->andThrow(new SshTimeoutException('timed out'));
+
+    $handle = $this->connection->connect('192.168.1.100', 22);
+
+    try {
+        $this->connection->exec($ssh, 'uname -a');
+        $this->fail('Expected TimeoutException');
+    } catch (TimeoutException $e) {
+        expect($e->getMessage())->toBe('SSH command timed out: uname -a');
+    }
+});
+
 it('assembles CommandResult fields from a successful exec', function (): void {
     $ssh = Mockery::mock(SSH2::class);
     $ssh->shouldReceive('exec')->with('uname -a')->andReturn("Linux stratum\n");
