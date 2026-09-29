@@ -10,6 +10,7 @@ use App\Models\BackupPlanItem;
 use App\Models\Classification;
 use App\Models\RecoveryScore;
 use App\Models\Server;
+use App\Models\StorageItem;
 use App\Models\User;
 use App\Models\VerificationRun;
 use App\Services\Verification\RecoveryScoreCalculator;
@@ -45,21 +46,16 @@ describe('§5 worked example — LEFT card (94/100)', function (): void {
             'total_size_bytes' => 200_000_000_000, // 200 GB
         ]);
 
-        // Backup completed
-        Backup::factory()->create([
-            'server_id' => $this->server->id,
-            'status' => BackupStatus::COMPLETED,
-            'completed_at' => now(),
-            'manifest' => [
-                'db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']],
-            ],
-        ]);
-
         // Persistent volumes - all REQUIRED and included
         $persistentClassification = Classification::factory()->persistent()->create();
+        $persistentStorage = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'host_path' => '/srv/persistent',
+        ]);
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $persistentClassification->id,
+            'storage_item_id' => $persistentStorage->id,
             'policy' => Policy::REQUIRED,
             'included' => true,
         ]);
@@ -71,6 +67,25 @@ describe('§5 worked example — LEFT card (94/100)', function (): void {
             'classification_id' => $derivedClassification->id,
             'policy' => Policy::EXCLUDE,
             'included' => false,
+        ]);
+
+        // Backup completed
+        $backup = Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => [
+                'db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']],
+            ],
+        ]);
+
+        // Add snapshot_paths to manifest with staging dir and persistent path
+        $stagingDir = "/var/tmp/stratum/{$this->server->getKey()}/{$backup->getKey()}/dumps";
+        $backup->update([
+            'manifest' => array_merge(
+                $backup->manifest,
+                ['snapshot_paths' => [$stagingDir, '/srv/persistent']]
+            ),
         ]);
 
         // Verified restore test PASSED 3 days ago (within 2×7=14 day window)
@@ -114,21 +129,16 @@ describe('§5 worked example — RIGHT card (41/100)', function (): void {
             'total_size_bytes' => 130_000_000_000, // 130 GB
         ]);
 
-        // Backup completed but DB dump FAILED
-        Backup::factory()->create([
-            'server_id' => $this->server->id,
-            'status' => BackupStatus::COMPLETED,
-            'completed_at' => now(),
-            'manifest' => [
-                'db_dumps' => [['engine' => 'postgresql', 'status' => 'failed']],
-            ],
-        ]);
-
         // Persistent volumes - all REQUIRED and included
         $persistentClassification = Classification::factory()->persistent()->create();
+        $persistentStorage = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'host_path' => '/srv/persistent',
+        ]);
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $persistentClassification->id,
+            'storage_item_id' => $persistentStorage->id,
             'policy' => Policy::REQUIRED,
             'included' => true,
         ]);
@@ -140,6 +150,25 @@ describe('§5 worked example — RIGHT card (41/100)', function (): void {
             'classification_id' => $derivedClassification->id,
             'policy' => Policy::EXCLUDE,
             'included' => false,
+        ]);
+
+        // Backup completed but DB dump FAILED
+        $backup = Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => [
+                'db_dumps' => [['engine' => 'postgresql', 'status' => 'failed']],
+            ],
+        ]);
+
+        // Add snapshot_paths to manifest with staging dir and persistent path
+        $stagingDir = "/var/tmp/stratum/{$this->server->getKey()}/{$backup->getKey()}/dumps";
+        $backup->update([
+            'manifest' => array_merge(
+                $backup->manifest,
+                ['snapshot_paths' => [$stagingDir, '/srv/persistent']]
+            ),
         ]);
 
         // No PASSED restore test ever (verified = 0)

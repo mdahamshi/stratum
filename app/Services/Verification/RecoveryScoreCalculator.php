@@ -50,17 +50,47 @@ class RecoveryScoreCalculator
             return null;
         }
 
+        // Check that all db dumps ran successfully
         foreach ($dbDumps as $dump) {
             if (($dump['status'] ?? '') !== 'ok') {
                 return 0;
             }
         }
 
+        // Verify db dumps are present in snapshot (restic checksum verified)
+        $stagingDir = $this->getStagingDir($server, $latestBackup);
+        $snapshotPaths = $latestBackup->manifest['snapshot_paths'] ?? [];
+
+        if (! in_array($stagingDir, $snapshotPaths, true)) {
+            return 0;
+        }
+
         return 20;
+    }
+
+    /**
+     * Get the staging directory path for a backup — must mirror
+     * BackupRunner::buildStagingDir() exactly: {base}/{serverId}/{backupId}/dumps.
+     */
+    protected function getStagingDir(Server $server, Backup $backup): string
+    {
+        $baseDir = config('backup.staging_dir', '/var/tmp/stratum');
+
+        return "{$baseDir}/{$server->getKey()}/{$backup->getKey()}/dumps";
     }
 
     public function persistentVolumesScore(Server $server): int
     {
+        $latestBackup = Backup::query()
+            ->where('server_id', $server->id)
+            ->where('status', BackupStatus::COMPLETED)
+            ->latest('completed_at')
+            ->first();
+
+        if ($latestBackup === null) {
+            return 0;
+        }
+
         $plan = $this->getLatestFinalizedPlan($server);
 
         if ($plan === null) {
@@ -78,27 +108,56 @@ class RecoveryScoreCalculator
             return 20;
         }
 
-        $allIncluded = $persistentItems->every(fn (BackupPlanItem $item) => $item->included === true);
+        $snapshotPaths = $latestBackup->manifest['snapshot_paths'] ?? [];
 
-        return $allIncluded ? 20 : 0;
+        $allPresent = $persistentItems->every(function (BackupPlanItem $item) use ($snapshotPaths) {
+            $hostPath = $item->storageItem?->host_path;
+            if ($hostPath === null) {
+                return false;
+            }
+
+            return in_array($hostPath, $snapshotPaths, true);
+        });
+
+        return $allPresent ? 20 : 0;
     }
 
     public function derivedExcludedScore(Server $server): int
     {
+        $latestBackup = Backup::query()
+            ->where('server_id', $server->id)
+            ->where('status', BackupStatus::COMPLETED)
+            ->latest('completed_at')
+            ->first();
+
+        if ($latestBackup === null) {
+            return 0;
+        }
+
         $plan = $this->getLatestFinalizedPlan($server);
 
         if ($plan === null) {
             return 0;
         }
 
-        $derivedIncluded = $plan->items()
+        $snapshotPaths = $latestBackup->manifest['snapshot_paths'] ?? [];
+
+        $derivedInSnapshot = $plan->items()
             ->whereHas('classification', function ($query) {
                 $query->where('data_nature', DataNature::DERIVED);
             })
-            ->where('included', true)
-            ->exists();
+            ->whereHas('storageItem')
+            ->get()
+            ->contains(function (BackupPlanItem $item) use ($snapshotPaths) {
+                $hostPath = $item->storageItem?->host_path;
+                if ($hostPath === null) {
+                    return false;
+                }
 
-        return $derivedIncluded ? 0 : 10;
+                return in_array($hostPath, $snapshotPaths, true);
+            });
+
+        return $derivedInSnapshot ? 0 : 10;
     }
 
     public function restoreSafetyScore(Server $server): ?int

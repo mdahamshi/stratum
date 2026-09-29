@@ -63,6 +63,12 @@ function cannedBackupExecutor(
 JSON,
         // docker rm -f (cleanup restic container)
         'restic_cleanup' => new CommandResult(0, ''),
+        // restic snapshots launch
+        'restic_snapshots_launch' => new CommandResult(0, 'snapshots-container-id'),
+        // docker logs for snapshots
+        'docker_snapshots_logs' => '[]',
+        // docker rm -f snapshots container
+        'snapshots_cleanup' => new CommandResult(0, ''),
         // staging dir cleanup
         'staging_cleanup' => new CommandResult(0, ''),
     ];
@@ -120,6 +126,32 @@ JSON,
                 }
 
                 return new CommandResult(0, $config['docker_inspect_init_state_stopped']);
+            }
+
+            // restic snapshots (snapshotPaths)
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                return $config['restic_snapshots_launch'] ?? new CommandResult(0, 'snapshots-container-id');
+            }
+
+            // docker inspect state for snapshots container (polling) - must come before generic restic-
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
+                static $snapPoll = 0;
+                $snapPoll++;
+                if ($snapPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            // docker logs for snapshots container - must come before generic restic-
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, $config['docker_snapshots_logs'] ?? '[]');
+            }
+
+            // docker rm -f snapshots container - must come before generic restic-
+            if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
+                return $config['snapshots_cleanup'] ?? new CommandResult(0, '');
             }
 
             // docker inspect state for backup/restic containers (polling)
@@ -270,12 +302,16 @@ JSON,
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_ends_with(trim($c), 'init'))->count())->toBe(1);
     // restic backup launch
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'backup --json'))->count())->toBe(1);
-    // Polling — only backup restic container polls (not probe/init stratum-restic-init-)
-    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker inspect --format') && str_contains($c, 'stratum-restic-') && ! str_contains($c, 'stratum-restic-init-'))->count())->toBe(2);
-    // docker logs (1 for init container, 1 for backup container)
-    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker logs') && str_contains($c, 'stratum-restic-'))->count())->toBe(2);
-    // cleanup (probe rm, init rm, backup start rm, backup end rm)
-    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f stratum-restic-'))->count())->toBe(4);
+    // restic snapshots launch (for snapshotPaths)
+    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'snapshots') && str_contains($c, '--json'))->count())->toBe(1);
+    // Polling — backup restic container polls (not probe/init stratum-restic-init- or snapshots)
+    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker inspect --format') && str_contains($c, 'stratum-restic-') && ! str_contains($c, 'stratum-restic-init-') && ! str_contains($c, 'stratum-restic-snap-'))->count())->toBe(2);
+    // Snapshots container polling
+    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker inspect --format') && str_contains($c, 'stratum-restic-snap-'))->count())->toBe(2);
+    // docker logs (1 for init container, 1 for backup container, 1 for snapshots container)
+    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker logs') && str_contains($c, 'stratum-restic-'))->count())->toBe(3);
+    // cleanup (probe rm, init rm, backup start rm, backup end rm, snapshots start rm, snapshots end rm)
+    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f stratum-restic-'))->count())->toBe(6);
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'rm -rf') && str_contains($c, '/dumps'))->count())->toBe(1);
 });
 
@@ -462,6 +498,9 @@ it('adopts the QUEUED row handed off by the dispatch site: RUNNING in flight, no
             if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
                 return new CommandResult(0, 'container-id-123');
             }
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                return new CommandResult(0, 'snapshots-container-id');
+            }
             if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-init-')) {
                 static $initPoll = 0;
                 $initPoll++;
@@ -469,6 +508,15 @@ it('adopts the QUEUED row handed off by the dispatch site: RUNNING in flight, no
                 return new CommandResult(0, $initPoll === 1
                     ? '{"Running":true,"ExitCode":0}'
                     : ($initPoll === 2 ? '{"Running":false,"ExitCode":1}' : '{"Running":false,"ExitCode":0}'));
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
+                static $snapPoll = 0;
+                $snapPoll++;
+                if ($snapPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
             }
             if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-')) {
                 static $resticPoll = 0;
@@ -478,11 +526,17 @@ it('adopts the QUEUED row handed off by the dispatch site: RUNNING in flight, no
                     ? '{"Running":true,"ExitCode":0}'
                     : '{"Running":false,"ExitCode":0}');
             }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, '[]');
+            }
             if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
                 return new CommandResult(0, <<<'JSON'
 {"message_type":"summary","snapshot_id":"abc123","files_new":5,"bytes_added":1024,"total_files":15,"total_bytes":2048}
 JSON
                 );
+            }
+            if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
+                return new CommandResult(0, '');
             }
             if (str_contains($command, 'docker rm -f stratum-restic-')) {
                 return new CommandResult(0, '');
@@ -749,11 +803,13 @@ it('RESTIC_PASSWORD via env never appears in argv', function (): void {
         'restic_cat_config' => new CommandResult(0, 'probe-container-id'),
         'restic_init' => new CommandResult(0, ''),
         'restic_backup_launch' => new CommandResult(0, 'container-id-123'),
+        'restic_snapshots_launch' => new CommandResult(0, 'snapshots-container-id'),
         'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
         'docker_inspect_state_stopped' => '{"Running":false,"ExitCode":0}',
         'docker_logs' => <<<'JSON'
 {"message_type":"summary","snapshot_id":"abc123","files_new":5,"bytes_added":1024,"total_files":15,"total_bytes":2048}
 JSON,
+        'docker_snapshots_logs' => '[]',
     ];
 
     $executed = [];
@@ -778,6 +834,18 @@ JSON,
             if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
                 return $config['restic_backup_launch'];
             }
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                return $config['restic_snapshots_launch'];
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
+                static $snapPoll = 0;
+                $snapPoll++;
+                if ($snapPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
             if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-')) {
                 static $resticPoll = 0;
                 $resticPoll++;
@@ -787,8 +855,14 @@ JSON,
 
                 return new CommandResult(0, $config['docker_inspect_state_stopped']);
             }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, $config['docker_snapshots_logs']);
+            }
             if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
                 return new CommandResult(0, $config['docker_logs']);
+            }
+            if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
+                return new CommandResult(0, '');
             }
             if (str_contains($command, 'docker rm -f stratum-restic-')) {
                 return new CommandResult(0, '');
@@ -924,11 +998,13 @@ JSON,
         'restic_cat_config' => new CommandResult(0, 'probe-container-id'),
         'restic_init' => new CommandResult(0, ''),
         'restic_backup_launch' => new CommandResult(0, 'container-id-123'),
+        'restic_snapshots_launch' => new CommandResult(0, 'snapshots-container-id'),
         'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
         'docker_inspect_state_stopped' => '{"Running":false,"ExitCode":0}',
         'docker_logs' => <<<'JSON'
 {"message_type":"summary","snapshot_id":"abc123","files_new":5,"bytes_added":1024,"total_files":15,"total_bytes":2048}
 JSON,
+        'docker_snapshots_logs' => '[]',
     ];
 
     $executed = [];
@@ -982,14 +1058,32 @@ JSON,
             if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
                 return $config['restic_backup_launch'];
             }
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                return $config['restic_snapshots_launch'];
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
+                static $snapPoll = 0;
+                $snapPoll++;
+                if ($snapPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
             if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-')) {
                 static $resticPoll = 0;
                 $resticPoll++;
 
                 return new CommandResult(0, $resticPoll === 1 ? $config['docker_inspect_state_running'] : $config['docker_inspect_state_stopped']);
             }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, $config['docker_snapshots_logs']);
+            }
             if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
                 return new CommandResult(0, $config['docker_logs']);
+            }
+            if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
+                return new CommandResult(0, '');
             }
             if (str_contains($command, 'docker rm -f stratum-restic-')) {
                 return new CommandResult(0, '');
@@ -1032,21 +1126,24 @@ it('restic backup and forget commands include --host stratum-<serverId>', functi
         'restic_cat_config' => new CommandResult(0, 'probe-container-id'),
         'restic_init' => new CommandResult(0, ''),
         'restic_backup_launch' => new CommandResult(0, 'container-id-123'),
+        'restic_snapshots_launch' => new CommandResult(0, 'snapshots-container-id'),
         'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
         'docker_inspect_state_stopped' => '{"Running":false,"ExitCode":0}',
         'docker_logs' => <<<'JSON'
 {"message_type":"summary","snapshot_id":"abc123","files_new":5,"bytes_added":1024,"total_files":15,"total_bytes":2048}
 JSON,
+        'docker_snapshots_logs' => '[]',
     ];
 
     $executed = [];
     $backupPhase = true;
     $resticPoll = 0;
     $forgetPoll = 0;
+    $snapshotsPoll = 0;
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use ($config, &$executed, &$backupPhase, &$resticPoll, &$forgetPoll): CommandResult {
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed, &$backupPhase, &$resticPoll, &$forgetPoll, &$snapshotsPoll): CommandResult {
             $executed[] = $command;
 
             // docker ps --format '{{json .}}'
@@ -1074,13 +1171,28 @@ JSON,
                 return $config['restic_backup_launch'];
             }
 
+            // restic snapshots launch
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                return $config['restic_snapshots_launch'];
+            }
+
             // restic forget launch
             if (str_contains($command, 'restic/restic') && str_contains($command, 'forget --keep-daily')) {
                 return new CommandResult(0, 'forget-container-id');
             }
 
+            // docker inspect state for snapshots container (polling) - must come before generic restic-
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
+                $snapshotsPoll++;
+                if ($snapshotsPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
             // docker inspect state for restic backup container (polling)
-            if ($backupPhase && str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-') && ! str_contains($command, 'stratum-restic-forget-')) {
+            if ($backupPhase && str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-') && ! str_contains($command, 'stratum-restic-forget-') && ! str_contains($command, 'stratum-restic-snap-')) {
                 $resticPoll++;
                 if ($resticPoll === 1) {
                     return new CommandResult(0, $config['docker_inspect_state_running']);
@@ -1099,8 +1211,13 @@ JSON,
                 return new CommandResult(0, '{"Running":false,"ExitCode":0}');
             }
 
+            // docker logs for snapshots - must come before generic restic-
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, $config['docker_snapshots_logs']);
+            }
+
             // docker logs for backup
-            if ($backupPhase && str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-') && ! str_contains($command, 'stratum-restic-forget-')) {
+            if ($backupPhase && str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-') && ! str_contains($command, 'stratum-restic-forget-') && ! str_contains($command, 'stratum-restic-snap-')) {
                 return new CommandResult(0, $config['docker_logs']);
             }
 
@@ -1109,8 +1226,13 @@ JSON,
                 return new CommandResult(0, '{"message_type":"forget_summary","pruned":["snap1"]}');
             }
 
+            // docker rm -f snapshots container - must come before generic restic-
+            if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
+                return new CommandResult(0, '');
+            }
+
             // docker rm -f restic backup container
-            if ($backupPhase && str_contains($command, 'docker rm -f stratum-restic-') && ! str_contains($command, 'stratum-restic-forget-')) {
+            if ($backupPhase && str_contains($command, 'docker rm -f stratum-restic-') && ! str_contains($command, 'stratum-restic-forget-') && ! str_contains($command, 'stratum-restic-snap-')) {
                 return new CommandResult(0, '');
             }
 
@@ -1549,6 +1671,9 @@ JSON,
         'docker_inspect_dump_state_mysql' => '{"Running":false,"ExitCode":0}',
         'docker_logs_dump_mysql' => '',
         'test_dump_file_mysql' => new CommandResult(0, "OK\n"),
+        // Restic
+        'restic_snapshots_launch' => new CommandResult(0, 'snapshots-container-id'),
+        'docker_snapshots_logs' => '[]',
     ];
 
     $executed = [];
@@ -1629,6 +1754,32 @@ JSON,
 JSON
                 );
             }
+            // restic snapshots (snapshotPaths)
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                return $config['restic_snapshots_launch'];
+            }
+
+            // docker inspect state for snapshots container (polling) - must come before generic restic-
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
+                static $snapPoll = 0;
+                $snapPoll++;
+                if ($snapPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            // docker logs for snapshots container - must come before generic restic-
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, $config['docker_snapshots_logs']);
+            }
+
+            // docker rm -f snapshots container - must come before generic restic-
+            if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
+                return new CommandResult(0, '');
+            }
+
             // docker rm -f restic container
             if (str_contains($command, 'docker rm -f stratum-restic-')) {
                 return new CommandResult(0, '');
@@ -1691,6 +1842,9 @@ JSON,
         'docker_inspect_dump_state' => '{"Running":false,"ExitCode":0}',
         'docker_logs_dump' => '',
         'test_dump_file' => new CommandResult(0, "OK\n"),
+        // Restic snapshots (snapshotPaths)
+        'restic_snapshots_launch' => new CommandResult(0, 'snapshots-container-id'),
+        'docker_snapshots_logs' => '[]',
     ];
 
     $executed = [];
@@ -1738,6 +1892,32 @@ JSON,
             if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
                 return new CommandResult(0, 'container-id-123');
             }
+            // restic snapshots (snapshotPaths)
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                return $config['restic_snapshots_launch'];
+            }
+
+            // docker inspect state for snapshots container (polling) - must come before generic restic-
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
+                static $snapPoll = 0;
+                $snapPoll++;
+                if ($snapPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            // docker logs for snapshots container - must come before generic restic-
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, $config['docker_snapshots_logs']);
+            }
+
+            // docker rm -f snapshots container - must come before generic restic-
+            if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
+                return new CommandResult(0, '');
+            }
+
             // docker inspect state for restic container (polling)
             if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-')) {
                 static $resticPoll = 0;

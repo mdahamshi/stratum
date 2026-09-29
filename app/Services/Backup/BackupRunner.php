@@ -164,6 +164,9 @@ class BackupRunner
             $containerName = "stratum-restic-{$server->getKey()}-{$backup->getKey()}";
             $resticResult = $this->resticWrapper->backup($server, $containerName, $repoConfig['env'], $resticPaths);
 
+            // Get snapshot paths for verification
+            $snapshotPaths = $this->resticWrapper->snapshotPaths($server, $resticResult['snapshot_id'], $repoConfig['env']);
+
             // Build manifest
             $manifest = [
                 'db_dumps' => $dbDumpResults,
@@ -174,6 +177,7 @@ class BackupRunner
                     'total_files' => $resticResult['total_files'],
                     'total_bytes' => $resticResult['total_bytes'],
                 ],
+                'snapshot_paths' => $snapshotPaths,
             ];
 
             // Update backup to COMPLETED

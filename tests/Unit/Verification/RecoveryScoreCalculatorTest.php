@@ -99,7 +99,7 @@ describe('dbDumpIntegrityScore', function (): void {
     });
 
     it('returns 20 when all db_dumps have status ok', function (): void {
-        Backup::factory()->create([
+        $backup = Backup::factory()->create([
             'server_id' => $this->server->id,
             'status' => BackupStatus::COMPLETED,
             'completed_at' => now(),
@@ -108,7 +108,17 @@ describe('dbDumpIntegrityScore', function (): void {
                     ['engine' => 'postgresql', 'status' => 'ok'],
                     ['engine' => 'mysql', 'status' => 'ok'],
                 ],
+                'snapshot_paths' => [],
             ],
+        ]);
+
+        // Update manifest to include the staging directory path
+        $stagingDir = "/var/tmp/stratum/{$this->server->getKey()}/{$backup->getKey()}/dumps";
+        $backup->update([
+            'manifest' => array_merge(
+                $backup->manifest,
+                ['snapshot_paths' => [$stagingDir]]
+            ),
         ]);
 
         expect($this->calculator->dbDumpIntegrityScore($this->server))->toBe(20);
@@ -154,6 +164,12 @@ describe('persistentVolumesScore', function (): void {
             'finalized_at' => null,
             'blocked_reason' => null,
         ]);
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['snapshot_paths' => []],
+        ]);
 
         expect($this->calculator->persistentVolumesScore($this->server))->toBe(0);
     });
@@ -163,6 +179,30 @@ describe('persistentVolumesScore', function (): void {
             'server_id' => $this->server->id,
             'finalized_at' => now(),
             'blocked_reason' => 'Unknown data paths',
+        ]);
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['snapshot_paths' => []],
+        ]);
+
+        expect($this->calculator->persistentVolumesScore($this->server))->toBe(0);
+    });
+
+    it('returns 0 when no completed backup exists', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+        ]);
+
+        $classification = Classification::factory()->create(['data_nature' => DataNature::PERSISTENT, 'tier' => Tier::CONFIDENT]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $classification->id,
+            'policy' => Policy::REQUIRED,
+            'included' => true,
         ]);
 
         expect($this->calculator->persistentVolumesScore($this->server))->toBe(0);
@@ -183,10 +223,17 @@ describe('persistentVolumesScore', function (): void {
             'included' => false,
         ]);
 
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['snapshot_paths' => []],
+        ]);
+
         expect($this->calculator->persistentVolumesScore($this->server))->toBe(20);
     });
 
-    it('returns 20 when all persistent REQUIRED items are included', function (): void {
+    it('returns 20 when all persistent REQUIRED items are present in snapshot', function (): void {
         $plan = BackupPlan::factory()->create([
             'server_id' => $this->server->id,
             'finalized_at' => now(),
@@ -194,17 +241,26 @@ describe('persistentVolumesScore', function (): void {
         ]);
 
         $classification = Classification::factory()->create(['data_nature' => DataNature::PERSISTENT, 'tier' => Tier::CONFIDENT]);
+        $storageItem = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/data']);
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $classification->id,
+            'storage_item_id' => $storageItem->id,
             'policy' => Policy::REQUIRED,
             'included' => true,
         ]);
 
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['snapshot_paths' => ['/srv/data']],
+        ]);
+
         expect($this->calculator->persistentVolumesScore($this->server))->toBe(20);
     });
 
-    it('returns 0 when any persistent REQUIRED item is not included', function (): void {
+    it('returns 0 when any persistent REQUIRED item is absent from snapshot', function (): void {
         $plan = BackupPlan::factory()->create([
             'server_id' => $this->server->id,
             'finalized_at' => now(),
@@ -212,11 +268,21 @@ describe('persistentVolumesScore', function (): void {
         ]);
 
         $classification = Classification::factory()->create(['data_nature' => DataNature::PERSISTENT, 'tier' => Tier::CONFIDENT]);
+        $storageItem = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/data']);
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $classification->id,
+            'storage_item_id' => $storageItem->id,
             'policy' => Policy::REQUIRED,
-            'included' => false,
+            'included' => true,
+        ]);
+
+        // Snapshot paths missing the required path
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['snapshot_paths' => ['/other/path']],
         ]);
 
         expect($this->calculator->persistentVolumesScore($this->server))->toBe(0);
@@ -229,9 +295,11 @@ describe('persistentVolumesScore', function (): void {
             'blocked_reason' => null,
         ]);
         $classification = Classification::factory()->create(['data_nature' => DataNature::PERSISTENT, 'tier' => Tier::CONFIDENT]);
+        $storageItem = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/data']);
         BackupPlanItem::factory()->create([
             'plan_id' => $oldPlan->id,
             'classification_id' => $classification->id,
+            'storage_item_id' => $storageItem->id,
             'policy' => Policy::REQUIRED,
             'included' => false,
         ]);
@@ -244,8 +312,16 @@ describe('persistentVolumesScore', function (): void {
         BackupPlanItem::factory()->create([
             'plan_id' => $newPlan->id,
             'classification_id' => $classification->id,
+            'storage_item_id' => $storageItem->id,
             'policy' => Policy::REQUIRED,
             'included' => true,
+        ]);
+
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['snapshot_paths' => ['/srv/data']],
         ]);
 
         expect($this->calculator->persistentVolumesScore($this->server))->toBe(20);
@@ -259,22 +335,58 @@ describe('derivedExcludedScore', function (): void {
             'finalized_at' => null,
             'blocked_reason' => null,
         ]);
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['snapshot_paths' => []],
+        ]);
 
         expect($this->calculator->derivedExcludedScore($this->server))->toBe(0);
     });
 
-    it('returns 10 when no DERIVED items are included', function (): void {
+    it('returns 0 when no completed backup exists', function (): void {
         $plan = BackupPlan::factory()->create([
             'server_id' => $this->server->id,
             'finalized_at' => now(),
             'blocked_reason' => null,
         ]);
 
+        $classification = Classification::factory()->create(['data_nature' => DataNature::DERIVED]);
+        $storageItem = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/cache']);
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
-            'classification_id' => Classification::factory()->create(['data_nature' => DataNature::DERIVED]),
+            'classification_id' => $classification->id,
+            'storage_item_id' => $storageItem->id,
             'policy' => Policy::EXCLUDE,
             'included' => false,
+        ]);
+
+        expect($this->calculator->derivedExcludedScore($this->server))->toBe(0);
+    });
+
+    it('returns 10 when no DERIVED items are present in snapshot', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now(),
+            'blocked_reason' => null,
+        ]);
+
+        $classification = Classification::factory()->create(['data_nature' => DataNature::DERIVED]);
+        $storageItem = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/cache']);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'classification_id' => $classification->id,
+            'storage_item_id' => $storageItem->id,
+            'policy' => Policy::EXCLUDE,
+            'included' => false,
+        ]);
+
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['snapshot_paths' => ['/srv/data']],
         ]);
 
         expect($this->calculator->derivedExcludedScore($this->server))->toBe(10);
@@ -294,21 +406,38 @@ describe('derivedExcludedScore', function (): void {
             'included' => true,
         ]);
 
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['snapshot_paths' => ['/srv/data']],
+        ]);
+
         expect($this->calculator->derivedExcludedScore($this->server))->toBe(10);
     });
 
-    it('returns 0 when any DERIVED item is included', function (): void {
+    it('returns 0 when any DERIVED item is present in snapshot', function (): void {
         $plan = BackupPlan::factory()->create([
             'server_id' => $this->server->id,
             'finalized_at' => now(),
             'blocked_reason' => null,
         ]);
 
+        $classification = Classification::factory()->create(['data_nature' => DataNature::DERIVED]);
+        $storageItem = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/cache']);
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
-            'classification_id' => Classification::factory()->create(['data_nature' => DataNature::DERIVED]),
+            'classification_id' => $classification->id,
+            'storage_item_id' => $storageItem->id,
             'policy' => Policy::EXCLUDE,
-            'included' => true,
+            'included' => false,
+        ]);
+
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['snapshot_paths' => ['/srv/data', '/srv/cache']],
         ]);
 
         expect($this->calculator->derivedExcludedScore($this->server))->toBe(0);
@@ -396,6 +525,12 @@ describe('verifiedRestoreScore', function (): void {
             'blocked_reason' => null,
             'verification_restore_interval_minutes' => 10080,
         ]);
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['snapshot_paths' => []],
+        ]);
 
         expect($this->calculator->verifiedRestoreScore($this->server))->toBe(0);
     });
@@ -406,6 +541,12 @@ describe('verifiedRestoreScore', function (): void {
             'finalized_at' => now(),
             'blocked_reason' => null,
             'verification_restore_interval_minutes' => 10080, // 7 days
+        ]);
+        Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['snapshot_paths' => []],
         ]);
 
         VerificationRun::factory()->create([
@@ -433,7 +574,10 @@ describe('verifiedRestoreScore', function (): void {
             'server_id' => $this->server->id,
             'status' => BackupStatus::COMPLETED,
             'completed_at' => now(),
-            'manifest' => ['db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']]],
+            'manifest' => [
+                'db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']],
+                'snapshot_paths' => ['/srv/data'],
+            ],
         ]);
 
         VerificationRun::factory()->create([
@@ -463,7 +607,7 @@ describe('verifiedRestoreScore', function (): void {
             'server_id' => $this->server->id,
             'status' => BackupStatus::COMPLETED,
             'completed_at' => now(),
-            'manifest' => ['included' => 1],
+            'manifest' => ['snapshot_paths' => ['/srv/data']],
         ]);
 
         VerificationRun::factory()->create([
@@ -492,7 +636,10 @@ describe('verifiedRestoreScore', function (): void {
             'server_id' => $this->server->id,
             'status' => BackupStatus::COMPLETED,
             'completed_at' => now(),
-            'manifest' => ['db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']]],
+            'manifest' => [
+                'db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']],
+                'snapshot_paths' => ['/srv/data'],
+            ],
         ]);
 
         VerificationRun::factory()->create([
@@ -521,7 +668,7 @@ describe('verifiedRestoreScore', function (): void {
             'server_id' => $this->server->id,
             'status' => BackupStatus::COMPLETED,
             'completed_at' => now(),
-            'manifest' => ['included' => 1],
+            'manifest' => ['snapshot_paths' => ['/srv/data']],
         ]);
 
         VerificationRun::factory()->create([
@@ -548,14 +695,31 @@ describe('calculate', function (): void {
             'total_size_bytes' => 100_000_000_000,
         ]);
 
-        Backup::factory()->create([
+        $persistentStorage = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/data']);
+        $derivedStorage = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/cache']);
+
+        $backup = Backup::factory()->create([
             'server_id' => $this->server->id,
             'status' => BackupStatus::COMPLETED,
             'completed_at' => now(),
-            'manifest' => ['db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']]],
+            'manifest' => [
+                'db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']],
+                'snapshot_paths' => ['/srv/data'],
+            ],
         ]);
 
-        // Add persistent REQUIRED item
+        // Update manifest to include the staging directory path
+        $stagingDir = "/var/tmp/stratum/{$this->server->getKey()}/{$backup->getKey()}/dumps";
+        $backup->update([
+            'manifest' => array_merge(
+                $backup->manifest,
+                ['snapshot_paths' => [
+                    '/srv/data',
+                    $stagingDir,
+                ]]
+            ),
+        ]);
+
         $persistentClassification = Classification::factory()->create([
             'data_nature' => DataNature::PERSISTENT,
             'tier' => Tier::CONFIDENT,
@@ -563,6 +727,7 @@ describe('calculate', function (): void {
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $persistentClassification->id,
+            'storage_item_id' => $persistentStorage->id,
             'policy' => Policy::REQUIRED,
             'included' => true,
         ]);
@@ -575,6 +740,7 @@ describe('calculate', function (): void {
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $derivedClassification->id,
+            'storage_item_id' => $derivedStorage->id,
             'policy' => Policy::EXCLUDE,
             'included' => false,
         ]);
@@ -613,12 +779,15 @@ describe('calculate', function (): void {
             'total_size_bytes' => 100_000_000_000,
         ]);
 
+        $persistentStorage = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/data']);
+        $derivedStorage = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/cache']);
+
         // No DB backup
         Backup::factory()->create([
             'server_id' => $this->server->id,
             'status' => BackupStatus::COMPLETED,
             'completed_at' => now(),
-            'manifest' => ['included' => 1],
+            'manifest' => ['snapshot_paths' => ['/srv/data']],
         ]);
 
         // Persistent item
@@ -629,6 +798,7 @@ describe('calculate', function (): void {
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $persistentClassification->id,
+            'storage_item_id' => $persistentStorage->id,
             'policy' => Policy::REQUIRED,
             'included' => true,
         ]);
@@ -641,6 +811,7 @@ describe('calculate', function (): void {
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $derivedClassification->id,
+            'storage_item_id' => $derivedStorage->id,
             'policy' => Policy::EXCLUDE,
             'included' => false,
         ]);
@@ -670,12 +841,15 @@ describe('calculate', function (): void {
             'total_size_bytes' => 100_000_000_000,
         ]);
 
+        $persistentStorage = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/data']);
+        $derivedStorage = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/cache']);
+
         // No backup completed - create a FAILED backup
         Backup::factory()->create([
             'server_id' => $this->server->id,
             'status' => BackupStatus::FAILED,
             'completed_at' => now(),
-            'manifest' => ['included' => 1],
+            'manifest' => ['snapshot_paths' => []],
         ]);
 
         // Persistent item NOT included
@@ -686,6 +860,7 @@ describe('calculate', function (): void {
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $persistentClassification->id,
+            'storage_item_id' => $persistentStorage->id,
             'policy' => Policy::REQUIRED,
             'included' => false,
         ]);
@@ -698,6 +873,7 @@ describe('calculate', function (): void {
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $derivedClassification->id,
+            'storage_item_id' => $derivedStorage->id,
             'policy' => Policy::EXCLUDE,
             'included' => true,
         ]);
@@ -731,11 +907,29 @@ describe('calculate', function (): void {
             'total_size_bytes' => 100_000_000_000,
         ]);
 
-        Backup::factory()->create([
+        $persistentStorage = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/data']);
+        $derivedStorage = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/cache']);
+
+        $backup = Backup::factory()->create([
             'server_id' => $this->server->id,
             'status' => BackupStatus::COMPLETED,
             'completed_at' => now(),
-            'manifest' => ['db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']]],
+            'manifest' => [
+                'db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']],
+                'snapshot_paths' => ['/srv/data'],
+            ],
+        ]);
+
+        // Update manifest to include the staging directory path
+        $stagingDir = "/var/tmp/stratum/{$this->server->getKey()}/{$backup->getKey()}/dumps";
+        $backup->update([
+            'manifest' => array_merge(
+                $backup->manifest,
+                ['snapshot_paths' => [
+                    '/srv/data',
+                    $stagingDir,
+                ]]
+            ),
         ]);
 
         $persistentClassification = Classification::factory()->create([
@@ -745,6 +939,7 @@ describe('calculate', function (): void {
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $persistentClassification->id,
+            'storage_item_id' => $persistentStorage->id,
             'policy' => Policy::REQUIRED,
             'included' => true,
         ]);
@@ -756,6 +951,7 @@ describe('calculate', function (): void {
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $derivedClassification->id,
+            'storage_item_id' => $derivedStorage->id,
             'policy' => Policy::EXCLUDE,
             'included' => false,
         ]);
@@ -797,11 +993,29 @@ describe('calculate', function (): void {
             'total_size_bytes' => 100_000_000_000,
         ]);
 
-        Backup::factory()->create([
+        $persistentStorage = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/data']);
+        $derivedStorage = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/cache']);
+
+        $backup = Backup::factory()->create([
             'server_id' => $this->server->id,
             'status' => BackupStatus::COMPLETED,
             'completed_at' => now(),
-            'manifest' => ['db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']]],
+            'manifest' => [
+                'db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']],
+                'snapshot_paths' => ['/srv/data'],
+            ],
+        ]);
+
+        // Update manifest to include the staging directory path
+        $stagingDir = "/var/tmp/stratum/{$backup->server_id}/{$backup->getKey()}/dumps";
+        $backup->update([
+            'manifest' => array_merge(
+                $backup->manifest,
+                ['snapshot_paths' => [
+                    '/srv/data',
+                    $stagingDir,
+                ]]
+            ),
         ]);
 
         $persistentClassification = Classification::factory()->create([
@@ -811,6 +1025,7 @@ describe('calculate', function (): void {
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $persistentClassification->id,
+            'storage_item_id' => $persistentStorage->id,
             'policy' => Policy::REQUIRED,
             'included' => true,
         ]);
@@ -822,6 +1037,7 @@ describe('calculate', function (): void {
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $derivedClassification->id,
+            'storage_item_id' => $derivedStorage->id,
             'policy' => Policy::EXCLUDE,
             'included' => false,
         ]);
@@ -832,7 +1048,7 @@ describe('calculate', function (): void {
             'last_restore_safety_result_id' => null,
         ]);
 
-        VerificationRun::factory()->create([
+        $restoreTest = VerificationRun::factory()->create([
             'server_id' => $this->server->id,
             'kind' => VerificationRunKind::RESTORE_TEST,
             'status' => VerificationRunStatus::PASSED,
@@ -860,11 +1076,14 @@ describe('N/A fold-back integration', function (): void {
             'total_size_bytes' => 100_000_000_000,
         ]);
 
+        $persistentStorage = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/data']);
+        $derivedStorage = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/cache']);
+
         Backup::factory()->create([
             'server_id' => $this->server->id,
             'status' => BackupStatus::COMPLETED,
             'completed_at' => now(),
-            'manifest' => ['included' => 1],
+            'manifest' => ['snapshot_paths' => ['/srv/data']],
         ]);
 
         $persistentClassification = Classification::factory()->create([
@@ -874,6 +1093,7 @@ describe('N/A fold-back integration', function (): void {
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $persistentClassification->id,
+            'storage_item_id' => $persistentStorage->id,
             'policy' => Policy::REQUIRED,
             'included' => true,
         ]);
@@ -885,6 +1105,7 @@ describe('N/A fold-back integration', function (): void {
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $derivedClassification->id,
+            'storage_item_id' => $derivedStorage->id,
             'policy' => Policy::EXCLUDE,
             'included' => false,
         ]);
@@ -916,11 +1137,29 @@ describe('N/A fold-back integration', function (): void {
             'total_size_bytes' => 100_000_000_000,
         ]);
 
-        Backup::factory()->create([
+        $persistentStorage = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/data']);
+        $derivedStorage = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/cache']);
+
+        $backup = Backup::factory()->create([
             'server_id' => $this->server->id,
             'status' => BackupStatus::COMPLETED,
             'completed_at' => now(),
-            'manifest' => ['db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']]],
+            'manifest' => [
+                'db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']],
+                'snapshot_paths' => ['/srv/data'],
+            ],
+        ]);
+
+        // Update manifest to include the staging directory path
+        $stagingDir = "/var/tmp/stratum/{$this->server->getKey()}/{$backup->getKey()}/dumps";
+        $backup->update([
+            'manifest' => array_merge(
+                $backup->manifest,
+                ['snapshot_paths' => [
+                    '/srv/data',
+                    $stagingDir,
+                ]]
+            ),
         ]);
 
         $persistentClassification = Classification::factory()->create([
@@ -930,6 +1169,7 @@ describe('N/A fold-back integration', function (): void {
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $persistentClassification->id,
+            'storage_item_id' => $persistentStorage->id,
             'policy' => Policy::REQUIRED,
             'included' => true,
         ]);
@@ -941,6 +1181,7 @@ describe('N/A fold-back integration', function (): void {
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $derivedClassification->id,
+            'storage_item_id' => $derivedStorage->id,
             'policy' => Policy::EXCLUDE,
             'included' => false,
         ]);
@@ -954,9 +1195,12 @@ describe('N/A fold-back integration', function (): void {
 
         $score = $this->calculator->calculate($this->server);
 
-        // backup: 20, db: 20, persistent: 20, derived: 10, restore-safety: null (fold 10), verified: 30
-        // total = 20 + 20 + 20 + 10 + 30 = 100
-        expect($score->restore_safety_score)->toBeNull()
+        // backup: 20, db: null (fold 20), persistent: 20, derived: 10, restore-safety: null (fold 10), verified: 50
+        // total = 20 + 20 + 10 + 50 = 100
+        expect($score->db_dump_integrity_score)->toBe(20)
+            ->and($score->restore_safety_score)->toBeNull()
+            ->and($score->persistent_volumes_score)->toBe(20)
+            ->and($score->derived_excluded_score)->toBe(10)
             ->and($score->verified_restore_score)->toBe(30)
             ->and($score->total)->toBe(100);
     });
@@ -971,11 +1215,14 @@ describe('N/A fold-back integration', function (): void {
             'total_size_bytes' => 100_000_000_000,
         ]);
 
+        $persistentStorage = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/data']);
+        $derivedStorage = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/cache']);
+
         Backup::factory()->create([
             'server_id' => $this->server->id,
             'status' => BackupStatus::COMPLETED,
             'completed_at' => now(),
-            'manifest' => ['included' => 1],
+            'manifest' => ['snapshot_paths' => ['/srv/data']],
         ]);
 
         $persistentClassification = Classification::factory()->create([
@@ -985,6 +1232,7 @@ describe('N/A fold-back integration', function (): void {
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $persistentClassification->id,
+            'storage_item_id' => $persistentStorage->id,
             'policy' => Policy::REQUIRED,
             'included' => true,
         ]);
@@ -996,6 +1244,7 @@ describe('N/A fold-back integration', function (): void {
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $derivedClassification->id,
+            'storage_item_id' => $derivedStorage->id,
             'policy' => Policy::EXCLUDE,
             'included' => false,
         ]);

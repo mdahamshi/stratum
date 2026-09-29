@@ -12,6 +12,7 @@ use App\Models\BackupPlanItem;
 use App\Models\Classification;
 use App\Models\RecoveryScore;
 use App\Models\Server;
+use App\Models\StorageItem;
 use App\Models\User;
 use App\Models\VerificationRun;
 use App\Services\Verification\RecoveryScoreCalculator;
@@ -191,20 +192,18 @@ describe('cap applied before penalty', function (): void {
             'total_size_bytes' => 130_000_000_000,
         ]);
 
-        Backup::factory()->create([
-            'server_id' => $this->server->id,
-            'status' => BackupStatus::COMPLETED,
-            'completed_at' => now(),
-            'manifest' => ['db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']]],
-        ]);
-
         $persistentClassification = Classification::factory()->create([
             'data_nature' => DataNature::PERSISTENT,
             'tier' => Tier::CONFIDENT,
         ]);
+        $persistentStorage = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'host_path' => '/srv/persistent',
+        ]);
         BackupPlanItem::factory()->create([
             'plan_id' => $plan->id,
             'classification_id' => $persistentClassification->id,
+            'storage_item_id' => $persistentStorage->id,
             'policy' => Policy::REQUIRED,
             'included' => true,
         ]);
@@ -218,6 +217,22 @@ describe('cap applied before penalty', function (): void {
             'classification_id' => $derivedClassification->id,
             'policy' => Policy::EXCLUDE,
             'included' => false,
+        ]);
+
+        $backup = Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now(),
+            'manifest' => ['db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']]],
+        ]);
+
+        // Add snapshot_paths to manifest with staging dir and persistent path
+        $stagingDir = "/var/tmp/stratum/{$this->server->getKey()}/{$backup->getKey()}/dumps";
+        $backup->update([
+            'manifest' => array_merge(
+                $backup->manifest,
+                ['snapshot_paths' => [$stagingDir, '/srv/persistent']]
+            ),
         ]);
 
         VerificationRun::factory()->create([
