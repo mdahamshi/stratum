@@ -302,3 +302,45 @@ test('recent restores list renders with status colors', function (): void {
         ->assertSee('FAILED', escape: false)
         ->assertSee('Fatal: permission denied');
 });
+
+test("IDOR: non-owner passing another user's serverId gets empty results", function (): void {
+    $otherUser = User::factory()->create();
+    $foreignServer = Server::factory()->create([
+        'user_id' => $otherUser->id,
+        'name' => 'Foreign',
+    ]);
+    $foreignBackup = Backup::factory()->create([
+        'server_id' => $foreignServer->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'zzz999',
+    ]);
+    $foreignRestore = Restore::factory()->create([
+        'server_id' => $foreignServer->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::RUNNING,
+    ]);
+
+    $this->actingAs($otherUser);
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $foreignServer->id);
+
+    // Non-owner does not see foreign snapshot id, foreign restore id, or foreign target path/error text
+    $component->assertDontSee('zzz999');
+    $component->assertDontSee('#'.$foreignRestore->id);
+    $component->assertDontSee('/mnt/restored-app-'); // foreign target path
+
+    // Non-owner serverHasActiveRestore returns false
+    $this->assertFalse($component->get('serverHasActiveRestore'));
+    $this->assertFalse($component->get('recentRestores')->isNotEmpty());
+    $this->assertFalse($component->get('backups')->isNotEmpty());
+
+    // Owner still sees their data when using their own server
+    $this->actingAs($this->user);
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $component->assertSee('Home');
+    $component->assertDontSee('Foreign');
+    $component->assertDontSee('zzz999');
+});

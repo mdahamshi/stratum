@@ -57,23 +57,26 @@ new #[Title('Restore')] class extends Component {
             });
     }
 
-    /**
-     * Completed backups for the selected server that have a snapshot id,
-     * latest first.
-     *
-     * @return Collection<int, Backup>
-     */
+/**
+    * Completed backups for the selected server that have a snapshot id,
+    * latest first.
+    *
+    * @return Collection<int, Backup>
+    */
     #[Computed]
     public function backups(): Collection
     {
-        if ($this->serverId === null) {
+        if ($this->selectedServer === null) {
             return collect();
         }
 
         return Backup::query()
-            ->where('server_id', $this->serverId)
+            ->where('server_id', $this->selectedServer->id)
             ->where('status', BackupStatus::COMPLETED)
             ->whereNotNull('snapshot_id')
+            ->whereHas('destination', fn ($query) => $query
+                ->where('user_id', Auth::id())
+            )
             ->with('destination')
             ->orderByDesc('id')
             ->get();
@@ -151,29 +154,44 @@ new #[Title('Restore')] class extends Component {
         $this->stagedRestore = null;
     }
 
-    /**
-     * D6: at most one QUEUED/RUNNING restore per server.
-     */
-    public function serverHasActiveRestore(int $serverId): bool
-    {
-        return Restore::where('server_id', $serverId)
-            ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
-            ->exists();
-    }
+#[Computed]
+     /**
+      * D6: at most one QUEUED/RUNNING restore per server, scoped to owned servers.
+      */
+     public function serverHasActiveRestore(): bool
+     {
+         if ($this->selectedServer === null) {
+             return false;
+         }
 
-    /**
-     * Recent restores for the selected server, newest first.
-     *
-     * @return Collection<int, Restore>
-     */
+         return Restore::where('server_id', $this->selectedServer->id)
+             ->whereHas('backup', fn ($query) => $query
+                 ->whereHas('destination', fn ($destQuery) => $destQuery
+                     ->where('user_id', Auth::id())
+                 )
+             )
+             ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
+             ->exists();
+     }
+
+/**
+    * Recent restores for the selected server, newest first.
+    *
+    * @return Collection<int, Restore>
+    */
     #[Computed]
     public function recentRestores(): Collection
     {
-        if ($this->serverId === null) {
+        if ($this->selectedServer === null) {
             return collect();
         }
 
-        return Restore::where('server_id', $this->serverId)
+        return Restore::where('server_id', $this->selectedServer->id)
+            ->whereHas('backup', fn ($query) => $query
+                ->whereHas('destination', fn ($destQuery) => $destQuery
+                    ->where('user_id', Auth::id())
+                )
+            )
             ->with('backup')
             ->orderByDesc('id')
             ->limit(10)
@@ -204,7 +222,7 @@ new #[Title('Restore')] class extends Component {
 
         $this->authorize('update', $server);
 
-        if ($this->serverHasActiveRestore($server->id)) {
+        if ($this->serverHasActiveRestore) {
             $this->dispatch('toast', text: 'A restore is already running for this server', variant: 'error');
 
             return;
