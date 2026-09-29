@@ -264,7 +264,7 @@ mutation is the same disease as silent skipping); blocked state is computed on t
 fly, never persisted; notification once per plan per calendar day; server
 create/edit get an empty-state "Add new destination" modal with auto-select.
 
-- [ ] **GF-23a — Resolvable-destination predicate + skip notification in the
+- [x] **GF-23a — Resolvable-destination predicate + skip notification in the
       scheduler.** Collapse `CreateBackupJob::processPlan()`'s three silent skip
       branches (no `preferred_backup_destination_id`; destination row missing;
       destination owned by a different user) into one predicate on `Server` —
@@ -277,7 +277,7 @@ create/edit get an empty-state "Add new destination" modal with auto-select.
       plan's end of day) — no schema change; redis eviction inside the day is
       the accepted duplicate-mail risk. Never auto-disable `schedule_enabled`,
       never write a synthetic `Backup` row.
-- [ ] **GF-23b — Plans-page schedule gate, blocked banner, finalize warning.**
+- [x] **GF-23b — Plans-page schedule gate, blocked banner, finalize warning.**
       All in `resources/views/pages/plans/⚡index.blade.php` (the plans page hosts
       the schedule toggle, the finalization UI, and the run-now modal):
       (1) `updatePlanSchedule` refuses enabling the schedule when the plan's
@@ -292,7 +292,7 @@ create/edit get an empty-state "Add new destination" modal with auto-select.
       edit — finalization itself stays ASK-only. Banner state computed on the
       fly, never persisted; a destination deleted later re-derives the banner
       with no stored flag. Depends on GF-23a.
-- [ ] **GF-23c — Server create/edit: empty-state "Add new destination" modal.**
+- [x] **GF-23c — Server create/edit: empty-state "Add new destination" modal.**
       On `resources/views/pages/servers/⚡create.blade.php` +
       `⚡edit.blade.php`, when the user has no backup destinations at all, render
       an "Add new destination" button (in place of / beside the empty preferred-
@@ -321,12 +321,12 @@ unresolved…` — never a second primary in one row/region); rule is normative 
 (dual-home pattern, same as the icons rule); normalize the shipped `size="sm"`
 deviants on `servers/⚡show.blade.php` in the same round.
 
-- [ ] **GF-24a — Button variant & size hierarchy rule.** New "Buttons: variant &
+- [x] **GF-24a — Button variant & size hierarchy rule.** New "Buttons: variant &
       size hierarchy" section in `docs/ui-foundations.md` (after the icons
       section), text verbatim from the task spec; one pointer bullet in
       `.ai/rules/pages.md`. Full text + contradiction-check instruction in the
       task annotations.
-- [ ] **GF-24b — Normalize shipped `size="sm"` deviants on
+- [x] **GF-24b — Normalize shipped `size="sm"` deviants on
       `servers/⚡show.blade.php`.** The advisory confirm-run trigger
       (`:1055`, `size="sm" variant="primary"` — every other modal confirm in
       the codebase renders default size) and the page-level Retry scan button
@@ -360,7 +360,7 @@ redis and a pre-dispatch health check converts the silent "Horizon down" case in
 a loud toast. Timezone `il` crash from the same log: already fixed by 878d3bc
 earlier today — verified, no duplicate work.
 
-- [ ] **GF-25a — `BackupStatus::label()`/`badgeColor()` + history-render regression
+- [x] **GF-25a — `BackupStatus::label()`/`badgeColor()` + history-render regression
       test.** Add `label()` and `badgeColor()` to `app/Enums/BackupStatus.php`
       (shape precedent: `App\Enums\BackupDriver` — exhaustive over the four cases;
       colors matching the view's local `getStatusBadgeColor` match, which may then
@@ -372,7 +372,7 @@ earlier today — verified, no duplicate work.
       `/backups/destinations` with the history tab active (200 + failed badge
       visible) — this test is the actual lesson: the tab was unreachable with
       data and shipped green.
-- [ ] **GF-25b — `BackupFailedNotification` on both run paths.** New
+- [x] **GF-25b — `BackupFailedNotification` on both run paths.** New
       `app/Notifications/BackupFailedNotification.php` (shape precedent:
       `BackupCompletedWithSkipsNotification`, `['mail']` to the user's account
       email) naming plan, server, destination, and the error tail from
@@ -380,7 +380,7 @@ earlier today — verified, no duplicate work.
       writes the manifest tail) and verify live where the *scheduled* path fails
       (`CreateBackupJob`) so scheduled failures notify too. No `Queue::failing`
       global hook — the per-job catch is the single wiring point (user decision).
-- [ ] **GF-25c — Create the `backups` row QUEUED at dispatch time.** In
+- [x] **GF-25c — Create the `backups` row QUEUED at dispatch time.** In
       `runBackupNow` (`⚡index.blade.php` ~258): create the `Backup` row with
       `status = QUEUED`, `started_at = null` before
       `RunBackupPlanJob::dispatch()`; `BackupRunner` adopts the QUEUED row
@@ -389,20 +389,20 @@ earlier today — verified, no duplicate work.
       queued". Kills the "toast said started but no row exists" window (with
       redis up and Horizon down the history tab would now show a stuck QUEUED
       row instead of nothing).
-- [ ] **GF-25d — Plans-page last-run FAILED callout.** Extend the latest-backup
+- [x] **GF-25d — Plans-page last-run FAILED callout.** Extend the latest-backup
       callout block (`⚡index.blade.php:119-138` computed, `:817-851` markup):
       when the latest backup for the plan is FAILED, render a danger callout with
       the `manifest['error']` tail and a link to the history tab — same pattern
       as the existing `skipped-db-dumps` callout, the only thing a user who
       ignores email will ever see. Depends on GF-25c (same file, run-area edits).
-- [ ] **GF-25e — Destination per-driver required-fields validation.** In
+- [x] **GF-25e — Destination per-driver required-fields validation.** In
       `StoreBackupDestinationRequest` + the `⚡destinations.blade.php` create/edit
       validation arrays: required for every driver = `access_key`, `secret_key`,
       `repository_password` (the exact failure hit live); `endpoint`/`bucket`
       required for the S3-compatible drivers as actually consumed by
       `ResticRepository::build()` — the implementer reads build() live and states
       the per-driver matrix in the report, never invents one. Edit path symmetric.
-- [ ] **GF-25f — Commit to Horizon: redis default + pre-dispatch queue health
+- [x] **GF-25f — Commit to Horizon: redis default + pre-dispatch queue health
       check.** `.env.example:38` flips to `QUEUE_CONNECTION=redis` (comment
       updated to match). Before `RunBackupPlanJob::dispatch()`, `runBackupNow`
       probes the `redis-long` connection and refuses with an error toast
@@ -441,6 +441,29 @@ ephemeral form feedback — nothing persisted on the destination row.
       + inline three-way result; transient model from typed form data, edit-mode
       secret merge per GF-26's decision; delegate to GF-26a's tester. Depends on
       GF-26a.
+
+Gap-fill round 9 (2026-09-29, from GF-25c's worker report flag #3 — grill pending).
+GF-25b shipped green but its wiring is **dead in the real path**: `BackupRunner::run()`'s
+own catch already flips the row to FAILED and rethrows (D6 exception safety,
+BackupRunner.php:174-187), so by the time `RunBackupPlanJob`'s catch looks for a row
+`where(status, RUNNING)` there is none — `BackupFailedNotification` can never fire on
+an actual backup failure. GF-25b's test passed only because it mocked `BackupRunner`
+(mock-land: the row was still RUNNING when the catch ran).
+
+- [ ] **GF-25g — Make `BackupFailedNotification` fire on real failures.** In
+      `RunBackupPlanJob`'s catch: when the run was handed a row (`backupId` set),
+      send `BackupFailedNotification` on that row REGARDLESS of whether
+      `BackupRunner` already flipped it to FAILED (the job re-reads it fresh and
+      keeps the runner-written `manifest['error']` tail — no second flip, no second
+      tail write). The scheduled path needs the same reachability: either the
+      lookup drops the `status = RUNNING` filter (match on the just-failed row by
+      `(server, destination, FAILED + this error tail)`) or GF-25c's
+      create-QUEUED-then-dispatch shape is extended to `CreateBackupJob` so the job
+      always owns its row's identity. Notification must still send exactly once
+      per failed run. Test discipline: the feature test must drive the REAL
+      `BackupRunner` failing over the canned executor (no runner mock — the mock is
+      exactly how GF-25b shipped dead), asserting the notification fires; red-state
+      demo = remove the new notify, watch it fail.
 
 Deferred / parked (2026-09-12, recorded here so they don't resurface as drift):
 
