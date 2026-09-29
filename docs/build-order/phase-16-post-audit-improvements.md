@@ -30,7 +30,7 @@ credentials stored plaintext" is already resolved — encrypted casts
       asserting `RESTIC_PASSWORD`/`PGPASSWORD`/`AWS_SECRET_ACCESS_KEY` substrings
       never appear in `manifest`, `Restore.error`, `VerificationRun.results`, or logs.
       **Blocks GF-25b/25d going live.**
-- [x] **16b — Fail-closed plan build for unclassified items.**
+- [ ] **16b — Fail-closed plan build for unclassified items.**
       `BackupPlanBuilder::build()` (:81-83) silently skips non-stale `StorageItem`s
       with no Classification row; the plans-page rebuild (`⚡index.blade.php:328`)
       calls `build()` directly with no classification pass. Result: a newly
@@ -38,7 +38,7 @@ credentials stored plaintext" is already resolved — encrypted casts
       omission. Fix: throw (or set `blocked_reason`) when any non-stale item lacks
       a latest classification, or run classification inline in the builder.
       Test required: item without classification → plan must not finalize.
-- [x] **16c — Restore-page ownership scoping (read-side IDOR).**
+- [ ] **16c — Restore-page ownership scoping (read-side IDOR).**
       `pages/restores/⚡create.blade.php` — `backups()` (:73-79),
       `recentRestores()` (:176-181), `serverHasActiveRestore()` (:157-162) query
       only by the public `serverId` Livewire prop: cross-user exposure of
@@ -54,13 +54,13 @@ credentials stored plaintext" is already resolved — encrypted casts
       than `max_run_seconds` with a distinct manifest error
       (`queued run never picked up — reaped`). Test required: stale QUEUED row → FAILED
       with that error and a new run starts; young QUEUED row still blocks.
-- [x] **16d — `RunBackupPlanJob` must only fail its own row.**
+- [ ] **16d — `RunBackupPlanJob` must only fail its own row.**
       The catch (:54-67) flips **any** RUNNING `Backup` for `(server, destination)`
       to FAILED — with GF-25c's QUEUED row at dispatch, a concurrent/manual run's
       live row can be killed by a second job's failure. Fix: the runner passes the
       specific `Backup` id it created/adopted; the catch touches only that row.
       Test required: two concurrent runs, one fails → only its own row flips.
-- [x] **16e — Symlink-safe file-type probe (false NOT_BACKABLE).**
+- [ ] **16e — Symlink-safe file-type probe (false NOT_BACKABLE).**
       `StorageDiscoveryService::batchFileTypes()` (:850) marks
       `is_not_backable = $type !== 'directory'` from `stat -c '%F'`, which does
       not dereference: a symlinked bind source → `symbolic link` → EXCLUDED at
@@ -70,7 +70,7 @@ credentials stored plaintext" is already resolved — encrypted casts
 
 ### Should fix before beta
 
-- [x] **16f — Phase-13 metric correctness: UNKNOWN rate must read current state.**
+- [ ] **16f — Phase-13 metric correctness: UNKNOWN rate must read current state.**
       Classification rows are append-only (`ClassificationRunner` — one fresh row
       per item per run), but `MetricsCollector::collect()` (:47-49, :93-98) counts
       **all rows ever** for `classified_items`/`unknown_items` — resolving an
@@ -80,7 +80,7 @@ credentials stored plaintext" is already resolved — encrypted casts
       cumulative-snapshot sums for restore/verification rates
       (`⚡index.blade.php:115-118, :132-135`). Test required: resolve an UNKNOWN →
       next snapshot's rate drops.
-- [x] **16g — Recovery Score: verify snapshot content, not plan state.**
+- [ ] **16g — Recovery Score: verify snapshot content, not plan state.**
       `RecoveryScoreCalculator` — `persistentVolumesScore` (:62-84) checks plan
       `included`, `derivedExcludedScore` (:86-102) plan inclusion, `dbDumpIntegrityScore`
       (:35-60) manifest status; spec §2 says "present in snapshot" / "restic
@@ -88,12 +88,12 @@ credentials stored plaintext" is already resolved — encrypted casts
       and dumps exist in the snapshot (cheap `restic ls` during scoring or at
       backup completion). Test required: REQUIRED path missing from snapshot →
       persistent score 0.
-- [x] **16h — Retry semantics for failed scheduled backups.**
+- [ ] **16h — Retry semantics for failed scheduled backups.**
       `CreateBackupJob::alreadyRanToday` (:107-115) counts FAILED rows → one
       transient failure = 24 h unprotected. Fix (needs a one-line spec decision):
       guard on COMPLETED only + bounded same-day retry, or document no-retry.
       Test required: FAILED backup this morning → scheduled run retried today.
-- [x] **16i — Restore/scratch data cleanup + scratch isolation.**
+- [ ] **16i — Restore/scratch data cleanup + scratch isolation.**
       `RestoreTestRunner` never removes `buildScratchTarget` (:141-146; `finally`
       :132-135 removes only the container) — a full restored snapshot leaks to the
       host per verification run; failed `Restore` runs leave the partial tree at
@@ -103,7 +103,7 @@ credentials stored plaintext" is already resolved — encrypted casts
       add `--network` isolation + memory/CPU caps to the scratch container.
       Test required: cleanup asserted on pass/fail/timeouts; disk-space guard
       before restore (see 16j note — needs a base-dir space check).
-- [x] **16j — Discovery failure surfacing.**
+- [ ] **16j — Discovery failure surfacing.**
       `StorageDiscoveryService::discover()` (:169-173) returns an empty collection
       when `docker ps` fails (silent "empty host", server CONNECTED, no
       `last_scan_error`), and :181-190 never checks `$inspect->failed()` — a
@@ -111,19 +111,19 @@ credentials stored plaintext" is already resolved — encrypted casts
       scan error state (like the host-key/auth failures); failed `docker inspect`
       → abort without staling. Test required: daemon-down → FAILED scan, items
       untouched; inspect-failure → no mass-stale.
-- [x] **16k — Destination delete pre-check.**
+- [ ] **16k — Destination delete pre-check.**
       `backups.destination_id` is `restrictOnDelete` (`2026_09_01_000010:14`);
       `⚡destinations.blade.php::delete` (:226-236) has no pre-check → FK-violation
       500 (same for user deletion, which cascades destinations but not backups).
       Fix: block with a toast listing referencing backups (or switch to
       nullOnDelete with an explicit history-preservation decision). Test required.
-- [x] **16l — Job-outcome audit entries.**
+- [ ] **16l — Job-outcome audit entries.**
       `AuditLogger` has zero call sites in `app/Services`/`app/Jobs` — backup
       execution, restore, verification, and plan finalization are unaudited (only
       Livewire actions + session events are). Fix: audit records at the same
       lifecycle points that already write status rows (runner/job completion +
       failure). Test required: FAILED backup → audit row exists.
-- [x] **16m — Schema hygiene migration (Postgres-ready, pairs with 15a).**
+- [ ] **16m — Schema hygiene migration (Postgres-ready, pairs with 15a).**
       DB-level enum check constraints for `data_nature`/`tier`/`policy`/status
       columns (core-IP invariant is PHP-only today); missing FK indexes
       (`storage_item_size_snapshots.storage_item_id`, `restores.target_server_id`,
