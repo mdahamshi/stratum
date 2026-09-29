@@ -450,7 +450,7 @@ BackupRunner.php:174-187), so by the time `RunBackupPlanJob`'s catch looks for a
 an actual backup failure. GF-25b's test passed only because it mocked `BackupRunner`
 (mock-land: the row was still RUNNING when the catch ran).
 
-- [ ] **GF-25g — Make `BackupFailedNotification` fire on real failures.** In
+- [x] **GF-25g — Make `BackupFailedNotification` fire on real failures.** In
       `RunBackupPlanJob`'s catch: when the run was handed a row (`backupId` set),
       send `BackupFailedNotification` on that row REGARDLESS of whether
       `BackupRunner` already flipped it to FAILED (the job re-reads it fresh and
