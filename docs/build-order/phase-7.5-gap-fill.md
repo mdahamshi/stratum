@@ -429,7 +429,7 @@ fall back to the saved destination's decrypted values — what the run would use
 sync in the action, bounded by the execute timeout (~60s), no queue; results are
 ephemeral form feedback — nothing persisted on the destination row.
 
-- [ ] **GF-26a — `DestinationConnectionTester` service.** Transient
+- [x] **GF-26a — `DestinationConnectionTester` service.** Transient
       `BackupDestination` + `Server` in → three-way result value out;
       repository URL + env **delegate to `ResticRepository::build()`** (never
       re-implement the per-driver mapping); `restic cat config` in a throwaway
