@@ -167,11 +167,12 @@ it('delegates to BackupRunner via handle', function (): void {
         'started_at' => now(),
     ]);
 
-    $job = new RunBackupPlanJob($this->plan->id, $this->destination->id);
+    $job = new RunBackupPlanJob($this->plan->id, $this->destination->id, $backup->id);
 
     expect($job)->toBeInstanceOf(RunBackupPlanJob::class);
     expect($job->planId)->toBe($this->plan->id);
     expect($job->destinationId)->toBe($this->destination->id);
+    expect($job->backupId)->toBe($backup->id);
 });
 
 it('marks RUNNING backup as FAILED on throwable', function (): void {
@@ -185,20 +186,26 @@ it('marks RUNNING backup as FAILED on throwable', function (): void {
     Queue::fake();
     Bus::fake();
 
-    $job = new RunBackupPlanJob($this->plan->id, $this->destination->id);
+    $job = new RunBackupPlanJob($this->plan->id, $this->destination->id, $backup->id);
 
     expect($job)->toBeInstanceOf(ShouldQueue::class);
 });
 
 it('can be dispatched with Queue::fake', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now(),
+    ]);
+
     Queue::fake();
 
-    RunBackupPlanJob::dispatch($this->plan->id, $this->destination->id);
+    RunBackupPlanJob::dispatch($this->plan->id, $this->destination->id, $backup->id);
 
-    Queue::assertPushed(RunBackupPlanJob::class, function ($job) {
-        return $job->planId === $this->plan->id
-            && $job->destinationId === $this->destination->id;
-    });
+    Queue::assertPushed(RunBackupPlanJob::class, fn ($job) => $job->planId === $this->plan->id
+        && $job->destinationId === $this->destination->id
+        && $job->backupId === $backup->id);
 });
 
 it('one-in-flight guard prevents second dispatch for same server/destination', function (): void {
@@ -253,12 +260,18 @@ it('one-in-flight guard prevents second dispatch for same server/destination', f
 it('routes onto the redis-long connection and backup queue', function (): void {
     Queue::fake();
 
-    RunBackupPlanJob::dispatch($this->plan->id, $this->destination->id);
+    $backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+    ]);
 
-    Queue::assertPushedOn('backup', RunBackupPlanJob::class, function ($job) {
-        return $job->planId === $this->plan->id
-            && $job->destinationId === $this->destination->id;
-    });
+    RunBackupPlanJob::dispatch($this->plan->id, $this->destination->id, $backup->id);
+
+    Queue::assertPushedOn('backup', RunBackupPlanJob::class, fn ($job) => $job->planId === $this->plan->id
+        && $job->destinationId === $this->destination->id
+        && $job->backupId === $backup->id);
 
     Queue::assertPushed(RunBackupPlanJob::class, function ($job) {
         return $job->connection === 'redis-long';
@@ -306,6 +319,60 @@ it('sends BackupFailedNotification on real runner failure (manual path with back
         ->and($queued->manifest)->toHaveKey('error')
         ->and($queued->completed_at)->not->toBeNull()
         ->and($queued->started_at)->not->toBeNull();
+});
+
+it('flips ONLY its own row to FAILED when two rows are RUNNING for the same server/destination', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    Notification::fake();
+
+    $user = User::factory()->create();
+    $this->server->update(['user_id' => $user->id]);
+
+    $handed = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $this->plan->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now(),
+        'completed_at' => null,
+    ]);
+
+    $other = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $this->plan->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now(),
+        'completed_at' => null,
+    ]);
+
+    $executed = [];
+    [$executor] = cannedFailingBackupExecutor($this->server, $executed);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    $job = new RunBackupPlanJob($this->plan->id, $this->destination->id, $handed->id);
+
+    try {
+        $job->handle($runner);
+        $this->fail('Expected LogicException from the one-in-flight guard');
+    } catch (LogicException) {
+        // expected — the second RUNNING row trips the D6 guard; the failure
+        // handling in the catch must still flip ONLY the handed row
+    }
+
+    $handed->refresh();
+    $other->refresh();
+
+    expect($handed->status)->toBe(BackupStatus::FAILED)
+        ->and($handed->completed_at)->not->toBeNull()
+        ->and($other->status)->toBe(BackupStatus::RUNNING)
+        ->and($other->completed_at)->toBeNull();
 });
 
 it('sends BackupFailedNotification on real runner failure (scheduled path - CreateBackupJob creates QUEUED row)', function (): void {
