@@ -80,7 +80,7 @@ credentials stored plaintext" is already resolved — encrypted casts
       cumulative-snapshot sums for restore/verification rates
       (`⚡index.blade.php:115-118, :132-135`). Test required: resolve an UNKNOWN →
       next snapshot's rate drops.
-- [ ] **16g — Recovery Score: verify snapshot content, not plan state.**
+- [x] **16g — Recovery Score: verify snapshot content, not plan state.**
       `RecoveryScoreCalculator` — `persistentVolumesScore` (:62-84) checks plan
       `included`, `derivedExcludedScore` (:86-102) plan inclusion, `dbDumpIntegrityScore`
       (:35-60) manifest status; spec §2 says "present in snapshot" / "restic
