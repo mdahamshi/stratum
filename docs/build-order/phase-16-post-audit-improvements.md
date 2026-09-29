@@ -70,7 +70,7 @@ credentials stored plaintext" is already resolved — encrypted casts
 
 ### Should fix before beta
 
-- [ ] **16f — Phase-13 metric correctness: UNKNOWN rate must read current state.**
+- [x] **16f — Phase-13 metric correctness: UNKNOWN rate must read current state.**
       Classification rows are append-only (`ClassificationRunner` — one fresh row
       per item per run), but `MetricsCollector::collect()` (:47-49, :93-98) counts
       **all rows ever** for `classified_items`/`unknown_items` — resolving an
