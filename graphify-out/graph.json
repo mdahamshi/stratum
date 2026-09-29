@@ -4501,7 +4501,7 @@
       "file_type": "code",
       "norm_label": ".dockervolumename()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L882"
+      "source_location": "L883"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_volumesizesfor",
@@ -4513,7 +4513,7 @@
       "file_type": "code",
       "norm_label": ".volumesizesfor()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L387"
+      "source_location": "L388"
     },
     {
       "id": "app_enums_backupdriver_backupdriver_badgecolor",
@@ -6385,7 +6385,7 @@
       "file_type": "code",
       "norm_label": ".__construct()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L160"
+      "source_location": "L161"
     },
     {
       "id": "tests_feature_measurements_storagemeasurementcollectortest_makefakeexecutor",
@@ -12601,7 +12601,7 @@
       "file_type": "code",
       "norm_label": ".applydusize()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L506"
+      "source_location": "L507"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_batchfiletypes",
@@ -12613,7 +12613,7 @@
       "file_type": "code",
       "norm_label": ".batchfiletypes()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L821"
+      "source_location": "L822"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_batchpolicies",
@@ -12625,7 +12625,7 @@
       "file_type": "code",
       "norm_label": ".batchpolicies()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L639"
+      "source_location": "L640"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_batchsignals",
@@ -12637,7 +12637,7 @@
       "file_type": "code",
       "norm_label": ".batchsignals()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L579"
+      "source_location": "L580"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_batchsizes",
@@ -12649,7 +12649,7 @@
       "file_type": "code",
       "norm_label": ".batchsizes()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L430"
+      "source_location": "L431"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_disconnectandreturn",
@@ -12661,7 +12661,7 @@
       "file_type": "code",
       "norm_label": ".disconnectandreturn()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L254"
+      "source_location": "L255"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_discover",
@@ -12673,7 +12673,7 @@
       "file_type": "code",
       "norm_label": ".discover()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L167"
+      "source_location": "L168"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_findmntfor",
@@ -12685,7 +12685,7 @@
       "file_type": "code",
       "norm_label": ".findmntfor()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L266"
+      "source_location": "L267"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_groupbylongestprefix",
@@ -12697,7 +12697,7 @@
       "file_type": "code",
       "norm_label": ".groupbylongestprefix()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L683"
+      "source_location": "L684"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_grouprecordsbylongestprefix",
@@ -12709,7 +12709,7 @@
       "file_type": "code",
       "norm_label": ".grouprecordsbylongestprefix()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L707"
+      "source_location": "L708"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_humanize",
@@ -12721,7 +12721,7 @@
       "file_type": "code",
       "norm_label": ".humanize()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L905"
+      "source_location": "L906"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_iswithin",
@@ -12733,7 +12733,7 @@
       "file_type": "code",
       "norm_label": ".iswithin()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L324"
+      "source_location": "L325"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_longestfirst",
@@ -12745,7 +12745,7 @@
       "file_type": "code",
       "norm_label": ".longestfirst()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L731"
+      "source_location": "L732"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_markabsentitemsstale",
@@ -12757,7 +12757,7 @@
       "file_type": "code",
       "norm_label": ".markabsentitemsstale()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L229"
+      "source_location": "L230"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_matchesroot",
@@ -12769,7 +12769,7 @@
       "file_type": "code",
       "norm_label": ".matchesroot()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L743"
+      "source_location": "L744"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_mountname",
@@ -12781,7 +12781,7 @@
       "file_type": "code",
       "norm_label": ".mountname()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L894"
+      "source_location": "L895"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_mountscopefor",
@@ -12793,7 +12793,7 @@
       "file_type": "code",
       "norm_label": ".mountscopefor()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L292"
+      "source_location": "L293"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_populatebackuppolicy",
@@ -12805,7 +12805,7 @@
       "file_type": "code",
       "norm_label": ".populatebackuppolicy()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L788"
+      "source_location": "L789"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_populatebasepathdu",
@@ -12817,7 +12817,7 @@
       "file_type": "code",
       "norm_label": ".populatebasepathdu()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L480"
+      "source_location": "L481"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_populatefiletype",
@@ -12829,7 +12829,7 @@
       "file_type": "code",
       "norm_label": ".populatefiletype()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L858"
+      "source_location": "L859"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_populatesignals",
@@ -12841,7 +12841,7 @@
       "file_type": "code",
       "norm_label": ".populatesignals()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L759"
+      "source_location": "L760"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_populatevolumesize",
@@ -12853,7 +12853,7 @@
       "file_type": "code",
       "norm_label": ".populatevolumesize()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L533"
+      "source_location": "L534"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_shellquote",
@@ -12865,7 +12865,7 @@
       "file_type": "code",
       "norm_label": ".shellquote()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L913"
+      "source_location": "L914"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_shellquotedpaths",
@@ -12877,7 +12877,7 @@
       "file_type": "code",
       "norm_label": ".shellquotedpaths()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L924"
+      "source_location": "L925"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_striproot",
@@ -12889,7 +12889,7 @@
       "file_type": "code",
       "norm_label": ".striproot()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L754"
+      "source_location": "L755"
     },
     {
       "id": "app_services_storagediscoveryservice_storagediscoveryservice_upsertmount",
@@ -12901,7 +12901,7 @@
       "file_type": "code",
       "norm_label": ".upsertmount()",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L343"
+      "source_location": "L344"
     },
     {
       "id": "tests_unit_storagediscovery_mountscopedetectortest_createservice",
@@ -41658,7 +41658,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L841",
+      "source_location": "L842",
       "weight": 1.0
     },
     {
@@ -41670,7 +41670,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L847",
+      "source_location": "L848",
       "weight": 1.0
     },
     {
@@ -41682,7 +41682,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L659",
+      "source_location": "L660",
       "weight": 1.0
     },
     {
@@ -41694,7 +41694,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L665",
+      "source_location": "L666",
       "weight": 1.0
     },
     {
@@ -41706,7 +41706,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L604",
+      "source_location": "L605",
       "weight": 1.0
     },
     {
@@ -41718,7 +41718,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L610",
+      "source_location": "L611",
       "weight": 1.0
     },
     {
@@ -41730,7 +41730,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L610",
+      "source_location": "L611",
       "weight": 1.0
     },
     {
@@ -41742,7 +41742,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L611",
+      "source_location": "L612",
       "weight": 1.0
     },
     {
@@ -41754,7 +41754,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L434",
+      "source_location": "L435",
       "weight": 1.0
     },
     {
@@ -41766,7 +41766,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L462",
+      "source_location": "L463",
       "weight": 1.0
     },
     {
@@ -41778,7 +41778,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L468",
+      "source_location": "L469",
       "weight": 1.0
     },
     {
@@ -41790,7 +41790,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L472",
+      "source_location": "L473",
       "weight": 1.0
     },
     {
@@ -41802,7 +41802,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L172",
+      "source_location": "L173",
       "weight": 1.0
     },
     {
@@ -41814,7 +41814,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L176",
+      "source_location": "L177",
       "weight": 1.0
     },
     {
@@ -41826,7 +41826,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L186",
+      "source_location": "L187",
       "weight": 1.0
     },
     {
@@ -41838,7 +41838,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L190",
+      "source_location": "L191",
       "weight": 1.0
     },
     {
@@ -41850,7 +41850,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L191",
+      "source_location": "L192",
       "weight": 1.0
     },
     {
@@ -41862,7 +41862,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L202",
+      "source_location": "L203",
       "weight": 1.0
     },
     {
@@ -41874,7 +41874,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L208",
+      "source_location": "L209",
       "weight": 1.0
     },
     {
@@ -41886,7 +41886,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L210",
+      "source_location": "L211",
       "weight": 1.0
     },
     {
@@ -41898,7 +41898,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L211",
+      "source_location": "L212",
       "weight": 1.0
     },
     {
@@ -41910,7 +41910,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L212",
+      "source_location": "L213",
       "weight": 1.0
     },
     {
@@ -41922,7 +41922,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L213",
+      "source_location": "L214",
       "weight": 1.0
     },
     {
@@ -41934,7 +41934,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L884",
+      "source_location": "L885",
       "weight": 1.0
     },
     {
@@ -41946,7 +41946,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L268",
+      "source_location": "L269",
       "weight": 1.0
     },
     {
@@ -41958,7 +41958,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L231",
+      "source_location": "L232",
       "weight": 1.0
     },
     {
@@ -41970,7 +41970,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L301",
+      "source_location": "L302",
       "weight": 1.0
     },
     {
@@ -41982,7 +41982,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L305",
+      "source_location": "L306",
       "weight": 1.0
     },
     {
@@ -41994,7 +41994,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L318",
+      "source_location": "L319",
       "weight": 1.0
     },
     {
@@ -42006,7 +42006,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L803",
+      "source_location": "L804",
       "weight": 1.0
     },
     {
@@ -42018,7 +42018,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L499",
+      "source_location": "L500",
       "weight": 1.0
     },
     {
@@ -42030,7 +42030,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L499",
+      "source_location": "L500",
       "weight": 1.0
     },
     {
@@ -42042,7 +42042,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L873",
+      "source_location": "L874",
       "weight": 1.0
     },
     {
@@ -42054,7 +42054,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L783",
+      "source_location": "L784",
       "weight": 1.0
     },
     {
@@ -42066,7 +42066,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L347",
+      "source_location": "L348",
       "weight": 1.0
     },
     {
@@ -42078,7 +42078,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L353",
+      "source_location": "L354",
       "weight": 1.0
     },
     {
@@ -42090,7 +42090,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L360",
+      "source_location": "L361",
       "weight": 1.0
     },
     {
@@ -42102,7 +42102,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L366",
+      "source_location": "L367",
       "weight": 1.0
     },
     {
@@ -42114,7 +42114,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L410",
+      "source_location": "L411",
       "weight": 1.0
     },
     {
@@ -46206,7 +46206,7 @@
       "confidence_score": 1.0,
       "context": "field",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L160",
+      "source_location": "L161",
       "weight": 1.0
     },
     {
@@ -77022,7 +77022,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L506",
+      "source_location": "L507",
       "weight": 1.0
     },
     {
@@ -77034,7 +77034,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L821",
+      "source_location": "L822",
       "weight": 1.0
     },
     {
@@ -77046,7 +77046,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L821",
+      "source_location": "L822",
       "weight": 1.0
     },
     {
@@ -77058,7 +77058,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L639",
+      "source_location": "L640",
       "weight": 1.0
     },
     {
@@ -77070,7 +77070,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L639",
+      "source_location": "L640",
       "weight": 1.0
     },
     {
@@ -77082,7 +77082,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L579",
+      "source_location": "L580",
       "weight": 1.0
     },
     {
@@ -77094,7 +77094,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L579",
+      "source_location": "L580",
       "weight": 1.0
     },
     {
@@ -77106,7 +77106,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L430",
+      "source_location": "L431",
       "weight": 1.0
     },
     {
@@ -77118,7 +77118,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L430",
+      "source_location": "L431",
       "weight": 1.0
     },
     {
@@ -77130,7 +77130,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L160",
+      "source_location": "L161",
       "weight": 1.0
     },
     {
@@ -77142,7 +77142,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L254",
+      "source_location": "L255",
       "weight": 1.0
     },
     {
@@ -77154,7 +77154,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L167",
+      "source_location": "L168",
       "weight": 1.0
     },
     {
@@ -77166,7 +77166,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L266",
+      "source_location": "L267",
       "weight": 1.0
     },
     {
@@ -77178,7 +77178,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L229",
+      "source_location": "L230",
       "weight": 1.0
     },
     {
@@ -77190,7 +77190,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L229",
+      "source_location": "L230",
       "weight": 1.0
     },
     {
@@ -77202,7 +77202,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L788",
+      "source_location": "L789",
       "weight": 1.0
     },
     {
@@ -77214,7 +77214,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L788",
+      "source_location": "L789",
       "weight": 1.0
     },
     {
@@ -77226,7 +77226,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L480",
+      "source_location": "L481",
       "weight": 1.0
     },
     {
@@ -77238,7 +77238,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L480",
+      "source_location": "L481",
       "weight": 1.0
     },
     {
@@ -77250,7 +77250,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L858",
+      "source_location": "L859",
       "weight": 1.0
     },
     {
@@ -77262,7 +77262,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L858",
+      "source_location": "L859",
       "weight": 1.0
     },
     {
@@ -77274,7 +77274,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L759",
+      "source_location": "L760",
       "weight": 1.0
     },
     {
@@ -77286,7 +77286,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L759",
+      "source_location": "L760",
       "weight": 1.0
     },
     {
@@ -77298,7 +77298,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L533",
+      "source_location": "L534",
       "weight": 1.0
     },
     {
@@ -77310,7 +77310,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L343",
+      "source_location": "L344",
       "weight": 1.0
     },
     {
@@ -77322,7 +77322,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L343",
+      "source_location": "L344",
       "weight": 1.0
     },
     {
@@ -77334,7 +77334,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L387",
+      "source_location": "L388",
       "weight": 1.0
     },
     {
@@ -77346,7 +77346,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L387",
+      "source_location": "L388",
       "weight": 1.0
     },
     {
@@ -79710,7 +79710,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L254",
+      "source_location": "L255",
       "weight": 1.0
     },
     {
@@ -79722,7 +79722,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L167",
+      "source_location": "L168",
       "weight": 1.0
     },
     {
@@ -93877,7 +93877,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L160",
+      "source_location": "L161",
       "weight": 1.0
     },
     {
@@ -93888,7 +93888,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L167",
+      "source_location": "L168",
       "weight": 1.0
     },
     {
@@ -93899,7 +93899,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L229",
+      "source_location": "L230",
       "weight": 1.0
     },
     {
@@ -93910,7 +93910,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L254",
+      "source_location": "L255",
       "weight": 1.0
     },
     {
@@ -93921,7 +93921,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L266",
+      "source_location": "L267",
       "weight": 1.0
     },
     {
@@ -93932,7 +93932,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L292",
+      "source_location": "L293",
       "weight": 1.0
     },
     {
@@ -93943,7 +93943,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L324",
+      "source_location": "L325",
       "weight": 1.0
     },
     {
@@ -93954,7 +93954,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L343",
+      "source_location": "L344",
       "weight": 1.0
     },
     {
@@ -93965,7 +93965,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L387",
+      "source_location": "L388",
       "weight": 1.0
     },
     {
@@ -93976,7 +93976,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L430",
+      "source_location": "L431",
       "weight": 1.0
     },
     {
@@ -93987,7 +93987,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L480",
+      "source_location": "L481",
       "weight": 1.0
     },
     {
@@ -93998,7 +93998,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L506",
+      "source_location": "L507",
       "weight": 1.0
     },
     {
@@ -94009,7 +94009,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L533",
+      "source_location": "L534",
       "weight": 1.0
     },
     {
@@ -94020,7 +94020,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L579",
+      "source_location": "L580",
       "weight": 1.0
     },
     {
@@ -94031,7 +94031,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L639",
+      "source_location": "L640",
       "weight": 1.0
     },
     {
@@ -94042,7 +94042,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L683",
+      "source_location": "L684",
       "weight": 1.0
     },
     {
@@ -94053,7 +94053,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L707",
+      "source_location": "L708",
       "weight": 1.0
     },
     {
@@ -94064,7 +94064,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L731",
+      "source_location": "L732",
       "weight": 1.0
     },
     {
@@ -94075,7 +94075,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L743",
+      "source_location": "L744",
       "weight": 1.0
     },
     {
@@ -94086,7 +94086,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L754",
+      "source_location": "L755",
       "weight": 1.0
     },
     {
@@ -94097,7 +94097,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L759",
+      "source_location": "L760",
       "weight": 1.0
     },
     {
@@ -94108,7 +94108,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L788",
+      "source_location": "L789",
       "weight": 1.0
     },
     {
@@ -94119,7 +94119,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L821",
+      "source_location": "L822",
       "weight": 1.0
     },
     {
@@ -94130,7 +94130,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L858",
+      "source_location": "L859",
       "weight": 1.0
     },
     {
@@ -94141,7 +94141,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L882",
+      "source_location": "L883",
       "weight": 1.0
     },
     {
@@ -94152,7 +94152,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L894",
+      "source_location": "L895",
       "weight": 1.0
     },
     {
@@ -94163,7 +94163,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L905",
+      "source_location": "L906",
       "weight": 1.0
     },
     {
@@ -94174,7 +94174,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L913",
+      "source_location": "L914",
       "weight": 1.0
     },
     {
@@ -94185,7 +94185,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L924",
+      "source_location": "L925",
       "weight": 1.0
     },
     {
@@ -98313,7 +98313,7 @@
       "confidence_score": 0.85,
       "context": "call",
       "source_file": "app/Services/StorageDiscoveryService.php",
-      "source_location": "L623",
+      "source_location": "L624",
       "weight": 1.0
     },
     {
@@ -111742,5 +111742,5 @@
       "source_file": ".agents/skills/testing-best-practices/SKILL.md"
     }
   ],
-  "built_at_commit": "d901a72ae3e0f9534c65c4fd95694f1dfaee4495"
+  "built_at_commit": "221807d68707c98e7ba5324ef856c8c4406bb981"
 }
