@@ -38,7 +38,7 @@ credentials stored plaintext" is already resolved — encrypted casts
       omission. Fix: throw (or set `blocked_reason`) when any non-stale item lacks
       a latest classification, or run classification inline in the builder.
       Test required: item without classification → plan must not finalize.
-- [ ] **16c — Restore-page ownership scoping (read-side IDOR).**
+- [x] **16c — Restore-page ownership scoping (read-side IDOR).**
       `pages/restores/⚡create.blade.php` — `backups()` (:73-79),
       `recentRestores()` (:176-181), `serverHasActiveRestore()` (:157-162) query
       only by the public `serverId` Livewire prop: cross-user exposure of
