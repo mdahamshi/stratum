@@ -54,7 +54,7 @@ credentials stored plaintext" is already resolved — encrypted casts
       than `max_run_seconds` with a distinct manifest error
       (`queued run never picked up — reaped`). Test required: stale QUEUED row → FAILED
       with that error and a new run starts; young QUEUED row still blocks.
-- [ ] **16d — `RunBackupPlanJob` must only fail its own row.**
+- [x] **16d — `RunBackupPlanJob` must only fail its own row.**
       The catch (:54-67) flips **any** RUNNING `Backup` for `(server, destination)`
       to FAILED — with GF-25c's QUEUED row at dispatch, a concurrent/manual run's
       live row can be killed by a second job's failure. Fix: the runner passes the
