@@ -1288,7 +1288,7 @@ TXT;
 
     $fileTypes = [
         $paths['sock'] => 'socket',
-        $paths['localtime'] => 'symbolic link',
+        $paths['localtime'] => 'regular file',
         $paths['data'] => 'directory',
     ];
 
@@ -1579,4 +1579,66 @@ TXT;
 
     expect($betaItem()->is_stale)->toBeTrue()
         ->and($betaItem()->stale_since?->toDateTimeString())->toBe($wentStaleAt->toDateTimeString());
+});
+
+it('correctly handles symlinks: symlink-to-directory is backable, symlink-to-file is not backable', function (): void {
+    // Test symlink pointing to a directory
+    $symlinkToDirPath = '/symlink/to/dir';
+    $targetDirPath = '/target/directory';
+
+    // Test symlink pointing to a file
+    $symlinkToFilePath = '/symlink/to/file';
+    $targetFilePath = '/target/file';
+
+    $dockerPs = "app\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"app","Name":"/app","Config":{"Hostname":"app","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"bind","Name":"","Source":"/symlink/to/dir","Destination":"/symlink_to_dir","Mode":"","RW":true,"Propagation":"rprivate"},{"Type":"bind","Name":"","Source":"/symlink/to/file","Destination":"/symlink_to_file","Mode":"","RW":true,"Propagation":"rprivate"}]}
+TXT;
+
+    $paths = [
+        'symlink_to_dir' => '/symlink/to/dir',
+        'symlink_to_file' => '/symlink/to/file',
+    ];
+
+    // When using stat -Lc, symlinks return their target's file type
+    $sizes = [
+        $paths['symlink_to_dir'] => "0\t{$paths['symlink_to_dir']}\n",
+        $paths['symlink_to_file'] => "0\t{$paths['symlink_to_file']}\n",
+    ];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $dfOutput = '';
+    $executed = [];
+
+    // With stat -Lc:
+    // - symlink_to_dir points to a directory -> returns 'directory' -> is_not_backable = false
+    // - symlink_to_file points to a regular file -> returns 'regular file' -> is_not_backable = true
+    $fileTypes = [
+        $paths['symlink_to_dir'] => 'directory',      // target is directory
+        $paths['symlink_to_file'] => 'regular file',  // target is regular file
+    ];
+
+    [$executor, $expectedCommands] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, expectsDf: false, fileTypes: $fileTypes,
+    );
+
+    $items = (new StorageDiscoveryService($executor))->discover($this->server);
+
+    // ps + inspect + du + cache + counts + policy + stat = 7 round trips
+    expect($executed)->toBe($expectedCommands)
+        ->and(count($executed))->toBe(7);
+
+    $symlinkToDirItem = StorageItem::where('server_id', $this->server->id)
+        ->where('mount_path', '/symlink_to_dir')
+        ->firstOrFail();
+    $symlinkToFileItem = StorageItem::where('server_id', $this->server->id)
+        ->where('mount_path', '/symlink_to_file')
+        ->firstOrFail();
+
+    // Symlink to directory should be backable (is_not_backable = false)
+    expect($symlinkToDirItem->is_not_backable)->toBeFalse();
+    // Symlink to file should not be backable (is_not_backable = true)
+    expect($symlinkToFileItem->is_not_backable)->toBeTrue();
 });

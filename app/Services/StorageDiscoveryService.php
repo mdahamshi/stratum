@@ -146,16 +146,17 @@ class StorageDiscoveryService
     /**
      * Batched file-type probe for the bind-mount candidate roots (the same
      * non-volume, non-tmpfs, host-path-present set the batched du walks). GNU
-     * `stat -c %F` prints one file-type line per argument — "directory",
+     * `stat -Lc %F` prints one file-type line per argument — "directory",
      * "regular file", "regular empty file", "symbolic link", "socket", "fifo",
      * "character special file", "block special file". `%n` is included so stdout
      * regroups by path in PHP: a path that errors writes only to stderr (which is
      * suppressed) and emits no line, so argument order alone is not reliable.
+     * The -L flag dereferences symlinks so we test the target's type, not the symlink's.
      */
-    public const BATCHED_FILE_TYPE_COMMAND = "stat -c '%F|%n' {paths} 2>/dev/null";
+    public const BATCHED_FILE_TYPE_COMMAND = "stat -Lc '%F|%n' {paths} 2>/dev/null";
 
-    /** Per-item fallback for the batched file-type probe (same format, one path). */
-    public const FILE_TYPE_COMMAND = "stat -c '%F|%n' {path} 2>/dev/null";
+    /** Per-item fallback for the batched file-type probe (same format, one path). Uses -L to dereference symlinks. */
+    public const FILE_TYPE_COMMAND = "stat -Lc '%F|%n' {path} 2>/dev/null";
 
     public function __construct(protected ServerExecutor $executor) {}
 
