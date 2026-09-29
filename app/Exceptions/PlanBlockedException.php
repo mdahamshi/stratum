@@ -8,12 +8,15 @@ use RuntimeException;
 
 /**
  * Thrown when a backup plan cannot be finalized because it contains
- * items with policy = ASK (UNKNOWN paths that block finalization).
+ * items with policy = ASK or has a non-null blocked_reason (from unclassified
+ * items or orphaned REQUIRED items).
  */
 class PlanBlockedException extends RuntimeException
 {
     /**
-     * The collection of blocking items (policy = ASK).
+     * The collection of blocking items (policy = ASK). May be empty when the
+     * plan is blocked due to a non-null blocked_reason from unclassified items
+     * or orphaned REQUIRED items.
      *
      * @var Collection<int, BackupPlanItem>
      */

@@ -34,19 +34,21 @@ paths:
 
 - **Only `PlanFinalization::finalize()` may finalize a plan** — no other code
   path sets `finalized_at` directly.
-- **Only ASK (policy = ASK) items block finalization.** REQUIRED, REVIEW, and
-  EXCLUDE items never block.
-- A plan with ASK items is "review pending" — `finalized_at` stays null,
-  `blocked_reason` is populated.
-- A plan with no ASK items finalizes successfully — `finalized_at = now()`,
-  `blocked_reason = null`.
+- **Only ASK (policy = ASK) items or a non-null blocked_reason block finalization.** REQUIRED, REVIEW, and
+   EXCLUDE items never block.
+- A plan with ASK items or a non-null blocked_reason is "review pending" — `finalized_at` stays null,
+   `blocked_reason` is populated.
+- A plan with no ASK items and null blocked_reason finalizes successfully — `finalized_at = now()`,
+   `blocked_reason = null`.
 - **Double-finalize is a bug** — attempting to finalize an already-finalized
   plan (`finalized_at` already set) throws `LogicException("plan already
   finalized")`.
-- `blocked_reason` format (deterministic, testable):
-  `"Blocked by N path(s): <mount>A, <mount>B"` — N = count of ASK items,
+- `blocked_reason` format (deterministic, testable): varies based on the reason for blocking.
+  For ASK items: `"Blocked by N path(s): <mount>A, <mount>B"` — N = count of ASK items,
   mounts = item's `mount_path` ascending, capped at 5 (`… +N more`).
-  Example: `"Blocked by 3 path(s): /data/custom, /media, /tmp"`.
+  For orphaned REQUIRED items: `"Blocked by N REQUIRED path(s) excluded without an included same-source ancestor: <path>A, <path>B"`.
+  For unclassified items: `"Blocked by N unclassified path(s): <path>A, <path>B"`.
+  In all formats, paths are capped at 5 with `… +N more` for overflow.
 - When blocked, `PlanFinalization::finalize()` throws
   `PlanBlockedException($blockingItems, $message)` — the exception carries
   the blocking `Collection` (via `blockingItems()`) and count (via `count()`).

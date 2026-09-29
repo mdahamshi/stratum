@@ -75,10 +75,13 @@ class BackupPlanBuilder
             // is a pure function of the facts and is order-independent.
             /** @var array<int, array{item: StorageItem, classification: Classification, policy: Policy, included: bool, originallyIncluded: bool, size: int, sharedReason: string|null, identity: string|null, coveredBy: string|null, coveredByItem: int|null, representative: bool, orphaned: bool}> $resolved */
             $resolved = [];
+            $unclassified = [];
             foreach ($items as $item) {
                 $classification = $item->classifications()->latest('id')->first();
 
                 if ($classification === null) {
+                    $unclassified[] = $item->mount_path;
+
                     continue;
                 }
 
@@ -316,17 +319,32 @@ class BackupPlanBuilder
                 };
             }
 
+            $blockedReason = null;
+            $messages = [];
+
+            if (! empty($orphanedRequired)) {
+                $messages[] = 'Blocked by '.count($orphanedRequired).' REQUIRED path(s) excluded without an included same-source ancestor: '
+                    .implode(', ', array_slice($orphanedRequired, 0, 5))
+                    .(count($orphanedRequired) > 5 ? ' … +'.(count($orphanedRequired) - 5).' more' : '');
+            }
+
+            if (! empty($unclassified)) {
+                $messages[] = 'Blocked by '.count($unclassified).' unclassified path(s): '
+                    .implode(', ', array_slice($unclassified, 0, 5))
+                    .(count($unclassified) > 5 ? ' … +'.(count($unclassified) - 5).' more' : '');
+            }
+
+            if (! empty($messages)) {
+                $blockedReason = implode(' ', $messages);
+            }
+
             $plan->update([
                 'total_size_bytes' => $totals['total'],
                 'required_size_bytes' => $totals['required'],
                 'excluded_size_bytes' => $totals['excluded'],
                 'review_size_bytes' => $totals['review'],
                 'unknown_size_bytes' => $totals['unknown'],
-                'blocked_reason' => $orphanedRequired === []
-                    ? null
-                    : 'Blocked by '.count($orphanedRequired).' REQUIRED path(s) excluded without an included same-source ancestor: '
-                        .implode(', ', array_slice($orphanedRequired, 0, 5))
-                        .(count($orphanedRequired) > 5 ? ' … +'.(count($orphanedRequired) - 5).' more' : ''),
+                'blocked_reason' => $blockedReason,
             ]);
 
             return $plan->load('items');

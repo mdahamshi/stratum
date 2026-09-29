@@ -12,9 +12,10 @@ use Illuminate\Support\Collection;
 /**
  * Single-responsibility service for backup plan finalization gating.
  *
- * Only ASK (policy = ASK) items block finalization. REQUIRED, REVIEW, and
- * EXCLUDE items never block. A plan with ASK items is "review pending"
- * (finalized_at = null, blocked_reason populated). A plan with no ASK items
+ * ASK (policy = ASK) items OR a non-null blocked_reason block finalization.
+ * REQUIRED, REVIEW, and EXCLUDE items never block. A plan with ASK items
+ * or a non-null blocked_reason is "review pending" (finalized_at = null,
+ * blocked_reason populated). A plan with no ASK items and null blocked_reason
  * can be finalized (finalized_at = now(), blocked_reason = null).
  *
  * See backup-model.md §1 for the policy table and finalization rules.
@@ -22,11 +23,11 @@ use Illuminate\Support\Collection;
 class PlanFinalization
 {
     /**
-     * Check if a plan can be finalized (has no ASK items).
+     * Check if a plan can be finalized (has no ASK items and no blocked_reason).
      */
     public function canFinalize(BackupPlan $plan): bool
     {
-        return $this->blockingItems($plan)->isEmpty();
+        return $this->blockingItems($plan)->isEmpty() && $plan->blocked_reason === null;
     }
 
     /**
@@ -44,15 +45,19 @@ class PlanFinalization
     }
 
     /**
-     * Finalize the plan, or throw if blocked by ASK items.
+     * Finalize the plan, or throw if blocked by ASK items or blocked_reason.
      *
-     * @throws PlanBlockedException When the plan has ASK items.
+     * @throws PlanBlockedException When the plan has ASK items or a non-null blocked_reason.
      * @throws \LogicException When the plan is already finalized.
      */
     public function finalize(BackupPlan $plan): BackupPlan
     {
         if ($plan->finalized_at !== null) {
             throw new \LogicException('plan already finalized');
+        }
+
+        if ($plan->blocked_reason !== null) {
+            throw new PlanBlockedException(collect(), $plan->blocked_reason);
         }
 
         $blockingItems = $this->blockingItems($plan);

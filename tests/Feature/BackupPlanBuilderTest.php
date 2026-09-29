@@ -3,6 +3,7 @@
 use App\Enums\DataNature;
 use App\Enums\Policy;
 use App\Enums\Tier;
+use App\Exceptions\PlanBlockedException;
 use App\Models\Application;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
@@ -12,6 +13,7 @@ use App\Models\StorageItem;
 use App\Models\User;
 use App\Services\BackupPlanBuilder;
 use App\Services\BackupPolicyResolver;
+use App\Services\PlanFinalization;
 use App\Services\SharedMountPolicyResolver;
 
 beforeEach(function (): void {
@@ -281,6 +283,48 @@ test('empty server → plan with 0 items and 0 buckets', function (): void {
         ->and($plan->excluded_size_bytes)->toBe(0)
         ->and($plan->review_size_bytes)->toBe(0)
         ->and($plan->unknown_size_bytes)->toBe(0);
+});
+
+test('non-stale StorageItem with no Classification row blocks the plan', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $includedItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240, 'is_stale' => false]);
+
+    $staleItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_cache', '/cache')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 5368709120, 'is_stale' => true]);
+
+    $unclassifiedItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_media', '/media')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 21474836480, 'is_stale' => false]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $includedItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    // Plan should have 1 item (only the includedItem, unclassified item is skipped)
+    expect($plan->items)->toHaveCount(1)
+        ->and($plan->items->first()->storage_item_id)->toBe($includedItem->id);
+
+    // Plan should be blocked due to unclassified item
+    $plan->refresh();
+    expect($plan->blocked_reason)->not->toBeNull();
+    expect($plan->blocked_reason)->toContain('Blocked by 1 unclassified path(s): /media');
+
+    // Verify the specific format matches the blocked_reason pattern
+    expect($plan->blocked_reason)->toBe('Blocked by 1 unclassified path(s): /media');
+
+    // Verify the plan cannot be finalized
+    $finalization = app(PlanFinalization::class);
+    expect($finalization->canFinalize($plan))->toBeFalse();
+    expect($plan->finalized_at)->toBeNull();
+    expect(fn () => $finalization->finalize($plan))->toThrow(PlanBlockedException::class);
 });
 
 test('items with null size_bytes count 0 toward buckets', function (): void {
