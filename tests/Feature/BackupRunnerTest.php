@@ -1440,6 +1440,94 @@ it('reaped row carries the orphaned manifest note', function (): void {
     expect($reapedBackup->manifest['error'])->toBe('orphaned run — process died mid-poll; auto-reaped');
 });
 
+it('stale QUEUED backup is reaped and new backup proceeds', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 1]); // 1 second for fast test
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // A QUEUED row as the dispatch site leaves it when the job is lost (Horizon
+    // restart / queue flush): started_at null, nothing completed, and the row's
+    // own created_at is the only age signal — a queued row has no start time.
+    $staleQueued = Backup::factory()->create([
+        'server_id' => $server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'snapshot_id' => null,
+        'started_at' => null,
+        'completed_at' => null,
+        'manifest' => null,
+        'created_at' => now()->subSeconds(2), // 2 seconds ago (> 1 second max)
+    ]);
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, [
+        'docker_ps' => '',
+        'docker_inspect' => '',
+    ]);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    // This should succeed because the stale QUEUED backup should be reaped
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED);
+    expect($backup->id)->not->toBe($staleQueued->id);
+
+    // Verify the stale QUEUED row was reaped with the QUEUED-specific error
+    $reapedBackup = Backup::find($staleQueued->id);
+    expect($reapedBackup->status)->toBe(BackupStatus::FAILED);
+    expect($reapedBackup->completed_at)->not->toBeNull();
+    expect($reapedBackup->manifest['error'])->toBe('queued run never picked up — reaped');
+});
+
+it('fresh QUEUED backup still triggers LogicException guard', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]); // 10 seconds
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // A QUEUED row created 5 seconds ago (< 10 seconds max) — its job may still
+    // be sitting in the queue, so the reaper must leave it alone.
+    $freshQueued = Backup::factory()->create([
+        'server_id' => $server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'snapshot_id' => null,
+        'started_at' => null,
+        'completed_at' => null,
+        'manifest' => null,
+        'created_at' => now()->subSeconds(5),
+    ]);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')->never();
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+    );
+
+    try {
+        $runner->run($server, $destination, $plan);
+        $this->fail('Expected LogicException');
+    } catch (LogicException $e) {
+        expect($e->getMessage())->toContain('QUEUED or RUNNING backup already exists');
+    }
+
+    // The young row is untouched — still QUEUED, not reaped
+    $untouched = Backup::find($freshQueued->id);
+    expect($untouched->status)->toBe(BackupStatus::QUEUED);
+    expect($untouched->completed_at)->toBeNull();
+    expect($untouched->manifest)->toBeNull();
+});
+
 it('sends notification when backup completes with skipped database dumps', function (): void {
     config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
     [$server, $destination, $plan] = createBackupTestFixtures();

@@ -76,6 +76,33 @@ class BackupRunner
                 ]);
             }
 
+            // D6: same sweep, same threshold, same (server, destination) scope — a
+            // QUEUED row whose job was lost (Horizon restart, queue flush) would
+            // otherwise block the plan forever: the guard below refuses while any
+            // QUEUED/RUNNING row exists and CreateBackupJob's once-per-day guard
+            // counts a QUEUED row created today. A queued row is never adopted, so
+            // it has no started_at — created_at is how long it has sat unpicked,
+            // i.e. how long the job has been missing. The threshold rides the same
+            // poll-budget knob as the RUNNING arm above, so raising the budget
+            // never reaps a live slow run.
+            $staleQueuedBackups = Backup::where('server_id', $server->getKey())
+                ->where('destination_id', $destination->getKey())
+                ->where('status', BackupStatus::QUEUED)
+                ->where('created_at', '<', $orphanedThreshold)
+                ->get();
+
+            foreach ($staleQueuedBackups as $backup) {
+                $manifest = $backup->manifest ?? [];
+
+                $backup->update([
+                    'status' => BackupStatus::FAILED,
+                    'completed_at' => now(),
+                    'manifest' => array_merge($manifest, [
+                        'error' => 'queued run never picked up — reaped',
+                    ]),
+                ]);
+            }
+
             // D6: One-in-flight guard. A QUEUED row blocks a second dispatch just
             // like a RUNNING one does — the run it represents is still outstanding.
             // The row handed to this run is exempt: this IS that run.

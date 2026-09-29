@@ -35,12 +35,13 @@ doc was the stale side of the drift.
    same `(server_id, destination_id)` with `started_at` older than
    `config('backup.max_run_seconds')` is force-failed: `completed_at=now`,
    `manifest.error = 'orphaned run — process died mid-poll; auto-reaped'`.
-3. **Orphan reaper for QUEUED rows (specified here, implementation tracked as a follow-up
-   task).** Same sweep, same threshold: a QUEUED row older than `max_run_seconds` is
-   force-failed with a distinct manifest error (`queued run never picked up — reaped`).
-   Rationale: the same stranding argument applies — a row whose job was lost (Horizon
-   restart, queue flush) must not block the plan forever. The threshold rides the same
-   config knob the poll budget uses, so raising the budget never reaps a live slow run.
+3. **Orphan reaper for QUEUED rows (shipped).** Same sweep, same threshold: a QUEUED row
+   older than `max_run_seconds` is force-failed with a distinct manifest error
+   (`queued run never picked up — reaped`). A queued row is never adopted, so it has no
+   `started_at`: the sweep keys its age on `created_at`, i.e. how long the row has sat
+   unpicked. Rationale: the same stranding argument applies — a row whose job was lost
+   (Horizon restart, queue flush) must not block the plan forever. The threshold rides the
+   same config knob the poll budget uses, so raising the budget never reaps a live slow run.
 4. **Redact credentials at the source seam (adjacent D3 rule).** `SshConnection`'s
    failure exception messages embed the full remote command, including `-e KEY=value`
    credential assignments; that message flows into `manifest.error` (persisted) and the
@@ -54,7 +55,7 @@ doc was the stale side of the drift.
 - `docs/backup-model.md` D6 and §3.1 (guard wording, dispatch signature) rewritten to
   match shipped + specified behavior; `.ai/rules/backup-engine.md` D3/D4/D6/D8 amended
   in the same pass.
-- The QUEUED-reap arm and the SshConnection redaction are implemented as small follow-up
-  tasks; until they land, the doc describes the target state and the gap is tracked.
+- The SshConnection redaction (decision 4) and the QUEUED-reap arm (decision 3) both
+  shipped as follow-up tasks; the doc no longer describes an unimplemented target state.
 - `--rm` is dropped from the D4 dump-container wording: shipped sidecar containers rely
   on the run's best-effort `docker rm -f` cleanup, not auto-removal.
