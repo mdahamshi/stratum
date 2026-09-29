@@ -15,14 +15,30 @@ use App\Models\StorageItem;
 use App\Models\User;
 use App\Services\BackupPlanBuilder;
 use App\Services\PlanFinalization;
+use App\Support\BackupQueueHealth;
+use Illuminate\Contracts\Redis\Factory as RedisFactory;
+use Illuminate\Redis\Connections\Connection;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
+use RedisException;
 
 beforeEach(function (): void {
     $this->user = User::factory()->create();
     $this->server = Server::factory()->create(['user_id' => $this->user->id]);
     $this->otherUser = User::factory()->create();
     $this->otherServer = Server::factory()->create(['user_id' => $this->otherUser->id]);
+
+    // The plans page probes the backup queue before it will dispatch (GF-25f).
+    // Default this file to a redis that answers PING — the real
+    // BackupQueueHealth, only its socket faked — so the dispatch paths under
+    // test are reached; the offline test below swaps in a redis that throws.
+    $ping = Mockery::mock(Connection::class);
+    $ping->shouldReceive('command')->with('ping')->andReturn(true);
+
+    $redis = Mockery::mock(RedisFactory::class);
+    $redis->shouldReceive('connection')->andReturn($ping);
+
+    $this->app->instance(BackupQueueHealth::class, new BackupQueueHealth($redis, 'default'));
 });
 
 test('pending plan with no ASK items finalizes through the UI', function (): void {
@@ -342,6 +358,8 @@ test('run backup now: finalized plan + owned destination dispatches RunBackupPla
 
     $this->actingAs($this->user);
 
+    // The queue answers PING (beforeEach), so the probe passes and the dispatch
+    // happens — the counterpart to the offline refusal below.
     $component = Livewire::test('pages::plans.index')
         ->call('openRunBackupModal', $plan)
         ->set('selectedDestinationId', $destination->id)
@@ -410,6 +428,67 @@ test('run backup now: creates the row QUEUED before any worker runs, and hands i
             && $job->destinationId === $destination->id
             && $job->backupId === $queued->id;
     });
+});
+
+test('run backup now: a queue that cannot be reached refuses before the QUEUED row is written', function (): void {
+    Queue::fake();
+
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    app(PlanFinalization::class)->finalize($plan);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'driver' => 's3',
+        'bucket' => 'my-bucket',
+        'region' => 'us-east-1',
+    ]);
+
+    // Offline queue: the real probe, with a redis that throws the way an
+    // unreachable one does at dispatch time.
+    $offline = Mockery::mock(RedisFactory::class);
+    $offline->shouldReceive('connection')->andThrow(new RedisException('Connection refused'));
+
+    $this->app->instance(BackupQueueHealth::class, new BackupQueueHealth($offline, 'default'));
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::plans.index')
+        ->call('openRunBackupModal', $plan)
+        ->set('selectedDestinationId', $destination->id)
+        ->call('runBackupNow');
+
+    $component->assertDispatched(
+        'toast',
+        text: 'backup queue is not running — start Horizon',
+        variant: 'error'
+    );
+
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+
+    // The refusal lands BEFORE the row exists. A stranded QUEUED row would
+    // count against the one-in-flight guard and block this server/destination
+    // pair from ever being queued again.
+    expect(Backup::where('server_id', $this->server->id)
+        ->where('destination_id', $destination->id)
+        ->get())->toHaveCount(0);
+
+    // Modal stays open (refused, not queued) so the user can retry once
+    // Horizon is up.
+    expect($component->get('showRunBackupModal'))->toBeTrue();
 });
 
 test('run backup now: an already QUEUED backup for the same server/destination blocks a second dispatch', function (): void {

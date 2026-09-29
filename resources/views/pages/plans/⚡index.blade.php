@@ -16,6 +16,7 @@ use App\Services\BackupPlanBuilder;
 use App\Services\PlanDiffService;
 use App\Services\PlanFinalization;
 use App\Services\PlanItemChange;
+use App\Support\BackupQueueHealth;
 use App\Support\ByteSize;
 use App\Support\CronSchedule;
 use Illuminate\Support\Carbon;
@@ -252,7 +253,7 @@ new #[Title('Backup Plans')] class extends Component
         $this->showRunBackupModal = true;
     }
 
-    public function runBackupNow(): void
+    public function runBackupNow(BackupQueueHealth $queueHealth): void
     {
         $this->authorize('update', $this->runningBackupPlan);
 
@@ -280,6 +281,15 @@ new #[Title('Backup Plans')] class extends Component
 
         if ($existingInFlight) {
             $this->dispatch('toast', text: 'A backup is already queued or running for this server and destination', variant: 'error');
+
+            return;
+        }
+
+        // Refuse BEFORE the row is created. A dispatch against an unreachable
+        // redis dies after the QUEUED row exists, and the one-in-flight guard
+        // above then counts that stranded row forever (GF-25f).
+        if (! $queueHealth->online()) {
+            $this->dispatch('toast', text: 'backup queue is not running — start Horizon', variant: 'error');
 
             return;
         }

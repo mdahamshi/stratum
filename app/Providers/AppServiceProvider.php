@@ -43,12 +43,14 @@ use App\Services\Classification\CuratedRuleMatcher;
 use App\Services\SshConnection;
 use App\Services\SshKeyGenerator;
 use App\Services\SshServerExecutor;
+use App\Support\BackupQueueHealth;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Redis\Factory as RedisFactory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -87,6 +89,15 @@ class AppServiceProvider extends ServiceProvider
         // Feed the configured (env-overridable) SSH timeout into the transport.
         $this->app->bind(SshConnection::class, fn (): SshConnection => new SshConnection(
             (int) config('ssh.timeout', 30),
+        ));
+
+        // Pre-dispatch probe for the backup queue. Bound to the SAME redis
+        // connection the `redis-long` queue connection resolves (never a
+        // hardcoded 'default'), so repointing the long queue at another redis
+        // moves the probe with it instead of leaving it probing the wrong one.
+        $this->app->bind(BackupQueueHealth::class, fn (): BackupQueueHealth => new BackupQueueHealth(
+            $this->app->make(RedisFactory::class),
+            (string) config('queue.connections.redis-long.connection', 'default'),
         ));
     }
 
