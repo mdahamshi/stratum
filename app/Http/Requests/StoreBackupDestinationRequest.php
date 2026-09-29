@@ -3,10 +3,20 @@
 namespace App\Http\Requests;
 
 use App\Enums\BackupDriver;
-use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Fluent;
 use Illuminate\Validation\Rule;
 
+/**
+ * Validates the fields of a new BackupDestination before it is saved.
+ *
+ * Which fields are required is a property of the driver, not of the form:
+ * App\Services\Backup\ResticRepository::build() can only produce a working
+ * repository URL and environment for a destination whose bucket, credentials and
+ * repository password are present, and it silently falls back to the AWS
+ * endpoint when the endpoint is blank. So the required set is expressed per
+ * driver rather than as a blanket `required` on every column.
+ */
 class StoreBackupDestinationRequest extends FormRequest
 {
     /**
@@ -20,24 +30,62 @@ class StoreBackupDestinationRequest extends FormRequest
     /**
      * Get the validation rules that apply to the request.
      *
-     * @return array<string, ValidationRule|array<mixed>|string>
+     * @return array<string, mixed>
      */
     public function rules(): array
+    {
+        return self::destinationRules();
+    }
+
+    /**
+     * Shared field rules for creating and updating a BackupDestination.
+     *
+     * Every required field here is one ResticRepository::build() reads without a
+     * usable default: the bucket (both URL builders), the access key and secret
+     * key (the AWS or B2 credentials are only emitted when non-blank) and the
+     * repository password (RESTIC_PASSWORD is only emitted when non-blank, and
+     * restic refuses to run without it). `repository` and `region` stay optional
+     * because build() never requires them.
+     *
+     * @return array<string, mixed>
+     */
+    public static function destinationRules(): array
     {
         return [
             'name' => ['required', 'string', 'max:255'],
             'driver' => ['required', 'string', Rule::in(array_column(BackupDriver::cases(), 'value'))],
-            'endpoint' => ['nullable', 'string', 'max:255'],
-            'bucket' => ['nullable', 'string', 'max:255'],
+            'endpoint' => Rule::when(
+                fn (Fluent $input): bool => self::requiresEndpoint($input->driver ?? null),
+                ['required', 'string', 'max:255'],
+                ['nullable', 'string', 'max:255'],
+            ),
+            'bucket' => ['required', 'string', 'max:255'],
             'region' => ['nullable', 'string', 'max:255'],
-            'access_key' => ['nullable', 'string'],
-            'secret_key' => ['nullable', 'string'],
+            'access_key' => ['required', 'string'],
+            'secret_key' => ['required', 'string'],
             'repository' => ['nullable', 'string', 'max:255'],
-            'repository_password' => ['nullable', 'string'],
+            'repository_password' => ['required', 'string'],
             'keep_daily' => ['nullable', 'integer', 'min:0', 'max:366'],
             'keep_weekly' => ['nullable', 'integer', 'min:0', 'max:52'],
             'keep_monthly' => ['nullable', 'integer', 'min:0', 'max:12'],
         ];
+    }
+
+    /**
+     * Whether a driver needs an explicit endpoint to build a working repository.
+     *
+     * buildS3RepositoryUrl() falls back to the AWS endpoint when the field is
+     * blank, so AWS S3 may omit it — but that same fallback would silently point
+     * R2, Wasabi, MinIO and Hetzner at AWS. buildB2RepositoryUrl() never reads the
+     * field at all, because a b2 repository is `b2:<bucket>:<path>`.
+     */
+    public static function requiresEndpoint(?string $driver): bool
+    {
+        $case = BackupDriver::tryFrom($driver ?? '');
+
+        return $case !== null
+            && $case !== BackupDriver::S3
+            && $case->resticBackend() === 's3';
     }
 
     /**

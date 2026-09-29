@@ -1,0 +1,325 @@
+<?php
+
+use App\Enums\BackupDriver;
+use App\Http\Requests\StoreBackupDestinationRequest;
+use App\Http\Requests\UpdateBackupDestinationRequest;
+use App\Models\BackupDestination;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Validator;
+use Livewire\Livewire;
+
+uses(RefreshDatabase::class);
+
+/**
+ * Driver-conditional required-field matrix for backup destinations.
+ *
+ * Every expectation here is derived from App\Services\Backup\ResticRepository::build(),
+ * the only place that decides what a destination needs before restic can use it:
+ *
+ *   access_key / secret_key   every driver. addS3Credentials() (lines 132-137) and
+ *                              addB2Credentials() (lines 148-153) only emit the auth
+ *                              env var when the value is non-empty, so a blank value
+ *                              means an unauthenticated run.
+ *   repository_password       every driver. buildEnvVars() (lines 112-114) skips
+ *                              RESTIC_PASSWORD when blank, and restic refuses to run
+ *                              against a repository with an empty password.
+ *   bucket                    every driver. Both URL builders read it —
+ *                              buildS3RepositoryUrl() (line 69) and
+ *                              buildB2RepositoryUrl() (line 90).
+ *   endpoint                  r2 / wasabi / minio / hetzner. buildS3RepositoryUrl()
+ *                              falls back to the AWS endpoint when it is blank
+ *                              (lines 63, 72-75), which silently points those four at
+ *                              the wrong object store. s3 may omit it (line 63) and b2's
+ *                              URL syntax (line 93) has no endpoint at all.
+ *
+ *   repository (path)         optional in both URL builders (lines 70, 91).
+ *   region                    never read by build() — stays optional.
+ */
+
+/**
+ * The minimal payload that ResticRepository::build() needs for a given driver.
+ *
+ * @return array<string, string>
+ */
+function backupDestinationPayload(string $driver): array
+{
+    $endpoints = [
+        BackupDriver::R2->value => 'https://account.r2.cloudflarestorage.com',
+        BackupDriver::WASABI->value => 'https://s3.eu-central-1.wasabisys.com',
+        BackupDriver::MINIO->value => 'https://minio.example.test:9000',
+        BackupDriver::HETZNER->value => 'https://fsn1.your-objectstorage.com',
+    ];
+
+    return [
+        'name' => "Test {$driver}",
+        'driver' => $driver,
+        // s3 falls back to the AWS default; b2's repository URL has no endpoint.
+        'endpoint' => $endpoints[$driver] ?? '',
+        'bucket' => 'my-bucket',
+        'region' => '',
+        'access_key' => 'AKIA123',
+        'secret_key' => 'secret123',
+        'repository' => '',
+        'repository_password' => 'repo-pass',
+    ];
+}
+
+it('accepts a minimal valid payload for every driver', function (string $driver): void {
+    $payload = backupDestinationPayload($driver);
+
+    $store = Validator::make($payload, (new StoreBackupDestinationRequest)->rules());
+    $update = Validator::make($payload, (new UpdateBackupDestinationRequest)->rules());
+
+    expect($store->fails())->toBeFalse()
+        ->and($update->fails())->toBeFalse();
+})->with([
+    'aws s3' => [BackupDriver::S3->value],
+    'cloudflare r2' => [BackupDriver::R2->value],
+    'wasabi' => [BackupDriver::WASABI->value],
+    'minio' => [BackupDriver::MINIO->value],
+    'hetzner' => [BackupDriver::HETZNER->value],
+    'backblaze b2' => [BackupDriver::B2->value],
+]);
+
+it('rejects a payload missing a field the driver needs', function (string $driver): void {
+    $required = ['access_key', 'secret_key', 'repository_password', 'bucket'];
+
+    foreach ($required as $field) {
+        $payload = backupDestinationPayload($driver);
+        unset($payload[$field]);
+
+        $validator = Validator::make($payload, (new StoreBackupDestinationRequest)->rules());
+
+        expect($validator->fails())->toBeTrue("expected a missing {$field} to fail for {$driver}")
+            ->and($validator->errors()->has($field))->toBeTrue();
+    }
+})->with([
+    'aws s3' => [BackupDriver::S3->value],
+    'cloudflare r2' => [BackupDriver::R2->value],
+    'wasabi' => [BackupDriver::WASABI->value],
+    'minio' => [BackupDriver::MINIO->value],
+    'hetzner' => [BackupDriver::HETZNER->value],
+    'backblaze b2' => [BackupDriver::B2->value],
+]);
+
+it('requires an endpoint only for the S3-compatible drivers that have no default', function (string $driver, bool $endpointRequired): void {
+    $payload = backupDestinationPayload($driver);
+    $payload['endpoint'] = '';
+
+    $validator = Validator::make($payload, (new StoreBackupDestinationRequest)->rules());
+
+    expect($validator->errors()->has('endpoint'))->toBe($endpointRequired);
+})->with([
+    'aws s3 falls back to the default endpoint' => [BackupDriver::S3->value, false],
+    'cloudflare r2' => [BackupDriver::R2->value, true],
+    'wasabi' => [BackupDriver::WASABI->value, true],
+    'minio' => [BackupDriver::MINIO->value, true],
+    'hetzner' => [BackupDriver::HETZNER->value, true],
+    'backblaze b2 has no endpoint in its url' => [BackupDriver::B2->value, false],
+]);
+
+it('rejects an unknown driver', function (): void {
+    $payload = backupDestinationPayload(BackupDriver::S3->value);
+    $payload['driver'] = 'dropbox';
+
+    $validator = Validator::make($payload, (new StoreBackupDestinationRequest)->rules());
+
+    expect($validator->fails())->toBeTrue()
+        ->and($validator->errors()->has('driver'))->toBeTrue();
+});
+
+it('creates a destination for every driver through the live form', function (string $driver): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $payload = backupDestinationPayload($driver);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('name', $payload['name'])
+        ->set('driver', $payload['driver'])
+        ->set('endpoint', $payload['endpoint'])
+        ->set('bucket', $payload['bucket'])
+        ->set('accessKey', $payload['access_key'])
+        ->set('secretKey', $payload['secret_key'])
+        ->set('repositoryPassword', $payload['repository_password'])
+        ->call('store')
+        ->assertHasNoErrors()
+        ->assertSet('showCreateModal', false);
+
+    expect(BackupDestination::where('driver', $driver)->exists())->toBeTrue();
+})->with([
+    'aws s3' => [BackupDriver::S3->value],
+    'cloudflare r2' => [BackupDriver::R2->value],
+    'wasabi' => [BackupDriver::WASABI->value],
+    'minio' => [BackupDriver::MINIO->value],
+    'hetzner' => [BackupDriver::HETZNER->value],
+    'backblaze b2' => [BackupDriver::B2->value],
+]);
+
+it('blocks a live create when a field the driver needs is blank', function (string $driver): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $payload = backupDestinationPayload($driver);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('name', $payload['name'])
+        ->set('driver', $payload['driver'])
+        ->set('endpoint', $payload['endpoint'])
+        ->set('bucket', $payload['bucket'])
+        ->set('accessKey', $payload['access_key'])
+        ->set('secretKey', $payload['secret_key'])
+        ->set('repositoryPassword', $payload['repository_password']);
+
+    foreach (['accessKey', 'secretKey', 'repositoryPassword', 'bucket'] as $field) {
+        $component->set($field, '')
+            ->call('store')
+            ->assertHasErrors([$field]);
+
+        expect(BackupDestination::count())->toBe(0);
+    }
+})->with([
+    'aws s3' => [BackupDriver::S3->value],
+    'cloudflare r2' => [BackupDriver::R2->value],
+    'wasabi' => [BackupDriver::WASABI->value],
+    'minio' => [BackupDriver::MINIO->value],
+    'hetzner' => [BackupDriver::HETZNER->value],
+    'backblaze b2' => [BackupDriver::B2->value],
+]);
+
+it('blocks a live create without an endpoint for the drivers that need one', function (string $driver): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $payload = backupDestinationPayload($driver);
+    $payload['endpoint'] = '';
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('name', $payload['name'])
+        ->set('driver', $payload['driver'])
+        ->set('endpoint', '')
+        ->set('bucket', $payload['bucket'])
+        ->set('accessKey', $payload['access_key'])
+        ->set('secretKey', $payload['secret_key'])
+        ->set('repositoryPassword', $payload['repository_password'])
+        ->call('store')
+        ->assertHasErrors(['endpoint']);
+
+    expect(BackupDestination::count())->toBe(0);
+})->with([
+    'cloudflare r2' => [BackupDriver::R2->value],
+    'wasabi' => [BackupDriver::WASABI->value],
+    'minio' => [BackupDriver::MINIO->value],
+    'hetzner' => [BackupDriver::HETZNER->value],
+]);
+
+it('blocks a live create without an endpoint for s3 and b2 only when the driver needs one', function (string $driver): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $payload = backupDestinationPayload($driver);
+    $payload['endpoint'] = '';
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('name', $payload['name'])
+        ->set('driver', $payload['driver'])
+        ->set('endpoint', '')
+        ->set('bucket', $payload['bucket'])
+        ->set('accessKey', $payload['access_key'])
+        ->set('secretKey', $payload['secret_key'])
+        ->set('repositoryPassword', $payload['repository_password'])
+        ->call('store')
+        ->assertHasNoErrors();
+
+    expect(BackupDestination::where('driver', $driver)->exists())->toBeTrue();
+})->with([
+    'aws s3 falls back to the default endpoint' => [BackupDriver::S3->value],
+    'backblaze b2 has no endpoint in its url' => [BackupDriver::B2->value],
+]);
+
+it('blocks a live edit without an endpoint for the drivers that need one', function (string $driver): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'driver' => $driver,
+        'endpoint' => backupDestinationPayload($driver)['endpoint'],
+        'bucket' => 'my-bucket',
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->set('endpoint', '')
+        ->call('update')
+        ->assertHasErrors(['endpoint']);
+
+    expect($destination->fresh()->endpoint)->toBe(backupDestinationPayload($driver)['endpoint']);
+})->with([
+    'cloudflare r2' => [BackupDriver::R2->value],
+    'wasabi' => [BackupDriver::WASABI->value],
+    'minio' => [BackupDriver::MINIO->value],
+    'hetzner' => [BackupDriver::HETZNER->value],
+]);
+
+it('blocks a live edit without a bucket', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'driver' => BackupDriver::R2->value,
+        'bucket' => 'my-bucket',
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->set('bucket', '')
+        ->call('update')
+        ->assertHasErrors(['bucket']);
+
+    expect($destination->fresh()->bucket)->toBe('my-bucket');
+});
+
+it('requires credentials on edit only when the secrets are being replaced', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'driver' => BackupDriver::S3->value,
+        'access_key' => 'OLD_KEY',
+        'secret_key' => 'OLD_SECRET',
+        'repository_password' => 'OLD_REPO_PASS',
+    ]);
+
+    // keepSecrets leaves the stored credentials untouched, so they stay optional.
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->set('name', 'Kept Secrets')
+        ->call('update')
+        ->assertHasNoErrors()
+        ->assertSet('showEditModal', false);
+
+    $destination->refresh();
+    expect($destination->access_key)->toBe('OLD_KEY')
+        ->and($destination->secret_key)->toBe('OLD_SECRET')
+        ->and($destination->repository_password)->toBe('OLD_REPO_PASS');
+
+    // Replacing them means every credential the driver needs must be supplied.
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->set('keepSecrets', false)
+        ->call('update')
+        ->assertHasErrors(['accessKey', 'secretKey', 'repositoryPassword']);
+
+    $destination->refresh();
+    expect($destination->access_key)->toBe('OLD_KEY')
+        ->and($destination->secret_key)->toBe('OLD_SECRET')
+        ->and($destination->repository_password)->toBe('OLD_REPO_PASS');
+});

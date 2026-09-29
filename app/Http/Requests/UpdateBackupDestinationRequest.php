@@ -2,11 +2,17 @@
 
 namespace App\Http\Requests;
 
-use App\Enums\BackupDriver;
-use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
+/**
+ * Validates the fields of an existing BackupDestination being updated.
+ *
+ * The field rules are the same as the create path: what a driver needs is a
+ * property of the driver, not of whether the row is new. A caller that leaves
+ * the stored credentials in place (the edit form's `keepSecrets`) is
+ * responsible for not presenting them as required — the destination page does
+ * that in its own validation array.
+ */
 class UpdateBackupDestinationRequest extends FormRequest
 {
     /**
@@ -20,24 +26,11 @@ class UpdateBackupDestinationRequest extends FormRequest
     /**
      * Get the validation rules that apply to the request.
      *
-     * @return array<string, ValidationRule|array<mixed>|string>
+     * @return array<string, mixed>
      */
     public function rules(): array
     {
-        return [
-            'name' => ['required', 'string', 'max:255'],
-            'driver' => ['required', 'string', Rule::in(array_column(BackupDriver::cases(), 'value'))],
-            'endpoint' => ['nullable', 'string', 'max:255'],
-            'bucket' => ['nullable', 'string', 'max:255'],
-            'region' => ['nullable', 'string', 'max:255'],
-            'access_key' => ['nullable', 'string'],
-            'secret_key' => ['nullable', 'string'],
-            'repository' => ['nullable', 'string', 'max:255'],
-            'repository_password' => ['nullable', 'string'],
-            'keep_daily' => ['nullable', 'integer', 'min:0', 'max:366'],
-            'keep_weekly' => ['nullable', 'integer', 'min:0', 'max:52'],
-            'keep_monthly' => ['nullable', 'integer', 'min:0', 'max:12'],
-        ];
+        return StoreBackupDestinationRequest::destinationRules();
     }
 
     /**
@@ -47,19 +40,6 @@ class UpdateBackupDestinationRequest extends FormRequest
      */
     public function attributes(): array
     {
-        return [
-            'name' => 'name',
-            'driver' => 'driver',
-            'endpoint' => 'endpoint',
-            'bucket' => 'bucket',
-            'region' => 'region',
-            'access_key' => 'access key',
-            'secret_key' => 'secret key',
-            'repository' => 'repository',
-            'repository_password' => 'repository password',
-            'keep_daily' => 'keep daily',
-            'keep_weekly' => 'keep weekly',
-            'keep_monthly' => 'keep monthly',
-        ];
+        return (new StoreBackupDestinationRequest)->attributes();
     }
 }

@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\AuditLogger;
 use App\Support\ByteSize;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -60,7 +61,53 @@ new #[Title('Backup Destinations')] class extends Component {
 
     protected function validationAttributes(): array
     {
-        return (new StoreBackupDestinationRequest())->attributes();
+        return array_merge(
+            (new StoreBackupDestinationRequest())->attributes(),
+            // The form holds the credentials as camelCase properties, so their
+            // error copy has to be keyed the same way or the message leaks the
+            // property name ("The accessKey field is required.").
+            [
+                'accessKey' => 'access key',
+                'secretKey' => 'secret key',
+                'repositoryPassword' => 'repository password',
+            ]
+        );
+    }
+
+    /**
+     * Per-driver rules for the create and edit forms, keyed by this component's
+     * camelCase property names.
+     *
+     * Mirrors StoreBackupDestinationRequest::destinationRules(), which is where
+     * the required matrix comes from: it is derived from the fields
+     * ResticRepository::build() actually reads. Only the credentials differ on
+     * edit, where `keepSecrets` leaves the stored values untouched and so does
+     * not ask the user to retype them.
+     *
+     * @return array<string, mixed>
+     */
+    private function formRules(bool $requireCredentials): array
+    {
+        $credentials = $requireCredentials
+            ? ['required', 'string']
+            : ['nullable', 'string'];
+
+        return [
+            'name' => ['required', 'string', 'max:255'],
+            'driver' => ['required', 'string', Rule::in(array_column(BackupDriver::cases(), 'value'))],
+            'endpoint' => StoreBackupDestinationRequest::requiresEndpoint($this->driver)
+                ? ['required', 'string', 'max:255']
+                : ['nullable', 'string', 'max:255'],
+            'bucket' => ['required', 'string', 'max:255'],
+            'region' => ['nullable', 'string', 'max:255'],
+            'accessKey' => $credentials,
+            'secretKey' => $credentials,
+            'repository' => ['nullable', 'string', 'max:255'],
+            'repositoryPassword' => $credentials,
+            'keep_daily' => ['nullable', 'integer', 'min:0', 'max:366'],
+            'keep_weekly' => ['nullable', 'integer', 'min:0', 'max:52'],
+            'keep_monthly' => ['nullable', 'integer', 'min:0', 'max:12'],
+        ];
     }
 
     #[Computed]
@@ -109,20 +156,7 @@ new #[Title('Backup Destinations')] class extends Component {
     {
         $this->authorize('create', BackupDestination::class);
 
-        $validated = $this->validate([
-            'name' => 'required|string|max:255',
-            'driver' => 'required|string|in:'.implode(',', array_column(BackupDriver::cases(), 'value')),
-            'endpoint' => 'nullable|string|max:255',
-            'bucket' => 'nullable|string|max:255',
-            'region' => 'nullable|string|max:255',
-            'accessKey' => 'nullable|string',
-            'secretKey' => 'nullable|string',
-            'repository' => 'nullable|string|max:255',
-            'repositoryPassword' => 'nullable|string',
-            'keep_daily' => 'nullable|integer|min:0|max:366',
-            'keep_weekly' => 'nullable|integer|min:0|max:52',
-            'keep_monthly' => 'nullable|integer|min:0|max:12',
-        ]);
+        $validated = $this->validate($this->formRules(requireCredentials: true));
 
         $destination = BackupDestination::create([
             'user_id' => Auth::id(),
@@ -177,20 +211,9 @@ new #[Title('Backup Destinations')] class extends Component {
     {
         $this->authorize('update', $this->editingDestination);
 
-        $validated = $this->validate([
-            'name' => 'required|string|max:255',
-            'driver' => 'required|string|in:'.implode(',', array_column(BackupDriver::cases(), 'value')),
-            'endpoint' => 'nullable|string|max:255',
-            'bucket' => 'nullable|string|max:255',
-            'region' => 'nullable|string|max:255',
-            'accessKey' => 'nullable|string',
-            'secretKey' => 'nullable|string',
-            'repository' => 'nullable|string|max:255',
-            'repositoryPassword' => 'nullable|string',
-            'keep_daily' => 'nullable|integer|min:0|max:366',
-            'keep_weekly' => 'nullable|integer|min:0|max:52',
-            'keep_monthly' => 'nullable|integer|min:0|max:12',
-        ]);
+        // keepSecrets leaves the stored credentials alone, so only ask for them
+        // when the user is actually replacing them.
+        $validated = $this->validate($this->formRules(requireCredentials: ! $this->keepSecrets));
 
         $updateData = [
             'name' => $validated['name'],
