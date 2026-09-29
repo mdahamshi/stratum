@@ -60,7 +60,7 @@ credentials stored plaintext" is already resolved — encrypted casts
       live row can be killed by a second job's failure. Fix: the runner passes the
       specific `Backup` id it created/adopted; the catch touches only that row.
       Test required: two concurrent runs, one fails → only its own row flips.
-- [ ] **16e — Symlink-safe file-type probe (false NOT_BACKABLE).**
+- [x] **16e — Symlink-safe file-type probe (false NOT_BACKABLE).**
       `StorageDiscoveryService::batchFileTypes()` (:850) marks
       `is_not_backable = $type !== 'directory'` from `stat -c '%F'`, which does
       not dereference: a symlinked bind source → `symbolic link` → EXCLUDED at
