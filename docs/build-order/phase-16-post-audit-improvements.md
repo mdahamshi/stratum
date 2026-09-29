@@ -45,6 +45,15 @@ credentials stored plaintext" is already resolved — encrypted casts
       snapshot IDs, manifests, target paths, error text. Write actions are safe
       (they resolve through `$this->servers`). Fix: scope all three computeds to
       owned servers. Test required: non-owner serverId → empty results.
+- [ ] **16n — Orphan reaper must also reap stale QUEUED rows.**
+      The reaper (`BackupRunner.php:57-77`) force-fails RUNNING rows older than
+      `max_run_seconds` before the D6 guard, but a stranded QUEUED row (job lost to a
+      Horizon restart) blocks the plan forever — the reaper never touches QUEUED, and
+      `CreateBackupJob`'s once-per-day guard counts QUEUED rows created today. Fix
+      (`docs/adr/0001` decision 3): the same sweep also force-fails QUEUED rows older
+      than `max_run_seconds` with a distinct manifest error
+      (`queued run never picked up — reaped`). Test required: stale QUEUED row → FAILED
+      with that error and a new run starts; young QUEUED row still blocks.
 - [ ] **16d — `RunBackupPlanJob` must only fail its own row.**
       The catch (:54-67) flips **any** RUNNING `Backup` for `(server, destination)`
       to FAILED — with GF-25c's QUEUED row at dispatch, a concurrent/manual run's

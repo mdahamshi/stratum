@@ -7,6 +7,7 @@ These rules codify the D1–D7 decisions from str-013 for the backup engine (bui
 - restic runs ON THE TARGET SERVER as an ephemeral `restic/restic` container, driven entirely through `ServerExecutor`.
 - Nothing executes on the stratum host.
 - Credentials/repo config must NOT be written to host files or shipped as persistent artifacts — they go only via `-e` env vars on the transient container.
+- **Redact `-e KEY=value` → `-e KEY=***` in any exception message that embeds a command string** (e.g. `SshConnection` timeout/closed/unavailable messages). That message flows into `manifest.error` (persisted) and the app log — redaction happens at the SOURCE seam, never a secondary scrubber at manifest-write time (ADR 0001).
 - The target is by definition a Docker host (Docker volumes) → `docker` is guaranteed present.
 
 ## D2 — Never a blocking long command through SSH (critical)
@@ -29,7 +30,7 @@ Container names are deterministic: `stratum-restic-<serverId>-<backupId>` / `str
 
 - Detect DB containers by parsing `docker ps --format '{{json .}}'` + `docker inspect --format '{{json .}}'` in PHP (reuse `ContainerMountParser` style). Image base name match: `postgres` and `mysql`/`mariadb`.
 - Dump into a deterministic per-run HOST staging dir: `config('backup.staging_dir')/{serverId}/{backupId}/dumps` (default base `/var/tmp/stratum`).
-- Use a **sidecar dump container** (NOT `docker exec` — output redirection inside `exec` writes inside the container FS, and blocking `exec` risks the 30s timeout): `docker run --rm -d --name stratum-dump-<backupId>-<slug> -e PGPASSWORD=<pw> -v <stagedir>:/dumps <pgImage> pg_dump -h <containerName> -U <user> -d <db> -Fc -f /dumps/<slug>.dump`; mysql equivalent with `mysqldump` + `MYSQL_PWD`. DB image bases from config (`backup.pg_image`, `backup.mysql_image`). Poll as in D2.
+- Use a **sidecar dump container** (NOT `docker exec` — output redirection inside `exec` writes inside the container FS, and blocking `exec` risks the 30s timeout): `docker run -d --name stratum-dump-<backupId>-<slug> -e PGPASSWORD=<pw> -v <stagedir>:/dumps <pgImage> pg_dump -h <containerName> -U <user> -d <db> -Fc -f /dumps/<slug>.dump` — no `--rm`; the run's best-effort `docker rm -f` cleanup removes sidecars; mysql equivalent with `mysqldump` + `MYSQL_PWD`. DB image bases from config (`backup.pg_image`, `backup.mysql_image`). Poll as in D2.
 - Credentials: read `POSTGRES_USER`/`POSTGRES_DB` and `MYSQL_USER`/`MYSQL_DATABASE`/`MYSQL_ROOT_PASSWORD` from the inspected container env; sane fallbacks per engine (`postgres`/container name). If a dump can't be attempted (no creds derivable, container on a non-default network) record `db_dumps[].status ="skipped"` + reason, do NOT guess wildly.
 - Dump failures are recorded per-container in `Backup.manifest.db_dumps` (`ok`/`skipped`/`failed`). If EVERY detected DB dump failed/skipped → the run is FAILED (the spec promises dumps before the snapshot; the verification "DB dump integrity" component would fail anyway). Partial failure (some ok) → complete but record warnings.
 - The staging dump dir is mounted into the restic container (`-v <stagedir>:/dumps:ro`) and backed up. After the run, `rm -rf` the staging dir (best-effort) — the data lives in the repo.
@@ -40,10 +41,12 @@ Container names are deterministic: `stratum-restic-<serverId>-<backupId>` / `str
 - `restic backup --json` emits one JSON object per line (status/summary messages). AFTER `docker logs`, parse the FINAL `summary` message: `snapshot_id`, `files_new`, `bytes_added`, `total_files`, `total_bytes`. Put it in `Backup.manifest` (e.g. `manifest.snapshot`), and stderr tail (capped, e.g. last 4KB) into `manifest.error` on failure.
 - Exit-code contract: container `State.ExitCode` 0 → `BackupStatus::COMPLETED` + `snapshot_id` + `completed_at`; non-zero or killed → `BackupStatus::FAILED` + `completed_at` + error.
 
-## D6 — One-in-flight guard + row lifecycle
+## D6 — One-in-flight guard + row lifecycle (reconciled 2026-09-29, ADR 0001)
 
 - `BackupRunner` refuses to start when a `QUEUED` **or** `RUNNING` backup already exists for the same `(server_id, destination_id)`. A run that was handed a row is exempt from its own guard (`whereKeyNot`).
-- Row lifecycle: the **manual trigger** (`runBackupNow`) creates the `Backup` row `QUEUED`, `started_at = null`, BEFORE `RunBackupPlanJob::dispatch()`, and hands the row id to the job — so the run shows in history even when no worker picks the job up. `BackupRunner::run($server, $destination, $plan, ?Backup $queuedBackup = null)` **adopts** that row (flip to `RUNNING` + `started_at = now`) instead of `Backup::create`; a mismatched/non-QUEUED row is refused (`InvalidArgumentException`, fail-closed). The **scheduled path** (`CreateBackupJob`) dispatches without an id and still gets the create-in-runner row (RUNNING, started_at=now) whose id names the containers. Update to COMPLETED/FAILED + completed_at + manifest at the end; a thrown exception still marks the row FAILED (try/finally-ish; wrap the whole run).
+- **Orphan reaper runs BEFORE the guard**, scoped to the same `(server_id, destination_id)`: a `RUNNING` row with `started_at` older than `config('backup.max_run_seconds')` is force-failed (`completed_at=now`, `manifest.error='orphaned run — process died mid-poll; auto-reaped'`); a `QUEUED` row older than the same threshold is force-failed with a distinct error (`queued run never picked up — reaped`). A lost job must never strand the plan behind the guard. The threshold rides the poll-budget knob, so raising the budget never reaps a live slow run.
+- Row lifecycle: **both paths create the row `QUEUED`, `started_at = null`, BEFORE dispatch** (GF-25c) — the manual trigger (`runBackupNow`) AND the scheduled path (`CreateBackupJob`) — and both hand the row id to `RunBackupPlanJob(planId, destinationId, queuedBackupId)`, so the run shows in history even when no worker picks the job up. `BackupRunner::run($server, $destination, $plan, ?Backup $queuedBackup = null)` **adopts** that row (flip to `RUNNING` + `started_at = now`) instead of `Backup::create`; a mismatched/non-QUEUED row is refused (`InvalidArgumentException`, fail-closed). The create-in-runner path (RUNNING, started_at=now) is a legacy fallback only. Update to COMPLETED/FAILED + completed_at + manifest at the end; a thrown exception still marks the row FAILED (try/finally-ish; wrap the whole run).
+- `RunBackupPlanJob`'s catch re-reads the handed row fresh: `FAILED` → notify only (the runner already flipped it); `RUNNING` or `QUEUED` with `started_at` set → flip FAILED + 4KB tail + notify; `QUEUED` with `started_at` null → deliberately untouched (blocked before adoption — refused, not failed).
 
 ## D7 — Scope line
 
@@ -64,6 +67,7 @@ Container names are deterministic: `stratum-restic-<serverId>-<backupId>` / `str
 ## Tracked gap
 
 - `repository_password` is stored plaintext at rest; encryption is explicitly deferred to Phase 12 (Security & hardening). Do not add encryption in this phase — flag clearly in docs and report.
+- `SshConnection` failure messages embedding full commands (secrets via `-e`) are a tracked gap until the seam-redaction task lands (ADR 0001).
 
 ## D8 — Schedules & retention (str-017)
 
@@ -71,7 +75,7 @@ Container names are deterministic: `stratum-restic-<serverId>-<backupId>` / `str
 - **Retention lives on the Destination** — `backup_destinations` table has `keep_daily` (uint, default 7), `keep_weekly` (uint, default 4), `keep_monthly` (uint, default 12).
 - **Preferred destination per server** — `servers.preferred_backup_destination_id` nullable FK → `backup_destinations`, nullOnDelete. Only the user's own destinations are offered.
 - **Two scheduled jobs via Laravel Scheduler (`bootstrap/app.php` `withSchedule`)**:
-  - `CreateBackupJob` every minute: iterates user's finalized plans, checks cron due, once-per-day guard, requires server to have preferred destination, dispatches `RunBackupPlanJob`.
-  - `CleanupOldBackupsJob` daily at 03:30: for each destination with retention set, finds most recent backing server, runs `restic forget --keep-daily --keep-weekly --keep-monthly --prune` via `BackupRunner::forget()` (ephemeral container, detached + poll).
+  - `CreateBackupJob` every minute: iterates user's finalized plans, checks cron due, once-per-day guard (a run today OR a `QUEUED` row created today), requires server to have preferred destination, creates the plan's `QUEUED` row and dispatches `RunBackupPlanJob(planId, destinationId, queuedBackupId)`.
+  - `CleanupOldBackupsJob` daily at 03:30: for each destination with retention set, finds every server of that user with backups for that destination and runs `restic forget --keep-daily --keep-weekly --keep-monthly --prune` once per server via `BackupRunner::forget()` (ephemeral container, detached + poll).
 - **CronSchedule helper** — `App\Support\CronSchedule::nextRun(string $cron, ?string $tz, ?CarbonInterface $from)` computes next run; used by Plans UI for next-run display and by `CreateBackupJob` for due-gating.
 - **Queue connection** — `QUEUE_CONNECTION=redis` in `.env` for Horizon; `phpunit.xml` keeps `QUEUE_CONNECTION=sync` for deterministic tests.
