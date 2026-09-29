@@ -67,12 +67,12 @@ test('an authenticated user can view their own metrics with snapshots', function
         // Backup size reduction - 3 GB excluded of 10 GB total = 30%
         ->assertSee('Backup Size Reduction')
         ->assertSee('30%')
-        // Restore success rate - 5 successful out of 6 total = 83.3%
+        // Restore success rate - latest snapshot: 2 successful out of 3 total = 66.7%
         ->assertSee('Restore Success Rate')
-        ->assertSee('83.3%')
-        // Verified-restore pass rate - 8 passed out of 9 total = 88.9%
+        ->assertSee('66.7%')
+        // Verified-restore pass rate - latest snapshot: 4 passed out of 4 total = 100%
         ->assertSee('Verified-Restore Pass Rate')
-        ->assertSee('88.9%')
+        ->assertSee('100%')
         // Byte values formatted via ByteSize
         ->assertSee('3 GB')
         ->assertSee('10 GB');

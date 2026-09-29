@@ -69,7 +69,7 @@ it('counts classified_items and unknown_items from classifications', function ()
 
     $metrics = $this->collector->collect($this->server);
 
-    expect($metrics['classified_items'])->toBe(3)
+    expect($metrics['classified_items'])->toBe(2)
         ->and($metrics['unknown_items'])->toBe(1);
 });
 
@@ -431,4 +431,41 @@ it('returns 0 for included_bytes/excluded_bytes when plan has no items with size
 
     expect($metrics['included_bytes'])->toBe(0)
         ->and($metrics['excluded_bytes'])->toBe(0);
+});
+
+it('unknown rate drops when UNKNOWN classification is resolved', function (): void {
+    // Create a non-stale storage item
+    $item = StorageItem::factory()->forApplication($this->application, 'item1', '/data1')->create([
+        'server_id' => $this->server->id,
+        'is_stale' => false,
+    ]);
+
+    // Create an initial UNKNOWN classification
+    $initialClassification = Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'tier' => Tier::UNKNOWN,
+    ]);
+
+    // Run collector - should have 1 classified item, 1 unknown item = 100% unknown rate
+    $initialMetrics = $this->collector->collect($this->server);
+    expect($initialMetrics['classified_items'])->toBe(1);
+    expect($initialMetrics['unknown_items'])->toBe(1);
+    $initialUnknownRate = ($initialMetrics['unknown_items'] / $initialMetrics['classified_items']) * 100;
+    expect($initialUnknownRate)->toBe(100);
+
+    // Resolve the UNKNOWN classification by creating a newer classification with known tier
+    $resolvedClassification = Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'tier' => Tier::EXPLICIT,
+    ]);
+
+    // Run collector again - should still have 1 classified item, but now 0 unknown items = 0% unknown rate
+    $resolvedMetrics = $this->collector->collect($this->server);
+    expect($resolvedMetrics['classified_items'])->toBe(1);
+    expect($resolvedMetrics['unknown_items'])->toBe(0);
+    $resolvedUnknownRate = ($resolvedMetrics['unknown_items'] / $resolvedMetrics['classified_items']) * 100;
+    expect($resolvedUnknownRate)->toBe(0);
+
+    // Verify that the unknown rate dropped
+    expect($resolvedUnknownRate)->toBeLessThan($initialUnknownRate);
 });

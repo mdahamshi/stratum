@@ -112,8 +112,9 @@ new #[Title('Metrics')] class extends Component
             return null;
         }
 
-        $totalRestores = $snapshots->sum('restores_total');
-        $failedRestores = $snapshots->sum('restores_failed');
+        $latest = $snapshots->last();
+        $totalRestores = $latest->restores_total ?? 0;
+        $failedRestores = $latest->restores_failed ?? 0;
 
         return $this->rateFromTotals($totalRestores, $failedRestores);
     }
@@ -129,8 +130,9 @@ new #[Title('Metrics')] class extends Component
             return null;
         }
 
-        $totalVerifications = $snapshots->sum('verification_runs_total');
-        $failedVerifications = $snapshots->sum('verification_runs_failed');
+        $latest = $snapshots->last();
+        $totalVerifications = $latest->verification_runs_total ?? 0;
+        $failedVerifications = $latest->verification_runs_failed ?? 0;
 
         return $this->rateFromTotals($totalVerifications, $failedVerifications);
     }
@@ -215,11 +217,12 @@ new #[Title('Metrics')] class extends Component
                         </x-stat-card>
 
                         {{-- Restore Success Rate --}}
-                        @php
-                            $restoreRate = $this->restoreSuccessRate($server);
-                            $restoreTotal = $snapshots->sum('restores_total');
-                            $restoreFailed = $snapshots->sum('restores_failed');
-                        @endphp
+@php
+                             $restoreRate = $this->restoreSuccessRate($server);
+                             $latest = $snapshots->last();
+                             $restoreTotal = $latest->restores_total ?? 0;
+                             $restoreFailed = $latest->restores_failed ?? 0;
+                         @endphp
                         <x-stat-card
                             title="{{ __('Restore Success Rate') }}"
                             description="{{ __('Successful restores / total restores') }}"
@@ -235,11 +238,12 @@ new #[Title('Metrics')] class extends Component
                         </x-stat-card>
 
                         {{-- Verified-Restore Pass Rate --}}
-                        @php
-                            $verificationRate = $this->verificationPassRate($server);
-                            $verificationTotal = $snapshots->sum('verification_runs_total');
-                            $verificationFailed = $snapshots->sum('verification_runs_failed');
-                        @endphp
+@php
+                             $verificationRate = $this->verificationPassRate($server);
+                             $latest = $snapshots->last();
+                             $verificationTotal = $latest->verification_runs_total ?? 0;
+                             $verificationFailed = $latest->verification_runs_failed ?? 0;
+                         @endphp
                         <x-stat-card
                             title="{{ __('Verified-Restore Pass Rate') }}"
                             description="{{ __('Passed verification runs / total runs') }}"

@@ -14,7 +14,6 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\VerificationRun;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 
 /**
@@ -40,13 +39,16 @@ class MetricsCollector
      *     verification_runs_failed: int,
      *     avg_rto_seconds: int|null,
      *     first_backup_seconds: int|null,
-     * }
+     *     }
      */
     public function collect(Server $server): array
     {
         $unknownClassifications = $this->getUnknownClassifications($server);
         $unknownItemsCount = $unknownClassifications->count();
         $unknownBytes = $this->calculateUnknownBytes($unknownClassifications);
+
+        // Total classified items = non-stale storage items that have been classified at least once
+        $classifiedItems = $this->getClassifiedItemsCount($server);
 
         $latestPlan = $this->getLatestBackupPlan($server);
         $includedBytes = $latestPlan ? $this->calculateIncludedBytes($latestPlan) : null;
@@ -65,11 +67,6 @@ class MetricsCollector
         $avgRtoSeconds = $this->calculateAvgRtoSeconds($server);
         $firstBackupSeconds = $this->calculateFirstBackupSeconds($server);
 
-        // Total classified items = all classifications for this server's storage items
-        $classifiedItems = Classification::whereHas('storageItem', function (Builder $query) use ($server): void {
-            $query->where('server_id', $server->id);
-        })->count();
-
         return [
             'classified_items' => $classifiedItems,
             'unknown_items' => $unknownItemsCount,
@@ -87,14 +84,39 @@ class MetricsCollector
 
     /**
      * Get classifications with tier UNKNOWN for the server's storage items.
+     * Only considers the latest classification per non-stale storage item.
      *
      * @return Collection<int, Classification>
      */
     private function getUnknownClassifications(Server $server): Collection
     {
-        return Classification::whereHas('storageItem', function (Builder $query) use ($server): void {
-            $query->where('server_id', $server->id);
-        })->where('tier', Tier::UNKNOWN)->get();
+        // Get latest classification per non-stale storage item, then filter for UNKNOWN tier
+        return Classification::query()
+            ->whereIn('storage_item_id', function ($query) use ($server) {
+                $query->select('id')
+                    ->from('storage_items')
+                    ->where('server_id', $server->id)
+                    ->where('is_stale', false);
+            })
+            ->whereIn('id', function ($query) {
+                $query->selectRaw('MAX(id)')
+                    ->from('classifications')
+                    ->groupBy('storage_item_id');
+            })
+            ->where('tier', Tier::UNKNOWN)
+            ->get();
+    }
+
+    /**
+     * Count of non-stale storage items that have been classified at least once.
+     */
+    private function getClassifiedItemsCount(Server $server): int
+    {
+        return StorageItem::query()
+            ->where('server_id', $server->id)
+            ->where('is_stale', false)
+            ->whereHas('classifications')
+            ->count();
     }
 
     /**
