@@ -465,6 +465,114 @@ an actual backup failure. GF-25b's test passed only because it mocked `BackupRun
       exactly how GF-25b shipped dead), asserting the notification fires; red-state
       demo = remove the new notify, watch it fail.
 
+Gap-fill round 10 (2026-09-30, from the planner handoff notes — grill session, five
+product decisions pre-approved by the user; the two pipeline-doctrine items in the
+handoff — supervisor stall budget vs deck wall, preflight fp-backstop round-1 pin —
+belong to the foreman planner, not this repo). Facts verified live before deciding:
+BackupFailedNotification is unthrottled while CreateBackupJob re-dispatches a
+fast-failing plan every minute (FAILED deliberately doesn't block — self-healing);
+the NULL-ordering `latest()`-on-nullable-timestamp pattern exists in
+`plans/⚡index.blade.php:116` (QUEUED row has NULL `started_at`; Postgres NULLS
+FIRST on DESC renders a never-started run as "latest"), and latently in
+`RecoveryScoreCalculator` (7× `latest('completed_at')`) and `RestoreTestRunner:78`
+(`verification_runs.completed_at` is nullable — an in-flight verification run
+coexisting with completed ones is normal operation, so the Recovery Score can be
+computed against a run that hasn't finished on Postgres; SQLite tests order NULLs
+the other way and masked it); the account-delete modal exists
+(`settings/profile` → `⚡delete-user-modal`) and does a direct `->delete()` where
+`restores.backup_id` restrictOnDelete makes any user with restore history 500
+instead of getting a friendly error; every execution-reached FAILED restore test
+is same-host; enum CHECK constraints (`chk_*`, generated from PHP enum cases in
+`harden_domain_schema`) make every new enum case on a constrained column a
+drop/re-add migration. User decisions 2026-09-30: keep the every-minute FAILED
+retry (it is the self-healing daily-backup semantics — dedupe the mail, not the
+retry); fix the NULL-ordering everywhere including the verification services
+(framed as a bug fix against "latest *completed* run" semantics — ordering-only,
+no frozen-doc change); keep the restore-history restrict and refuse deletion with
+a friendly error, recording the policy as the first ADR (doc addition authorized);
+`refreshEnumChecks()` helper so future enum-case migrations are one-liners —
+migration history stays append-only from today (no edit-in-place doctrine).
+
+- [ ] **GF-27 — `BackupFailedNotification` once-per-plan-per-day dedupe.** Keep the
+      every-minute FAILED re-dispatch exactly as is. Gate the sends in
+      `RunBackupPlanJob` (three `Notification::send` sites: ~76–79, 92–95, 108–110 —
+      fold into one private `notifyFailureOnce` helper, reuse-is-an-instruction):
+      `Cache::add("backup-fail-notified:{plan_id}:{Y-m-d}", true, ttl = end of plan's
+      calendar day)` first-writer-wins, mirroring the GF-23a `schedule-skip-notified`
+      idiom (CreateBackupJob). Result: max 1 failure mail per plan per calendar day;
+      this REPLACES GF-25g's "exactly once per failed run" cadence (user decision).
+      Test discipline (GF-25g's lesson — real path, no runner mock): drive the real
+      `BackupRunner` failing over the canned executor twice the same day, assert
+      exactly one mail; red-state demo = remove the cache gate, watch two mails.
+- [ ] **GF-28a — Plans-page latest-backup NULL-ordering fix.** In
+      `resources/views/pages/plans/⚡index.blade.php` `latestBackup` (~:116) replace
+      `->latest('started_at')` with the spelled-out idiom already established in
+      `backups/⚡destinations.blade.php:176-178` —
+      `->orderByRaw('started_at desc nulls last, id desc')` + the explanatory
+      comment — so a QUEUED run (NULL `started_at`) can never render as "latest
+      backup" on Postgres. Regression guard must be falsifiable on SQLite (str-121
+      doctrine — an ordering test passes both ways on sqlite): assert the generated
+      SQL (`toSql`/query log) contains `nulls last` for this query, plus a
+      QUEUED-sibling feature test pinning the intent (a QUEUED row +
+      a COMPLETED row → the completed one is `latestBackup`). Engine-dependence of
+      the fixture (sqlite orders NULLs last on DESC) is documented in
+      `PlanLastRunCalloutTest` — do not "fix" it here.
+- [ ] **GF-28b — Verification-side nullable-timestamp ordering sweep.** Same idiom
+      as GF-28a, applied to `app/Services/Verification/RecoveryScoreCalculator.php`
+      (7× `latest('completed_at')`, lines ~29–331) and
+      `app/Services/Verification/RestoreTestRunner.php:78` — an in-flight
+      verification run (RUNNING, NULL `completed_at`) must never be picked as
+      "latest" on Postgres; the score is computed from the latest **completed**
+      run. Ordering-only bug fix — no semantics change beyond what Postgres
+      already exposes. Same falsifiable-on-SQLite guard as GF-28a (raw-SQL
+      `nulls last` assertion) + a feature test seeding a RUNNING verification run
+      alongside a completed one and asserting the completed run's result feeds the
+      score. Judgment: touches the Recovery Score (core verification IP) — the
+      implementer states in the report that no branch on the score value changed,
+      only row selection.
+- [ ] **GF-29 — Account deletion: friendly restrict error + deletion-policy ADR.**
+      In `resources/views/pages/settings/⚡delete-user-form.blade.php` /
+      `⚡delete-user-modal.blade.php` (`deleteUser`, ~:15–21): wrap the
+      `->delete()` in a DB transaction; on the FK violation
+      (`restores.backup_id` is `restrictOnDelete`) catch the query exception,
+      roll back, and show a friendly validation error ("Cannot delete account:
+      restore history exists — backups you have verified are kept for audit")
+      instead of a 500; the user row and all data survive untouched. Add the
+      first ADR `docs/adr/0001-account-deletion-policy.md` (authorized by the
+      user 2026-09-30 — this is the granted frozen-docs exception): deletion
+      cascades owned resources (servers → backups/plans/keys via the existing
+      FK chain), restore records are restrict (audit integrity — verification
+      history is never destroyed by an account delete), export/anonymization
+      deferred. Feature test: user with server → backup → restore history;
+      `deleteUser` action renders the friendly error, user still exists; plus a
+      control test (no restore history → deletion succeeds and cascades).
+      Red-state demo: remove the try/catch, watch the 500.
+- [ ] **GF-30 — Cross-host FAILED restore test.** In
+      `tests/Feature/RestoreRunnerTest.php` using the existing
+      `makeCrossHostRestoreRunner` helper (~:298): drive a mid-restore restic
+      failure (container exits non-zero or times out) with `target_server_id`
+      set, and assert (1) the `restores` row flips FAILED with the error tail,
+      and (2) the partial-target-tree teardown (`rm -rf`) executes on the
+      **target** host and never on the source (executor command-log assertions,
+      same shape as the cross-host COMPLETED test ~:604). Precedents: same-host
+      partial-tree teardown after FAILED (~:456) + the pre-flight-guard
+      cross-host FAILED test (~:709, which runs zero commands — this task is the
+      execution-reached version). Tests-only, no production code.
+- [ ] **GF-31 — `refreshEnumChecks()` helper for enum-case migrations.** Extract
+      `harden_domain_schema`'s `checkExpression()` constraint generation
+      (~:215–223, `chk_<table>_<col>` naming ~:205; pgsql DROP/ADD CONSTRAINT
+      ~:176–184; SQLite rebuild ~:292–309) into a reusable seam —
+      `Schema::refreshEnumChecks(string $table, string $column, string
+      $enumClass)` as a Schema facade macro or an `app/Support/EnumSchema`
+      method; implementer picks the shape and states it in the report. Do NOT
+      edit the shipped harden migration (append-only from today, user decision);
+      prove equivalence instead: the new helper's constraint SQL must be
+      byte-identical to `checkExpression()`'s output for all 9 constrained
+      columns, guarded by the `SchemaHygieneTest` accept/reject round-trip
+      (~:48, ~:95). Add exactly one bullet to `.ai/rules/laravel.md`: new enum
+      case on a constrained column → migration calling `refreshEnumChecks()`
+      (pgsql + sqlite paths are the helper's problem now). No generator command.
+
 Deferred / parked (2026-09-12, recorded here so they don't resurface as drift):
 
 - **Deferred: PostgreSQL production switch.** Dev stays sqlite (Phase 0.1 decision,
