@@ -12,6 +12,7 @@ use App\Models\BackupDestination;
 use App\Models\RecoveryScore;
 use App\Models\Server;
 use App\Models\VerificationRun;
+use App\Services\AuditLogger;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreTreeRetention;
@@ -222,6 +223,7 @@ function jobMakeRunner(Server $server, array &$executed, array $overrides = []):
         new RestoreSafetyChecker,
         new ScratchRetentionSweeper($executor),
         new RestoreTreeRetention($executor),
+        app(AuditLogger::class),
     );
 }
 

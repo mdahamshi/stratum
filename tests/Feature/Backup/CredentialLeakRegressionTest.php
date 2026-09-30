@@ -2,15 +2,18 @@
 
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
+use App\Enums\AuditAction;
 use App\Enums\BackupStatus;
 use App\Enums\RestoreStatus;
 use App\Enums\VerificationRunStatus;
 use App\Exceptions\ConnectionException;
 use App\Exceptions\TimeoutException;
 use App\Jobs\RunBackupPlanJob;
+use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\Server;
+use App\Services\AuditLogger;
 use App\Services\Backup\BackupRunner;
 use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
@@ -33,8 +36,9 @@ use Illuminate\Support\Facades\Notification;
  * cannot know which messages embed secrets and only manufactures false
  * confidence. The seam itself is pinned by tests/Unit/SshConnectionTest.php
  * (real SshConnection + mocked phpseclib); this file covers everything DOWNSTREAM
- * of the seam: Backup.manifest, Restore.error, VerificationRun.results, and the
- * job log — the four sinks the done-when names.
+ * of the seam: Backup.manifest, Restore.error, VerificationRun.results, the
+ * job log, and the job-outcome AuditLog row (16l) — every sink a run's error
+ * string reaches.
  *
  * The double below stands in for the layer BELOW the seam only: it throws
  * exactly what SshConnection::exec() throws on a phpseclib timeout/close, built
@@ -147,6 +151,7 @@ it('keeps restic + S3 credentials out of Backup.manifest when the channel times 
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     try {
@@ -168,6 +173,11 @@ it('keeps restic + S3 credentials out of Backup.manifest when the channel times 
         json_encode($backup->manifest) ?: '',
         ['RESTIC_PASSWORD', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'],
     );
+
+    // 16l: the job-outcome audit row carries that same error string, so it
+    // inherits the redaction rather than re-introducing the leak.
+    $auditError = AuditLog::where('action', AuditAction::BACKUP_RUN)->sole()->context['error'];
+    expectOnlyMaskedCredentials($auditError, ['RESTIC_PASSWORD', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY']);
 
     // The command stays legible — redaction must not cost the debugging signal.
     expect($backup->manifest['error'])->toContain('restic/restic')
@@ -197,6 +207,7 @@ JSON,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     try {
@@ -215,6 +226,12 @@ JSON,
 
     expectOnlyMaskedCredentials(json_encode($backup->manifest) ?: '', ['PGPASSWORD']);
 
+    // 16l: the audit row is a second sink for the same message.
+    expectOnlyMaskedCredentials(
+        AuditLog::where('action', AuditAction::BACKUP_RUN)->sole()->context['error'],
+        ['PGPASSWORD'],
+    );
+
     expect($backup->manifest['error'])->toContain('pg_dump')
         ->and($backup->manifest['error'])->toContain('SSH connection closed during command:');
 });
@@ -228,7 +245,7 @@ it('keeps credentials out of Restore.error when the channel dies during a restor
     $executed = [];
     $executor = leakCanaryExecutor($executed);
 
-    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor));
+    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor), app(AuditLogger::class));
 
     try {
         $runner->run($restore);
@@ -243,6 +260,12 @@ it('keeps credentials out of Restore.error when the channel dies during a restor
 
     expectOnlyMaskedCredentials(
         $restore->error ?? '',
+        ['RESTIC_PASSWORD', 'AWS_SECRET_ACCESS_KEY'],
+    );
+
+    // 16l: Restore.error's twin in the audit trail.
+    expectOnlyMaskedCredentials(
+        AuditLog::where('action', AuditAction::RESTORE_RUN)->sole()->context['error'],
         ['RESTIC_PASSWORD', 'AWS_SECRET_ACCESS_KEY'],
     );
 });
@@ -266,6 +289,7 @@ it('keeps credentials out of VerificationRun.results when a verified restore tes
         new RestoreSafetyChecker,
         new ScratchRetentionSweeper($executor),
         new RestoreTreeRetention($executor),
+        app(AuditLogger::class),
     );
 
     $runner->run($run);
@@ -276,6 +300,12 @@ it('keeps credentials out of VerificationRun.results when a verified restore tes
 
     expectOnlyMaskedCredentials(
         json_encode($run->results) ?: '',
+        ['RESTIC_PASSWORD', 'AWS_SECRET_ACCESS_KEY'],
+    );
+
+    // 16l: VerificationRun.results' twin in the audit trail.
+    expectOnlyMaskedCredentials(
+        AuditLog::where('action', AuditAction::VERIFICATION_RUN)->sole()->context['error'],
         ['RESTIC_PASSWORD', 'AWS_SECRET_ACCESS_KEY'],
     );
 
@@ -307,6 +337,7 @@ it('keeps credentials out of the backup failure log written by the job', functio
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     try {
@@ -329,6 +360,12 @@ it('keeps credentials out of the backup failure log written by the job', functio
 
     expectOnlyMaskedCredentials(
         json_encode($contexts) ?: '',
+        ['RESTIC_PASSWORD', 'AWS_SECRET_ACCESS_KEY'],
+    );
+
+    // 16l: the audit row the same run wrote alongside that log line.
+    expectOnlyMaskedCredentials(
+        AuditLog::where('action', AuditAction::BACKUP_RUN)->sole()->context['error'],
         ['RESTIC_PASSWORD', 'AWS_SECRET_ACCESS_KEY'],
     );
 });

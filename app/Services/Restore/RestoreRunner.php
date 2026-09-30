@@ -3,11 +3,14 @@
 namespace App\Services\Restore;
 
 use App\Contracts\ServerExecutor;
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\RestoreStatus;
 use App\Enums\RestoreTreeKind;
 use App\Models\Backup;
 use App\Models\Restore;
 use App\Models\Server;
+use App\Services\AuditLogger;
 use App\Services\Backup\ResticJsonParser;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
@@ -27,6 +30,10 @@ use Illuminate\Support\Facades\Config;
  * run keeps it (it is the delivered data), a FAILED one has it removed by the
  * shared retention policy (RestoreTreeRetention) because a partial tree is
  * never deliverable.
+ *
+ * Auditing: the SUCCESS and FAILURE audit rows are written beside the two
+ * status writes that produce them, so one run yields exactly one row — a
+ * restore refused by a guard is an outcome too, and is recorded as FAILURE.
  */
 class RestoreRunner
 {
@@ -35,6 +42,7 @@ class RestoreRunner
         protected ResticRepository $resticRepository,
         protected ResticWrapper $resticWrapper,
         protected RestoreTreeRetention $retention,
+        protected AuditLogger $audit,
     ) {}
 
     /**
@@ -146,12 +154,46 @@ class RestoreRunner
                 'completed_at' => now(),
                 'error' => null,
             ]);
+
+            // Audit the outcome next to the status write that produced it.
+            $this->audit->record(
+                AuditAction::RESTORE_RUN,
+                AuditResult::SUCCESS,
+                Restore::class,
+                $restore->getKey(),
+                "Restore #{$restore->getKey()} for {$sourceServer->name}",
+                [
+                    'restore_id' => $restore->getKey(),
+                    'server_id' => $restore->server_id,
+                    'backup_id' => $restore->backup_id,
+                ],
+                $sourceServer->user_id,
+            );
         } catch (\Throwable $e) {
+            // Same scrubbed tail the FAILED row stores, so the audit row and
+            // the restore row can never disagree about what went wrong.
+            $error = ResticJsonParser::tailErrorOutput($e->getMessage());
+
             $restore->update([
                 'status' => RestoreStatus::FAILED,
                 'completed_at' => now(),
-                'error' => ResticJsonParser::tailErrorOutput($e->getMessage()),
+                'error' => $error,
             ]);
+
+            $this->audit->record(
+                AuditAction::RESTORE_RUN,
+                AuditResult::FAILURE,
+                Restore::class,
+                $restore->getKey(),
+                "Restore #{$restore->getKey()} for {$sourceServer->name}",
+                [
+                    'restore_id' => $restore->getKey(),
+                    'server_id' => $restore->server_id,
+                    'backup_id' => $restore->backup_id,
+                    'error' => $error,
+                ],
+                $sourceServer->user_id,
+            );
 
             throw $e;
         } finally {

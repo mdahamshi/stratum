@@ -3,6 +3,8 @@
 namespace App\Services\Verification;
 
 use App\Contracts\ServerExecutor;
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\LxcMountOutcome;
 use App\Enums\RestoreSafetyResult;
@@ -13,6 +15,7 @@ use App\Models\Backup;
 use App\Models\DiskLayoutAdvisory;
 use App\Models\Server;
 use App\Models\VerificationRun;
+use App\Services\AuditLogger;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreTreeRetention;
@@ -35,6 +38,10 @@ use Illuminate\Support\Facades\Config;
  * onto the host every time it runs. The scratch container is booted with no
  * network and hard memory/CPU caps: it exists to prove the data boots, never to
  * serve traffic or be able to take the host down with it.
+ *
+ * Auditing: three terminal paths write the row — the health result, the fail()
+ * helper, and the catch. Each records exactly one audit row, so a run is
+ * audited once no matter which of the three it exits through.
  */
 class RestoreTestRunner
 {
@@ -45,6 +52,7 @@ class RestoreTestRunner
         protected RestoreSafetyChecker $safetyChecker,
         protected ScratchRetentionSweeper $scratchSweeper,
         protected RestoreTreeRetention $retention,
+        protected AuditLogger $audit,
     ) {}
 
     /**
@@ -152,6 +160,21 @@ class RestoreTestRunner
                 ],
             ]);
 
+            // Audit the outcome next to the status write that produced it.
+            $this->audit->record(
+                AuditAction::VERIFICATION_RUN,
+                $passed ? AuditResult::SUCCESS : AuditResult::FAILURE,
+                VerificationRun::class,
+                $run->getKey(),
+                "Verification run #{$run->getKey()} for {$server->name}",
+                [
+                    'verification_run_id' => $run->getKey(),
+                    'server_id' => $server->getKey(),
+                    'health_check' => $healthStatus,
+                ],
+                $server->user_id,
+            );
+
             // Restore-safety integration
             $this->handleRestoreSafety($run, $server, $backup, $snapshotPaths, $passed);
 
@@ -165,6 +188,20 @@ class RestoreTestRunner
                     'error' => $e->getMessage(),
                 ],
             ]);
+
+            $this->audit->record(
+                AuditAction::VERIFICATION_RUN,
+                AuditResult::FAILURE,
+                VerificationRun::class,
+                $run->getKey(),
+                "Verification run #{$run->getKey()} for {$server->name}",
+                [
+                    'verification_run_id' => $run->getKey(),
+                    'server_id' => $server->getKey(),
+                    'error' => $e->getMessage(),
+                ],
+                $server->user_id,
+            );
         } finally {
             $this->executor->execute($server, "docker rm -f {$scratchContainer} 2>/dev/null || true");
             $this->cleanupScratchTarget($server, $run, $target);
@@ -394,6 +431,22 @@ class RestoreTestRunner
                 'error' => $message,
             ], $detail),
         ]);
+
+        $server = $run->server;
+
+        $this->audit->record(
+            AuditAction::VERIFICATION_RUN,
+            AuditResult::FAILURE,
+            VerificationRun::class,
+            $run->getKey(),
+            "Verification run #{$run->getKey()} for {$server->name}",
+            [
+                'verification_run_id' => $run->getKey(),
+                'server_id' => $server->getKey(),
+                'error' => $message,
+            ],
+            $server->user_id,
+        );
     }
 
     /**

@@ -137,7 +137,7 @@ class AuditLogModelTest extends TestCase
         $this->assertEquals('App\Models\VerificationRun', $verificationLog->resource_type);
     }
 
-    public function test_audit_action_covers_all_14_agreed_cases(): void
+    public function test_audit_action_covers_all_agreed_cases(): void
     {
         $expectedActions = [
             'server.create',
@@ -149,9 +149,14 @@ class AuditLogModelTest extends TestCase
             'destination.update',
             'destination.delete',
             'plan.finalize',
+            // Job-outcome events (16l) — recorded by the runner that wrote the
+            // terminal status, distinct from the request-side event above.
+            'backup.run',
             'restore.create',
+            'restore.run',
             'migration.run',
             'verification.run_now',
+            'verification.run',
             'advisory.confirm_run',
             'advisory.regenerate',
             'auth.login',
@@ -162,7 +167,7 @@ class AuditLogModelTest extends TestCase
 
         $actualActions = array_map(fn (AuditAction $a) => $a->value, AuditAction::cases());
 
-        $this->assertCount(18, AuditAction::cases());
+        $this->assertCount(21, AuditAction::cases());
         $this->assertEqualsCanonicalizing($expectedActions, $actualActions);
     }
 

@@ -2,15 +2,19 @@
 
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Jobs\CreateBackupJob;
 use App\Jobs\RunBackupPlanJob;
+use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\Server;
 use App\Models\User;
 use App\Notifications\BackupFailedNotification;
+use App\Services\AuditLogger;
 use App\Services\Backup\BackupRunner;
 use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
@@ -230,6 +234,7 @@ it('one-in-flight guard prevents second dispatch for same server/destination', f
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     // Try to start a second run with a QUEUED row - should be blocked by one-in-flight guard
@@ -301,6 +306,7 @@ it('sends BackupFailedNotification on real runner failure (manual path with back
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     $job = new RunBackupPlanJob($this->plan->id, $this->destination->id, $queued->id);
@@ -354,6 +360,7 @@ it('flips ONLY its own row to FAILED when two rows are RUNNING for the same serv
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     $job = new RunBackupPlanJob($this->plan->id, $this->destination->id, $handed->id);
@@ -428,6 +435,7 @@ it('sends BackupFailedNotification on real runner failure (scheduled path - Crea
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     $job = new RunBackupPlanJob($plan->id, $destination->id, $queuedBackup->id);
@@ -473,6 +481,7 @@ it('exactly one notification per failed run (runner flips to FAILED, job catch r
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     $job = new RunBackupPlanJob($this->plan->id, $this->destination->id, $queued->id);
@@ -548,7 +557,7 @@ it('alreadyRanToday guard allows dispatch when QUEUED row was created yesterday'
 
     Carbon::setTestNow(Carbon::create(2026, 9, 11, 5, 0, 0, 'UTC'));
 
-    // Create a QUEUED row with started_at=null created YESTERDAY
+    // A QUEUED row created YESTERDAY
     Backup::factory()->create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
@@ -564,4 +573,111 @@ it('alreadyRanToday guard allows dispatch when QUEUED row was created yesterday'
     Queue::assertPushed(RunBackupPlanJob::class, 1);
 
     Carbon::setTestNow();
+});
+
+/*
+|--------------------------------------------------------------------------
+| Job-outcome audit entries (16l)
+|--------------------------------------------------------------------------
+|
+| Every test below drives the REAL job + runner path with a canned executor
+| and then reads the audit row the run produced. Nothing here calls
+| AuditLogger itself — a row that appears here was written by the same
+| code path production runs.
+|
+*/
+
+it('a FAILED backup writes one FAILURE audit row, attributed to the server owner', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    Notification::fake();
+
+    $user = User::factory()->create();
+    $this->server->update(['user_id' => $user->id]);
+
+    $queued = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $this->plan->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+    ]);
+
+    $executed = [];
+    [$executor] = cannedFailingBackupExecutor($this->server, $executed);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    try {
+        (new RunBackupPlanJob($this->plan->id, $this->destination->id, $queued->id))->handle($runner);
+        $this->fail('Expected RuntimeException from failing runner');
+    } catch (RuntimeException) {
+        // expected — the run died inside restic
+    }
+
+    expect($queued->fresh()->status)->toBe(BackupStatus::FAILED);
+
+    $log = AuditLog::where('action', AuditAction::BACKUP_RUN)->sole();
+
+    expect($log->result)->toBe(AuditResult::FAILURE)
+        ->and($log->user_id)->toBe($user->id)
+        ->and($log->resource_type)->toBe(Backup::class)
+        ->and($log->resource_id)->toBe($queued->id)
+        ->and($log->resource_label)->toBe("Backup #{$queued->id} for {$this->server->name}")
+        ->and($log->context['server_id'])->toBe($this->server->id)
+        ->and($log->context['plan_id'])->toBe($this->plan->id)
+        ->and($log->context['destination_id'])->toBe($this->destination->id)
+        // The same redacted tail the FAILED row carries, not the raw throwable.
+        ->and($log->context['error'])->toBe($queued->fresh()->manifest['error'])
+        ->and($log->context['error'])->toContain('repository does not exist');
+});
+
+it('a run blocked before adoption is not audited — nothing ran, nothing failed', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    Notification::fake();
+
+    $user = User::factory()->create();
+    $this->server->update(['user_id' => $user->id]);
+
+    // An in-flight row trips the D6 guard before this run adopts its own row.
+    Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now(),
+    ]);
+
+    $queued = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $this->plan->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+    ]);
+
+    $executed = [];
+    [$executor] = cannedFailingBackupExecutor($this->server, $executed);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    try {
+        (new RunBackupPlanJob($this->plan->id, $this->destination->id, $queued->id))->handle($runner);
+        $this->fail('Expected LogicException from the one-in-flight guard');
+    } catch (LogicException) {
+        // expected — refused, not failed
+    }
+
+    expect($queued->fresh()->status)->toBe(BackupStatus::QUEUED)
+        ->and(AuditLog::where('action', AuditAction::BACKUP_RUN)->count())->toBe(0);
 });

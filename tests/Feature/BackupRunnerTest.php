@@ -2,11 +2,14 @@
 
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\MountType;
 use App\Enums\Policy;
 use App\Jobs\RunBackupPlanJob;
 use App\Models\Application;
+use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
@@ -14,6 +17,7 @@ use App\Models\BackupPlanItem;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Notifications\BackupCompletedWithSkipsNotification;
+use App\Services\AuditLogger;
 use App\Services\Backup\BackupRunner;
 use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
@@ -278,6 +282,7 @@ JSON,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     $backup = $runner->run($server, $destination, $plan);
@@ -315,6 +320,97 @@ JSON,
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'rm -rf') && str_contains($c, '/dumps'))->count())->toBe(1);
 });
 
+/*
+|--------------------------------------------------------------------------
+| Job-outcome audit entries (16l)
+|--------------------------------------------------------------------------
+|
+| Drives the real BackupRunner and reads the audit row the run produced.
+| The FAILURE arm that goes through the real job handle() lives in
+| RunBackupPlanJobTest; this covers the runner's own terminal writes.
+|
+*/
+
+it('a COMPLETED backup writes one SUCCESS audit row, attributed to the server owner', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $config = [
+        'docker_ps' => '',
+        'docker_inspect' => '',
+    ];
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    $backup = $runner->run($server, $destination, $plan);
+    expect($backup->status)->toBe(BackupStatus::COMPLETED);
+
+    $log = AuditLog::where('action', AuditAction::BACKUP_RUN)->sole();
+
+    expect($log->result)->toBe(AuditResult::SUCCESS)
+        ->and($log->user_id)->toBe($server->user_id)
+        ->and($log->resource_type)->toBe(Backup::class)
+        ->and($log->resource_id)->toBe($backup->id)
+        ->and($log->resource_label)->toBe("Backup #{$backup->id} for {$server->name}")
+        ->and($log->context['server_id'])->toBe($server->id)
+        ->and($log->context['plan_id'])->toBe($plan->id)
+        ->and($log->context['destination_id'])->toBe($destination->id)
+        ->and($log->context)->not->toHaveKey('error');
+});
+
+it('a backup that fails mid-run writes one FAILURE audit row from the runner catch', function (): void {
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $config = [
+        'docker_ps' => '',
+        'docker_inspect' => '',
+        'docker_inspect_state_stopped' => '{"Running":false,"ExitCode":1}',
+        'docker_logs' => "Fatal: repository does not exist\n",
+    ];
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    try {
+        $runner->run($server, $destination, $plan);
+    } catch (Throwable) {
+        // expected
+    }
+
+    $backup = Backup::where('server_id', $server->id)
+        ->where('destination_id', $destination->id)
+        ->latest()
+        ->firstOrFail();
+    expect($backup->status)->toBe(BackupStatus::FAILED);
+
+    $log = AuditLog::where('action', AuditAction::BACKUP_RUN)->sole();
+
+    expect($log->result)->toBe(AuditResult::FAILURE)
+        ->and($log->user_id)->toBe($server->user_id)
+        ->and($log->resource_id)->toBe($backup->id)
+        ->and($log->context['server_id'])->toBe($server->id)
+        ->and($log->context['plan_id'])->toBe($plan->id)
+        ->and($log->context['destination_id'])->toBe($destination->id)
+        ->and($log->context['error'])->toBe($backup->manifest['error']);
+});
+
 it('restic non-zero exit: marks FAILED with error from docker logs', function (): void {
     [$server, $destination, $plan] = createBackupTestFixtures();
 
@@ -333,6 +429,7 @@ it('restic non-zero exit: marks FAILED with error from docker logs', function ()
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     try {
@@ -409,6 +506,7 @@ it('max run timeout: kills container and marks FAILED', function (): void {
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     try {
@@ -446,6 +544,7 @@ it('already RUNNING row: refuses to start (no commands dispatched)', function ()
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     try {
@@ -557,6 +656,7 @@ JSON
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     // The real job seam carries the row identity from the dispatch into the runner.
@@ -596,6 +696,7 @@ it('a QUEUED row for the same server/destination blocks a second run', function 
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     try {
@@ -635,6 +736,7 @@ it('refuses to adopt a handed-off row that is not QUEUED', function (): void {
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     try {
@@ -664,6 +766,7 @@ it('plan not finalized: throws InvalidArgumentException', function (): void {
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     try {
@@ -718,6 +821,7 @@ JSON,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     try {
@@ -777,6 +881,7 @@ JSON,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     try {
@@ -881,6 +986,7 @@ JSON,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     $backup = $runner->run($server, $destination, $plan);
@@ -969,6 +1075,7 @@ it('unparseable restic JSON manifest: marks FAILED', function (): void {
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     try {
@@ -1106,6 +1213,7 @@ JSON,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     $backup = $runner->run($server, $destination, $plan);
@@ -1258,6 +1366,7 @@ JSON,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     $backup = $runner->run($server, $destination, $plan);
@@ -1477,6 +1586,7 @@ it('orphaned RUNNING backup is reaped and new backup proceeds', function (): voi
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     // This should succeed because the old RUNNING backup should be reaped
@@ -1513,6 +1623,7 @@ it('fresh RUNNING backup still triggers LogicException guard', function (): void
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     try {
@@ -1547,6 +1658,7 @@ it('reaped row carries the orphaned manifest note', function (): void {
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     // This should succeed because the old RUNNING backup should be reaped
@@ -1592,6 +1704,7 @@ it('stale QUEUED backup is reaped and new backup proceeds', function (): void {
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     // This should succeed because the stale QUEUED backup should be reaped
@@ -1634,6 +1747,7 @@ it('fresh QUEUED backup still triggers LogicException guard', function (): void 
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     try {
@@ -1802,6 +1916,7 @@ JSON
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     $backup = $runner->run($server, $destination, $plan);
@@ -1957,6 +2072,7 @@ JSON
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     $backup = $runner->run($server, $destination, $plan);
@@ -2079,6 +2195,7 @@ JSON,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     try {
@@ -2132,6 +2249,7 @@ it('disjoint included paths pass through untouched', function (): void {
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     $backup = $runner->run($server, $destination, $plan);
@@ -2199,6 +2317,7 @@ it('LogicException thrown when included path is a path-boundary descendant', fun
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     $caught = null;
@@ -2289,6 +2408,7 @@ it('path-boundary negative: /srv/data vs /srv/database share a plain prefix but 
         new ResticRepository,
         new DatabaseDumpEngine($executor),
         new ResticWrapper($executor),
+        app(AuditLogger::class),
     );
 
     // Passes through without a throw — the boundary logic itself under test

@@ -2,12 +2,16 @@
 
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\RestoreStatus;
+use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\Restore;
 use App\Models\Server;
+use App\Services\AuditLogger;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreRunner;
@@ -168,7 +172,7 @@ function createRestorableFixtures(): array
 function makeRestoreRunner(Server $server, array &$executed, array $snapshotPaths, array $overrides = [], ?Closure $before = null): array
 {
     [$executor] = cannedRestoreExecutor($server, $snapshotPaths, $executed, $overrides, $before);
-    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor));
+    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor), app(AuditLogger::class));
 
     return [$runner, $executor];
 }
@@ -307,7 +311,7 @@ function makeCrossHostRestoreRunner(
         $targetExecuted,
         $overrides
     );
-    $runner = new RestoreRunner($dispatcher, new ResticRepository, new ResticWrapper($dispatcher), new RestoreTreeRetention($dispatcher));
+    $runner = new RestoreRunner($dispatcher, new ResticRepository, new ResticWrapper($dispatcher), new RestoreTreeRetention($dispatcher), app(AuditLogger::class));
 
     return [$runner, $dispatcher];
 }
@@ -501,7 +505,7 @@ it('non-completed backup: refuses to restore and marks FAILED', function (): voi
     $executor->shouldReceive('execute')->never();
     $executor->shouldReceive('disconnect')->once()->with(Mockery::type(Server::class));
 
-    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor));
+    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor), app(AuditLogger::class));
 
     try {
         $runner->run($restore);
@@ -523,7 +527,7 @@ it('backup without snapshot id: refuses and marks FAILED', function (): void {
     $executor->shouldReceive('execute')->never();
     $executor->shouldReceive('disconnect')->once()->with(Mockery::type(Server::class));
 
-    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor));
+    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor), app(AuditLogger::class));
 
     try {
         $runner->run($restore);
@@ -757,5 +761,93 @@ describe('Cross-host restore (target_server_id set)', function (): void {
 
         // No executor commands should have been dispatched
         expect($executed)->toBeEmpty();
+    });
+
+    /*
+    |--------------------------------------------------------------------------
+    | Job-outcome audit entries (16l)
+    |--------------------------------------------------------------------------
+    |
+    | Drives the real RestoreRunner with the canned executor, then reads the
+    | audit row the run produced. The row is written by the same code path
+    | production runs — nothing here calls AuditLogger directly.
+    |
+    */
+
+    it('a COMPLETED restore writes one SUCCESS audit row, attributed to the server owner', function (): void {
+        config(['restore.base_dir' => '/var/tmp/test-restores']);
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+
+        $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+        $runner->run($restore);
+
+        $log = AuditLog::where('action', AuditAction::RESTORE_RUN)->sole();
+
+        expect($log->result)->toBe(AuditResult::SUCCESS)
+            ->and($log->user_id)->toBe($server->user_id)
+            ->and($log->resource_type)->toBe(Restore::class)
+            ->and($log->resource_id)->toBe($restore->id)
+            ->and($log->resource_label)->toBe("Restore #{$restore->id} for {$server->name}")
+            ->and($log->context['restore_id'])->toBe($restore->id)
+            ->and($log->context['server_id'])->toBe($server->id)
+            ->and($log->context['backup_id'])->toBe($backup->id)
+            ->and($log->context)->not->toHaveKey('error');
+    });
+
+    it('a FAILED restore writes one FAILURE audit row carrying the same redacted error tail as the row', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"], [
+            'restore_state_stopped' => '{"Running":false,"ExitCode":1}',
+            'restore_logs' => "Fatal: unable to open repo at s3:...\npermission denied\n",
+        ]);
+
+        try {
+            $runner->run($restore);
+            $this->fail('Expected RuntimeException');
+        } catch (RuntimeException) {
+            // expected
+        }
+
+        $restore->refresh();
+        expect($restore->status)->toBe(RestoreStatus::FAILED);
+
+        $log = AuditLog::where('action', AuditAction::RESTORE_RUN)->sole();
+
+        expect($log->result)->toBe(AuditResult::FAILURE)
+            ->and($log->user_id)->toBe($server->user_id)
+            ->and($log->resource_type)->toBe(Restore::class)
+            ->and($log->resource_id)->toBe($restore->id)
+            ->and($log->resource_label)->toBe("Restore #{$restore->id} for {$server->name}")
+            ->and($log->context['restore_id'])->toBe($restore->id)
+            ->and($log->context['server_id'])->toBe($server->id)
+            ->and($log->context['backup_id'])->toBe($backup->id)
+            // The audit row carries the same scrubbed tail the FAILED row stores.
+            ->and($log->context['error'])->toBe($restore->error)
+            ->and($log->context['error'])->toContain('permission denied');
+    });
+
+    it('a restore refused before any command is still audited as a FAILURE outcome', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        $backup->update(['status' => BackupStatus::FAILED]);
+
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, []);
+
+        try {
+            $runner->run($restore);
+            $this->fail('Expected InvalidArgumentException');
+        } catch (InvalidArgumentException) {
+            // expected
+        }
+
+        expect($restore->fresh()->status)->toBe(RestoreStatus::FAILED);
+
+        $log = AuditLog::where('action', AuditAction::RESTORE_RUN)->sole();
+        expect($log->result)->toBe(AuditResult::FAILURE)
+            ->and($log->context['error'])->toContain('not restorable');
     });
 });

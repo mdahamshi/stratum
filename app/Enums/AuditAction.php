@@ -17,11 +17,19 @@ enum AuditAction: string
 
     case PLAN_FINALIZE = 'plan.finalize';
 
+    // Job-outcome events (16l): recorded by the runner/job that writes the
+    // terminal status row, not by the Livewire action that requested the run.
+    // Distinct from `*.create` / `verification.run_now`, which record the
+    // request; these record what the run actually did.
+    case BACKUP_RUN = 'backup.run';
+
     case RESTORE_CREATE = 'restore.create';
+    case RESTORE_RUN = 'restore.run';
 
     case MIGRATION_RUN = 'migration.run';
 
     case VERIFICATION_RUN_NOW = 'verification.run_now';
+    case VERIFICATION_RUN = 'verification.run';
 
     case ADVISORY_CONFIRM_RUN = 'advisory.confirm_run';
     case ADVISORY_REGENERATE = 'advisory.regenerate';
@@ -43,9 +51,12 @@ enum AuditAction: string
             self::DESTINATION_UPDATE => 'Destination Update',
             self::DESTINATION_DELETE => 'Destination Delete',
             self::PLAN_FINALIZE => 'Plan Finalize',
+            self::BACKUP_RUN => 'Backup Run',
             self::RESTORE_CREATE => 'Restore Create',
+            self::RESTORE_RUN => 'Restore Run',
             self::MIGRATION_RUN => 'Migration Run',
             self::VERIFICATION_RUN_NOW => 'Verification Run Now',
+            self::VERIFICATION_RUN => 'Verification Run',
             self::ADVISORY_CONFIRM_RUN => 'Advisory Confirm Run',
             self::ADVISORY_REGENERATE => 'Advisory Regenerate',
             self::AUTH_LOGIN => 'Auth Login',

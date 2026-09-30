@@ -3,12 +3,15 @@
 namespace App\Services\Backup;
 
 use App\Contracts\ServerExecutor;
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\Server;
 use App\Notifications\BackupCompletedWithSkipsNotification;
+use App\Services\AuditLogger;
 use Illuminate\Support\Facades\Config;
 
 /**
@@ -16,6 +19,12 @@ use Illuminate\Support\Facades\Config;
  *
  * Services-over-fat-models; constructor-injects ServerExecutor.
  * Exception-safe: any throwable marks the backup row FAILED.
+ *
+ * Auditing: the SUCCESS and FAILURE audit rows are written beside the two
+ * status writes that produce them, so one run yields exactly one row. Rows
+ * this runner marks FAILED in the orphan sweep (older RUNNING backups) are
+ * NOT audited — that sweep is a maintenance pass over other runs, not this
+ * run's outcome.
  */
 class BackupRunner
 {
@@ -24,6 +33,7 @@ class BackupRunner
         protected ResticRepository $resticRepository,
         protected DatabaseDumpEngine $dumpEngine,
         protected ResticWrapper $resticWrapper,
+        protected AuditLogger $audit,
     ) {}
 
     /**
@@ -188,6 +198,21 @@ class BackupRunner
                 'manifest' => $manifest,
             ]);
 
+            // Audit the outcome next to the status write that produced it.
+            $this->audit->record(
+                AuditAction::BACKUP_RUN,
+                AuditResult::SUCCESS,
+                Backup::class,
+                $backup->getKey(),
+                "Backup #{$backup->getKey()} for {$server->name}",
+                [
+                    'server_id' => $server->getKey(),
+                    'plan_id' => $plan->getKey(),
+                    'destination_id' => $destination->getKey(),
+                ],
+                $server->user_id,
+            );
+
             // Send notification if any database dumps were skipped
             $skippedDumps = collect($manifest['db_dumps'])
                 ->filter(fn ($dump) => $dump['status'] === 'skipped')
@@ -206,13 +231,31 @@ class BackupRunner
             // D6: Exception safety - mark FAILED
             if (isset($backup)) {
                 $errorManifest = $backup->manifest ?? [];
-                $errorManifest['error'] = ResticJsonParser::tailErrorOutput($e->getMessage());
+                // Same scrubbed tail the FAILED row stores, so the audit row
+                // and the backup row can never disagree about what went wrong.
+                $error = ResticJsonParser::tailErrorOutput($e->getMessage());
+                $errorManifest['error'] = $error;
 
                 $backup->update([
                     'status' => BackupStatus::FAILED,
                     'completed_at' => now(),
                     'manifest' => $errorManifest,
                 ]);
+
+                $this->audit->record(
+                    AuditAction::BACKUP_RUN,
+                    AuditResult::FAILURE,
+                    Backup::class,
+                    $backup->getKey(),
+                    "Backup #{$backup->getKey()} for {$server->name}",
+                    [
+                        'server_id' => $server->getKey(),
+                        'plan_id' => $plan->getKey(),
+                        'destination_id' => $destination->getKey(),
+                        'error' => $error,
+                    ],
+                    $server->user_id,
+                );
             }
 
             throw $e;

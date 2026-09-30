@@ -2,17 +2,21 @@
 
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\ProxmoxGuestType;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
 use App\Models\Application;
+use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\DiskLayoutAdvisory;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\VerificationRun;
+use App\Services\AuditLogger;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreTreeRetention;
@@ -244,6 +248,7 @@ function makeRestoreTestRunner(Server $server, array &$executed, array $override
         new RestoreSafetyChecker,
         new ScratchRetentionSweeper($executor),
         new RestoreTreeRetention($executor),
+        app(AuditLogger::class),
     );
 }
 
@@ -430,6 +435,7 @@ it('restic restore errors propagate as FAILED', function (): void {
         new RestoreSafetyChecker,
         new ScratchRetentionSweeper($executor),
         new RestoreTreeRetention($executor),
+        app(AuditLogger::class),
     );
 
     $runner->run($run);
@@ -748,4 +754,69 @@ it('does not block the run when the free-space probe cannot be read', function (
         ->and($run->results['disk_space']['free_bytes'])->toBeNull()
         ->and($run->results['disk_space']['sufficient'])->toBeTrue()
         ->and(collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_contains($c, '--target')))->toHaveCount(1);
+});
+
+/*
+|--------------------------------------------------------------------------
+| Job-outcome audit entries (16l)
+|--------------------------------------------------------------------------
+|
+| Drives the real RestoreTestRunner with the canned executor, then reads the
+| audit row the run produced. Three terminal paths exist (health result,
+| the fail() helper, and the catch) — each must write exactly one row.
+|
+*/
+
+it('a PASSED verification run writes one SUCCESS audit row, attributed to the server owner', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed)->run($run);
+
+    $log = AuditLog::where('action', AuditAction::VERIFICATION_RUN)->sole();
+
+    expect($log->result)->toBe(AuditResult::SUCCESS)
+        ->and($log->user_id)->toBe($server->user_id)
+        ->and($log->resource_type)->toBe(VerificationRun::class)
+        ->and($log->resource_id)->toBe($run->id)
+        ->and($log->resource_label)->toBe("Verification run #{$run->id} for {$server->name}")
+        ->and($log->context['verification_run_id'])->toBe($run->id)
+        ->and($log->context['server_id'])->toBe($server->id)
+        ->and($log->context['health_check'])->toBe('healthy');
+});
+
+it('an unhealthy scratch container writes one FAILURE audit row from the health-result path', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed, [
+        'health_inspects' => [
+            ['stdout' => '{"Running":true,"Health":{"Status":"unhealthy"}}'],
+        ],
+    ])->run($run);
+
+    $log = AuditLog::where('action', AuditAction::VERIFICATION_RUN)->sole();
+
+    expect($log->result)->toBe(AuditResult::FAILURE)
+        ->and($log->user_id)->toBe($server->user_id)
+        ->and($log->resource_type)->toBe(VerificationRun::class)
+        ->and($log->resource_id)->toBe($run->id)
+        ->and($log->context['health_check'])->toBe('unhealthy');
+});
+
+it('a run rejected before the restore writes one FAILURE audit row from the fail() path', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+    $backup->update(['status' => BackupStatus::RUNNING]);
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed)->run($run);
+
+    $log = AuditLog::where('action', AuditAction::VERIFICATION_RUN)->sole();
+
+    expect($log->result)->toBe(AuditResult::FAILURE)
+        ->and($log->resource_id)->toBe($run->id)
+        ->and($log->context['error'])->toBe('No completed restorable backup found');
 });
