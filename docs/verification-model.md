@@ -17,6 +17,8 @@ Keep these separate internally even though they roll into one score — a backup
 5. Report: ✓ verified, RTO 4m12s
 ```
 
+Tear down covers the scratch **data**, not just the container: a verified restore test materialises a second full copy of the snapshot on the host, so leaving it behind would leak a complete backup per run. A passing test deletes its tree; a failing one keeps it briefly (`restore.scratch_failed_retention_days`, default 7) so the failure stays inspectable, and a retention sweep reaps whatever ages out. The scratch container is booted with no network and hard memory/CPU caps — it exists to prove the data boots, never to serve traffic or be able to take the host down with it. Before a single byte is written, the free space on the scratch base dir's filesystem is checked against the snapshot size plus a configured floor, so an impossible restore fails immediately with the numbers instead of dying halfway through a full disk.
+
 ## 2. Recovery Score components
 
 | Component | Weight | Pass condition | Applies to |

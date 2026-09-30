@@ -17,6 +17,7 @@ use App\Services\Backup\ResticWrapper;
 use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\RestoreSafetyChecker;
 use App\Services\Verification\RestoreTestRunner;
+use App\Services\Verification\ScratchRetentionSweeper;
 use App\Services\Verification\VerificationCadence;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Queue;
@@ -149,6 +150,23 @@ function jobCannedRestoreTestExecutor(
                 return new CommandResult(0, '{"Running":true,"Health":{"Status":"healthy"}}');
             }
 
+            // --- Scratch tree housekeeping ---
+
+            // df -Pk free-space probe on the scratch base dir
+            if (str_contains($command, 'df -Pk')) {
+                return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 104857600      22% /\n");
+            }
+
+            // find for the retention sweep — lists expired scratch trees
+            if (str_starts_with($command, 'find ')) {
+                return new CommandResult(0, '');
+            }
+
+            // rm -rf of a scratch tree (teardown or sweep)
+            if (str_starts_with($command, 'rm -rf ')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -201,6 +219,7 @@ function jobMakeRunner(Server $server, array &$executed, array $overrides = []):
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
+        new ScratchRetentionSweeper($executor),
     );
 }
 

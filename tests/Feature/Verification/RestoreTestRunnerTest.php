@@ -17,6 +17,7 @@ use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Verification\RestoreSafetyChecker;
 use App\Services\Verification\RestoreTestRunner;
+use App\Services\Verification\ScratchRetentionSweeper;
 
 /**
  * Feature tests for RestoreTestRunner.
@@ -40,7 +41,7 @@ beforeEach(function (): void {
  *
  * Returns the executor. Commands are appended to $executed (passed by reference).
  *
- * @param  array{snapshot_paths?: list<string>, snapshot_logs?: string, health_inspects?: list<array{stdout: string}>, health_timeout?: bool}  $overrides
+ * @param  array{snapshot_paths?: list<string>, snapshot_logs?: string, health_inspects?: list<array{stdout: string}>, health_timeout?: bool, free_bytes?: int|null, sweep_listing?: string}  $overrides
  */
 function cannedRestoreTestExecutor(
     Server $server,
@@ -56,6 +57,14 @@ function cannedRestoreTestExecutor(
     ];
     $healthTimeout = $overrides['health_timeout'] ?? false;
 
+    // Free bytes reported by the `df -Pk` pre-restore guard. null = the probe
+    // is unreadable (df fails), which the runner must treat as "cannot prove"
+    // rather than "no space".
+    $freeBytes = array_key_exists('free_bytes', $overrides) ? $overrides['free_bytes'] : 107374182400;
+
+    // Newline-separated paths the retention sweep's `find` reports as expired.
+    $sweepListing = $overrides['sweep_listing'] ?? '';
+
     $healthCallCount = 0;
     $restorePollCount = 0;
     $snapPollCount = 0;
@@ -63,7 +72,7 @@ function cannedRestoreTestExecutor(
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
+        ->andReturnUsing(function ($srv, $command) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $freeBytes, $sweepListing, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
             $executed[] = $command;
 
             // --- Restic snapshots container lifecycle ---
@@ -152,6 +161,29 @@ function cannedRestoreTestExecutor(
                 return new CommandResult(0, '{"Running":true,"Health":{"Status":"healthy"}}');
             }
 
+            // --- Scratch tree housekeeping ---
+
+            // df -Pk free-space probe on the scratch base dir
+            if (str_contains($command, 'df -Pk')) {
+                if ($freeBytes === null) {
+                    return new CommandResult(1, '', 'df: cannot read file system state');
+                }
+
+                $availableKb = intdiv($freeBytes, 1024);
+
+                return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 {$availableKb}      22% /\n");
+            }
+
+            // find for the retention sweep — lists expired scratch trees
+            if (str_starts_with($command, 'find ')) {
+                return new CommandResult(0, $sweepListing);
+            }
+
+            // rm -rf of a scratch tree (teardown or sweep)
+            if (str_starts_with($command, 'rm -rf ')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -209,6 +241,7 @@ function makeRestoreTestRunner(Server $server, array &$executed, array $override
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
+        new ScratchRetentionSweeper($executor),
     );
 }
 
@@ -393,6 +426,7 @@ it('restic restore errors propagate as FAILED', function (): void {
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
+        new ScratchRetentionSweeper($executor),
     );
 
     $runner->run($run);
@@ -482,4 +516,233 @@ it('container removed on every path: healthy, unhealthy, timeout', function (): 
 
     $rmCmds3 = collect($executed3)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'stratum-restore-test-'));
     expect($rmCmds3)->toHaveCount(2);
+});
+
+/*
+|--------------------------------------------------------------------------
+| Scratch tree cleanup + retention (16i)
+|--------------------------------------------------------------------------
+*/
+
+it('removes the scratch target after a PASSED run', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, , , , $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed)->run($run);
+
+    $run->refresh();
+    expect($run->status)->toBe(VerificationRunStatus::PASSED);
+
+    $target = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}";
+    $removals = collect($executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf '));
+
+    // Exactly one removal, and it is this run's own scratch tree
+    expect($removals)->toHaveCount(1)
+        ->and($removals->first())->toBe("rm -rf '{$target}' 2>/dev/null || true");
+});
+
+it('retains the scratch target on FAILED per retention config', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, , , , $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed, [
+        'health_inspects' => [
+            ['stdout' => '{"Running":true,"Health":{"Status":"unhealthy"}}'],
+        ],
+    ])->run($run);
+
+    $run->refresh();
+    expect($run->status)->toBe(VerificationRunStatus::FAILED);
+
+    // The default retention window is non-zero, so the failed tree is kept
+    // for inspection — and the container is still removed.
+    expect((int) config('restore.scratch_failed_retention_days'))->toBeGreaterThan(0)
+        ->and(collect($executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf ')))->toHaveCount(0)
+        ->and(collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'stratum-restore-test-')))->toHaveCount(2);
+});
+
+it('removes the scratch target on FAILED when retention is zero', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'restore.scratch_failed_retention_days' => 0,
+    ]);
+    [$server, , , , $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed, [
+        'health_inspects' => [
+            ['stdout' => '{"Running":true,"Health":{"Status":"unhealthy"}}'],
+        ],
+    ])->run($run);
+
+    $run->refresh();
+    expect($run->status)->toBe(VerificationRunStatus::FAILED);
+
+    $target = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}";
+    expect(collect($executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf '))->values()->all())
+        ->toBe(["rm -rf '{$target}' 2>/dev/null || true"]);
+});
+
+it('removes the scratch target on health timeout when retention is zero', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 1,
+        'restore.scratch_failed_retention_days' => 0,
+    ]);
+    [$server, , , , $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed, ['health_timeout' => true])->run($run);
+
+    $run->refresh();
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->results['health_check'])->toBe('timeout');
+
+    $target = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}";
+    expect(collect($executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf '))->values()->all())
+        ->toBe(["rm -rf '{$target}' 2>/dev/null || true"]);
+});
+
+it('sweeps expired scratch trees left by earlier runs', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, , , , $run] = createRestoreTestFixtures();
+
+    $expired = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/12";
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed, [
+        'sweep_listing' => $expired."\n",
+    ])->run($run);
+
+    $find = collect($executed)->first(fn ($c) => str_starts_with($c, 'find '));
+
+    expect($find)->toBeString()
+        ->and($find)->toStartWith("find '/var/tmp/stratum/restores/scratch-test/{$server->getKey()}'")
+        ->and($find)->toContain('-mtime +'.config('restore.scratch_failed_retention_days'))
+        ->and(collect($executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf '))->all())
+        ->toContain("rm -rf '{$expired}' 2>/dev/null || true");
+});
+
+/*
+|--------------------------------------------------------------------------
+| Scratch container isolation (16i)
+|--------------------------------------------------------------------------
+*/
+
+it('launches the scratch container with network isolation and resource caps', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, , , , $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed)->run($run);
+
+    $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
+
+    expect($launch)->not->toBeNull()
+        ->and($launch)->toContain('--network none')
+        ->and($launch)->toContain('--memory 512m')
+        ->and($launch)->toContain('--cpus 1.0');
+
+    $target = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}";
+    expect($launch)->toContain("-v '{$target}':'{$target}'")
+        ->and($launch)->toEndWith('lscr.io/linuxserver/jellyfin:latest');
+});
+
+it('honours configured scratch network and caps', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'restore.scratch_network' => 'bridge',
+        'restore.scratch_memory_limit' => '1g',
+        'restore.scratch_cpu_limit' => '2.5',
+    ]);
+    [$server, , , , $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed)->run($run);
+
+    $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
+
+    expect($launch)->toContain('--network bridge')
+        ->and($launch)->toContain('--memory 1g')
+        ->and($launch)->toContain('--cpus 2.5');
+});
+
+it('falls back to the default caps when a configured value is not a docker flag value', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'restore.scratch_memory_limit' => '512m; touch /tmp/pwned',
+        'restore.scratch_cpu_limit' => 'all of them',
+    ]);
+    [$server, , , , $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed)->run($run);
+
+    $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
+
+    expect($launch)->toContain('--memory 512m')
+        ->and($launch)->toContain('--cpus 1.0')
+        ->and($launch)->not->toContain('pwned');
+});
+
+/*
+|--------------------------------------------------------------------------
+| Pre-restore disk-space guard (16i)
+|--------------------------------------------------------------------------
+*/
+
+it('aborts before the restore when the scratch base dir lacks space', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, , $backup, , $run] = createRestoreTestFixtures();
+    $backup->update(['manifest' => ['snapshot' => ['total_bytes' => 10 * 1024 ** 3]]]);
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed, ['free_bytes' => 1024 ** 3])->run($run);
+
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->results['error'])->toContain('Insufficient disk space')
+        ->and($run->results['disk_space']['sufficient'])->toBeFalse()
+        ->and($run->results['disk_space']['free_bytes'])->toBe(1024 ** 3)
+        ->and($run->results['disk_space']['required_bytes'])
+        ->toBe(10 * 1024 ** 3 + (int) config('restore.scratch_min_free_bytes'));
+
+    // Nothing was written to the host: no restore, no scratch container
+    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker run -d')))->toHaveCount(0)
+        ->and(collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_contains($c, '--target')))->toHaveCount(0);
+});
+
+it('runs the restore when the scratch base dir has enough space', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, , $backup, , $run] = createRestoreTestFixtures();
+    $backup->update(['manifest' => ['snapshot' => ['total_bytes' => 10 * 1024 ** 3]]]);
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed, ['free_bytes' => 20 * 1024 ** 3])->run($run);
+
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::PASSED)
+        ->and($run->results['disk_space']['sufficient'])->toBeTrue()
+        ->and($run->results['disk_space']['free_bytes'])->toBe(20 * 1024 ** 3)
+        ->and(collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_contains($c, '--target')))->toHaveCount(1);
+});
+
+it('does not block the run when the free-space probe cannot be read', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, , $backup, , $run] = createRestoreTestFixtures();
+    $backup->update(['manifest' => ['snapshot' => ['total_bytes' => 10 * 1024 ** 3]]]);
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed, ['free_bytes' => null])->run($run);
+
+    $run->refresh();
+
+    // df failed → "cannot prove there is room" is not "there is no room"
+    expect($run->status)->toBe(VerificationRunStatus::PASSED)
+        ->and($run->results['disk_space']['free_bytes'])->toBeNull()
+        ->and($run->results['disk_space']['sufficient'])->toBeTrue()
+        ->and(collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_contains($c, '--target')))->toHaveCount(1);
 });

@@ -1,0 +1,105 @@
+<?php
+
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
+use App\Models\Server;
+use App\Services\Verification\ScratchRetentionSweeper;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+uses(TestCase::class, RefreshDatabase::class);
+
+beforeEach(function (): void {
+    $this->server = Server::factory()->create();
+    $this->executed = [];
+    $this->root = "/var/tmp/stratum/restores/scratch-test/{$this->server->getKey()}";
+});
+
+/**
+ * Canned executor for the retention sweep: `find` answers with a fixed listing,
+ * everything else is captured so the test can assert what was removed.
+ */
+function cannedSweepExecutor(array &$executed, string $findStdout): ServerExecutor
+{
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, $findStdout): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'find ')) {
+                return new CommandResult(0, $findStdout);
+            }
+
+            if (str_starts_with($command, 'rm -rf ')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    return $executor;
+}
+
+it('removes every expired tree find reports', function (): void {
+    $listing = "{$this->root}/11\n{$this->root}/12\n";
+
+    $sweeper = new ScratchRetentionSweeper(cannedSweepExecutor($this->executed, $listing));
+    $removed = $sweeper->sweep($this->server, $this->root);
+
+    expect($removed)->toBe([
+        "{$this->root}/11",
+        "{$this->root}/12",
+    ]);
+
+    expect(collect($this->executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf '))->values()->all())->toBe([
+        "rm -rf '{$this->root}/11' 2>/dev/null || true",
+        "rm -rf '{$this->root}/12' 2>/dev/null || true",
+    ]);
+});
+
+it('passes the configured retention window and the server-scoped root to find', function (): void {
+    config(['restore.scratch_failed_retention_days' => 3]);
+
+    $sweeper = new ScratchRetentionSweeper(cannedSweepExecutor($this->executed, ''));
+    $sweeper->sweep($this->server, $this->root);
+
+    $find = collect($this->executed)->first(fn ($c) => str_starts_with($c, 'find '));
+
+    expect($find)->toStartWith("find '{$this->root}'")
+        ->and($find)->toContain('-mindepth 1 -maxdepth 1 -type d -mtime +3');
+});
+
+it('sweeps nothing when the retention window is zero', function (): void {
+    config(['restore.scratch_failed_retention_days' => 0]);
+
+    $sweeper = new ScratchRetentionSweeper(cannedSweepExecutor($this->executed, "{$this->root}/11\n"));
+    $removed = $sweeper->sweep($this->server, $this->root);
+
+    expect($removed)->toBe([])
+        ->and($this->executed)->toBe([]);
+});
+
+it('refuses to sweep a misconfigured root (empty or filesystem root)', function (): void {
+    $sweeper = new ScratchRetentionSweeper(cannedSweepExecutor($this->executed, "/etc\n/var\n"));
+
+    expect($sweeper->sweep($this->server, ''))->toBe([])
+        ->and($sweeper->sweep($this->server, '/'))->toBe([])
+        ->and($sweeper->sweep($this->server, '///'))->toBe([])
+        ->and($this->executed)->toBe([]);
+});
+
+it('ignores a reported path outside the server-scoped root', function (): void {
+    $sweeper = new ScratchRetentionSweeper(cannedSweepExecutor($this->executed, "/etc/ssh\n{$this->root}/../99\n"));
+    $removed = $sweeper->sweep($this->server, $this->root);
+
+    expect($removed)->toBe([])
+        ->and(collect($this->executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf ')))->toHaveCount(0);
+});
+
+it('ignores blank lines from find', function (): void {
+    $sweeper = new ScratchRetentionSweeper(cannedSweepExecutor($this->executed, "\n  \n{$this->root}/11\n\n"));
+    $removed = $sweeper->sweep($this->server, $this->root);
+
+    expect($removed)->toBe(["{$this->root}/11"]);
+});

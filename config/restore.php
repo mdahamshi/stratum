@@ -9,4 +9,52 @@ return [
      * tree is recreated beneath it, so the originals are never touched.
      */
     'base_dir' => env('RESTORE_BASE_DIR', '/var/tmp/stratum/restores'),
+
+    /**
+     * Days a verified restore test keeps its scratch tree after a FAILED run.
+     *
+     * A PASSED run always deletes its scratch tree — the data is proven
+     * restorable and nothing is left on the host. A FAILED run (bad health
+     * check, timeout, or a throw mid-restore) keeps its restored tree so the
+     * failure is inspectable; `ScratchRetentionSweeper` reaps it once it ages
+     * past this window. Set to 0 to delete the tree on every outcome.
+     */
+    'scratch_failed_retention_days' => env('RESTORE_SCRATCH_FAILED_RETENTION_DAYS', 7),
+
+    /**
+     * Network mode for the scratch container booted by a verified restore test.
+     *
+     * The restored application is started to prove the DATA boots, never to
+     * serve traffic, so it gets no network by default. A value that is not a
+     * plain docker network mode falls back to this default.
+     */
+    'scratch_network' => env('RESTORE_SCRATCH_NETWORK', 'none'),
+
+    /**
+     * Memory cap for the scratch container (`docker run --memory`).
+     *
+     * A pathological snapshot must not be able to OOM the host that is being
+     * verified. A value docker would reject falls back to this default.
+     */
+    'scratch_memory_limit' => env('RESTORE_SCRATCH_MEMORY_LIMIT', '512m'),
+
+    /**
+     * CPU cap for the scratch container (`docker run --cpus`).
+     *
+     * The health check is a bounded proof, not a benchmark: a runaway restore
+     * is capped rather than allowed to saturate the host. A value that is not
+     * a plain CPU count falls back to this default.
+     */
+    'scratch_cpu_limit' => env('RESTORE_SCRATCH_CPU_LIMIT', '1.0'),
+
+    /**
+     * Free bytes required on the scratch base dir filesystem on top of the
+     * snapshot size before a verified restore test may write a restored copy.
+     *
+     * A verified restore test is the most space-hungry thing Stratum does on a
+     * host: it materialises a second copy of the snapshot. Checking the headroom
+     * up front turns "the restore died halfway through a full disk" into a
+     * clear, early failure with the numbers attached.
+     */
+    'scratch_min_free_bytes' => env('RESTORE_SCRATCH_MIN_FREE_BYTES', 2 * 1024 * 1024 * 1024),
 ];

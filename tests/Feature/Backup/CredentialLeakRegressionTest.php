@@ -18,6 +18,7 @@ use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreRunner;
 use App\Services\Verification\RestoreSafetyChecker;
 use App\Services\Verification\RestoreTestRunner;
+use App\Services\Verification\ScratchRetentionSweeper;
 use App\Support\CommandRedactor;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
@@ -81,6 +82,16 @@ function leakCanaryExecutor(array &$executed, array $overrides = []): ServerExec
             }
 
             if (str_contains($command, 'docker rm -f') || str_contains($command, 'rm -rf') || str_contains($command, 'docker kill')) {
+                return new CommandResult(0, '');
+            }
+
+            // Scratch tree housekeeping: the free-space probe and the retention
+            // sweep run before the launch whose command carries the canary.
+            if (str_contains($command, 'df -Pk')) {
+                return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 104857600      22% /\n");
+            }
+
+            if (str_starts_with($command, 'find ')) {
                 return new CommandResult(0, '');
             }
 
@@ -252,6 +263,7 @@ it('keeps credentials out of VerificationRun.results when a verified restore tes
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
+        new ScratchRetentionSweeper($executor),
     );
 
     $runner->run($run);
