@@ -112,8 +112,11 @@ new #[Title('Backup Plans')] class extends Component
     #[Computed]
     public function latestBackup(BackupPlan $plan): ?Backup
     {
+        // The ordering is spelled out rather than left to `latest('started_at')`
+        // because a QUEUED run has a NULL started_at, and Postgres orders NULLs
+        // FIRST on a DESC: a run that never started would be named "most recent".
         return $plan->backups()
-            ->latest('started_at')
+            ->orderByRaw('started_at desc nulls last, id desc')
             ->first();
     }
 
