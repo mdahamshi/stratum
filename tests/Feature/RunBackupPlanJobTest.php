@@ -681,3 +681,83 @@ it('a run blocked before adoption is not audited — nothing ran, nothing failed
     expect($queued->fresh()->status)->toBe(BackupStatus::QUEUED)
         ->and(AuditLog::where('action', AuditAction::BACKUP_RUN)->count())->toBe(0);
 });
+
+/**
+ * @see  GF-27 — Gate BackupFailedNotification sends behind once-per-plan-per-day cache key
+ */
+it('sends at most one BackupFailedNotification per plan per calendar day despite multiple failures', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    Notification::fake();
+    Cache::flush();
+
+    $user = User::factory()->create();
+    $this->server->update(['user_id' => $user->id]);
+
+    // First QUEUED backup (simulates first scheduled run)
+    $queued1 = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $this->plan->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+    ]);
+
+    // Use REAL canned executor (no mocks) for first run
+    $executed1 = [];
+    [$executor1] = cannedFailingBackupExecutor($this->server, $executed1);
+
+    $runner1 = new BackupRunner(
+        $executor1,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor1),
+        new ResticWrapper($executor1),
+        app(AuditLogger::class),
+    );
+
+    // Fix time to a specific day to ensure both runs are on same calendar day
+    Carbon::setTestNow(Carbon::create(2026, 9, 30, 12, 0, 0, 'UTC'));
+
+    // First failure
+    $job1 = new RunBackupPlanJob($this->plan->id, $this->destination->id, $queued1->id);
+    try {
+        $job1->handle($runner1);
+        $this->fail('Expected exception from failing runner');
+    } catch (Throwable) {
+        // expected
+    }
+
+    // Second QUEUED backup (simulates retry after first failure - FAILED doesn't block)
+    $queued2 = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $this->plan->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+    ]);
+
+    // Use REAL canned executor (no mocks) for second run
+    $executed2 = [];
+    [$executor2] = cannedFailingBackupExecutor($this->server, $executed2);
+
+    $runner2 = new BackupRunner(
+        $executor2,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor2),
+        new ResticWrapper($executor2),
+        app(AuditLogger::class),
+    );
+
+    // Second failure on the same day (new queued backup, simulating retry)
+    $job2 = new RunBackupPlanJob($this->plan->id, $this->destination->id, $queued2->id);
+    try {
+        $job2->handle($runner2);
+        $this->fail('Expected exception from failing runner');
+    } catch (Throwable) {
+        // expected
+    }
+
+    // Assert exactly one notification was sent despite two failures
+    Notification::assertSentTo($user, BackupFailedNotification::class, 1);
+
+    Carbon::setTestNow();
+});

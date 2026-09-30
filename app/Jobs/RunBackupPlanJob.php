@@ -10,11 +10,13 @@ use App\Models\Server;
 use App\Notifications\BackupFailedNotification;
 use App\Services\Backup\BackupRunner;
 use App\Services\Backup\ResticJsonParser;
+use Carbon\Carbon;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 
@@ -73,10 +75,7 @@ class RunBackupPlanJob implements ShouldQueue
             if ($freshBackup !== null) {
                 if ($freshBackup->status === BackupStatus::FAILED) {
                     // Runner already flipped it — keep its error tail, just notify.
-                    Notification::send(
-                        $freshBackup->server->user,
-                        new BackupFailedNotification($freshBackup)
-                    );
+                    $this->sendBackupFailedNotificationIfNotAlreadySentToday($freshBackup);
                 } elseif ($freshBackup->status === BackupStatus::RUNNING) {
                     // Runner adopted it (flipped to RUNNING, set started_at) then threw.
                     // Flip to FAILED, write error tail, then notify.
@@ -89,10 +88,7 @@ class RunBackupPlanJob implements ShouldQueue
                         'manifest' => $errorManifest,
                     ]);
 
-                    Notification::send(
-                        $freshBackup->server->user,
-                        new BackupFailedNotification($freshBackup)
-                    );
+                    $this->sendBackupFailedNotificationIfNotAlreadySentToday($freshBackup);
                 } elseif ($freshBackup->status === BackupStatus::QUEUED && $freshBackup->started_at !== null) {
                     // Runner adopted it but something went wrong before status flip.
                     // Treat same as RUNNING.
@@ -105,10 +101,7 @@ class RunBackupPlanJob implements ShouldQueue
                         'manifest' => $errorManifest,
                     ]);
 
-                    Notification::send(
-                        $freshBackup->server->user,
-                        new BackupFailedNotification($freshBackup)
-                    );
+                    $this->sendBackupFailedNotificationIfNotAlreadySentToday($freshBackup);
                 }
                 // If QUEUED with started_at=null: pre-adoption guard throw (not-finalized,
                 // one-in-flight). Do not mark FAILED — the run was blocked, not failed.
@@ -122,6 +115,24 @@ class RunBackupPlanJob implements ShouldQueue
             ]);
 
             throw $e;
+        }
+    }
+
+    /**
+     * Send a BackupFailedNotification with once-per-plan-per-day caching.
+     */
+    private function sendBackupFailedNotificationIfNotAlreadySentToday(Backup $backup): void
+    {
+        $planId = $backup->plan_id;
+        $today = Carbon::now()->toDateString();
+        $cacheKey = sprintf('backup-fail-notified:%d:%s', $planId, $today);
+
+        // Cache::add returns true only if the key was actually added (first writer wins)
+        if (Cache::add($cacheKey, true, Carbon::now()->copy()->endOfDay())) {
+            Notification::send(
+                $backup->server->user,
+                new BackupFailedNotification($backup)
+            );
         }
     }
 }
