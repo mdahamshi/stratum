@@ -75,7 +75,8 @@ class RestoreTestRunner
         $backup = $server->backups()
             ->where('status', BackupStatus::COMPLETED)
             ->whereNotNull('snapshot_id')
-            ->latest('completed_at')
+            // nulls last: a RUNNING run's NULL completed_at would win on plain DESC (Postgres)
+            ->orderByRaw('completed_at desc nulls last, id desc')
             ->first();
 
         if ($backup === null) {

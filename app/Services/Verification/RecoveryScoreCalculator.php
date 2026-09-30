@@ -23,10 +23,13 @@ class RecoveryScoreCalculator
 
     public function backupCompletedScore(Server $server): int
     {
+        // The ordering is spelled out rather than left to `latest('completed_at')`
+        // because a RUNNING run has a NULL completed_at, and Postgres orders NULLs
+        // FIRST on a DESC: a run that never finished would be named "most recent".
         $latestBackup = Backup::query()
             ->where('server_id', $server->id)
             ->where('status', BackupStatus::COMPLETED)
-            ->latest('completed_at')
+            ->orderByRaw('completed_at desc nulls last, id desc')
             ->first();
 
         return $latestBackup !== null ? 20 : 0;
@@ -34,10 +37,11 @@ class RecoveryScoreCalculator
 
     public function dbDumpIntegrityScore(Server $server): ?int
     {
+        // nulls last: a RUNNING run's NULL completed_at would win on plain DESC (Postgres)
         $latestBackup = Backup::query()
             ->where('server_id', $server->id)
             ->where('status', BackupStatus::COMPLETED)
-            ->latest('completed_at')
+            ->orderByRaw('completed_at desc nulls last, id desc')
             ->first();
 
         if ($latestBackup === null) {
@@ -81,10 +85,11 @@ class RecoveryScoreCalculator
 
     public function persistentVolumesScore(Server $server): int
     {
+        // nulls last: a RUNNING run's NULL completed_at would win on plain DESC (Postgres)
         $latestBackup = Backup::query()
             ->where('server_id', $server->id)
             ->where('status', BackupStatus::COMPLETED)
-            ->latest('completed_at')
+            ->orderByRaw('completed_at desc nulls last, id desc')
             ->first();
 
         if ($latestBackup === null) {
@@ -124,10 +129,11 @@ class RecoveryScoreCalculator
 
     public function derivedExcludedScore(Server $server): int
     {
+        // nulls last: a RUNNING run's NULL completed_at would win on plain DESC (Postgres)
         $latestBackup = Backup::query()
             ->where('server_id', $server->id)
             ->where('status', BackupStatus::COMPLETED)
-            ->latest('completed_at')
+            ->orderByRaw('completed_at desc nulls last, id desc')
             ->first();
 
         if ($latestBackup === null) {
@@ -193,11 +199,12 @@ class RecoveryScoreCalculator
 
         $foldedWeight = $this->calculateFoldedWeight($server, $plan);
 
+        // nulls last: a RUNNING run's NULL completed_at would win on plain DESC (Postgres)
         $latestRestoreTest = VerificationRun::query()
             ->where('server_id', $server->id)
             ->where('kind', VerificationRunKind::RESTORE_TEST)
             ->where('status', VerificationRunStatus::PASSED)
-            ->latest('completed_at')
+            ->orderByRaw('completed_at desc nulls last, id desc')
             ->first();
 
         if ($latestRestoreTest === null) {
@@ -242,7 +249,8 @@ class RecoveryScoreCalculator
             ->where('server_id', $server->id)
             ->where('kind', VerificationRunKind::RESTORE_TEST)
             ->where('status', VerificationRunStatus::PASSED)
-            ->latest('completed_at')
+            // nulls last: a RUNNING run's NULL completed_at would win on plain DESC (Postgres)
+            ->orderByRaw('completed_at desc nulls last, id desc')
             ->first();
 
         return RecoveryScore::create([
@@ -283,11 +291,12 @@ class RecoveryScoreCalculator
 
     protected function checkStalenessCap(Server $server, ?BackupPlan $plan): bool
     {
+        // nulls last: a RUNNING run's NULL completed_at would win on plain DESC (Postgres)
         $latestRestoreTest = VerificationRun::query()
             ->where('server_id', $server->id)
             ->where('kind', VerificationRunKind::RESTORE_TEST)
             ->where('status', VerificationRunStatus::PASSED)
-            ->latest('completed_at')
+            ->orderByRaw('completed_at desc nulls last, id desc')
             ->first();
 
         if ($latestRestoreTest === null) {
