@@ -436,11 +436,15 @@ ephemeral form feedback — nothing persisted on the destination row.
       container via `ServerExecutor::execute(..., timeoutSeconds)`; container
       naming + `docker rm -f` cleanup mirror `ResticWrapper`; `disconnect()` in
       `finally` (HostConnectionTester shape).
-- [ ] **GF-26b — Destinations-form wiring.** In `⚡destinations.blade.php`
+- [x] **GF-26b — Destinations-form wiring.** In `⚡destinations.blade.php`
       create/edit modal: CONNECTED-servers dropdown + Test button (`wire:loading`)
       + inline three-way result; transient model from typed form data, edit-mode
       secret merge per GF-26's decision; delegate to GF-26a's tester. Depends on
       GF-26a.
+
+GF-26 complete (2026-09-29): GF-26a `str-132`/`0d5a83c`; GF-26b `str-133`/`772d7a8`
+(the 2026-09-29 tick commit e2ea8e6 named both rows but only ticked GF-26a —
+reconciliation gap closed here).
 
 Gap-fill round 9 (2026-09-29, from GF-25c's worker report flag #3 — grill pending).
 GF-25b shipped green but its wiring is **dead in the real path**: `BackupRunner::run()`'s
