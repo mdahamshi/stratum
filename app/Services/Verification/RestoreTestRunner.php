@@ -6,6 +6,7 @@ use App\Contracts\ServerExecutor;
 use App\Enums\BackupStatus;
 use App\Enums\LxcMountOutcome;
 use App\Enums\RestoreSafetyResult;
+use App\Enums\RestoreTreeKind;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
 use App\Models\Backup;
@@ -14,6 +15,7 @@ use App\Models\Server;
 use App\Models\VerificationRun;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
+use App\Services\Restore\RestoreTreeRetention;
 use App\Support\ByteSize;
 use Illuminate\Support\Facades\Config;
 
@@ -42,6 +44,7 @@ class RestoreTestRunner
         protected ResticWrapper $resticWrapper,
         protected RestoreSafetyChecker $safetyChecker,
         protected ScratchRetentionSweeper $scratchSweeper,
+        protected RestoreTreeRetention $retention,
     ) {}
 
     /**
@@ -269,41 +272,20 @@ class RestoreTestRunner
     /**
      * Remove the scratch tree, unless the retention policy says to keep it.
      *
-     * A PASSED run deletes its tree — the data is proven restorable and the
-     * host is left as it was found. A FAILED run (unhealthy, timeout, or a
-     * throw mid-restore) keeps the tree for `restore.scratch_failed_retention_days`
-     * so the failure can be inspected, and ScratchRetentionSweeper reaps it
-     * afterwards; a zero window deletes it like a PASSED run. rm -rf of a
-     * directory that was never created is a no-op, so every terminal path
-     * shares this one teardown.
+     * Delegates to the shared retention policy (16i2) so a failed verified
+     * restore test and a failed restore are decided in one place from the one
+     * `restore.scratch_failed_retention_days` knob — see RestoreTreeRetention
+     * for what the window means per tree kind. rm -rf of a directory that was
+     * never created is a no-op, so every terminal path shares this teardown.
      */
     private function cleanupScratchTarget(Server $server, VerificationRun $run, string $target): void
     {
-        if ($this->retainScratchTarget($run)) {
-            return;
-        }
-
-        try {
-            $this->executor->execute($server, 'rm -rf '.self::shellQuote($target).' 2>/dev/null || true');
-        } catch (\Throwable) {
-            // The session is already gone — the usual reason this fails — and the
-            // result row is already written. A tree left behind here still ages
-            // out through the retention sweep.
-        }
-    }
-
-    /**
-     * True when this run's outcome says the scratch tree is still wanted.
-     */
-    private function retainScratchTarget(VerificationRun $run): bool
-    {
-        $days = (int) Config::get('restore.scratch_failed_retention_days', 7);
-
-        if ($days <= 0) {
-            return false;
-        }
-
-        return $run->status !== VerificationRunStatus::PASSED;
+        $this->retention->tearDown(
+            $server,
+            $target,
+            RestoreTreeKind::SCRATCH_TEST,
+            $run->status === VerificationRunStatus::PASSED,
+        );
     }
 
     /**

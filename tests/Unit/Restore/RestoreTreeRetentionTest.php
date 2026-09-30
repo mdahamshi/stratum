@@ -1,0 +1,126 @@
+<?php
+
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
+use App\Enums\RestoreTreeKind;
+use App\Models\Server;
+use App\Services\Restore\RestoreTreeRetention;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+uses(TestCase::class, RefreshDatabase::class);
+
+beforeEach(function (): void {
+    $this->server = Server::factory()->create();
+    $this->executed = [];
+});
+
+/**
+ * Canned executor for the retention teardown: `rm -rf` succeeds, anything else
+ * throws — so a teardown that runs a command it should not cannot pass quietly.
+ */
+function cannedRetentionExecutor(array &$executed, ?Throwable $throw = null): ServerExecutor
+{
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, $throw): CommandResult {
+            $executed[] = $command;
+
+            if ($throw !== null) {
+                throw $throw;
+            }
+
+            if (str_starts_with($command, 'rm -rf ')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    return $executor;
+}
+
+it('keeps a failed scratch tree while the retention window is open', function (): void {
+    config(['restore.scratch_failed_retention_days' => 7]);
+
+    $retention = new RestoreTreeRetention(cannedRetentionExecutor($this->executed));
+
+    expect($retention->shouldRetain(RestoreTreeKind::SCRATCH_TEST, false))->toBeTrue()
+        ->and($retention->retentionDays())->toBe(7);
+});
+
+it('removes a failed scratch tree once the window is zero', function (): void {
+    config(['restore.scratch_failed_retention_days' => 0]);
+
+    $retention = new RestoreTreeRetention(cannedRetentionExecutor($this->executed));
+
+    expect($retention->shouldRetain(RestoreTreeKind::SCRATCH_TEST, false))->toBeFalse();
+});
+
+it('never keeps a failed restore target, whatever the window says', function (int $days): void {
+    config(['restore.scratch_failed_retention_days' => $days]);
+
+    $retention = new RestoreTreeRetention(cannedRetentionExecutor($this->executed));
+
+    expect($retention->shouldRetain(RestoreTreeKind::RESTORE_TARGET, false))->toBeFalse();
+})->with([0, 7, 30]);
+
+it('keeps a completed restore target: it is the delivered data', function (): void {
+    config(['restore.scratch_failed_retention_days' => 7]);
+
+    $retention = new RestoreTreeRetention(cannedRetentionExecutor($this->executed));
+
+    expect($retention->shouldRetain(RestoreTreeKind::RESTORE_TARGET, true))->toBeTrue();
+});
+
+it('keeps nothing after a PASSED verified restore test: proof is not evidence', function (): void {
+    config(['restore.scratch_failed_retention_days' => 7]);
+
+    $retention = new RestoreTreeRetention(cannedRetentionExecutor($this->executed));
+
+    expect($retention->shouldRetain(RestoreTreeKind::SCRATCH_TEST, true))->toBeFalse();
+});
+
+it('tearDown removes a failed restore target with one quoted rm -rf, on the shipped config', function (): void {
+    // The shipped retention window is non-zero; a failed restore is still torn
+    // down, because a partial tree is never the data the user asked for.
+    expect((int) config('restore.scratch_failed_retention_days'))->toBeGreaterThan(0);
+
+    $retention = new RestoreTreeRetention(cannedRetentionExecutor($this->executed));
+
+    $retention->tearDown($this->server, '/var/tmp/stratum/restores/1/2/3', RestoreTreeKind::RESTORE_TARGET, false);
+
+    expect($this->executed)->toBe(["rm -rf '/var/tmp/stratum/restores/1/2/3' 2>/dev/null || true"]);
+});
+
+it('tearDown quotes a path carrying a quote', function (): void {
+    $retention = new RestoreTreeRetention(cannedRetentionExecutor($this->executed));
+
+    $retention->tearDown($this->server, "/var/tmp/it's/3", RestoreTreeKind::RESTORE_TARGET, false);
+
+    expect($this->executed)->toBe(["rm -rf '/var/tmp/it'\\''s/3' 2>/dev/null || true"]);
+});
+
+it('tearDown leaves a retained tree alone', function (RestoreTreeKind $kind, bool $succeeded): void {
+    config(['restore.scratch_failed_retention_days' => 7]);
+
+    $retention = new RestoreTreeRetention(cannedRetentionExecutor($this->executed));
+
+    $retention->tearDown($this->server, '/var/tmp/stratum/restores/1/2', $kind, $succeeded);
+
+    expect($this->executed)->toBe([]);
+})->with([
+    'retained failed scratch tree' => [RestoreTreeKind::SCRATCH_TEST, false],
+    'delivered restore target' => [RestoreTreeKind::RESTORE_TARGET, true],
+]);
+
+it('tearDown survives a dead session instead of masking the run outcome', function (): void {
+    $retention = new RestoreTreeRetention(
+        cannedRetentionExecutor($this->executed, new RuntimeException('SSH connection closed'))
+    );
+
+    $retention->tearDown($this->server, '/var/tmp/stratum/restores/1/2/3', RestoreTreeKind::RESTORE_TARGET, false);
+
+    expect($this->executed)->toBe(["rm -rf '/var/tmp/stratum/restores/1/2/3' 2>/dev/null || true"]);
+});

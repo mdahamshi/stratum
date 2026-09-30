@@ -14,6 +14,7 @@ use App\Models\Server;
 use App\Models\VerificationRun;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
+use App\Services\Restore\RestoreTreeRetention;
 use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\RestoreSafetyChecker;
 use App\Services\Verification\RestoreTestRunner;
@@ -220,6 +221,7 @@ function jobMakeRunner(Server $server, array &$executed, array $overrides = []):
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
         new ScratchRetentionSweeper($executor),
+        new RestoreTreeRetention($executor),
     );
 }
 

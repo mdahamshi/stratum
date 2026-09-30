@@ -177,6 +177,8 @@ Selective and always into a fresh location alongside the original — never in-p
 
 "Cache" is greyed out / unavailable by design, not just unchecked — reinforces to the user that excluded data was never a restore option, which matters for the Proxmox restore-safety conversation below.
 
+A FAILED run never leaves its partial restored tree behind: `RestoreRunner`'s teardown removes the tree at `target_path` (`App\Services\Restore\RestoreTreeRetention`, the same policy a verified restore test uses for its scratch tree), because a partial copy of a whole snapshot can never be delivered and is a full-snapshot disk leak. A COMPLETED run keeps its tree — that IS the user's restored data. The retention window `restore.scratch_failed_retention_days` applies to a failed *verified restore test*'s scratch tree, which is kept for inspection and reaped by `ScratchRetentionSweeper`; it never keeps a failed restore's target.
+
 Implementation: `app/Services/Restore/RestoreRunner.php`, `app/Jobs/RunRestoreJob.php`, `app/Enums/RestoreStatus.php`.
 
 ## 5. Relationship to the Disk Layout Advisor (Phase 4.5)

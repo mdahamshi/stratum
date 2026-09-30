@@ -15,6 +15,7 @@ use App\Models\StorageItem;
 use App\Models\VerificationRun;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
+use App\Services\Restore\RestoreTreeRetention;
 use App\Services\Verification\RestoreSafetyChecker;
 use App\Services\Verification\RestoreTestRunner;
 use App\Services\Verification\ScratchRetentionSweeper;
@@ -242,6 +243,7 @@ function makeRestoreTestRunner(Server $server, array &$executed, array $override
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
         new ScratchRetentionSweeper($executor),
+        new RestoreTreeRetention($executor),
     );
 }
 
@@ -427,6 +429,7 @@ it('restic restore errors propagate as FAILED', function (): void {
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
         new ScratchRetentionSweeper($executor),
+        new RestoreTreeRetention($executor),
     );
 
     $runner->run($run);

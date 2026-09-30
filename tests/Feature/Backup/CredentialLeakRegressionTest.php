@@ -16,6 +16,7 @@ use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreRunner;
+use App\Services\Restore\RestoreTreeRetention;
 use App\Services\Verification\RestoreSafetyChecker;
 use App\Services\Verification\RestoreTestRunner;
 use App\Services\Verification\ScratchRetentionSweeper;
@@ -227,7 +228,7 @@ it('keeps credentials out of Restore.error when the channel dies during a restor
     $executed = [];
     $executor = leakCanaryExecutor($executed);
 
-    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor));
+    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor));
 
     try {
         $runner->run($restore);
@@ -264,6 +265,7 @@ it('keeps credentials out of VerificationRun.results when a verified restore tes
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
         new ScratchRetentionSweeper($executor),
+        new RestoreTreeRetention($executor),
     );
 
     $runner->run($run);

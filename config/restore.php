@@ -11,13 +11,21 @@ return [
     'base_dir' => env('RESTORE_BASE_DIR', '/var/tmp/stratum/restores'),
 
     /**
-     * Days a verified restore test keeps its scratch tree after a FAILED run.
+     * Days a FAILED run keeps its restored tree on the host.
      *
-     * A PASSED run always deletes its scratch tree — the data is proven
-     * restorable and nothing is left on the host. A FAILED run (bad health
-     * check, timeout, or a throw mid-restore) keeps its restored tree so the
-     * failure is inspectable; `ScratchRetentionSweeper` reaps it once it ages
-     * past this window. Set to 0 to delete the tree on every outcome.
+     * One window for both runners that materialise a copy of a snapshot under
+     * `base_dir`, decided by `App\Services\Restore\RestoreTreeRetention`:
+     *
+     * - A FAILED verified restore test keeps its scratch tree for this window,
+     *   so the failure stays inspectable; `ScratchRetentionSweeper` reaps it
+     *   once it ages past the window.
+     * - A FAILED restore keeps nothing: its target is a partial copy of a whole
+     *   snapshot that can never be delivered, so it is removed on the spot
+     *   whatever this window is set to.
+     * - A PASSED run always keeps nothing — proven or delivered data is not
+     *   scratch.
+     *
+     * Set to 0 to delete a failed verified restore test's tree immediately.
      */
     'scratch_failed_retention_days' => env('RESTORE_SCRATCH_FAILED_RETENTION_DAYS', 7),
 

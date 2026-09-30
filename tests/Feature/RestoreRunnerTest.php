@@ -11,6 +11,7 @@ use App\Models\Server;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreRunner;
+use App\Services\Restore\RestoreTreeRetention;
 
 /**
  * Feature tests for RestoreRunner.
@@ -70,6 +71,11 @@ function cannedRestoreExecutor(
             // docker rm -f cleanup
             if (str_starts_with($command, 'docker rm -f')) {
                 return $config['docker_rm'];
+            }
+
+            // rm -rf of a restored tree (retention teardown)
+            if (str_starts_with($command, 'rm -rf ')) {
+                return new CommandResult(0, '');
             }
 
             // restic snapshots launch
@@ -162,7 +168,7 @@ function createRestorableFixtures(): array
 function makeRestoreRunner(Server $server, array &$executed, array $snapshotPaths, array $overrides = [], ?Closure $before = null): array
 {
     [$executor] = cannedRestoreExecutor($server, $snapshotPaths, $executed, $overrides, $before);
-    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor));
+    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor));
 
     return [$runner, $executor];
 }
@@ -219,6 +225,11 @@ function cannedCrossHostRestoreExecutor(
             // docker rm -f cleanup
             if (str_starts_with($command, 'docker rm -f')) {
                 return $config['docker_rm'];
+            }
+
+            // rm -rf of a restored tree (retention teardown)
+            if (str_starts_with($command, 'rm -rf ')) {
+                return new CommandResult(0, '');
             }
 
             // restic snapshots launch
@@ -296,7 +307,7 @@ function makeCrossHostRestoreRunner(
         $targetExecuted,
         $overrides
     );
-    $runner = new RestoreRunner($dispatcher, new ResticRepository, new ResticWrapper($dispatcher));
+    $runner = new RestoreRunner($dispatcher, new ResticRepository, new ResticWrapper($dispatcher), new RestoreTreeRetention($dispatcher));
 
     return [$runner, $dispatcher];
 }
@@ -432,6 +443,56 @@ it('include filters follow component selection', function (): void {
         ->and($restoreCmd2)->not->toContain("--include '/srv/jellyfin'");
 });
 
+/*
+|--------------------------------------------------------------------------
+| Partial target teardown (16i2)
+|--------------------------------------------------------------------------
+*/
+
+it('removes the partial target tree after a FAILED restore', function (): void {
+    config(['restore.base_dir' => '/var/tmp/test-restores']);
+    [$server, $destination, $backup, $restore] = createRestorableFixtures();
+
+    $executed = [];
+    [$runner, $executor] = makeRestoreRunner($server, $executed, ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"], [
+        'restore_state_stopped' => '{"Running":false,"ExitCode":1}',
+        'restore_logs' => "Fatal: unable to open repo at s3:...\npermission denied\n",
+    ]);
+
+    try {
+        $runner->run($restore);
+        $this->fail('Expected RuntimeException');
+    } catch (RuntimeException $e) {
+        expect($e->getMessage())->toContain('Fatal');
+    }
+
+    $restore->refresh();
+    $target = "/var/tmp/test-restores/{$server->id}/{$backup->id}/{$restore->id}";
+
+    // The shipped retention config is non-zero — a failed restore is still torn
+    // down, because a partial tree is never the data the user asked for.
+    expect($restore->status)->toBe(RestoreStatus::FAILED)
+        ->and(collect($executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf '))->values()->all())
+        ->toBe(["rm -rf '{$target}' 2>/dev/null || true"]);
+});
+
+it('leaves the target tree in place after a COMPLETED restore', function (): void {
+    config(['restore.base_dir' => '/var/tmp/test-restores']);
+    [$server, $destination, $backup, $restore] = createRestorableFixtures();
+
+    $executed = [];
+    [$runner, $executor] = makeRestoreRunner($server, $executed, ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"]);
+    $runner->run($restore);
+
+    $restore->refresh();
+    $target = "/var/tmp/test-restores/{$server->id}/{$backup->id}/{$restore->id}";
+
+    // The completed tree IS the user's restored data — nothing removes it.
+    expect($restore->status)->toBe(RestoreStatus::COMPLETED)
+        ->and($restore->target_path)->toBe($target)
+        ->and(collect($executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf ')))->toHaveCount(0);
+});
+
 it('non-completed backup: refuses to restore and marks FAILED', function (): void {
     [$server, $destination, $backup, $restore] = createRestorableFixtures();
     $backup->update(['status' => BackupStatus::RUNNING]);
@@ -440,7 +501,7 @@ it('non-completed backup: refuses to restore and marks FAILED', function (): voi
     $executor->shouldReceive('execute')->never();
     $executor->shouldReceive('disconnect')->once()->with(Mockery::type(Server::class));
 
-    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor));
+    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor));
 
     try {
         $runner->run($restore);
@@ -462,7 +523,7 @@ it('backup without snapshot id: refuses and marks FAILED', function (): void {
     $executor->shouldReceive('execute')->never();
     $executor->shouldReceive('disconnect')->once()->with(Mockery::type(Server::class));
 
-    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor));
+    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor));
 
     try {
         $runner->run($restore);
@@ -521,7 +582,14 @@ it('restore timeout: kills container and marks FAILED', function (): void {
         expect($e->getMessage())->toContain('timed out');
     }
 
-    expect($restore->fresh()->status)->toBe(RestoreStatus::FAILED);
+    $restore->refresh();
+    $target = $runner->buildTargetPath($restore);
+
+    expect($restore->status)->toBe(RestoreStatus::FAILED)
+        // A restore killed mid-flight leaves a partial tree behind: the finally
+        // removes it too, not just the container.
+        ->and(collect($executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf '))->values()->all())
+        ->toBe(["rm -rf '{$target}' 2>/dev/null || true"]);
 });
 
 describe('Cross-host restore (target_server_id set)', function (): void {

@@ -4,6 +4,7 @@ namespace App\Services\Restore;
 
 use App\Contracts\ServerExecutor;
 use App\Enums\RestoreStatus;
+use App\Enums\RestoreTreeKind;
 use App\Models\Backup;
 use App\Models\Restore;
 use App\Models\Server;
@@ -21,6 +22,11 @@ use Illuminate\Support\Facades\Config;
  * Restores are NEVER in-place (architecture rule 9) — data lands in a fresh
  * directory under `restore.base_dir`, with the original tree recreated
  * beneath it.
+ *
+ * The same `finally` tears the tree down on every terminal path: a COMPLETED
+ * run keeps it (it is the delivered data), a FAILED one has it removed by the
+ * shared retention policy (RestoreTreeRetention) because a partial tree is
+ * never deliverable.
  */
 class RestoreRunner
 {
@@ -28,6 +34,7 @@ class RestoreRunner
         protected ServerExecutor $executor,
         protected ResticRepository $resticRepository,
         protected ResticWrapper $resticWrapper,
+        protected RestoreTreeRetention $retention,
     ) {}
 
     /**
@@ -100,6 +107,7 @@ class RestoreRunner
         $sourceServer = $restore->server;
         $backup = $restore->backup;
         $executionServer = null;
+        $target = null;
 
         try {
             // Compute execution host: targetServer when target_server_id is set, else sourceServer
@@ -147,6 +155,21 @@ class RestoreRunner
 
             throw $e;
         } finally {
+            // A FAILED run leaves a partial copy of a whole snapshot at
+            // target_path — never the data the user asked for, always a
+            // full-snapshot disk leak — so the shared retention policy removes
+            // it here. A COMPLETED run's tree IS the delivered data and is left
+            // alone. Only a run that got as far as choosing a target has
+            // anything to tear down.
+            if ($executionServer !== null && $target !== null) {
+                $this->retention->tearDown(
+                    $executionServer,
+                    $target,
+                    RestoreTreeKind::RESTORE_TARGET,
+                    $restore->status === RestoreStatus::COMPLETED,
+                );
+            }
+
             // Only disconnect if we resolved an execution server
             if ($executionServer !== null) {
                 $this->executor->disconnect($executionServer);
