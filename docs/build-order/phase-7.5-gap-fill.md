@@ -508,7 +508,7 @@ migration history stays append-only from today (no edit-in-place doctrine).
       Test discipline (GF-25g's lesson — real path, no runner mock): drive the real
       `BackupRunner` failing over the canned executor twice the same day, assert
       exactly one mail; red-state demo = remove the cache gate, watch two mails.
-- [ ] **GF-28a — Plans-page latest-backup NULL-ordering fix.** In
+- [x] **GF-28a — Plans-page latest-backup NULL-ordering fix.** In
       `resources/views/pages/plans/⚡index.blade.php` `latestBackup` (~:116) replace
       `->latest('started_at')` with the spelled-out idiom already established in
       `backups/⚡destinations.blade.php:176-178` —
