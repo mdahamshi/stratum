@@ -88,11 +88,18 @@ credentials stored plaintext" is already resolved — encrypted casts
       and dumps exist in the snapshot (cheap `restic ls` during scoring or at
       backup completion). Test required: REQUIRED path missing from snapshot →
       persistent score 0.
-- [ ] **16h — Retry semantics for failed scheduled backups.**
+- [x] **16h — Retry semantics for failed scheduled backups.**
       `CreateBackupJob::alreadyRanToday` (:107-115) counts FAILED rows → one
-      transient failure = 24 h unprotected. Fix (needs a one-line spec decision):
-      guard on COMPLETED only + bounded same-day retry, or document no-retry.
-      Test required: FAILED backup this morning → scheduled run retried today.
+      transient failure = 24 h unprotected. Shipped (str-143): the once-per-day guard
+      blocks on success-or-in-flight only — a COMPLETED **or RUNNING** row started
+      today blocks, a QUEUED row created today blocks, a FAILED row does not (the
+      next scheduler tick retries it; the every-minute scheduler makes a
+      persistently failing plan re-dispatch each minute — notification throttle is
+      open follow-up). A COMPLETED-only guard alone was reviewed and rejected: a
+      RUNNING row that stops blocking lets mid-run ticks create a phantom QUEUED row
+      that blocks the rest of the day (review round 2, empirically demonstrated).
+      Test: FAILED backup this morning → scheduled run retried today; COMPLETED and
+      RUNNING still block.
 - [ ] **16i — Restore/scratch data cleanup + scratch isolation.**
       `RestoreTestRunner` never removes `buildScratchTarget` (:141-146; `finally`
       :132-135 removes only the container) — a full restored snapshot leaks to the
