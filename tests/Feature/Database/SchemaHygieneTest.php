@@ -1,0 +1,155 @@
+<?php
+
+use App\Enums\BackupStatus;
+use App\Enums\DataNature;
+use App\Enums\DiskLayoutAdvisoryStatus;
+use App\Enums\Policy;
+use App\Enums\RestoreStatus;
+use App\Enums\ServerConnectionStatus;
+use App\Enums\Tier;
+use App\Enums\VerificationRunStatus;
+use App\Models\Alert;
+use App\Models\Backup;
+use App\Models\BackupPlanItem;
+use App\Models\Classification;
+use App\Models\ClassificationRule;
+use App\Models\DiskLayoutAdvisory;
+use App\Models\Restore;
+use App\Models\Server;
+use App\Models\StorageItem;
+use App\Models\UserClassificationCorrection;
+use App\Models\VerificationRun;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+/*
+ * 16m — the domain enum columns are guarded at the database level, the four
+ * hot-path foreign keys are indexed, and two cascades that silently erased
+ * history now refuse the delete instead.
+ */
+
+dataset('constrained domain columns', [
+    'classification_rules.data_nature' => ['classification_rules', 'data_nature', DataNature::class, ClassificationRule::class],
+    'classification_rules.tier' => ['classification_rules', 'tier', Tier::class, ClassificationRule::class],
+    'classifications.data_nature' => ['classifications', 'data_nature', DataNature::class, Classification::class],
+    'classifications.tier' => ['classifications', 'tier', Tier::class, Classification::class],
+    'backup_plan_items.policy' => ['backup_plan_items', 'policy', Policy::class, BackupPlanItem::class],
+    'user_classification_corrections.data_nature' => ['user_classification_corrections', 'data_nature', DataNature::class, UserClassificationCorrection::class],
+    'user_classification_corrections.original_tier' => ['user_classification_corrections', 'original_tier', Tier::class, UserClassificationCorrection::class],
+    'backups.status' => ['backups', 'status', BackupStatus::class, Backup::class],
+    'restores.status' => ['restores', 'status', RestoreStatus::class, Restore::class],
+    'verification_runs.status' => ['verification_runs', 'status', VerificationRunStatus::class, VerificationRun::class],
+    'disk_layout_advisories.status' => ['disk_layout_advisories', 'status', DiskLayoutAdvisoryStatus::class, DiskLayoutAdvisory::class],
+    'servers.connection_status' => ['servers', 'connection_status', ServerConnectionStatus::class, Server::class],
+]);
+
+test('a constrained domain column accepts every enum case and rejects a value outside the enum', function (string $table, string $column, string $enum, string $factory): void {
+    $row = $factory::factory()->create();
+
+    foreach ($enum::cases() as $case) {
+        DB::table($table)->where('id', $row->id)->update([$column => $case->value]);
+
+        expect(DB::table($table)->where('id', $row->id)->value($column))->toBe($case->value);
+    }
+
+    expect(fn () => DB::table($table)->where('id', $row->id)->update([$column => 'not_a_'.$enum]))
+        ->toThrow(QueryException::class);
+
+    expect(DB::table($table)->where('id', $row->id)->value($column))->not->toBe('not_a_'.$enum);
+})->with('constrained domain columns');
+
+dataset('indexed foreign keys', [
+    'storage_item_size_snapshots.storage_item_id' => ['storage_item_size_snapshots', ['storage_item_id']],
+    'restores.target_server_id' => ['restores', ['target_server_id']],
+    'disk_layout_advisories.storage_item_id' => ['disk_layout_advisories', ['storage_item_id']],
+    'backups.(server_id, destination_id, status)' => ['backups', ['server_id', 'destination_id', 'status']],
+]);
+
+test('a hot-path foreign key is indexed', function (string $table, array $columns): void {
+    $indexes = array_column(Schema::getIndexes($table), 'columns');
+
+    expect($indexes)->toContain($columns);
+})->with('indexed foreign keys');
+
+test('deleting a backup that has restores is refused rather than cascading the restore history away', function (): void {
+    $restore = Restore::factory()->create();
+    $backup = Backup::findOrFail($restore->backup_id);
+
+    expect(fn () => $backup->delete())->toThrow(QueryException::class);
+
+    expect(Restore::find($restore->id))->not->toBeNull();
+});
+
+test('deleting a storage item that has alerts is refused rather than cascading the alert history away', function (): void {
+    $alert = Alert::factory()->withStorageItem()->create();
+    $item = StorageItem::findOrFail($alert->storage_item_id);
+
+    expect(fn () => $item->delete())->toThrow(QueryException::class);
+
+    expect(StorageItem::find($item->id))->not->toBeNull()
+        ->and(Alert::find($alert->id))->not->toBeNull();
+});
+
+test('rolling the migration down removes the constraints and rolling it back up keeps every row', function (): void {
+    $connection = 'schema_hygiene_probe';
+    $path = storage_path('framework/testing/schema-hygiene-probe.sqlite');
+
+    @unlink($path);
+    touch($path);
+
+    config(['database.connections.'.$connection => [
+        'driver' => 'sqlite',
+        'database' => $path,
+        'prefix' => '',
+        'foreign_key_constraints' => true,
+    ]]);
+
+    try {
+        Artisan::call('migrate', ['--database' => $connection, '--force' => true]);
+
+        $conn = DB::connection($connection);
+        $now = now();
+
+        $userId = $conn->table('users')->insertGetId([
+            'name' => 'Probe', 'email' => 'probe@example.test', 'password' => 'secret',
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $serverId = $conn->table('servers')->insertGetId([
+            'user_id' => $userId, 'name' => 'Probe', 'hostname' => 'probe.invalid',
+            'ssh_user' => 'stratum', 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $itemId = $conn->table('storage_items')->insertGetId([
+            'server_id' => $serverId, 'name' => 'data', 'mount_path' => '/srv/data',
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $classificationId = $conn->table('classifications')->insertGetId([
+            'storage_item_id' => $itemId, 'data_nature' => 'derived', 'tier' => 'confident',
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+
+        $writeBogusNature = fn () => $conn->table('classifications')
+            ->where('id', $classificationId)->update(['data_nature' => 'not_a_nature']);
+
+        expect(fn () => $writeBogusNature())->toThrow(QueryException::class);
+
+        Artisan::call('migrate:rollback', ['--database' => $connection, '--step' => 1, '--force' => true]);
+
+        // The constraint is gone, and the rebuild that removed it kept the row.
+        expect($writeBogusNature())->toBe(1);
+        expect($conn->table('classifications')->where('id', $classificationId)->count())->toBe(1);
+
+        // Back inside the enum's domain, so re-applying the constraint has a row
+        // it can legitimately accept.
+        $conn->table('classifications')->where('id', $classificationId)->update(['data_nature' => 'derived']);
+
+        Artisan::call('migrate', ['--database' => $connection, '--force' => true]);
+
+        expect(fn () => $writeBogusNature())->toThrow(QueryException::class);
+        expect($conn->table('classifications')->where('id', $classificationId)->value('data_nature'))->toBe('derived');
+    } finally {
+        DB::purge($connection);
+        @unlink($path);
+    }
+});
