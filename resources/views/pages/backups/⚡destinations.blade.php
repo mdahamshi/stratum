@@ -173,7 +173,9 @@ new #[Title('Backup Destinations')] class extends Component {
                           ->orWhere('snapshot_id', 'like', "%{$this->historySearch}%");
                 });
             })
-            ->latest('started_at');
+            // NULLs last for the same reason as latestBackupSummary(): a QUEUED
+            // row has no started_at and must not sort to the top on Postgres.
+            ->orderByRaw('started_at desc nulls last, id desc');
 
         return $query->paginate($this->historyPerPage);
     }
@@ -344,13 +346,16 @@ new #[Title('Backup Destinations')] class extends Component {
      * Only ever called with a known non-zero backup count, so the `—` is a
      * guard against the race where the rows vanish between the count and here
      * — not an expected reading.
+     *
+     * The ordering is spelled out rather than left to `latest('started_at')`
+     * because a QUEUED run has a NULL started_at, and Postgres orders NULLs
+     * FIRST on a DESC: a run that never started would be named "most recent".
      */
     private function latestBackupSummary(BackupDestination $destination): string
     {
         $latest = $destination->backups()
             ->with('server')
-            ->latest('started_at')
-            ->latest('id')
+            ->orderByRaw('started_at desc nulls last, id desc')
             ->first();
 
         if (! $latest instanceof Backup) {
