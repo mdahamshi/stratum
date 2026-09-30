@@ -6,6 +6,7 @@ use App\Contracts\ServerExecutor;
 use App\Enums\ServerConnectionStatus;
 use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
+use App\Exceptions\DiscoveryFailedException;
 use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\TimeoutException;
 use App\Models\Server;
@@ -140,6 +141,12 @@ class ServerDiscoveryJob implements ShouldQueue
             $this->failScan('A command on the host timed out. The host may be slow or unreachable; try again.', $e);
         } catch (HostKeyMismatchException $e) {
             $this->failScan('The host key has changed since the last connection. This may indicate a MITM attack or a legitimate server reinstall. Explicit acceptance is required.', $e, ServerConnectionStatus::HOST_KEY_MISMATCH);
+        } catch (DiscoveryFailedException $e) {
+            // A discovery command came back non-zero (e.g. the Docker daemon is
+            // unreachable) — a failed probe, not an empty host. Same FAILED +
+            // last_scan_error state as the SSH failures above, with its own
+            // message; discovery already left stored items untouched.
+            $this->failScan('Could not list containers on the host. The Docker daemon may be down or unreachable — check it and retry the scan.', $e);
         } catch (\Throwable $e) {
             // A PHP-level failure (phpseclib internals, unexpected parse output,
             // TypeError, ...) is still data about the host's scan, not a queue

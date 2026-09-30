@@ -4,6 +4,7 @@ use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Enums\MountType;
 use App\Enums\SizeUnresolvedReason;
+use App\Exceptions\DiscoveryFailedException;
 use App\Exceptions\TimeoutException;
 use App\Models\Application;
 use App\Models\HostFact;
@@ -38,6 +39,11 @@ use Carbon\Carbon;
  *
  * $sizes holds ONLY bind host-paths → `du -sb` output (named volumes are sized
  * via the once-per-run `docker system df -v` fixture in $dfOutput instead).
+ *
+ * $psExitCode / $inspectExitCode are by-reference so a test can turn a healthy
+ * first run into a daemon-down (or inspect-failure) second run with the same
+ * mock. A non-zero code returns real `docker` stderr and empty stdout, which is
+ * what a transient Docker daemon blip actually produces.
  */
 function cannedDiscoveryExecutor(
     Server $server,
@@ -54,9 +60,16 @@ function cannedDiscoveryExecutor(
     bool $expectsDf = true,
     array &$executedTimeouts = [],
     array $fileTypes = [],
+    int &$psExitCode = 0,
+    int &$inspectExitCode = 0,
 ): array {
     $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
     $join = static fn (array $paths): string => implode(' ', array_map($quote, $paths));
+
+    // Verbatim `docker` stderr for an unreachable daemon socket — the shape a
+    // daemon-down blip actually reports on a real host. The same message is
+    // what `docker inspect` prints when the daemon dies between `ps` and it.
+    $daemonDownStderr = 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?';
 
     $psCmd = 'docker ps -q';
     $inspectCmd = "docker inspect --format '{{json .}}' ".implode(' ', preg_split('/\s+/', trim($dockerPs)) ?: []);
@@ -188,6 +201,9 @@ function cannedDiscoveryExecutor(
             $cacheDirsOutput,
             $countsOutput,
             $policiesOutput,
+            $daemonDownStderr,
+            &$psExitCode,
+            &$inspectExitCode,
             &$dfOutput,
             &$dockerPs,
             &$inspectOutput,
@@ -203,7 +219,9 @@ function cannedDiscoveryExecutor(
             $executedTimeouts[] = [$command, $timeout];
 
             if ($command === $psCmd) {
-                return new CommandResult(0, $dockerPs);
+                return $psExitCode === 0
+                    ? new CommandResult(0, $dockerPs)
+                    : new CommandResult($psExitCode, '', $daemonDownStderr);
             }
 
             if ($command === $dfCmd) {
@@ -225,7 +243,9 @@ function cannedDiscoveryExecutor(
             $currentInspectCmd = "docker inspect --format '{{json .}}' ".implode(' ', preg_split('/\s+/', trim($dockerPs)) ?: []);
 
             if ($command === $currentInspectCmd) {
-                return new CommandResult(0, $inspectOutput);
+                return $inspectExitCode === 0
+                    ? new CommandResult(0, $inspectOutput)
+                    : new CommandResult($inspectExitCode, '', $daemonDownStderr);
             }
 
             $currentPaths = $currentMountPaths($srv);
@@ -540,6 +560,88 @@ it('returns an empty collection and writes nothing when no containers run', func
     expect($items)->toHaveCount(0)
         ->and(StorageItem::where('server_id', $this->server->id)->count())->toBe(0)
         ->and(Application::where('server_id', $this->server->id)->count())->toBe(0);
+});
+
+it('surfaces a failed docker ps as a scan failure instead of an empty host, and stales nothing', function () use ($paths, $dockerPs, $inspectOutput, $dfOutput, $tmpfsFindmnt): void {
+    HostFact::factory()->create([
+        'server_id' => $this->server->id,
+        'disk_layout' => ['lsblk' => [], 'findmnt' => $tmpfsFindmnt, 'df' => []],
+    ]);
+
+    $sizes = [
+        $paths['media'] => "10737418240\t{$paths['media']}\n",
+    ];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+    $psExitCode = 0;
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 2, psExitCode: $psExitCode,
+    );
+
+    $service = new StorageDiscoveryService($executor);
+
+    $service->discover($this->server);
+
+    $discoveredIds = StorageItem::where('server_id', $this->server->id)->pluck('id')->all();
+    $executed = [];
+    $psExitCode = 1;
+
+    // A daemon blip is not an empty host: the run must fail loudly (the scan
+    // owner turns this into FAILED + last_scan_error) instead of returning an
+    // empty collection the job would read as "nothing to back up".
+    expect(fn () => $service->discover($this->server))
+        ->toThrow(DiscoveryFailedException::class, 'Cannot connect to the Docker daemon');
+
+    expect($executed)->toBe(['docker ps -q'])
+        ->and(StorageItem::where('server_id', $this->server->id)->pluck('id')->all())->toBe($discoveredIds)
+        ->and(StorageItem::where('server_id', $this->server->id)->where('is_stale', true)->count())->toBe(0)
+        ->and(Application::where('server_id', $this->server->id)->count())->toBe(3)
+        ->and($executor->shouldHaveReceived('disconnect')->twice());
+});
+
+it('aborts the run on a failed docker inspect without mass-staling the fleet', function () use ($paths, $dockerPs, $inspectOutput, $dfOutput, $tmpfsFindmnt): void {
+    HostFact::factory()->create([
+        'server_id' => $this->server->id,
+        'disk_layout' => ['lsblk' => [], 'findmnt' => $tmpfsFindmnt, 'df' => []],
+    ]);
+
+    $sizes = [
+        $paths['media'] => "10737418240\t{$paths['media']}\n",
+    ];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+    $inspectExitCode = 0;
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 2, inspectExitCode: $inspectExitCode,
+    );
+
+    $service = new StorageDiscoveryService($executor);
+
+    $service->discover($this->server);
+
+    $discoveredIds = StorageItem::where('server_id', $this->server->id)->pluck('id')->all();
+    $executed = [];
+    $inspectExitCode = 1;
+
+    // The daemon died between `ps` and `inspect`: there is no parsed container
+    // set, so the run must abort BEFORE markAbsentItemsStale — every discovered
+    // mount still exists and must not be soft-staled by a transient blip.
+    expect($service->discover($this->server))->toHaveCount(0);
+
+    expect($executed)->toBe([
+        'docker ps -q',
+        "docker inspect --format '{{json .}}' e5b2f9c0a1d4 9d81b4a2c7e0 3c44a6e1b92f",
+    ])
+        ->and(StorageItem::where('server_id', $this->server->id)->pluck('id')->all())->toBe($discoveredIds)
+        ->and(StorageItem::where('server_id', $this->server->id)->where('is_stale', true)->count())->toBe(0)
+        ->and(StorageItem::where('server_id', $this->server->id)->whereNotNull('stale_since')->count())->toBe(0)
+        ->and($executor->shouldHaveReceived('disconnect')->twice());
 });
 
 it('keeps two containers sharing a mount_path as separate items, not collapsed', function (): void {

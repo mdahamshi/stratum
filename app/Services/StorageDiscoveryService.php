@@ -2,9 +2,11 @@
 
 namespace App\Services;
 
+use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Enums\MountType;
 use App\Enums\SizeUnresolvedReason;
+use App\Exceptions\DiscoveryFailedException;
 use App\Exceptions\TimeoutException;
 use App\Models\Application;
 use App\Models\HostFact;
@@ -19,6 +21,7 @@ use App\Services\StorageDiscovery\MountSourceResolver;
 use App\Services\StorageDiscovery\MountTypeDetector;
 use App\Services\StorageDiscovery\StorageSignalParser;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Discovers what actually exists on a server's storage — nothing more.
@@ -60,6 +63,14 @@ use Illuminate\Support\Collection;
  * Each staleness is also dated: stale_since is stamped once, on the run where
  * is_stale actually flips false→true, and cleared again when the mount
  * reappears — so it records WHEN the mount went, not "it is gone right now".
+ *
+ * A non-zero enumeration step is never read as an empty host (phase-16 audit
+ * 16j): a failed `docker ps -q` raises DiscoveryFailedException for the scan
+ * owner to surface as FAILED + last_scan_error, and a failed `docker inspect`
+ * aborts the run before any stale marking. Both leave the stored items exactly
+ * as the last good run recorded them — a transient daemon blip may never
+ * corrupt state. Only an EMPTY-but-successful `docker ps -q` stales the fleet,
+ * because that genuinely means "no containers are running".
  *
  * Discovery opens its own ServerExecutor session (reusing a cached one if a
  * prior probe left it open, otherwise fresh — see architecture.md's host
@@ -164,13 +175,23 @@ class StorageDiscoveryService
      * Discover storage items for a server.
      *
      * @return Collection<int, StorageItem>
+     *
+     * @throws DiscoveryFailedException When the `docker ps -q` enumeration step
+     *                                  comes back non-zero. That is a failed
+     *                                  probe, not an empty host: the caller must
+     *                                  surface it instead of reading an empty
+     *                                  collection as "no storage here".
      */
     public function discover(Server $server): Collection
     {
         $ps = $this->executor->execute($server, 'docker ps -q');
 
         if ($ps->failed()) {
-            return $this->disconnectAndReturn($server, collect());
+            // A failed probe must not corrupt state: no upsert, no stale
+            // marking — the fleet keeps the facts the last good run recorded.
+            $this->disconnectAndThrow($server, new DiscoveryFailedException(
+                $this->failureMessage('docker ps -q', $ps),
+            ));
         }
 
         if (trim($ps->stdout) === '') {
@@ -183,6 +204,19 @@ class StorageDiscoveryService
             $server,
             "docker inspect --format '{{json .}}' ".implode(' ', preg_split('/\s+/', trim($ps->stdout)) ?: []),
         );
+
+        if ($inspect->failed()) {
+            // The daemon died between `ps` and `inspect`, so there is no
+            // container set to parse. Abort BEFORE markAbsentItemsStale: the
+            // mounts discovered by the last good run still exist, and a
+            // transient blip must not mass-stale them (phase-16 audit 16j).
+            Log::warning('StorageDiscoveryService: docker inspect failed, aborting run without staling items', [
+                'server_id' => $server->getKey(),
+                'error' => $this->failureMessage('docker inspect', $inspect),
+            ]);
+
+            return $this->disconnectAndReturn($server, collect());
+        }
 
         $findmnt = $this->findmntFor($server);
 
@@ -259,6 +293,44 @@ class StorageDiscoveryService
         } finally {
             $this->executor->disconnect($server);
         }
+    }
+
+    /**
+     * Disconnect, then hand the failure to the scan owner.
+     *
+     * The same teardown ordering as disconnectAndReturn — the raise sits in
+     * the try so the session is released before the exception leaves the
+     * method — but the run ends by raising rather than returning, so no
+     * caller can mistake a failed probe for a result. A disconnect that itself
+     * throws surfaces in place of the discovery failure, on both paths.
+     */
+    private function disconnectAndThrow(Server $server, DiscoveryFailedException $failure): never
+    {
+        try {
+            throw $failure;
+        } finally {
+            $this->executor->disconnect($server);
+        }
+    }
+
+    /**
+     * Machine-facing description of a non-zero command: which command, what
+     * exit code, and the first line of the host's own stderr (the actual
+     * diagnostic — e.g. "Cannot connect to the Docker daemon at …"). Only ever
+     * used for the log/exception text; the user-facing sentence is the scan
+     * owner's, so this never lands in the UI verbatim.
+     */
+    private function failureMessage(string $command, CommandResult $result): string
+    {
+        $stderr = preg_split('/\R/', trim($result->stderr)) ?: [];
+        $firstLine = trim($stderr[0] ?? '');
+
+        return sprintf(
+            '%s failed (exit %d): %s',
+            $command,
+            $result->exitCode,
+            $firstLine === '' ? '(no stderr)' : $firstLine,
+        );
     }
 
     /**
