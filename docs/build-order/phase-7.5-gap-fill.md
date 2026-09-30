@@ -534,7 +534,7 @@ migration history stays append-only from today (no edit-in-place doctrine).
       score. Judgment: touches the Recovery Score (core verification IP) — the
       implementer states in the report that no branch on the score value changed,
       only row selection.
-- [ ] **GF-29 — Account deletion: friendly restrict error + deletion-policy ADR.**
+- [x] **GF-29 — Account deletion: friendly restrict error + deletion-policy ADR.**
       In `resources/views/pages/settings/⚡delete-user-form.blade.php` /
       `⚡delete-user-modal.blade.php` (`deleteUser`, ~:15–21): wrap the
       `->delete()` in a DB transaction; on the FK violation
