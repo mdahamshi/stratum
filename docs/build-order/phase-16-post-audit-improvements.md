@@ -100,16 +100,20 @@ credentials stored plaintext" is already resolved — encrypted casts
       that blocks the rest of the day (review round 2, empirically demonstrated).
       Test: FAILED backup this morning → scheduled run retried today; COMPLETED and
       RUNNING still block.
-- [ ] **16i — Restore/scratch data cleanup + scratch isolation.**
-      `RestoreTestRunner` never removes `buildScratchTarget` (:141-146; `finally`
-      :132-135 removes only the container) — a full restored snapshot leaks to the
-      host per verification run; failed `Restore` runs leave the partial tree at
-      `target_path` (`RestoreRunner::run` finally only disconnects); the scratch
-      container (:88-90) has no `--network`/resource flags. Fix: remove the
-      target dir on FAILED and after PASSED teardown (retention policy in config);
-      add `--network` isolation + memory/CPU caps to the scratch container.
-      Test required: cleanup asserted on pass/fail/timeouts; disk-space guard
-      before restore (see 16j note — needs a base-dir space check).
+- [x] **16i — Restore/scratch data cleanup + scratch isolation.** (str-144)
+      Shipped: `RestoreTestRunner`'s shared `finally` removes the scratch tree on
+      every terminal path (PASSED deletes; FAILED kept per
+      `restore.scratch_failed_retention_days`, reaped by the new
+      `ScratchRetentionSweeper`); scratch container boots with `--network none`
+      + memory/CPU caps from `config/restore.php` (regex-validated,
+      safe-default fallback); disk-space guard (`df -Pk` parsed Laravel-side)
+      aborts verification before restore when manifest size + floor don't fit.
+      Review caught and fixed a path conflation that deleted the server root.
+- [x] **16i2 — RestoreRunner must remove the partial restored tree on FAILED.** (str-145)
+      Shipped: shared `RestoreTreeRetention` (one knob, `RestoreTreeKind`
+      decides) removes the partial target tree on FAILED — it can never be
+      delivered; a COMPLETED restore keeps its tree (the delivered data);
+      16i's scratch teardown delegates to the same policy.
 - [ ] **16j — Discovery failure surfacing.**
       `StorageDiscoveryService::discover()` (:169-173) returns an empty collection
       when `docker ps` fails (silent "empty host", server CONNECTED, no
