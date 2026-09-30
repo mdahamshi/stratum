@@ -114,14 +114,15 @@ credentials stored plaintext" is already resolved — encrypted casts
       decides) removes the partial target tree on FAILED — it can never be
       delivered; a COMPLETED restore keeps its tree (the delivered data);
       16i's scratch teardown delegates to the same policy.
-- [ ] **16j — Discovery failure surfacing.**
-      `StorageDiscoveryService::discover()` (:169-173) returns an empty collection
-      when `docker ps` fails (silent "empty host", server CONNECTED, no
-      `last_scan_error`), and :181-190 never checks `$inspect->failed()` — a
-      transient daemon blip stales the whole fleet. Fix: failed `docker ps` →
-      scan error state (like the host-key/auth failures); failed `docker inspect`
-      → abort without staling. Test required: daemon-down → FAILED scan, items
-      untouched; inspect-failure → no mass-stale.
+- [x] **16j — Discovery failure surfacing.** (str-146)
+      Shipped: a failed `docker ps -q` raises `DiscoveryFailedException` —
+      `ServerDiscoveryJob` maps it to the same FAILED + `last_scan_error` state
+      the host-key/auth failures use (items untouched); a failed `docker
+      inspect` aborts the run before any stale marking (logged at warning).
+      Only an empty-but-successful `docker ps -q` stales the fleet. The
+      ps-raise/inspect-abort asymmetry is deliberate, recorded in
+      `.ai/rules/storage-discovery.md`. Test: daemon-down → FAILED scan,
+      items untouched; inspect-failure → no mass-stale.
 - [ ] **16k — Destination delete pre-check.**
       `backups.destination_id` is `restrictOnDelete` (`2026_09_01_000010:14`);
       `⚡destinations.blade.php::delete` (:226-236) has no pre-check → FK-violation
