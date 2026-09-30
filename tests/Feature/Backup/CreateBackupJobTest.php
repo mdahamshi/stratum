@@ -128,6 +128,51 @@ it('does not dispatch twice on the same calendar day', function (): void {
     Queue::assertNotPushed(RunBackupPlanJob::class);
 });
 
+it('does not dispatch while a run started today is still RUNNING', function (): void {
+    Queue::fake();
+    ['user' => $user, 'plan' => $plan, 'destination' => $destination] = dueBackupSetup();
+
+    // The 02:00 run is still in flight (picked up at 02:05, no completed_at yet). An
+    // in-flight row must block re-dispatch: the next tick would otherwise leave a
+    // phantom QUEUED row that the runner's one-in-flight guard (D6) refuses and that
+    // then blocks every remaining tick of the day.
+    Backup::factory()->create([
+        'server_id' => $plan->server_id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => Carbon::create(2026, 9, 11, 2, 5, 0, 'UTC'),
+        'completed_at' => null,
+    ]);
+
+    (new CreateBackupJob($user->id))->handle();
+
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+    expect(Backup::query()->count())->toBe(1); // no phantom QUEUED row was written
+});
+
+it('retries today when this morning\'s run FAILED', function (): void {
+    Queue::fake();
+    ['user' => $user, 'plan' => $plan, 'destination' => $destination] = dueBackupSetup();
+
+    // A transient failure must not leave the plan unprotected for the next 24h:
+    // the next scheduler tick today dispatches again.
+    Backup::factory()->create([
+        'server_id' => $plan->server_id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::FAILED,
+        'started_at' => Carbon::create(2026, 9, 11, 3, 0, 0, 'UTC'),
+        'completed_at' => Carbon::create(2026, 9, 11, 3, 5, 0, 'UTC'),
+    ]);
+
+    (new CreateBackupJob($user->id))->handle();
+
+    Queue::assertPushed(RunBackupPlanJob::class, function (RunBackupPlanJob $job) use ($plan, $destination): bool {
+        return $job->planId === $plan->id && $job->destinationId === $destination->id;
+    });
+});
+
 it('iterates every user when no userId is given (scheduler context)', function (): void {
     Queue::fake();
     ['user' => $first] = dueBackupSetup();

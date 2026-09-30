@@ -23,7 +23,8 @@ use Illuminate\Support\Facades\Notification;
  *
  * Runs every minute via Laravel Scheduler. Self-gates on:
  * - plan.schedule_enabled
- * - plan.schedule_cron is due (once per calendar day per plan, in the plan's timezone)
+ * - plan.schedule_cron is due (evaluated in the plan's timezone; the once-per-day
+ *   guarantee comes from the guard in processPlan(), not from the cron check)
  * - plan.finalized_at set && blocked_reason null
  * - server.preferred_backup_destination_id is set
  *
@@ -104,14 +105,23 @@ class CreateBackupJob implements ShouldQueue
             return;
         }
 
-        // Check if we already ran this plan in the plan's current calendar day,
-        // OR if a QUEUED row was created today (to prevent double-dispatch on
-        // next scheduler tick when a run is still queued).
-        $alreadyRanToday = Backup::query()
+        // Once-per-day guard, two arms (see docs/backup-model.md §3.1):
+        // 1. a run that already started today — COMPLETED or RUNNING. RUNNING counts
+        //    because the cron due-gate stays "due" for the rest of the calendar day, so
+        //    without it the next tick mid-run writes a phantom QUEUED row that D6's
+        //    one-in-flight guard refuses — and that phantom then blocks every remaining
+        //    tick of the day, unreapable (the reaper only runs inside BackupRunner::run).
+        // 2. a QUEUED row created today — prevents double-dispatch while it waits.
+        //
+        // FAILED deliberately does not block: the next tick retries it, so a day's
+        // successful backup is what makes the plan protected and a transient failure
+        // cannot leave it unprotected for 24h.
+        $runStartedOrQueuedToday = Backup::query()
             ->where('plan_id', $plan->id)
             ->where(function ($q) use ($now) {
                 $q->where(function ($q2) use ($now) {
-                    $q2->where('started_at', '>=', $now->copy()->startOfDay())
+                    $q2->whereIn('status', [BackupStatus::RUNNING, BackupStatus::COMPLETED])
+                        ->where('started_at', '>=', $now->copy()->startOfDay())
                         ->where('started_at', '<=', $now->copy()->endOfDay());
                 })->orWhere(function ($q2) use ($now) {
                     $q2->where('status', BackupStatus::QUEUED)
@@ -121,8 +131,8 @@ class CreateBackupJob implements ShouldQueue
             })
             ->exists();
 
-        if ($alreadyRanToday) {
-            return; // Already ran today (or QUEUED run created today)
+        if ($runStartedOrQueuedToday) {
+            return; // A run already started today, or a QUEUED row is waiting
         }
 
         $server = $plan->server;
