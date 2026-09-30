@@ -133,12 +133,18 @@ credentials stored plaintext" is already resolved — encrypted casts
       `started_at` — Postgres sorts them first). Flagged for its own task:
       user deletion cascades destinations but restricts on backups — same
       FK-500 class one level up.
-- [ ] **16l — Job-outcome audit entries.**
-      `AuditLogger` has zero call sites in `app/Services`/`app/Jobs` — backup
-      execution, restore, verification, and plan finalization are unaudited (only
-      Livewire actions + session events are). Fix: audit records at the same
-      lifecycle points that already write status rows (runner/job completion +
-      failure). Test required: FAILED backup → audit row exists.
+- [x] **16l — Job-outcome audit entries.** (str-148)
+      Shipped: `backup.run`/`restore.run`/`verification.run` audit rows written
+      beside every status write in the three runners (owner attribution explicit;
+      failure context = the same redacted tail the FAILED row stores, pinned as a
+      fifth leak sink). Plan finalization was ALREADY audited
+      (`PLAN_FINALIZE`, all three outcomes pinned by
+      `PlanFinalizationScreenTest`) — left alone to avoid double rows; the
+      spec's "unaudited" premise was wrong. Review fixes: the
+      verification-FAILED job arm (`RunVerificationNowJob`) now audits beside
+      its status flip, and the "exactly one row per run" claims were corrected
+      to "one row per status write". Orphan-sweep reaps are deliberately not
+      audited (other runs' outcomes).
 - [ ] **16m — Schema hygiene migration (Postgres-ready, pairs with 15a).**
       DB-level enum check constraints for `data_nature`/`tier`/`policy`/status
       columns (core-IP invariant is PHP-only today); missing FK indexes
