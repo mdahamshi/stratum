@@ -15394,7 +15394,7 @@
       "node_kind": "heading",
       "norm_label": "can defer",
       "source_file": "docs/build-order/phase-16-post-audit-improvements.md",
-      "source_location": "L147"
+      "source_location": "L151"
     },
     {
       "id": "docs_build_order_phase_16_post_audit_improvements_must_fix_before_real_world_testing",
@@ -86809,7 +86809,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "docs/build-order/phase-16-post-audit-improvements.md",
-      "source_location": "L147",
+      "source_location": "L151",
       "weight": 1.0
     },
     {
@@ -113607,5 +113607,5 @@
       "source_file": ".agents/skills/testing-best-practices/SKILL.md"
     }
   ],
-  "built_at_commit": "7776a9e5c8e8235584bd5efebe390897529adfcd"
+  "built_at_commit": "5bab16d3fb02ada56a0d614315d04c5485635745"
 }
