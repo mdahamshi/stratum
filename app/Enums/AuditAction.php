@@ -20,7 +20,9 @@ enum AuditAction: string
     // Job-outcome events (16l): recorded by the runner/job that writes the
     // terminal status row, not by the Livewire action that requested the run.
     // Distinct from `*.create` / `verification.run_now`, which record the
-    // request; these record what the run actually did.
+    // request; these record what the run actually did. `MIGRATION_RUN` is the
+    // one outcome-shaped name that is not one: it is recorded at dispatch, so
+    // its SUCCESS means "dispatched", not "migrated".
     case BACKUP_RUN = 'backup.run';
 
     case RESTORE_CREATE = 'restore.create';

@@ -40,8 +40,11 @@ use Illuminate\Support\Facades\Config;
  * serve traffic or be able to take the host down with it.
  *
  * Auditing: three terminal paths write the row — the health result, the fail()
- * helper, and the catch. Each records exactly one audit row, so a run is
- * audited once no matter which of the three it exits through.
+ * helper, and the catch. Each records its outcome beside the status write that
+ * produced it; that is one row per status write, not one row per run. The
+ * health-result path keeps going inside the same try (restore-safety), so a
+ * throwable there lands in the catch and records a second FAILURE row for the
+ * same run. Both rows carry the same run id.
  */
 class RestoreTestRunner
 {

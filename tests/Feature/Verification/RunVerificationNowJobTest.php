@@ -2,11 +2,14 @@
 
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
 use App\Jobs\RunVerificationNowJob;
 use App\Models\Application;
+use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\RecoveryScore;
@@ -274,7 +277,7 @@ it('creates a QUEUED RESTORE_TEST run for the server', function (): void {
         ->once()
         ->with(Mockery::type(Server::class));
 
-    $job->handle($runner, $calculator);
+    $job->handle($runner, $calculator, app(AuditLogger::class));
 
     $run = VerificationRun::where('server_id', $server->id)
         ->where('kind', VerificationRunKind::RESTORE_TEST)
@@ -292,7 +295,7 @@ it('records run lifecycle: QUEUED → RUNNING → PASSED/FAILED with rto_seconds
     $calculator = makeCalculator();
 
     $job = new RunVerificationNowJob($server->id);
-    $job->handle($runner, $calculator);
+    $job->handle($runner, $calculator, app(AuditLogger::class));
 
     $run = VerificationRun::where('server_id', $server->id)
         ->where('kind', VerificationRunKind::RESTORE_TEST)
@@ -314,7 +317,7 @@ it('invokes RecoveryScoreCalculator and persists a refreshed RecoveryScore', fun
     $calculator = makeCalculator();
 
     $job = new RunVerificationNowJob($server->id);
-    $job->handle($runner, $calculator);
+    $job->handle($runner, $calculator, app(AuditLogger::class));
 
     $score = RecoveryScore::where('server_id', $server->id)->latest()->first();
 
@@ -341,7 +344,7 @@ it('concurrency guard: no-op when RESTORE_TEST already QUEUED', function (): voi
     $runner->shouldReceive('run')->never();
     $calculator->shouldReceive('calculate')->never();
 
-    $job->handle($runner, $calculator);
+    $job->handle($runner, $calculator, app(AuditLogger::class));
 
     // No new run created
     $runs = VerificationRun::where('server_id', $server->id)
@@ -371,7 +374,7 @@ it('concurrency guard: no-op when RESTORE_TEST already RUNNING', function (): vo
     $runner->shouldReceive('run')->never();
     $calculator->shouldReceive('calculate')->never();
 
-    $job->handle($runner, $calculator);
+    $job->handle($runner, $calculator, app(AuditLogger::class));
 
     // No new run created
     $runs = VerificationRun::where('server_id', $server->id)
@@ -395,7 +398,7 @@ it('exception safety: marks run FAILED with completed_at and rethrows', function
     $calculator = Mockery::mock(RecoveryScoreCalculator::class);
     $calculator->shouldReceive('calculate')->never();
 
-    expect(fn () => $job->handle($runner, $calculator))->toThrow(RuntimeException::class, 'runner exploded');
+    expect(fn () => $job->handle($runner, $calculator, app(AuditLogger::class)))->toThrow(RuntimeException::class, 'runner exploded');
 
     $run = VerificationRun::where('server_id', $server->id)
         ->where('kind', VerificationRunKind::RESTORE_TEST)
@@ -412,5 +415,58 @@ it('fail loudly when server does not exist', function (): void {
     $runner = Mockery::mock(RestoreTestRunner::class);
     $calculator = Mockery::mock(RecoveryScoreCalculator::class);
 
-    expect(fn () => $job->handle($runner, $calculator))->toThrow(ModelNotFoundException::class);
+    expect(fn () => $job->handle($runner, $calculator, app(AuditLogger::class)))->toThrow(ModelNotFoundException::class);
+});
+
+/*
+|--------------------------------------------------------------------------
+| Job-outcome audit entries (16l)
+|--------------------------------------------------------------------------
+|
+| The catch that flips the run to FAILED is a status write like any other, so
+| it audits too. Driven through the real job handle() with a real
+| RestoreTestRunner and a calculator that throws — the reachable path where the
+| run ends FAILED but the runner itself already recorded its own outcome.
+|
+*/
+
+it('a throwable after the runner records the run outcome still writes a FAILURE audit row beside the FAILED status write', function (): void {
+    [$server] = jobCreateServerFixtures();
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed);
+
+    $calculator = Mockery::mock(RecoveryScoreCalculator::class);
+    $calculator->shouldReceive('calculate')
+        ->once()
+        ->andThrow(new RuntimeException('score calculation exploded'));
+
+    $job = new RunVerificationNowJob($server->id);
+
+    expect(fn () => $job->handle($runner, $calculator, app(AuditLogger::class)))
+        ->toThrow(RuntimeException::class, 'score calculation exploded');
+
+    $run = VerificationRun::where('server_id', $server->id)
+        ->where('kind', VerificationRunKind::RESTORE_TEST)
+        ->sole();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED);
+
+    // Two rows, same run: the runner's own SUCCESS, then the job's FAILURE for
+    // the outcome the run actually ended on. A single row would leave the audit
+    // trail claiming SUCCESS for a FAILED run.
+    $logs = AuditLog::where('action', AuditAction::VERIFICATION_RUN)
+        ->where('resource_id', $run->id)
+        ->orderBy('id')
+        ->get();
+
+    expect($logs)->toHaveCount(2)
+        ->and($logs[0]->result)->toBe(AuditResult::SUCCESS)
+        ->and($logs[1]->result)->toBe(AuditResult::FAILURE)
+        ->and($logs[1]->resource_type)->toBe(VerificationRun::class)
+        ->and($logs[1]->resource_label)->toBe("Verification run #{$run->id} for {$server->name}")
+        ->and($logs[1]->user_id)->toBe($server->user_id)
+        ->and($logs[1]->context['verification_run_id'])->toBe($run->id)
+        ->and($logs[1]->context['server_id'])->toBe($server->id)
+        ->and($logs[1]->context['error'])->toBe('score calculation exploded');
 });

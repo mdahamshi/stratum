@@ -20,11 +20,15 @@ use Illuminate\Support\Facades\Config;
  * Services-over-fat-models; constructor-injects ServerExecutor.
  * Exception-safe: any throwable marks the backup row FAILED.
  *
- * Auditing: the SUCCESS and FAILURE audit rows are written beside the two
- * status writes that produce them, so one run yields exactly one row. Rows
- * this runner marks FAILED in the orphan sweep (older RUNNING backups) are
- * NOT audited — that sweep is a maintenance pass over other runs, not this
- * run's outcome.
+ * Auditing: the SUCCESS and FAILURE audit rows are written beside the status
+ * writes that produce them. That is one row per status write, not one row per
+ * run: the success path keeps going inside the same try (the skipped-dump
+ * notification), so a throwable there lands in the catch and records a second
+ * FAILURE row for the same backup while the backup row flips COMPLETED to
+ * FAILED. Both rows carry the same backup id, so the trail reads as the
+ * sequence it was. Rows this runner marks FAILED in the orphan sweep (older
+ * RUNNING or QUEUED backups) are NOT audited — that sweep is a maintenance
+ * pass over other runs, not this run's outcome.
  */
 class BackupRunner
 {
