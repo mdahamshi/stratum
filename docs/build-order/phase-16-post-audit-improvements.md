@@ -123,12 +123,16 @@ credentials stored plaintext" is already resolved — encrypted casts
       ps-raise/inspect-abort asymmetry is deliberate, recorded in
       `.ai/rules/storage-discovery.md`. Test: daemon-down → FAILED scan,
       items untouched; inspect-failure → no mass-stale.
-- [ ] **16k — Destination delete pre-check.**
-      `backups.destination_id` is `restrictOnDelete` (`2026_09_01_000010:14`);
-      `⚡destinations.blade.php::delete` (:226-236) has no pre-check → FK-violation
-      500 (same for user deletion, which cascades destinations but not backups).
-      Fix: block with a toast listing referencing backups (or switch to
-      nullOnDelete with an explicit history-preservation decision). Test required.
+- [x] **16k — Destination delete pre-check.** (str-147)
+      Shipped: the delete action pre-checks referencing backups (correct
+      `destination_id` FK — `BackupDestination::backups()`'s guessed
+      `backup_destination_id` never existed, fixed en route) and blocks with a
+      danger toast (count phrase + most-recent summary) audited as FAILURE; the
+      destination survives; unused destinations still delete. Most-recent
+      selection orders `started_at desc nulls last` (QUEUED rows have NULL
+      `started_at` — Postgres sorts them first). Flagged for its own task:
+      user deletion cascades destinations but restricts on backups — same
+      FK-500 class one level up.
 - [ ] **16l — Job-outcome audit entries.**
       `AuditLogger` has zero call sites in `app/Services`/`app/Jobs` — backup
       execution, restore, verification, and plan finalization are unaudited (only
