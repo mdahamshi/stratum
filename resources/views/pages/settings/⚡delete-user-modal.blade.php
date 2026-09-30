@@ -2,6 +2,7 @@
 
 use App\Concerns\PasswordValidationRules;
 use App\Livewire\Actions\Logout;
+use App\Models\Restore;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Component;
 
@@ -19,7 +20,16 @@ new class extends Component {
             'password' => $this->currentPasswordRules(),
         ]);
 
-        tap(Auth::user(), $logout(...))->delete();
+        $user = Auth::user();
+
+        // Pre-check: users with restore history cannot be deleted (audit integrity)
+        if (Restore::whereHas('backup.server', fn ($q) => $q->where('user_id', $user->id))->exists()) {
+            $this->addError('password', 'You have restore history. Account deletion is blocked to preserve audit integrity.');
+
+            return;
+        }
+
+        tap($user, $logout(...))->delete();
 
         $this->redirect('/', navigate: true);
     }
