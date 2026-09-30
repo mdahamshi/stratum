@@ -38,7 +38,7 @@ report, run the gates, and tick the item here **in the same commit as the work**
 | 13 — Beta prep | `docs/build-order/phase-13-beta-prep.md` | done |
 | 14 — Deep analysis & gap round | `docs/build-order/phase-14-analysis.md` | pending |
 | 15 — CI/CD & deployment | `docs/build-order/phase-15-cicd.md` | pending (blocked by 14) |
-| 16 — Post-audit improvements (2026-09-28 audit) | `docs/build-order/phase-16-post-audit-improvements.md` | in progress (16a–16g, 16n done; 16h–16m remaining) |
+| 16 — Post-audit improvements (2026-09-28 audit) | `docs/build-order/phase-16-post-audit-improvements.md` | done |
 | Explicitly not a session on this list | `docs/build-order/not-a-session.md` | — |
 
 > This file is the **index**. The planner reads only the phase file it is decomposing;

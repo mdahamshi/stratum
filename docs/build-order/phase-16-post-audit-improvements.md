@@ -145,14 +145,17 @@ credentials stored plaintext" is already resolved — encrypted casts
       its status flip, and the "exactly one row per run" claims were corrected
       to "one row per status write". Orphan-sweep reaps are deliberately not
       audited (other runs' outcomes).
-- [ ] **16m — Schema hygiene migration (Postgres-ready, pairs with 15a).**
-      DB-level enum check constraints for `data_nature`/`tier`/`policy`/status
-      columns (core-IP invariant is PHP-only today); missing FK indexes
-      (`storage_item_size_snapshots.storage_item_id`, `restores.target_server_id`,
-      `disk_layout_advisories.storage_item_id`, composite
-      `(server_id, destination_id, status)` on `backups`); review
-      `restores.backup_id` cascade and `alerts.storage_item_id` cascade
-      (history erasure). Test required: migration + a constraint-violation test.
+- [x] **16m — Schema hygiene migration (Postgres-ready, pairs with 15a).** (str-149)
+      Shipped: one migration — DB CHECK constraints on the domain enum columns
+      (values read from the PHP enums at migration time; `data_nature`/`tier`
+      stay separate; a future enum case addition needs a new migration),
+      the four missing FK indexes, and `restores.backup_id` +
+      `alerts.storage_item_id` → `restrictOnDelete`. SQLite path rebuilds
+      tables from live `sqlite_master` DDL (pragma foreign_keys off/on +
+      `foreign_key_check`); Postgres/MySQL use ADD/DROP CONSTRAINT. No
+      reachable code path deletes the restricted parents today (only snapshot
+      pruning deletes rows); user deletion was already FK-broken pre-16m
+      (16k flag).
 
 ### Can defer
 
