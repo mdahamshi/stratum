@@ -497,7 +497,7 @@ a friendly error, recording the policy as the first ADR (doc addition authorized
 `refreshEnumChecks()` helper so future enum-case migrations are one-liners —
 migration history stays append-only from today (no edit-in-place doctrine).
 
-- [ ] **GF-27 — `BackupFailedNotification` once-per-plan-per-day dedupe.** Keep the
+- [x] **GF-27 — `BackupFailedNotification` once-per-plan-per-day dedupe.** Keep the
       every-minute FAILED re-dispatch exactly as is. Gate the sends in
       `RunBackupPlanJob` (three `Notification::send` sites: ~76–79, 92–95, 108–110 —
       fold into one private `notifyFailureOnce` helper, reuse-is-an-instruction):
