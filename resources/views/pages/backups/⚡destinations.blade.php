@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Backup\DestinationConnectionTester;
 use App\Support\ByteSize;
+use Flux\Flux;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
@@ -290,21 +291,76 @@ new #[Title('Backup Destinations')] class extends Component {
 
     public function delete(AuditLogger $audit): void
     {
-        $this->authorize('delete', $this->deletingDestination);
+        $destination = $this->deletingDestination;
 
-        $this->deletingDestination->delete();
+        $this->authorize('delete', $destination);
+
+        // backups.destination_id is restrictOnDelete, so a destination that
+        // has run history is not the user's to delete — without this pre-check
+        // the FK turns their confirmation into a 500. Name the blockers and
+        // keep the modal open; nothing was deleted.
+        $backupCount = $destination->backups()->count();
+
+        if ($backupCount > 0) {
+            $audit->record(
+                AuditAction::DESTINATION_DELETE,
+                AuditResult::FAILURE,
+                BackupDestination::class,
+                $destination->id,
+                $destination->name,
+                ['backup_count' => $backupCount]
+            );
+
+            Flux::toast(
+                variant: 'danger',
+                text: __('This destination cannot be deleted: :count backup run(s) reference it (most recent: :summary).', [
+                    'count' => $backupCount,
+                    'summary' => $this->latestBackupSummary($destination),
+                ])
+            );
+
+            return;
+        }
+
+        $destination->delete();
 
         $audit->record(
             AuditAction::DESTINATION_DELETE,
             AuditResult::SUCCESS,
             BackupDestination::class,
-            $this->deletingDestination->id,
-            $this->deletingDestination->name
+            $destination->id,
+            $destination->name
         );
 
         $this->dispatch('toast', text: 'Backup destination deleted', variant: 'success');
         $this->showDeleteModal = false;
         $this->deletingDestination = null;
+    }
+
+    /**
+     * The most recent run against a destination, as the blocked-delete toast
+     * reads it back: which server, and when.
+     *
+     * Only ever called with a known non-zero backup count, so the `—` is a
+     * guard against the race where the rows vanish between the count and here
+     * — not an expected reading.
+     */
+    private function latestBackupSummary(BackupDestination $destination): string
+    {
+        $latest = $destination->backups()
+            ->with('server')
+            ->latest('started_at')
+            ->latest('id')
+            ->first();
+
+        if (! $latest instanceof Backup) {
+            return '—';
+        }
+
+        return __(':server, :when', [
+            'server' => $latest->server?->name ?? __('unknown server'),
+            'when' => $latest->started_at?->diffForHumans() ?? __('unknown time'),
+        ]);
     }
 
     public function driverUpdated(string $value): void

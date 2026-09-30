@@ -60,7 +60,10 @@ class BackupDestination extends Model
     /** @return HasMany<Backup, $this> */
     public function backups(): HasMany
     {
-        return $this->hasMany(Backup::class);
+        // Explicit FK: the guess would be `backup_destination_id`, but the
+        // column is `destination_id` (2026_09_01_000010) — same shape as
+        // UserSshKey::servers().
+        return $this->hasMany(Backup::class, 'destination_id');
     }
 
     public function getDriverEnum(): BackupDriver

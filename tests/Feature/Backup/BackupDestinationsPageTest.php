@@ -5,6 +5,7 @@ use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Models\Backup;
 use App\Models\BackupDestination;
+use App\Models\Server;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -185,6 +186,65 @@ it('deletes a destination', function (): void {
         'resource_type' => BackupDestination::class,
         'resource_id' => $destination->id,
         'resource_label' => 'To Delete',
+        'result' => AuditResult::SUCCESS->value,
+    ]);
+});
+
+it('blocks deleting a destination that backup runs reference', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Archive In Use',
+    ]);
+
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Media Box',
+    ]);
+
+    // Distinct started_at values so "the most recent" is unambiguous: the
+    // summary the toast carries must name this one, not an arbitrary row.
+    foreach ([1, 2, 3] as $daysAgo) {
+        Backup::factory()->create([
+            'destination_id' => $destination->id,
+            'server_id' => $server->id,
+            'started_at' => now()->subDays($daysAgo),
+        ]);
+    }
+
+    Livewire::test('pages::backups.destinations')
+        ->call('confirmDelete', $destination)
+        ->assertSet('showDeleteModal', true)
+        ->call('delete')
+        // The count and the most-recent summary both belong in the toast.
+        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'danger'
+            && str_contains($params['slots']['text'], '3')
+            && str_contains($params['slots']['text'], 'Media Box'))
+        // The confirm modal stays open: nothing was deleted, so the user is
+        // still looking at the thing they asked to delete.
+        ->assertSet('showDeleteModal', true)
+        ->assertSet('deletingDestination.id', $destination->id);
+
+    // The whole point: the destination and its history both survive.
+    expect(BackupDestination::find($destination->id))->not->toBeNull()
+        ->and(Backup::where('destination_id', $destination->id)->count())->toBe(3);
+
+    // A blocked delete is audited as FAILURE, and never as the SUCCESS the
+    // real delete writes.
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::DESTINATION_DELETE->value,
+        'resource_type' => BackupDestination::class,
+        'resource_id' => $destination->id,
+        'resource_label' => 'Archive In Use',
+        'result' => AuditResult::FAILURE->value,
+    ]);
+
+    $this->assertDatabaseMissing('audit_logs', [
+        'action' => AuditAction::DESTINATION_DELETE->value,
+        'resource_id' => $destination->id,
         'result' => AuditResult::SUCCESS->value,
     ]);
 });
