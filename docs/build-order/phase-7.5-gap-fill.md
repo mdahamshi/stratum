@@ -562,7 +562,7 @@ migration history stays append-only from today (no edit-in-place doctrine).
       partial-tree teardown after FAILED (~:456) + the pre-flight-guard
       cross-host FAILED test (~:709, which runs zero commands — this task is the
       execution-reached version). Tests-only, no production code.
-- [ ] **GF-31 — `refreshEnumChecks()` helper for enum-case migrations.** Extract
+- [x] **GF-31 — `refreshEnumChecks()` helper for enum-case migrations.** Extract
       `harden_domain_schema`'s `checkExpression()` constraint generation
       (~:215–223, `chk_<table>_<col>` naming ~:205; pgsql DROP/ADD CONSTRAINT
       ~:176–184; SQLite rebuild ~:292–309) into a reusable seam —
