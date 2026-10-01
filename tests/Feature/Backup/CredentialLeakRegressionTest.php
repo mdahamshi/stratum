@@ -78,7 +78,7 @@ function leakCanaryExecutor(array &$executed, array $overrides = []): ServerExec
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
-            if (str_starts_with($command, 'docker ps --format')) {
+            if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
             }
 
@@ -192,9 +192,9 @@ it('keeps the PostgreSQL dump password out of Backup.manifest when the dump laun
 
     $executed = [];
     $executor = leakCanaryExecutor($executed, [
-        'docker_ps' => "postgres\n",
+        'docker_ps' => "a1b2c3d4e5f6\n",
         'docker_inspect' => <<<'JSON'
-{"Id":"postgres","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=LEAKCANARY-7f3a91-pg-pw"],"HostConfig":{"NetworkMode":"bridge"}}}
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=LEAKCANARY-7f3a91-pg-pw"],"HostConfig":{"NetworkMode":"bridge"}}}
 JSON,
         // A ConnectionException (not TimeoutException) is what actually escapes
         // DatabaseDumpEngine::runSingleDump — it only catches the timeout — so

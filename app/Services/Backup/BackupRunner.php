@@ -349,7 +349,10 @@ class BackupRunner
      */
     private function detectDatabases(Server $server): array
     {
-        $psResult = $this->executor->execute($server, 'docker ps --format \'{{json .}}\'');
+        // `docker ps -q` (not `--format '{{json .}}'`): the ID list is split on
+        // whitespace below, which would fragment per-line JSON objects. Same pattern
+        // as StorageDiscoveryService.
+        $psResult = $this->executor->execute($server, 'docker ps -q');
 
         if ($psResult->failed() || trim($psResult->stdout) === '') {
             return [];

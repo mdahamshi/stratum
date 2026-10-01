@@ -43,7 +43,7 @@ function cannedBackupExecutor(
     array $overrides = [],
 ): array {
     $defaults = [
-        // docker ps --format '{{json .}}'
+        // docker ps -q
         'docker_ps' => '',
         // docker inspect --format '{{json .}}'
         'docker_inspect' => '',
@@ -87,8 +87,8 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
-            // docker ps --format '{{json .}}'
-            if (str_starts_with($command, 'docker ps --format')) {
+            // docker ps -q
+            if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
             }
 
@@ -280,9 +280,9 @@ it('happy path: completes backup with manifest populated', function (): void {
     [$server, $destination, $plan] = createBackupTestFixtures();
 
     $config = [
-        'docker_ps' => "postgres\n",
+        'docker_ps' => "a1b2c3d4e5f6\n",
         'docker_inspect' => <<<'JSON'
-{"Id":"postgres","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
 JSON,
     ];
 
@@ -309,8 +309,8 @@ JSON,
         ->and($backup->completed_at)->not->toBeNull();
 
     // Verify command sequence
-    expect($executed)->toContain('docker ps --format \'{{json .}}\'');
-    expect($executed)->toContain("docker inspect --format '{{json .}}' postgres");
+    expect($executed)->toContain('docker ps -q');
+    expect($executed)->toContain("docker inspect --format '{{json .}}' a1b2c3d4e5f6");
     // Dump container launched
     expect(collect($executed)->filter(fn ($c) => str_starts_with($c, 'docker run -d --name stratum-dump-'))->count())->toBe(1);
     // restic cat config
@@ -476,7 +476,7 @@ it('max run timeout: kills container and marks FAILED', function (): void {
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
-            if (str_starts_with($command, 'docker ps --format')) {
+            if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
             }
             if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
@@ -594,7 +594,7 @@ it('adopts the QUEUED row handed off by the dispatch site: RUNNING in flight, no
             // observe the row mid-flight, not just at the end.
             $inFlightStatus ??= Backup::find($queued->id)?->status;
 
-            if (str_starts_with($command, 'docker ps --format')) {
+            if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, '');
             }
             if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
@@ -793,9 +793,9 @@ it('every DB dump failed/skipped: marks FAILED', function (): void {
     [$server, $destination, $plan] = createBackupTestFixtures();
 
     $config = [
-        'docker_ps' => "postgres\n",
+        'docker_ps' => "a1b2c3d4e5f6\n",
         'docker_inspect' => <<<'JSON'
-{"Id":"postgres","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test"]},"HostConfig":{"NetworkMode":"bridge"}}
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test"]},"HostConfig":{"NetworkMode":"bridge"}}
 JSON,
     ];
 
@@ -806,7 +806,7 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
-            if (str_starts_with($command, 'docker ps --format')) {
+            if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
             }
             if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
@@ -855,10 +855,10 @@ it('all DB dumps skipped (no credentials): marks FAILED', function (): void {
     [$server, $destination, $plan] = createBackupTestFixtures();
 
     $config = [
-        'docker_ps' => "postgres\nmysql\n",
+        'docker_ps' => "a1b2c3d4e5f6\nf6e5d4c3b2a1\n",
         'docker_inspect' => <<<'JSON'
-{"Id":"postgres","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test"]},"HostConfig":{"NetworkMode":"bridge"}}
-{"Id":"mysql","Name":"/mysql","Config":{"Hostname":"mysql","Image":"mysql:8.0","Labels":{},"Env":["MYSQL_USER=user","MYSQL_DATABASE=db"]},"HostConfig":{"NetworkMode":"bridge"}}
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test"]},"HostConfig":{"NetworkMode":"bridge"}}
+{"Id":"f6e5d4c3b2a1","Name":"/mysql","Config":{"Hostname":"mysql","Image":"mysql:8.0","Labels":{},"Env":["MYSQL_USER=user","MYSQL_DATABASE=db"]},"HostConfig":{"NetworkMode":"bridge"}}
 JSON,
     ];
 
@@ -869,7 +869,7 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
-            if (str_starts_with($command, 'docker ps --format')) {
+            if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
             }
             if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
@@ -936,7 +936,7 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
-            if (str_starts_with($command, 'docker ps --format')) {
+            if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
             }
             if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
@@ -1043,7 +1043,7 @@ it('unparseable restic JSON manifest: marks FAILED', function (): void {
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
-            if (str_starts_with($command, 'docker ps --format')) {
+            if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
             }
             if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
@@ -1109,10 +1109,10 @@ it('partial dump failure: completes with warnings in manifest', function (): voi
     [$server, $destination, $plan] = createBackupTestFixtures();
 
     $config = [
-        'docker_ps' => "postgres\nmysql\n",
+        'docker_ps' => "a1b2c3d4e5f6\nf6e5d4c3b2a1\n",
         'docker_inspect' => <<<'JSON'
-{"Id":"postgres","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
-{"Id":"mysql","Name":"/mysql","Config":{"Hostname":"mysql","Image":"mysql:8.0","Labels":{},"Env":["MYSQL_USER=user","MYSQL_DATABASE=db","MYSQL_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+{"Id":"f6e5d4c3b2a1","Name":"/mysql","Config":{"Hostname":"mysql","Image":"mysql:8.0","Labels":{},"Env":["MYSQL_USER=user","MYSQL_DATABASE=db","MYSQL_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
 JSON,
         'restic_cat_config' => new CommandResult(0, 'probe-container-id'),
         'restic_init' => new CommandResult(0, ''),
@@ -1133,7 +1133,7 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
-            if (str_starts_with($command, 'docker ps --format')) {
+            if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
             }
             if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
@@ -1266,8 +1266,8 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed, &$backupPhase, &$resticPoll, &$forgetPoll, &$snapshotsPoll): CommandResult {
             $executed[] = $command;
 
-            // docker ps --format '{{json .}}'
-            if (str_starts_with($command, 'docker ps --format')) {
+            // docker ps -q
+            if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
             }
 
@@ -2007,10 +2007,10 @@ it('sends notification when backup completes with skipped database dumps', funct
 
     // Mock two database containers: one that succeeds, one that is skipped
     $config = [
-        'docker_ps' => "postgres\nmysql\n",
+        'docker_ps' => "a1b2c3d4e5f6\nf6e5d4c3b2a1\n",
         'docker_inspect' => <<<'JSON'
-{"Id":"postgres","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
-{"Id":"mysql","Name":"/mysql","Config":{"Hostname":"mysql","Image":"mysql:8.0","Labels":{},"Env":["MYSQL_USER=user","MYSQL_DATABASE=db"]},"HostConfig":{"NetworkMode":"bridge"}}
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+{"Id":"f6e5d4c3b2a1","Name":"/mysql","Config":{"Hostname":"mysql","Image":"mysql:8.0","Labels":{},"Env":["MYSQL_USER=user","MYSQL_DATABASE=db"]},"HostConfig":{"NetworkMode":"bridge"}}
 JSON,
         // First dump container (postgres) - will succeed
         'docker_run_dump_postgres' => new CommandResult(0, 'dump-container-id-1'),
@@ -2034,7 +2034,7 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
-            if (str_starts_with($command, 'docker ps --format')) {
+            if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
             }
             if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
@@ -2185,9 +2185,9 @@ it('does not send notification when backup completes without skipped database du
 
     // Mock a postgres container with full credentials (should succeed, not be skipped)
     $config = [
-        'docker_ps' => "postgres\n",
+        'docker_ps' => "a1b2c3d4e5f6\n",
         'docker_inspect' => <<<'JSON'
-{"Id":"postgres","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
 JSON,
         // Dump container launch - will succeed
         'docker_run_dump' => new CommandResult(0, 'dump-container-id'),
@@ -2206,7 +2206,7 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
-            if (str_starts_with($command, 'docker ps --format')) {
+            if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
             }
             if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
@@ -2330,9 +2330,9 @@ it('does not send notification when backup fails', function (): void {
 
     // Mock a postgres container missing POSTGRES_PASSWORD AND make restic fail
     $config = [
-        'docker_ps' => "postgres\n",
+        'docker_ps' => "a1b2c3d4e5f6\n",
         'docker_inspect' => <<<'JSON'
-{"Id":"postgres","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test"]},"HostConfig":{"NetworkMode":"bridge"}}
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test"]},"HostConfig":{"NetworkMode":"bridge"}}
 JSON,
         // Dump container launch - will be skipped due to missing POSTGRES_PASSWORD
         'docker_run_dump' => new CommandResult(0, 'dump-container-id'),
@@ -2351,7 +2351,7 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
-            if (str_starts_with($command, 'docker ps --format')) {
+            if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
             }
             if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {

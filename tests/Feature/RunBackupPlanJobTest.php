@@ -69,7 +69,7 @@ function cannedFailingBackupExecutor(Server $server, array &$executed): array
         ->andReturnUsing(function ($srv, $command) use ($defaults, &$executed): CommandResult {
             $executed[] = $command;
 
-            if (str_starts_with($command, 'docker ps --format')) {
+            if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $defaults['docker_ps']);
             }
 
