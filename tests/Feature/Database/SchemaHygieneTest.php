@@ -19,6 +19,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
 use App\Models\VerificationRun;
+use App\Support\Database\EnumCheckConstraints;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -90,6 +91,80 @@ test('deleting a storage item that has alerts is refused rather than cascading t
 
     expect(StorageItem::find($item->id))->not->toBeNull()
         ->and(Alert::find($alert->id))->not->toBeNull();
+});
+
+test('the reusable refresh helper rebuilds the constraints so a valid case passes and a value outside the enum is still rejected', function (): void {
+    $connection = 'enum_check_refresh_probe';
+    $path = storage_path('framework/testing/enum-check-refresh-probe.sqlite');
+
+    @unlink($path);
+    touch($path);
+
+    config(['database.connections.'.$connection => [
+        'driver' => 'sqlite',
+        'database' => $path,
+        'prefix' => '',
+        'foreign_key_constraints' => true,
+    ]]);
+
+    try {
+        Artisan::call('migrate', ['--database' => $connection, '--force' => true]);
+
+        $conn = DB::connection($connection);
+        $now = now();
+
+        $userId = $conn->table('users')->insertGetId([
+            'name' => 'Probe', 'email' => 'probe@example.test', 'password' => 'secret',
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $serverId = $conn->table('servers')->insertGetId([
+            'user_id' => $userId, 'name' => 'Probe', 'hostname' => 'probe.invalid',
+            'ssh_user' => 'stratum', 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $itemId = $conn->table('storage_items')->insertGetId([
+            'server_id' => $serverId, 'name' => 'data', 'mount_path' => '/srv/data',
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $classificationId = $conn->table('classifications')->insertGetId([
+            'storage_item_id' => $itemId, 'data_nature' => 'derived', 'tier' => 'confident',
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+
+        $writeNature = fn (string $value): int => $conn->table('classifications')
+            ->where('id', $classificationId)->update(['data_nature' => $value]);
+
+        // What a future enum-case migration does: drop and re-add the constraints
+        // from the enums as they are now, through the one canonical helper.
+        EnumCheckConstraints::refresh('classifications', $connection);
+
+        expect($writeNature(DataNature::PERSISTENT->value))->toBe(1);
+        expect($conn->table('classifications')->where('id', $classificationId)->value('data_nature'))
+            ->toBe(DataNature::PERSISTENT->value);
+
+        expect(fn () => $writeNature('not_a_nature'))->toThrow(QueryException::class);
+        expect($conn->table('classifications')->where('id', $classificationId)->value('data_nature'))
+            ->toBe(DataNature::PERSISTENT->value);
+
+        $correctionId = $conn->table('user_classification_corrections')->insertGetId([
+            'user_id' => $userId, 'path_signature' => 'sig', 'data_nature' => 'persistent',
+            'original_tier' => 'confident', 'created_at' => $now, 'updated_at' => $now,
+        ]);
+
+        EnumCheckConstraints::refresh('user_classification_corrections', $connection);
+
+        // The rebuild copied the rows across and replayed the indexes, which
+        // DROP TABLE would otherwise have taken with it.
+        expect($conn->table('user_classification_corrections')->where('id', $correctionId)->count())->toBe(1);
+        expect(array_column(Schema::connection($connection)->getIndexes('user_classification_corrections'), 'columns'))
+            ->toContain(['user_id', 'path_signature']);
+
+        expect(fn () => $conn->table('user_classification_corrections')
+            ->where('id', $correctionId)->update(['data_nature' => 'not_a_nature']))
+            ->toThrow(QueryException::class);
+    } finally {
+        DB::purge($connection);
+        @unlink($path);
+    }
 });
 
 test('rolling the migration down removes the constraints and rolling it back up keeps every row', function (): void {
