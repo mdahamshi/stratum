@@ -551,7 +551,7 @@ migration history stays append-only from today (no edit-in-place doctrine).
       `deleteUser` action renders the friendly error, user still exists; plus a
       control test (no restore history → deletion succeeds and cascades).
       Red-state demo: remove the try/catch, watch the 500.
-- [ ] **GF-30 — Cross-host FAILED restore test.** In
+- [x] **GF-30 — Cross-host FAILED restore test.** In
       `tests/Feature/RestoreRunnerTest.php` using the existing
       `makeCrossHostRestoreRunner` helper (~:298): drive a mid-restore restic
       failure (container exits non-zero or times out) with `target_server_id`
