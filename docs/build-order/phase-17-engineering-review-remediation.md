@@ -1,0 +1,144 @@
+## 17 — Engineering review remediation (2026-10-02)
+
+Source: hostile engineering review at `docs/engineering-review-2026-10-02.md`
+(verified against commit `c4616df`; the two P0s and the dead verification queue were
+re-verified in source on 2026-10-02 before this phase was written — all confirmed, one
+review detail corrected: the dump-timeout path *does* kill the container via `finally`,
+it only misreports the timeout as "exit code -1"). Read the review for full file:line
+evidence per finding; this file is the execution index, not the evidence.
+
+Decisions recorded during decomposition (2026-10-02 grilling session):
+
+- **17e shape** — VerificationRun rows stay as the record; scheduled creation *also
+  dispatches a runner job per run* (QUEUED-before-dispatch, ADR 0001 precedent); a new
+  `verification` supervisor consumes the queue.
+- **17d shape** — universal dump networking: `--network container:<db_id>` +
+  `-h 127.0.0.1` (one code path for all three network modes; skip branch removed).
+- **17f shape** — dispatch-time latest-plan filter **plus** build-time
+  `schedule_enabled = false` on the superseded plan, so the UI never shows a live
+  schedule that will never fire.
+- **P2-16** (hostname SSRF/probing) is deferred to the pre-launch checklist — the
+  product is pre-production; P2-11 is fixed now anyway (17g).
+
+### Batch 1 — P0s + surgical P1s
+
+- [ ] **17a — Whitelist `$field` in `updatePlanSchedule` (P0-1).**
+      `resources/views/pages/plans/⚡index.blade.php:413-441` passes the
+      client-controlled `$field` straight into `$plan->update([$field => $value])`;
+      `BackupPlan::$fillable` includes `finalized_at`, `blocked_reason`, `server_id` —
+      a crafted call finalizes a blocked plan and defeats the UNKNOWN-finalization
+      invariant (rule 7). Fix: reject any `$field` not in
+      `['schedule_enabled', 'schedule_cron', 'schedule_timezone']` before the
+      validation branches. Test required: `finalized_at` and `blocked_reason` fields
+      are rejected (current `PlanScheduleCardTest` only passes legitimate fields).
+- [ ] **17b — Fix `detectDatabases()` parsing (P0-2).**
+      `BackupRunner.php:352-368` runs `docker ps --format '{{json .}}'` then splits
+      stdout on `\s+` — JSON fragments, not IDs; inspect fails; detection returns
+      `[]`; backups complete with zero DB dumps. Fix: `docker ps -q` (delegate to the
+      `StorageDiscoveryService.php:187` pattern). Test required: stub realistic
+      per-line `{{json .}}` output (and a `-q` ID list) — current fixture
+      (`BackupRunnerTest.php:283`) encodes plain names and asserts the broken
+      inspect command shape. **Blocks 17d.**
+- [ ] **17c — Null SSH exit status is a failure (P1-3).**
+      `SshConnection.php:170` coerces `getExitStatus() ?? 0` — a signal-killed remote
+      command (OOM, pkill) records as success. Fix: `null` → failure (distinct
+      reason, not silent success). Test required: null-exit-status stub →
+      `CommandResult::failed()`.
+- [ ] **17d — Dump engine: networking, unique slugs, quoting (P1-4/5/6 + P3 timeout).**
+      One commit, three bugs that compound: (1) dump container launches with no
+      `--network` (default bridge — no embedded DNS) while the detector *skips*
+      user-defined networks (where DNS works) —
+      `DatabaseDumpEngine.php:163-178/:206`, `DatabaseContainerDetector.php:175-179`;
+      fix per the recorded decision above, remove the skip branch. (2) container name
+      and dump file use the *image* slug — two same-image containers collide, second
+      dump overwrites first, `docker rm -f` pre-clean kills the first container;
+      include the container name/id (`DatabaseDumpEngine.php:72-74`). (3)
+      `host`/`user`/`database` interpolated unquoted into the `sh -c` payload while
+      the password *is* quoted (`:176/:204`) — `shellQuote` all three (both pg and
+      mysql paths). Also: report timeout distinctly instead of `exit code -1`
+      (`pollContainer` `:222-224`). Tests: collision (two postgres containers → two
+      dumps), injection payload in env values, per-network-mode command shape.
+      **Depends on 17b.**
+- [ ] **17e — Make verification actually run (P1-1/P1-2).**
+      `RunVerificationNowJob.php:43-44` dispatches to queue `verification`, which no
+      Horizon supervisor consumes (`config/horizon.php:199-265`); scheduled
+      `CreateRestoreTestVerificationRunsJob` creates QUEUED rows nothing executes,
+      then `isDue()` self-blocks on them forever and the staleness cap pins every
+      score at 50. Fix per the recorded decision: add a `verification` supervisor
+      (redis-long); scheduled jobs dispatch a runner job per created run (rows stay
+      as the record); the in-flight guard then reflects reality. Re-stub
+      `RunVerificationNowJobTest:243` to assert a queue a supervisor consumes.
+      Test required: a QUEUED VerificationRun is picked up and reaches a terminal
+      status; `isDue()` unblocks after a terminal run.
+- [ ] **17f — Scheduler dispatches each server's latest plan only (P1-8).**
+      `CreateBackupJob.php:71-79` fires for *every* finalized plan; superseded plans
+      keep `schedule_enabled = true`; N rebuilt plans = N nightly restic runs of
+      progressively staler sets. Fix per the recorded decision: dispatch-time filter
+      to the most recent finalized plan per server (`generated_at` desc) **plus**
+      build-time `schedule_enabled = false` on the superseded plan
+      (`BackupPlanBuilder`). Test required: two finalized plans → only the newer
+      dispatches; older plan's schedule_enabled is false.
+- [ ] **17g — Scope the audit log per tenant (P2-11).**
+      `⚡audit-log.blade.php:19-55` is globally unscoped and `User::isOwner()`
+      (`User.php:91-99`, `min('id')`) means the first-registered user of the SaaS
+      reads every tenant's audit entries. Fix: scope the page to the owner's
+      tenant/users the way the other 16 policies do. Test required: non-owner tenant
+      rows invisible; cross-tenant server names never rendered.
+
+### Batch 2 — structural
+
+- [ ] **17h — Kill the seeded `classification_rules` DB table (arch rec 3 / rule 8).**
+      `ClassificationRuleSeeder` writes a table nothing reads; two homes for the core
+      IP is the drift hazard rule 8 exists to prevent. Fix: drop table + seeder +
+      `ClassificationRule` model/factory (already flagged as dead in 16's
+      "Can defer"). Done when: no model/table/seeder remain, gates green.
+- [ ] **17i — One-in-flight as a DB constraint (arch rec 1 / P2-6).**
+      Four check-then-act guards (`BackupRunner.php:84-96`,
+      `⚡index.blade.php:297-306`, `CreateBackupJob.php:116-137`,
+      `ServerDiscoveryJob.php:96-106`) plus a non-unique index
+      (`harden_domain_schema.php:91-94`). Fix: partial unique index
+      `on (server_id, destination_id) where status in ('queued','running')`
+      (analogous for restores/discovery as applicable, SQLite-compatible per the
+      16m pattern), catch the unique violation at the producer sites and surface a
+      friendly "already running" instead of a 500. Test required: two racing
+      dispatches → one run, one clean rejection.
+- [ ] **17j — Reap backups on heartbeat, not `started_at` age (P1-7).**
+      `StaleInFlightBackupReaper.php:55-59` force-fails any run older than
+      `max_run_seconds` — but a legitimate ceiling is the *sum* of per-phase budgets;
+      a 3-hour initial backup gets reaped while live, then the guard admits a second
+      concurrent run. Fix: heartbeat `updated_at` during polling (runner already
+      polls); reap on heartbeat age. Test required: long-running backup with fresh
+      heartbeat survives; stale-heartbeat run reaped; guard admits re-dispatch.
+- [ ] **17k — ADR-0001 treatment for restore/verification (P1-9 / arch rec 2).**
+      No reaper exists for `Restore`/`VerificationRun`; worker death leaves RUNNING
+      rows blocking forever, leaked partial restore trees (no sweeper walks
+      `base_dir/{server}`), and the restore wizard stages a QUEUED row in
+      `openConfirm()` that a closed tab orphans permanently
+      (`⚡create.blade.php:243-251`). Also: no `$timeout` on any job in `app/Jobs/`
+      (P2-3). Fix: reaper (heartbeat-based per 17j) for both pipelines + sweeper for
+      restore-target trees + `$timeout`/`$tries` on all jobs; wizard staging row gets
+      an expiry or is created at dispatch. Test required: zombie RUNNING/QUEUED rows
+      reaped; re-dispatch unblocked; no `$timeout`-less jobs remain.
+- [ ] **17l — Once-per-day guard timezone math (P2-4).**
+      `CreateBackupJob.php:120-133` compares UTC-stored `started_at` against
+      plan-timezone wall-clock boundaries — east of UTC double-dispatches, west of
+      UTC skips a whole day. Fix: UTC-normalized window. Test required: non-UTC
+      timezone matrix (east + west of UTC).
+- [ ] **17m — Catch cron overflow in the scheduler loop (P2-5).**
+      `CronSchedule::nextRun()` (`:45`) doesn't catch `getNextRunDate()`'s overflow
+      throw; `CreateBackupJob.php:92-101` only handles `null` — one bad cron crashes
+      the per-user loop every minute and every user after the offender is silently
+      never scheduled. Fix: catch at the loop, skip that plan, log + surface. Test
+      required: never-matching cron → other users still scheduled.
+
+### Can defer (remaining review findings — round 3 decision after batch 1)
+
+- P2-1 (null `host_path` REQUIRED items silently dropped), P2-2 (daemon restart read
+  as container exit → live container killed), P2-9 (unbounded measurement fan-out on
+  the default queue — partially picked up by 17k's `$timeout` sweep), P2-10 (no
+  `withoutOverlapping`/`onOneServer`), P2-12 (UI-only restore guard, wrong scope),
+  P2-13 (`target_path` no `base_dir` assertion), P2-14 (nondeterministic advisory
+  selection), P2-15 (ConnectionProbe trusts failed `lsblk`/`df`), P2-16 (hostname
+  validation — pre-launch checklist), P2-17 (server-delete FK ordering), P2-18
+  (notification failure flips COMPLETED→FAILED), P2-19 (prune loop aborts on first
+  locked repo), and the P3/P4 tail.
