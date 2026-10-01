@@ -247,6 +247,24 @@ it('preserves non-zero exit codes', function (): void {
     expect($this->connection->getExitStatus($stream))->toBe(1);
 });
 
+it('records a null exit status (remote process killed by signal) as failure', function (): void {
+    // phpseclib returns null from getExitStatus() when the remote process dies
+    // by signal — no exit-status message arrives (OOM kill, pkill). That must
+    // not be coerced to 0/success: partial output recorded as fact is exactly
+    // the failure mode the executor seam exists to prevent.
+    $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('exec')->with('du -sb /data')->andReturn('1024\t/data');
+    $ssh->shouldReceive('getStdError')->andReturn('');
+    $ssh->shouldReceive('getExitStatus')->andReturnNull();
+    $ssh->shouldReceive('isTimeout')->andReturnFalse();
+
+    $handle = $this->connection->connect('192.168.1.100', 22);
+    $stream = $this->connection->exec($ssh, 'du -sb /data');
+
+    expect($this->connection->getExitStatus($stream))->toBe(-1)
+        ->and($this->connection->getExitStatus($stream))->not->toBe(0);
+});
+
 it('returns empty output when exec was not called', function (): void {
     expect($this->connection->readStream(fopen('php://memory', 'r')))
         ->toBe(['stdout' => '', 'stderr' => '']);

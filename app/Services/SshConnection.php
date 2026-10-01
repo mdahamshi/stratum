@@ -167,7 +167,11 @@ class SshConnection
         try {
             $stdout = $connection->exec($command);
             $stderr = $connection->getStdError();
-            $exitCode = $connection->getExitStatus() ?? 0;
+            // phpseclib returns null when the remote process died by signal
+            // (OOM kill, pkill) — no exit-status message arrives. Recording
+            // that as 0/success would persist partial output as fact; record
+            // it as a failure instead.
+            $exitCode = $connection->getExitStatus() ?? -1;
         } catch (SshTimeoutException $e) {
             throw new TimeoutException(
                 "SSH command timed out: {$redacted}",
