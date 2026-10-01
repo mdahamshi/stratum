@@ -576,6 +576,7 @@ migration history stays append-only from today (no edit-in-place doctrine).
       (~:48, ~:95). Add exactly one bullet to `.ai/rules/laravel.md`: new enum
       case on a constrained column → migration calling `refreshEnumChecks()`
       (pgsql + sqlite paths are the helper's problem now). No generator command.
+- [ ] **GF-32 — bugfix round (user-reported 2026-10-01): stranded queued-row reaper at the dispatch guard + run-history details expansion.** Two user-visible bugs. (a) A QUEUED row stranded before the GF-25c/D6 reaper existed blocks "Run now" forever: the `runBackupNow` pre-guard (`⚡index.blade.php` ~:280) refuses on any QUEUED/RUNNING row, while the orphan reaper only executes inside `BackupRunner::run()` (ADR-0001) — which the refusal prevents from ever being reached. Fix: extract the reaper into a shared service and run it at the dispatch-site guard too, with a toast when it reaps. (b) The run-history details row never expands: `wire:show="$expandedBackupId === {{ $backup->id }}"` (`⚡destinations.blade.php` ~:818) is evaluated client-side, where `$expandedBackupId` is an undefined JS variable — it must be `$wire.expandedBackupId`. Also an explicit Details button and an empty state for rows with nothing recorded. Decomposed into gf32a/gf32b/gf32c.
 
 Deferred / parked (2026-09-12, recorded here so they don't resurface as drift):
 
