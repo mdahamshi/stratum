@@ -3,6 +3,7 @@
 Date: 2026-09-29
 Status: Accepted
 Amends: `docs/backup-model.md` §2 D6, §3.1 (frozen doc, deliberately unfrozen for this reconciliation)
+Amended: 2026-10-01 (GF-34a) — decisions 2 and 3, see [Amendment](#amendment-2026-10-01-gf-34a)
 
 ## Context
 
@@ -35,6 +36,8 @@ doc was the stale side of the drift.
    same `(server_id, destination_id)` with `started_at` older than
    `config('backup.max_run_seconds')` is force-failed: `completed_at=now`,
    `manifest.error = 'orphaned run — process died mid-poll; auto-reaped'`.
+   (Amended 2026-10-01: the threshold is read from `backup.reap_threshold_seconds`, which
+   follows `backup.max_run_seconds` when unset — see Amendment.)
 3. **Orphan reaper for QUEUED rows (shipped).** Same sweep, same threshold: a QUEUED row
    older than `max_run_seconds` is force-failed with a distinct manifest error
    (`queued run never picked up — reaped`). A queued row is never adopted, so it has no
@@ -42,6 +45,9 @@ doc was the stale side of the drift.
    unpicked. Rationale: the same stranding argument applies — a row whose job was lost
    (Horizon restart, queue flush) must not block the plan forever. The threshold rides the
    same config knob the poll budget uses, so raising the budget never reaps a live slow run.
+   (Amended 2026-10-01: "rides the same config knob" is now the *default*, not the mechanism —
+   the sweep reads `backup.reap_threshold_seconds` and only falls back to the poll budget when
+   that key is unset. See Amendment.)
 4. **Redact credentials at the source seam (adjacent D3 rule).** `SshConnection`'s
    failure exception messages embed the full remote command, including `-e KEY=value`
    credential assignments; that message flows into `manifest.error` (persisted) and the
@@ -59,3 +65,24 @@ doc was the stale side of the drift.
   shipped as follow-up tasks; the doc no longer describes an unimplemented target state.
 - `--rm` is dropped from the D4 dump-container wording: shipped sidecar containers rely
   on the run's best-effort `docker rm -f` cleanup, not auto-removal.
+
+## Amendment (2026-10-01, GF-34a)
+
+Decisions 2 and 3 stay as decided, with one thing split off: the threshold is no longer
+the poll budget's own knob.
+
+- Decisions 2 and 3 read `backup.reap_threshold_seconds` (new config key, env
+  `BACKUP_REAP_THRESHOLD_SECONDS`) instead of `backup.max_run_seconds`. `backup.max_run_seconds`
+  keeps its sole meaning: the wall-clock ceiling `ResticWrapper` / `DatabaseDumpEngine` give a
+  live run before `docker kill`.
+- **Left unset, the threshold follows `backup.max_run_seconds` at read time** — the coupling
+  decisions 2/3 described is preserved as the default, so behavior is unchanged for anyone who
+  sets neither key. What changes is that the knob can now be moved on its own: raising the poll
+  budget no longer widens what gets reaped, and a tighter reap threshold no longer eats a live
+  run's budget (which is what forced the reap tests to age their stale rows 15s and left them
+  gambling on deck load).
+- The read must be `config('backup.reap_threshold_seconds') ?? config('backup.max_run_seconds', 7200)`,
+  **not** the two-argument `config(key, default)`: `config/backup.php` always defines the key, with
+  a `null` value when the env var is absent, and Laravel's `Arr::get` falls back to a default only
+  for an ABSENT key — so the two-argument form reads `null`, which Carbon coerces to 0 and turns
+  the threshold into `now()`, reaping every in-flight row (a live run's own included).

@@ -42,7 +42,12 @@ intervals in `beforeEach`, precedent `RestoreRunnerTest`:
 `config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 1])` (plus
 `verification.poll_interval_ms` / `verification.health_check_timeout_seconds` where relevant).
 Never `sleep`/`usleep` in a test; make a timeout real only in the single test that asserts it,
-and keep the rest instant.
+  and keep the rest instant. A test that asserts REAPING pins
+  `backup.reap_threshold_seconds` (its own knob, null → follows `backup.max_run_seconds`) — never
+  `backup.max_run_seconds` alone, which only proves the tracking default. Straddle the two
+  (threshold 2s, budget 10s, stale row 5s) so the test fails if either consumer drifts onto the
+  other's knob; a low reap threshold no longer starves the live run's poll loop, so the budget can
+  stay generous and the `docker kill` flake stays gone.
 
 ## Top-level functions in test files are global to the pest process — reuse, never redeclare
 A `function createUserWithKey()` declared at the top level of one feature test file is visible

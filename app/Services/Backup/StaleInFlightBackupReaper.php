@@ -8,11 +8,14 @@ use App\Models\BackupDestination;
 use App\Models\Server;
 
 /**
- * Force-fails in-flight backup rows that outlived the poll budget (D6).
+ * Force-fails in-flight backup rows that outlived the reap threshold (D6).
  *
  * Two arms, both scoped to one (server, destination) pair and both keyed on
- * `backup.max_run_seconds` — the same knob as the poll budget, so raising the
- * budget never reaps a live slow run:
+ * `backup.reap_threshold_seconds` — its OWN knob, separate from the poll budget
+ * `ResticWrapper`/`DatabaseDumpEngine` read, so reaping can be tuned without
+ * re-tuning (or starving) the live run's wall-clock ceiling. Unset, the
+ * threshold FOLLOWS `backup.max_run_seconds` at read time, which is exactly the
+ * pre-split behavior:
  *
  *   - RUNNING rows older than the threshold on `started_at`: the process died
  *     mid-poll, so nothing will ever close them.
@@ -37,10 +40,18 @@ class StaleInFlightBackupReaper
      */
     public function reap(Server $server, BackupDestination $destination): int
     {
-        $maxRunSeconds = config('backup.max_run_seconds', 7200);
-        $orphanedThreshold = now()->subSeconds($maxRunSeconds);
+        // The reap threshold is deliberately NOT the poll budget, but it tracks it
+        // when unset. `??` (rather than a config() default argument) is load-bearing:
+        // the key EXISTS in config/backup.php with a null value when the env var is
+        // unset, and Laravel's Arr::get only falls back to a default when the key is
+        // ABSENT — so the 2-arg form reads null here, which Carbon coerces to 0,
+        // turning the threshold into `now()` and reaping every in-flight row,
+        // including a live run's own.
+        $reapThresholdSeconds = config('backup.reap_threshold_seconds')
+            ?? config('backup.max_run_seconds', 7200);
+        $orphanedThreshold = now()->subSeconds($reapThresholdSeconds);
 
-        // Clean up orphaned RUNNING backups that exceeded max_run_seconds
+        // Clean up orphaned RUNNING backups that exceeded the reap threshold
         $orphanedBackups = Backup::where('server_id', $server->getKey())
             ->where('destination_id', $destination->getKey())
             ->where('status', BackupStatus::RUNNING)
@@ -63,9 +74,10 @@ class StaleInFlightBackupReaper
         // QUEUED row whose job was lost (Horizon restart, queue flush) would
         // otherwise block the plan forever: the one-in-flight guard refuses
         // while any QUEUED/RUNNING row exists and CreateBackupJob's
-        // once-per-day guard counts a QUEUED row created today. The threshold
-        // rides the same poll-budget knob as the RUNNING arm above, so raising
-        // the budget never reaps a live slow run.
+        // once-per-day guard counts a QUEUED row created today. The threshold is
+        // the same knob as the RUNNING arm above — `reap_threshold_seconds`,
+        // falling back to the poll budget — so both arms always agree on what
+        // counts as stranded.
         $staleQueuedBackups = Backup::where('server_id', $server->getKey())
             ->where('destination_id', $destination->getKey())
             ->where('status', BackupStatus::QUEUED)

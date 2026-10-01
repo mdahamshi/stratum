@@ -552,8 +552,9 @@ test('run backup now: an already QUEUED backup for the same server/destination b
 });
 
 test('run backup now: a stale QUEUED row is reaped before the guard so the dispatch is not refused', function (): void {
-    // Threshold rides the same poll-budget knob the runner's reaper uses; 1s
-    // keeps the fixture young enough to be unambiguously stale.
+    // The reaper reads backup.reap_threshold_seconds; it is unset here, so it
+    // follows backup.max_run_seconds (1s) — that keeps the fixture young enough
+    // to be unambiguously stale.
     config(['backup.max_run_seconds' => 1]);
     Queue::fake();
 

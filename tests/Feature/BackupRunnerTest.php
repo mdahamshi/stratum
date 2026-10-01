@@ -22,6 +22,7 @@ use App\Services\Backup\BackupRunner;
 use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
+use App\Services\Backup\StaleInFlightBackupReaper;
 use Illuminate\Support\Str;
 
 /**
@@ -1575,23 +1576,28 @@ it('failed init throws immediately with captured error', function (): void {
 });
 
 it('orphaned RUNNING backup is reaped and new backup proceeds', function (): void {
-    // One knob, two consumers: StaleInFlightBackupReaper keys the reap threshold
-    // on backup.max_run_seconds, and ResticWrapper's poll loop reads the SAME
-    // value as its own wall-clock ceiling. Pinning the threshold at 1s therefore
-    // hands the LIVE run only 1s of real time, and on a loaded deck its poll
-    // loop crosses that ceiling and fires `docker kill` — a timing flake, not a
-    // reaper bug. So age the stale row well past the threshold instead: a 10s
-    // budget for the live run, a row aged 15s (15s > 10s) — reaping stays
-    // deterministic and the run gets 10s of headroom.
-    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    // Two knobs now, deliberately straddling the stale row: the reaper reads
+    // `backup.reap_threshold_seconds` (2s) while ResticWrapper's poll loop reads
+    // `backup.max_run_seconds` (10s) as its own wall-clock ceiling. The row aged
+    // 5s therefore sits BETWEEN them — 5s > 2s reaps, 5s < 10s is nowhere near
+    // the live run's budget — so this test fails if either consumer drifts onto
+    // the other's knob. The 10s budget is also what keeps the live run's poll
+    // loop off the wall-clock ceiling under deck load; if it ever crossed, the
+    // `docker kill` assertion below would fire (a timing flake, not a reaper bug).
+    config([
+        'backup.poll_interval_ms' => 10,
+        'backup.reap_threshold_seconds' => 2,
+        'backup.max_run_seconds' => 10,
+    ]);
     [$server, $destination, $plan] = createBackupTestFixtures();
 
-    // Create an OLD RUNNING backup (older than max_run_seconds)
+    // Create an OLD RUNNING backup (older than reap_threshold_seconds, younger
+    // than the poll budget)
     $oldBackup = Backup::factory()->create([
         'server_id' => $server->id,
         'destination_id' => $destination->id,
         'status' => BackupStatus::RUNNING,
-        'started_at' => now()->subSeconds(15), // 15 seconds ago (> 10 second max)
+        'started_at' => now()->subSeconds(5), // 5 seconds ago (> 2s reap threshold)
     ]);
 
     $executed = [];
@@ -1672,6 +1678,101 @@ it('orphaned RUNNING backup is reaped and new backup proceeds', function (): voi
     expect($reapedBackup->manifest['error'])->toBe('orphaned run — process died mid-poll; auto-reaped');
 });
 
+it('reaps on its own threshold, not the raised poll budget', function (): void {
+    // The independence pin: poll budget 1h, reap threshold 2s, stale row 5s.
+    // The row is only 5s old, so a reaper still keyed on max_run_seconds would
+    // leave it RUNNING and the one-in-flight guard would refuse this very run —
+    // the row reaped at all is the assertion. 5s sits between the two knobs, and
+    // the 1h budget is also why the live run's poll loop has ample headroom.
+    config([
+        'backup.poll_interval_ms' => 10,
+        'backup.reap_threshold_seconds' => 2,
+        'backup.max_run_seconds' => 3600,
+    ]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $staleRunning = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now()->subSeconds(5),
+    ]);
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, [
+        'docker_ps' => '',
+        'docker_inspect' => '',
+    ]);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    // The live run never crossed its own (1h) wall-clock ceiling.
+    expect(collect($executed)->filter(fn (string $c): bool => str_starts_with($c, 'docker kill '))->all())->toBe([])
+        ->and($backup->status)->toBe(BackupStatus::COMPLETED)
+        ->and($backup->id)->not->toBe($staleRunning->id);
+
+    $reapedBackup = Backup::find($staleRunning->id);
+    expect($reapedBackup->status)->toBe(BackupStatus::FAILED)
+        ->and($reapedBackup->completed_at)->not->toBeNull()
+        ->and($reapedBackup->manifest['error'])->toBe('orphaned run — process died mid-poll; auto-reaped');
+});
+
+it('reap threshold follows the poll budget when backup.reap_threshold_seconds is unset', function (): void {
+    // The default is DYNAMIC (read-time), which is what keeps an unset key
+    // byte-identical to the pre-split reaper: whichever way the knob is left,
+    // `null` — the shape config/backup.php ships when the env var is absent — has
+    // to yield the poll budget. Note a `config(key, default)` read cannot do this:
+    // the key EXISTS with a null value, and Laravel only falls back to a default
+    // for an ABSENT key.
+    [$server, $destination] = [Server::factory()->create(), BackupDestination::factory()->create()];
+
+    // A young row (5s) against a 5s budget is borderline by design; a threshold
+    // that silently collapsed to 0 would reap it and the following assertion would
+    // not be reached. The row MUST exist before this first reap — without it the
+    // `toBe(0)` is vacuous (reaping an empty table returns 0 under any threshold).
+    config(['backup.reap_threshold_seconds' => null, 'backup.max_run_seconds' => 5]);
+
+    $youngRow = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now()->subSeconds(5), // young vs the 5s budget
+    ]);
+
+    $reaped = (new StaleInFlightBackupReaper)->reap($server, $destination);
+    expect($reaped)->toBe(0)
+        ->and(Backup::find($youngRow->id)->status)->toBe(BackupStatus::RUNNING);
+
+    $stranded = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now()->subSeconds(30), // 30s ago (> 5s budget)
+    ]);
+    expect((new StaleInFlightBackupReaper)->reap($server, $destination))->toBe(1)
+        ->and(Backup::find($stranded->id)->status)->toBe(BackupStatus::FAILED);
+
+    // Raising the budget while the threshold stays unset raises what counts as
+    // stranded with it — the tracking semantic, unchanged by this split.
+    config(['backup.max_run_seconds' => 3600]);
+    $wouldHaveBeenReaped = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now()->subSeconds(30), // 30s ago, now well inside 1h
+    ]);
+    expect((new StaleInFlightBackupReaper)->reap($server, $destination))->toBe(0)
+        ->and(Backup::find($wouldHaveBeenReaped->id)->status)->toBe(BackupStatus::RUNNING);
+});
+
 it('fresh RUNNING backup still triggers LogicException guard', function (): void {
     config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]); // 10 seconds
     [$server, $destination, $plan] = createBackupTestFixtures();
@@ -1705,11 +1806,15 @@ it('fresh RUNNING backup still triggers LogicException guard', function (): void
 });
 
 it('reaped row carries the orphaned manifest note', function (): void {
-    // Same knob, same trap as the RUNNING reap test above: this test runs a live
-    // backup through ResticWrapper's poll loop, so a 1s reap threshold would
-    // also cap that run at 1s of wall clock and flake under deck load. Budget 10s,
-    // stale row aged 15s (15s > 10s) — reaping still deterministic.
-    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    // Same two knobs as the RUNNING reap test above, straddling the stale row
+    // the same way: a 2s reap threshold reaps the 5s row, and the live run's poll
+    // loop still gets its own 10s wall-clock ceiling (a low reap threshold used
+    // to hand that run 2s of real time and flake under deck load with `docker kill`).
+    config([
+        'backup.poll_interval_ms' => 10,
+        'backup.reap_threshold_seconds' => 2,
+        'backup.max_run_seconds' => 10,
+    ]);
     [$server, $destination, $plan] = createBackupTestFixtures();
 
     // Create an OLD RUNNING backup
@@ -1717,7 +1822,7 @@ it('reaped row carries the orphaned manifest note', function (): void {
         'server_id' => $server->id,
         'destination_id' => $destination->id,
         'status' => BackupStatus::RUNNING,
-        'started_at' => now()->subSeconds(15), // 15 seconds ago (> 10 second max)
+        'started_at' => now()->subSeconds(5), // 5 seconds ago (> 2s reap threshold)
         'manifest' => ['existing' => 'data'], // Start with some existing manifest data
     ]);
 
@@ -1749,11 +1854,16 @@ it('reaped row carries the orphaned manifest note', function (): void {
 });
 
 it('stale QUEUED backup is reaped and new backup proceeds', function (): void {
-    // Same knob, same trap as the RUNNING reap test above: max_run_seconds is
-    // both the reap threshold and the poll loop's wall-clock ceiling, so a 1s
-    // threshold starves the live run under deck load and lets ResticWrapper fire
-    // `docker kill`. Budget 10s, stale row aged 15s (15s > 10s).
-    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    // Same two knobs, same straddle as the RUNNING reap test above: the reaper
+    // reads `backup.reap_threshold_seconds` (2s), the live run's poll loop reads
+    // `backup.max_run_seconds` (10s) as its own ceiling. The 5s-old QUEUED row
+    // reaps on the threshold and leaves the live run its full 10s of headroom, so
+    // a deck-load spike can never cross that ceiling and fire `docker kill`.
+    config([
+        'backup.poll_interval_ms' => 10,
+        'backup.reap_threshold_seconds' => 2,
+        'backup.max_run_seconds' => 10,
+    ]);
     [$server, $destination, $plan] = createBackupTestFixtures();
 
     // A QUEUED row as the dispatch site leaves it when the job is lost (Horizon
@@ -1768,7 +1878,7 @@ it('stale QUEUED backup is reaped and new backup proceeds', function (): void {
         'started_at' => null,
         'completed_at' => null,
         'manifest' => null,
-        'created_at' => now()->subSeconds(15), // 15 seconds ago (> 10 second max)
+        'created_at' => now()->subSeconds(5), // 5 seconds ago (> 2s reap threshold)
     ]);
 
     $executed = [];
