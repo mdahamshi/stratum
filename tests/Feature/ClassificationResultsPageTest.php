@@ -923,6 +923,7 @@ test('resolution log renders user corrections with all audit fields, newest firs
     Livewire::test('pages::classifications.index')
         ->assertSee('Resolution log')
         ->assertSee('feeds curated-rule growth')
+        ->assertDontSee('promote-to-rule arrives separately')
         ->assertSee($newerCorrection->path_signature)
         ->assertSee($olderCorrection->path_signature)
         ->assertSee('Persistent')

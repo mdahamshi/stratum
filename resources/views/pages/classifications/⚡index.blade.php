@@ -108,8 +108,9 @@ new #[Title('Classification Results')] class extends Component {
      * The authenticated user's resolution log — all their corrections with full
      * audit context, ordered newest first (classification-model.md §5).
      *
-     * This is the read-side surfacing for GF-4a. The write/promote half is
-     * str-028 and not implemented here.
+     * This is the read-side surfacing for GF-4a; the write/promote half
+     * (curated-rule snippet generation) is implemented here via
+     * promoteSnippet() / togglePromote().
      *
      * Eager-loads the full chain needed for promote-to-rule snippet generation:
      * sourceClassificationResolution -> storageItem -> application
@@ -1191,7 +1192,7 @@ new #[Title('Classification Results')] class extends Component {
         <div class="flex items-center justify-between">
             <div>
                 <flux:heading level="2" class="mb-2">{{ __('Resolution log') }}</flux:heading>
-                <flux:subheading>{{ __('Your personal classification corrections. This log feeds curated-rule growth over time (spec §5); promote-to-rule arrives separately.') }}</flux:subheading>
+                <flux:subheading>{{ __('Your personal classification corrections. This log feeds curated-rule growth over time — review any entry as a curated rule via the Promote column.') }}</flux:subheading>
             </div>
         </div>
 
