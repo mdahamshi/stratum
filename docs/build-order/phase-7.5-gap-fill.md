@@ -577,6 +577,48 @@ migration history stays append-only from today (no edit-in-place doctrine).
       case on a constrained column → migration calling `refreshEnumChecks()`
       (pgsql + sqlite paths are the helper's problem now). No generator command.
 - [x] **GF-32 — bugfix round (user-reported 2026-10-01): stranded queued-row reaper at the dispatch guard + run-history details expansion.** Two user-visible bugs. (a) A QUEUED row stranded before the GF-25c/D6 reaper existed blocks "Run now" forever: the `runBackupNow` pre-guard (`⚡index.blade.php` ~:280) refuses on any QUEUED/RUNNING row, while the orphan reaper only executes inside `BackupRunner::run()` (ADR-0001) — which the refusal prevents from ever being reached. Fix: extract the reaper into a shared service and run it at the dispatch-site guard too, with a toast when it reaps. (b) The run-history details row never expands: `wire:show="$expandedBackupId === {{ $backup->id }}"` (`⚡destinations.blade.php` ~:818) is evaluated client-side, where `$expandedBackupId` is an undefined JS variable — it must be `$wire.expandedBackupId`. Also an explicit Details button and an empty state for rows with nothing recorded. Decomposed into gf32a/gf32b/gf32c.
+GF-32 complete (2026-10-01): GF-32a `str-156`/`55ebe58`; GF-32b `str-157`/`b0e8cc6`;
+GF-32c `str-158`/`37f4d0a`.
+
+Gap-fill round 11 (2026-10-01, from the str-151 deck flake + its retro — grill session,
+user decisions pre-approved inline). The str-151 r5 signature traced to a load-sensitive
+flake in `BackupRunnerTest`'s stale-QUEUED reap test: the test pinned
+`backup.max_run_seconds=1`, which `StaleInFlightBackupReaper` also reads as the reap
+threshold (the docblock called the coupling deliberate), so under deck load the live
+run's poll crossed the 1s budget, ResticWrapper's timeout path fired `docker kill`, and
+the canned executor — which has no kill handler — threw "Unexpected command". Isolation
+re-runs were fast and green, i.e. a once-only deck hit. Retro folded the two themes
+(driver-dependent ordering, live-FK-vs-SQLite) into one convention row.
+
+- [x] **GF-33 — De-flake the reap tests.** Both reap tests (stale QUEUED ~:1676 and
+      orphaned RUNNING ~:1565) re-pinned with headroom: `max_run_seconds=10`, stale row
+      aged 15s — reap still deterministic, the live poll can never cross the budget
+      under load. Expectations pinned on the executor's recorded `$executed` array
+      (happy-path commands present AND zero `docker kill` entries) so executor noise
+      can never trip the test again; the strict "Unexpected command" throw stays as a
+      tripwire, never the de-facto assertion. Red-state evidence in report.md
+      (deliberate mutation forcing the timeout path → kill lands in `$executed` →
+      assertion fails). `str-159`/`98916bb`. Superseded re: knob semantics by GF-34a.
+- [x] **GF-34a — Split reap-threshold from poll budget.** New config key
+      `backup.reap_threshold_seconds` in `config/backup.php`, read ONLY by
+      `StaleInFlightBackupReaper` with a DYNAMIC default of `max_run_seconds`
+      (tracking semantics — raising the budget alone never reaps a live slow run);
+      ResticWrapper/DatabaseDumpEngine poll loops stay on `max_run_seconds` (poll
+      ceilings, different concern). Reaper docblock updated + every docs/ / .ai/rules/
+      single-knob claim site swept same-commit. GF-33's `$executed` pins kept intact;
+      behavior with the key unset is byte-identical to before; new red-state test
+      proves independent pinning (budget high, threshold low, row aged between →
+      reaped). `str-160`/`888d083`.
+- [x] **GF-34b — Database-abstract test convention.** New section in
+      `.ai/rules/general.md` (docs(rules):, zero app/test code) covering both retro
+      themes: (i) FK assertions use the pre-check + raw-SQL pattern — never a live
+      FK-violation expectation on SQLite (FKs on does not make RESTRICT provable
+      there); (ii) driver-dependent ordering (NULLS FIRST/LAST on DESC over nullable
+      timestamps): when the behavior is unobservable on SQLite, assert the generated
+      SQL text. Precedents named in the convention text:
+      `PlanLatestBackupOrderingTest` (GF-28a) and
+      `RecoveryScoreNullsLastOrderingTest` (GF-28b). Postgres CI job deferred —
+      git.l Actions availability to be looked up later. `str-161`/`616e1b3`.
 
 Deferred / parked (2026-09-12, recorded here so they don't resurface as drift):
 
