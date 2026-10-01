@@ -22,6 +22,7 @@ use App\Services\Backup\BackupRunner;
 use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
+use Illuminate\Support\Str;
 
 /**
  * Feature tests for BackupRunner.
@@ -98,6 +99,16 @@ JSON,
             // docker rm -f for dump containers
             if (str_starts_with($command, 'docker rm -f stratum-dump-')) {
                 return $config['docker_rm'];
+            }
+
+            // docker kill — the poll-loop timeout cleanup (ResticWrapper:374,
+            // DatabaseDumpEngine:135). Recorded and answered, never thrown on:
+            // the recorded command is what a test pins on, so a budget overrun
+            // has to fail as a NAMED assertion instead of detonating the run
+            // ~130 lines above it with `Unexpected command`. Every other
+            // unmatched command still hits the strict throw at the bottom.
+            if (str_starts_with($command, 'docker kill ')) {
+                return new CommandResult(0, '');
             }
 
             // restic cat config (probe)
@@ -1564,7 +1575,15 @@ it('failed init throws immediately with captured error', function (): void {
 });
 
 it('orphaned RUNNING backup is reaped and new backup proceeds', function (): void {
-    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 1]); // 1 second for fast test
+    // One knob, two consumers: StaleInFlightBackupReaper keys the reap threshold
+    // on backup.max_run_seconds, and ResticWrapper's poll loop reads the SAME
+    // value as its own wall-clock ceiling. Pinning the threshold at 1s therefore
+    // hands the LIVE run only 1s of real time, and on a loaded deck its poll
+    // loop crosses that ceiling and fires `docker kill` — a timing flake, not a
+    // reaper bug. So age the stale row well past the threshold instead: a 10s
+    // budget for the live run, a row aged 15s (15s > 10s) — reaping stays
+    // deterministic and the run gets 10s of headroom.
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
     [$server, $destination, $plan] = createBackupTestFixtures();
 
     // Create an OLD RUNNING backup (older than max_run_seconds)
@@ -1572,7 +1591,7 @@ it('orphaned RUNNING backup is reaped and new backup proceeds', function (): voi
         'server_id' => $server->id,
         'destination_id' => $destination->id,
         'status' => BackupStatus::RUNNING,
-        'started_at' => now()->subSeconds(2), // 2 seconds ago (> 1 second max)
+        'started_at' => now()->subSeconds(15), // 15 seconds ago (> 10 second max)
     ]);
 
     $executed = [];
@@ -1589,8 +1608,59 @@ it('orphaned RUNNING backup is reaped and new backup proceeds', function (): voi
         app(AuditLogger::class),
     );
 
-    // This should succeed because the old RUNNING backup should be reaped
-    $backup = $runner->run($server, $destination, $plan);
+    // This should succeed because the old RUNNING backup should be reaped.
+    // The throwable is captured rather than allowed to abort the test: on a
+    // budget overrun the runner raises `… timed out after max run time`, and
+    // that must land as the named `docker kill` assertion below — which is only
+    // reachable if the test survives to it.
+    $runError = null;
+    try {
+        $backup = $runner->run($server, $destination, $plan);
+    } catch (Throwable $e) {
+        $runError = $e;
+    }
+
+    // Pin the run on the executor's RECORDED commands, never on the canned
+    // executor's `Unexpected command` tripwire.
+    //
+    // 1. Zero `docker kill`: the poll loop never crossed the wall-clock ceiling
+    //    above. This is the flake itself, so it is checked FIRST — before any
+    //    assertion that a dead run could satisfy by accident.
+    expect(collect($executed)->filter(fn (string $c): bool => str_starts_with($c, 'docker kill '))->all())->toBe([]);
+
+    // A runner error is the OTHER way this budget can bite: ResticWrapper throws
+    // `… timed out after max run time` once the loop has crossed the ceiling.
+    // Reported with its real message, and checked before anything that reads
+    // `$backup`, so a budget overrun fails here rather than as a type error.
+    expect($runError?->getMessage())->toBeNull();
+
+    // 2. Cleanup shape, counted and canonicalised — never ordered, so command
+    //    ordering can never be what fails this test. Four restic containers are
+    //    launched (probe, init, backup, snapshots — the canned probe exits 1, so
+    //    `restic init` runs) and each is named by the `docker rm -f` that tears
+    //    it down.
+    $launched = collect($executed)
+        ->filter(fn (string $c): bool => str_starts_with($c, 'docker run -d --name stratum-restic-'))
+        ->map(fn (string $c): string => Str::match('/^docker run -d --name (\S+)/', $c))
+        ->values()
+        ->all();
+    $cleaned = collect($executed)
+        ->filter(fn (string $c): bool => str_starts_with($c, 'docker rm -f stratum-restic-'))
+        ->map(fn (string $c): string => Str::match('/^docker rm -f (\S+)/', $c))
+        ->values()
+        ->all();
+
+    expect($launched)->toHaveCount(4)
+        // Six cleanups for four containers: probe(1) + init(1) + backup(2) +
+        // snapshots(2) — the shape the happy-path test pins at :319.
+        ->and($cleaned)->toHaveCount(6)
+        // Nothing torn down that this run did not launch, and nothing launched
+        // left behind.
+        ->and(array_values(array_unique($cleaned)))->toEqualCanonicalizing($launched)
+        // The BACKUP container specifically is torn down on both the pre-launch
+        // (ResticWrapper:110) and post-poll (:142) paths — probe cleanup and the
+        // leftover sweep can no longer stand in for "the final cleanup".
+        ->and(array_filter($cleaned, fn (string $name): bool => $name === "stratum-restic-{$server->id}-{$backup->id}"))->toHaveCount(2);
 
     expect($backup->status)->toBe(BackupStatus::COMPLETED);
     expect($backup->id)->not->toBe($oldBackup->id);
@@ -1635,7 +1705,11 @@ it('fresh RUNNING backup still triggers LogicException guard', function (): void
 });
 
 it('reaped row carries the orphaned manifest note', function (): void {
-    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 1]); // 1 second for fast test
+    // Same knob, same trap as the RUNNING reap test above: this test runs a live
+    // backup through ResticWrapper's poll loop, so a 1s reap threshold would
+    // also cap that run at 1s of wall clock and flake under deck load. Budget 10s,
+    // stale row aged 15s (15s > 10s) — reaping still deterministic.
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
     [$server, $destination, $plan] = createBackupTestFixtures();
 
     // Create an OLD RUNNING backup
@@ -1643,7 +1717,7 @@ it('reaped row carries the orphaned manifest note', function (): void {
         'server_id' => $server->id,
         'destination_id' => $destination->id,
         'status' => BackupStatus::RUNNING,
-        'started_at' => now()->subSeconds(2), // 2 seconds ago (> 1 second max)
+        'started_at' => now()->subSeconds(15), // 15 seconds ago (> 10 second max)
         'manifest' => ['existing' => 'data'], // Start with some existing manifest data
     ]);
 
@@ -1675,7 +1749,11 @@ it('reaped row carries the orphaned manifest note', function (): void {
 });
 
 it('stale QUEUED backup is reaped and new backup proceeds', function (): void {
-    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 1]); // 1 second for fast test
+    // Same knob, same trap as the RUNNING reap test above: max_run_seconds is
+    // both the reap threshold and the poll loop's wall-clock ceiling, so a 1s
+    // threshold starves the live run under deck load and lets ResticWrapper fire
+    // `docker kill`. Budget 10s, stale row aged 15s (15s > 10s).
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
     [$server, $destination, $plan] = createBackupTestFixtures();
 
     // A QUEUED row as the dispatch site leaves it when the job is lost (Horizon
@@ -1690,7 +1768,7 @@ it('stale QUEUED backup is reaped and new backup proceeds', function (): void {
         'started_at' => null,
         'completed_at' => null,
         'manifest' => null,
-        'created_at' => now()->subSeconds(2), // 2 seconds ago (> 1 second max)
+        'created_at' => now()->subSeconds(15), // 15 seconds ago (> 10 second max)
     ]);
 
     $executed = [];
@@ -1707,8 +1785,57 @@ it('stale QUEUED backup is reaped and new backup proceeds', function (): void {
         app(AuditLogger::class),
     );
 
-    // This should succeed because the stale QUEUED backup should be reaped
-    $backup = $runner->run($server, $destination, $plan);
+    // This should succeed because the stale QUEUED backup should be reaped.
+    // Captured, not allowed to abort: a budget overrun must fail as the named
+    // `docker kill` assertion below, which is only reachable if we get there.
+    $runError = null;
+    try {
+        $backup = $runner->run($server, $destination, $plan);
+    } catch (Throwable $e) {
+        $runError = $e;
+    }
+
+    // Pin the run on the executor's RECORDED commands, never on the canned
+    // executor's `Unexpected command` tripwire.
+    //
+    // 1. Zero `docker kill`: the poll loop never crossed the wall-clock ceiling
+    //    above. Checked FIRST — it is the flake, and it is the precondition for
+    //    every assertion below.
+    expect(collect($executed)->filter(fn (string $c): bool => str_starts_with($c, 'docker kill '))->all())->toBe([]);
+
+    // A runner error is the OTHER way this budget can bite: ResticWrapper throws
+    // `… timed out after max run time` once the loop has crossed the ceiling.
+    // Reported with its real message, and checked before anything that reads
+    // `$backup`, so a budget overrun fails here rather than as a type error.
+    expect($runError?->getMessage())->toBeNull();
+
+    // 2. Cleanup shape, counted and canonicalised — never ordered, so command
+    //    ordering can never be what fails this test. Four restic containers are
+    //    launched (probe, init, backup, snapshots — the canned probe exits 1, so
+    //    `restic init` runs) and each is named by the `docker rm -f` that tears
+    //    it down.
+    $launched = collect($executed)
+        ->filter(fn (string $c): bool => str_starts_with($c, 'docker run -d --name stratum-restic-'))
+        ->map(fn (string $c): string => Str::match('/^docker run -d --name (\S+)/', $c))
+        ->values()
+        ->all();
+    $cleaned = collect($executed)
+        ->filter(fn (string $c): bool => str_starts_with($c, 'docker rm -f stratum-restic-'))
+        ->map(fn (string $c): string => Str::match('/^docker rm -f (\S+)/', $c))
+        ->values()
+        ->all();
+
+    expect($launched)->toHaveCount(4)
+        // Six cleanups for four containers: probe(1) + init(1) + backup(2) +
+        // snapshots(2) — the shape the happy-path test pins at :319.
+        ->and($cleaned)->toHaveCount(6)
+        // Nothing torn down that this run did not launch, and nothing launched
+        // left behind.
+        ->and(array_values(array_unique($cleaned)))->toEqualCanonicalizing($launched)
+        // The BACKUP container specifically is torn down on both the pre-launch
+        // (ResticWrapper:110) and post-poll (:142) paths — probe cleanup and the
+        // leftover sweep can no longer stand in for "the final cleanup".
+        ->and(array_filter($cleaned, fn (string $name): bool => $name === "stratum-restic-{$server->id}-{$backup->id}"))->toHaveCount(2);
 
     expect($backup->status)->toBe(BackupStatus::COMPLETED);
     expect($backup->id)->not->toBe($staleQueued->id);
