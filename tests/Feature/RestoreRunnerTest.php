@@ -706,6 +706,66 @@ describe('Cross-host restore (target_server_id set)', function (): void {
             ->and($restoreCmd)->not->toContain('/srv/jellyfin');
     });
 
+    it('cross-host mid-restore restic failure flips row to FAILED with error tail and target-teardown', function (): void {
+        $sourceServer = Server::factory()->create();
+        $targetServer = Server::factory()->create();
+        $destination = BackupDestination::factory()->create([
+            'driver' => 's3',
+            'endpoint' => null,
+            'bucket' => 'test-bucket',
+            'access_key' => 'AKIA...',
+            'secret_key' => 'secret...',
+            'repository' => 'test/repo',
+            'repository_password' => 'password123',
+        ]);
+        $backup = Backup::factory()->create([
+            'server_id' => $sourceServer->id,
+            'destination_id' => $destination->id,
+            'status' => BackupStatus::COMPLETED,
+            'snapshot_id' => 'abc123',
+            'manifest' => ['db_dumps' => [['status' => 'ok']]],
+        ]);
+        $restore = Restore::factory()->create([
+            'server_id' => $sourceServer->id,
+            'backup_id' => $backup->id,
+            'target_server_id' => $targetServer->id,
+            'status' => RestoreStatus::QUEUED,
+            'restore_databases' => true,
+            'restore_persistent' => true,
+            'target_path' => null,
+        ]);
+
+        $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$sourceServer->id}/{$backup->id}/dumps"];
+        $sourceExecuted = [];
+        $targetExecuted = [];
+        [$runner, $dispatcher] = makeCrossHostRestoreRunner($sourceServer, $targetServer, $sourceExecuted, $targetExecuted, $snapshotPaths, [
+            'restore_state_stopped' => '{"Running":false,"ExitCode":1}',
+            'restore_logs' => "Fatal: unable to open repo at s3:...\npermission denied\n",
+        ]);
+
+        try {
+            $runner->run($restore);
+            $this->fail('Expected RuntimeException');
+        } catch (RuntimeException $e) {
+            expect($e->getMessage())->toContain('Fatal');
+        }
+
+        $restore->refresh();
+        $expectedTarget = "/var/tmp/stratum/restores/{$targetServer->id}/{$backup->id}/{$restore->id}";
+
+        // 1. Restore row flips to FAILED
+        expect($restore->status)->toBe(RestoreStatus::FAILED)
+            ->and($restore->error)->toContain('permission denied')
+            ->and($restore->completed_at)->not->toBeNull();
+
+        // 2. Error tail is captured (already asserted above via $restore->error)
+
+        // 3. Partial-target-tree `rm -rf` teardown executes on TARGET host and never on SOURCE host
+        $teardownCommands = collect($targetExecuted)->filter(fn ($c) => str_starts_with($c, 'rm -rf '))->values()->all();
+        expect($teardownCommands)->toBe(["rm -rf '{$expectedTarget}' 2>/dev/null || true"]);
+        expect(collect($sourceExecuted)->filter(fn ($c) => str_starts_with($c, 'rm -rf '))->count())->toBe(0);
+    });
+
     it('deleted target server: throws and flips row to FAILED', function (): void {
         $sourceServer = Server::factory()->create();
         $targetServer = Server::factory()->create();
