@@ -110,7 +110,8 @@ class CreateBackupJob implements ShouldQueue
         //    because the cron due-gate stays "due" for the rest of the calendar day, so
         //    without it the next tick mid-run writes a phantom QUEUED row that D6's
         //    one-in-flight guard refuses — and that phantom then blocks every remaining
-        //    tick of the day, unreapable (the reaper only runs inside BackupRunner::run).
+        //    tick of the day, unreapable (the reaper runs at the runBackupNow
+        //    dispatch site and inside BackupRunner::run — this tick reaches neither).
         // 2. a QUEUED row created today — prevents double-dispatch while it waits.
         //
         // FAILED deliberately does not block: the next tick retries it, so a day's

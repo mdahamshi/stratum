@@ -551,6 +551,161 @@ test('run backup now: an already QUEUED backup for the same server/destination b
         ->get())->toHaveCount(1);
 });
 
+test('run backup now: a stale QUEUED row is reaped before the guard so the dispatch is not refused', function (): void {
+    // Threshold rides the same poll-budget knob the runner's reaper uses; 1s
+    // keeps the fixture young enough to be unambiguously stale.
+    config(['backup.max_run_seconds' => 1]);
+    Queue::fake();
+
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    app(PlanFinalization::class)->finalize($plan);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'driver' => 's3',
+        'bucket' => 'my-bucket',
+        'region' => 'us-east-1',
+    ]);
+
+    // The stranded-QUEUED row this task is about: the dispatch site wrote it
+    // QUEUED, then the job was lost (Horizon restart / queue flush), so nothing
+    // will ever adopt it. It predates the threshold, so the Livewire pre-guard
+    // used to refuse on it — blocking the plan forever (ADR-0001).
+    $staleQueued = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'snapshot_id' => null,
+        'started_at' => null,
+        'completed_at' => null,
+        'manifest' => null,
+        'created_at' => now()->subSeconds(2),
+    ]);
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::plans.index')
+        ->call('openRunBackupModal', $plan)
+        ->set('selectedDestinationId', $destination->id)
+        ->call('runBackupNow');
+
+    // No refusal: the modal closes and the job goes out, so the new row is the
+    // only in-flight one. A stale row left to the runner's reaper could never
+    // get this far — the pre-guard refuses before BackupRunner::run() runs.
+    expect($component->get('showRunBackupModal'))->toBeFalse();
+
+    Queue::assertPushed(RunBackupPlanJob::class);
+
+    // The stale row is FAILED with the reaper's QUEUED-specific note.
+    $reaped = Backup::find($staleQueued->id);
+    expect($reaped->status)->toBe(BackupStatus::FAILED)
+        ->and($reaped->completed_at)->not->toBeNull()
+        ->and($reaped->manifest['error'])->toBe('queued run never picked up — reaped');
+
+    // Exactly one surviving QUEUED row: the new dispatch's, not the stale one.
+    $queued = Backup::where('server_id', $this->server->id)
+        ->where('destination_id', $destination->id)
+        ->where('status', BackupStatus::QUEUED)
+        ->get();
+
+    expect($queued)->toHaveCount(1)
+        ->and($queued->first()->id)->not->toBe($staleQueued->id);
+
+    // The user is told their stale run was force-failed rather than silently
+    // having it vanish from the history tab.
+    $component->assertDispatched(
+        'toast',
+        text: '1 stale queued or running backup was marked failed',
+        variant: 'warning'
+    );
+});
+
+test('run backup now: a YOUNG in-flight row still refuses — the reaper must not reap live work', function (): void {
+    // Generous threshold so the row below is unambiguously young, not
+    // borderline-stale.
+    config(['backup.max_run_seconds' => 3600]);
+    Queue::fake();
+
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    app(PlanFinalization::class)->finalize($plan);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'driver' => 's3',
+        'bucket' => 'my-bucket',
+        'region' => 'us-east-1',
+    ]);
+
+    // Its job may still be sitting in the queue — reaping this would kill a run
+    // that is legitimately outstanding.
+    $youngQueued = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'snapshot_id' => null,
+        'started_at' => null,
+        'completed_at' => null,
+        'manifest' => null,
+        'created_at' => now()->subMinutes(5),
+    ]);
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::plans.index')
+        ->call('openRunBackupModal', $plan)
+        ->set('selectedDestinationId', $destination->id)
+        ->call('runBackupNow');
+
+    expect($component->get('showRunBackupModal'))->toBeTrue();
+
+    $component->assertDispatched(
+        'toast',
+        text: 'A backup is already queued or running for this server and destination',
+        variant: 'error'
+    );
+
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+
+    // Untouched: still QUEUED, no completion, no reaped manifest note.
+    $untouched = Backup::find($youngQueued->id);
+    expect($untouched->status)->toBe(BackupStatus::QUEUED)
+        ->and($untouched->completed_at)->toBeNull()
+        ->and($untouched->manifest)->toBeNull();
+
+    // Nothing was reaped, so no reaper toast either.
+    $component->assertNotDispatched('toast', text: '1 stale queued or running backup was marked failed');
+});
+
 test('run backup now: non-finalized plan shows error toast and does not dispatch job', function (): void {
     Queue::fake();
 

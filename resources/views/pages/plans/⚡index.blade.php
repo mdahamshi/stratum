@@ -12,6 +12,7 @@ use App\Models\BackupPlan;
 use App\Models\Classification;
 use App\Models\Server;
 use App\Services\AuditLogger;
+use App\Services\Backup\StaleInFlightBackupReaper;
 use App\Services\BackupPlanBuilder;
 use App\Services\PlanDiffService;
 use App\Services\PlanFinalization;
@@ -256,7 +257,7 @@ new #[Title('Backup Plans')] class extends Component
         $this->showRunBackupModal = true;
     }
 
-    public function runBackupNow(BackupQueueHealth $queueHealth): void
+    public function runBackupNow(BackupQueueHealth $queueHealth, StaleInFlightBackupReaper $reaper): void
     {
         $this->authorize('update', $this->runningBackupPlan);
 
@@ -274,6 +275,22 @@ new #[Title('Backup Plans')] class extends Component
             $this->dispatch('toast', text: 'Invalid destination', variant: 'error');
 
             return;
+        }
+
+        // D6: reap stale in-flight rows BEFORE the guard below. A stranded
+        // QUEUED row (lost job) or a dead RUNNING row would otherwise refuse
+        // this very dispatch, and the runner's own reaper never gets the chance
+        // to clear it — the refusal happens out here, before BackupRunner::run().
+        $reaped = $reaper->reap($plan->server, $destination);
+
+        if ($reaped > 0) {
+            $this->dispatch(
+                'toast',
+                text: $reaped === 1
+                    ? '1 stale queued or running backup was marked failed'
+                    : "{$reaped} stale queued or running backups were marked failed",
+                variant: 'warning'
+            );
         }
 
         // Check if a backup is already queued or running for this server/destination
