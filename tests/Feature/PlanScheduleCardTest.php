@@ -87,6 +87,23 @@ it('persists a timezone change via updatePlanSchedule', function (): void {
     expect($this->plan->refresh()->schedule_timezone)->toBe('Europe/Berlin');
 });
 
+it('rejects non-schedule fields — they are not writable via updatePlanSchedule', function (string $field, mixed $value): void {
+    $this->actingAs($this->user);
+
+    $before = $this->plan->only(['finalized_at', 'blocked_reason', 'server_id', 'schedule_enabled', 'schedule_cron', 'schedule_timezone']);
+
+    Livewire::test('pages::plans.index')
+        ->call('updatePlanSchedule', $this->plan->id, $field, $value)
+        ->assertOk();
+
+    expect($this->plan->refresh()->only(array_keys($before)))->toEqual($before);
+})->with([
+    'finalized_at mass-assignment' => ['finalized_at', now()],
+    'blocked_reason clearing' => ['blocked_reason', null],
+    'server re-parenting' => ['server_id', 999999],
+    'name overwrite' => ['name', 'forged'],
+]);
+
 it('rejects an invalid timezone with an error and no persistence', function (): void {
     $this->actingAs($this->user);
 

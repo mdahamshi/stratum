@@ -412,6 +412,13 @@ new #[Title('Backup Plans')] class extends Component
      */
     public function updatePlanSchedule(int $planId, string $field, mixed $value): void
     {
+        // $field is client-controlled (Livewire action parameter) — whitelist it so a
+        // crafted call cannot mass-assign finalized_at/blocked_reason/server_id and
+        // bypass plan-finalization blocking (backup-model §1).
+        if (! in_array($field, ['schedule_enabled', 'schedule_cron', 'schedule_timezone'], true)) {
+            return;
+        }
+
         $plan = BackupPlan::findOrFail($planId);
         $this->authorize('update', $plan);
 
