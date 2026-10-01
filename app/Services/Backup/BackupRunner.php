@@ -26,9 +26,9 @@ use Illuminate\Support\Facades\Config;
  * notification), so a throwable there lands in the catch and records a second
  * FAILURE row for the same backup while the backup row flips COMPLETED to
  * FAILED. Both rows carry the same backup id, so the trail reads as the
- * sequence it was. Rows this runner marks FAILED in the orphan sweep (older
- * RUNNING or QUEUED backups) are NOT audited — that sweep is a maintenance
- * pass over other runs, not this run's outcome.
+ * sequence it was. Rows the orphan sweep marks FAILED (older RUNNING or
+ * QUEUED backups — see StaleInFlightBackupReaper) are NOT audited: that sweep
+ * is a maintenance pass over other runs, not this run's outcome.
  */
 class BackupRunner
 {
@@ -38,6 +38,10 @@ class BackupRunner
         protected DatabaseDumpEngine $dumpEngine,
         protected ResticWrapper $resticWrapper,
         protected AuditLogger $audit,
+        // Nullable-by-default so the hand-built runners in the test suite keep
+        // constructing with five arguments; production resolves it from the
+        // container on first use (see reaper()).
+        protected ?StaleInFlightBackupReaper $reaper = null,
     ) {}
 
     /**
@@ -68,54 +72,11 @@ class BackupRunner
                 );
             }
 
-            // NEW: Clean up orphaned RUNNING backups that exceeded max_run_seconds
-            $maxRunSeconds = config('backup.max_run_seconds', 7200);
-            $orphanedThreshold = now()->subSeconds($maxRunSeconds);
-
-            $orphanedBackups = Backup::where('server_id', $server->getKey())
-                ->where('destination_id', $destination->getKey())
-                ->where('status', BackupStatus::RUNNING)
-                ->where('started_at', '<', $orphanedThreshold)
-                ->get();
-
-            foreach ($orphanedBackups as $backup) {
-                $manifest = $backup->manifest ?? [];
-
-                $backup->update([
-                    'status' => BackupStatus::FAILED,
-                    'completed_at' => now(),
-                    'manifest' => array_merge($manifest, [
-                        'error' => 'orphaned run — process died mid-poll; auto-reaped',
-                    ]),
-                ]);
-            }
-
-            // D6: same sweep, same threshold, same (server, destination) scope — a
-            // QUEUED row whose job was lost (Horizon restart, queue flush) would
-            // otherwise block the plan forever: the guard below refuses while any
-            // QUEUED/RUNNING row exists and CreateBackupJob's once-per-day guard
-            // counts a QUEUED row created today. A queued row is never adopted, so
-            // it has no started_at — created_at is how long it has sat unpicked,
-            // i.e. how long the job has been missing. The threshold rides the same
-            // poll-budget knob as the RUNNING arm above, so raising the budget
-            // never reaps a live slow run.
-            $staleQueuedBackups = Backup::where('server_id', $server->getKey())
-                ->where('destination_id', $destination->getKey())
-                ->where('status', BackupStatus::QUEUED)
-                ->where('created_at', '<', $orphanedThreshold)
-                ->get();
-
-            foreach ($staleQueuedBackups as $backup) {
-                $manifest = $backup->manifest ?? [];
-
-                $backup->update([
-                    'status' => BackupStatus::FAILED,
-                    'completed_at' => now(),
-                    'manifest' => array_merge($manifest, [
-                        'error' => 'queued run never picked up — reaped',
-                    ]),
-                ]);
-            }
+            // D6: The orphan sweep (RUNNING rows dead past the poll budget, and
+            // QUEUED rows whose job was lost) runs BEFORE the guard: a stranded
+            // row would otherwise refuse the very run that could clear it.
+            // Extracted verbatim from this method — see StaleInFlightBackupReaper.
+            $this->reaper()->reap($server, $destination);
 
             // D6: One-in-flight guard. A QUEUED row blocks a second dispatch just
             // like a RUNNING one does — the run it represents is still outstanding.
@@ -296,6 +257,16 @@ class BackupRunner
             $keepWeekly,
             $keepMonthly,
         );
+    }
+
+    /**
+     * The orphan reaper, resolved once. The constructor parameter is optional so
+     * the test suite's hand-built runners keep their five-argument shape; the
+     * container supplies it in production.
+     */
+    private function reaper(): StaleInFlightBackupReaper
+    {
+        return $this->reaper ??= app(StaleInFlightBackupReaper::class);
     }
 
     /**
