@@ -810,16 +810,44 @@ new #[Title('Backup Destinations')] class extends Component {
                                     </span>
                                 </flux:table.cell>
                                 <flux:table.cell align="end">
-                                    <flux:icon.chevron-down class="size-5 text-zinc-400" />
+                                    {{-- `.stop` so the button is the only handler that fires: without
+                                         it the click would also bubble to the row-level wire:click
+                                         above and toggleDetails would run twice, collapsing the row. --}}
+                                    <flux:button
+                                        variant="ghost"
+                                        size="xs"
+                                        icon="chevron-down"
+                                        wire:click.stop="toggleDetails({{ $backup->id }})"
+                                        data-test="toggle-details-{{ $backup->id }}"
+                                    >
+                                        {{ __('Details') }}
+                                    </flux:button>
                                 </flux:table.cell>
                             </flux:table.row>
 
-                            {{-- Expandable Details Row --}}
-                            <tr wire:show="$expandedBackupId === {{ $backup->id }}" class="bg-zinc-50 dark:bg-zinc-800/50">
+                            {{-- Expandable Details Row. wire:show takes a client-side JS
+                                 expression (Livewire 4 evaluates it in the Alpine scope), so it
+                                 has to read the reactive property off $wire — a bare
+                                 $expandedBackupId is not in scope and throws, hiding the row. --}}
+                            <tr wire:show="$wire.expandedBackupId === {{ $backup->id }}" class="bg-zinc-50 dark:bg-zinc-800/50">
                                 <td colspan="9" class="px-4 py-4">
                                     <div class="space-y-4">
+                                        @php
+                                            $dbDumps = $this->getDbDumpStatus($backup);
+                                            $hasManifestSnapshot = $backup->manifest && isset($backup->manifest['snapshot']);
+                                        @endphp
+
+                                        {{-- A run that never reached the backup engine (e.g. QUEUED)
+                                             has neither a snapshot block nor db_dumps, which used to
+                                             expand into an empty box. --}}
+                                        @if (! $hasManifestSnapshot && empty($dbDumps))
+                                            <flux:text class="text-sm text-zinc-500 dark:text-zinc-400">
+                                                {{ __('No details recorded for this run') }}
+                                            </flux:text>
+                                        @endif
+
                                         {{-- Manifest Summary --}}
-                                        @if ($backup->manifest && isset($backup->manifest['snapshot']))
+                                        @if ($hasManifestSnapshot)
                                             <div class="grid grid-cols-2 md:grid-cols-4 gap-4 p-4 rounded-lg bg-white dark:bg-zinc-900 ring-1 ring-zinc-200 dark:ring-zinc-700">
                                                 <div>
                                                     <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Snapshot ID') }}</flux:text>
@@ -851,9 +879,6 @@ new #[Title('Backup Destinations')] class extends Component {
                                         @endif
 
                                         {{-- DB Dumps --}}
-                                        @php
-                                            $dbDumps = $this->getDbDumpStatus($backup);
-                                        @endphp
                                         @if (! empty($dbDumps))
                                             <div>
                                                 <flux:heading level="4" class="text-sm font-medium text-zinc-500 dark:text-zinc-400 mb-2">{{ __('Database Dumps') }}</flux:heading>

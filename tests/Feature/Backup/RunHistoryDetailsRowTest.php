@@ -1,0 +1,138 @@
+<?php
+
+use App\Enums\BackupStatus;
+use App\Models\Backup;
+use App\Models\BackupDestination;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
+
+uses(RefreshDatabase::class);
+
+/**
+ * The Run History table's expandable details row on pages::backups.destinations.
+ *
+ * The row's visibility is a client-side `wire:show` expression, so the only way
+ * to cover it is to assert on the markup the page actually emits — a PHP-side
+ * assertion on expandedBackupId can never see the directive.
+ */
+it('emits a client-side wire:show expression for the expandable details row', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    $backup = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        // The reactive property has to be read off $wire: Livewire 4 evaluates
+        // wire:show's expression in the Alpine scope, where a bare
+        // $expandedBackupId is undefined and the row never reveals itself.
+        ->assertSeeHtml('wire:show="$wire.expandedBackupId === '.$backup->id.'"')
+        ->assertDontSeeHtml('wire:show="$expandedBackupId');
+});
+
+it('renders an explicit details button that cannot double-toggle the row', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    $backup = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertSeeHtml('data-test="toggle-details-'.$backup->id.'"')
+        // `.stop` is the whole guard: the row-level wire:click is still there,
+        // so without it one button click would fire toggleDetails twice (open
+        // then immediately close) instead of toggling exactly once.
+        ->assertSeeHtml('wire:click.stop="toggleDetails('.$backup->id.')"')
+        ->assertSeeHtml('wire:click="toggleDetails('.$backup->id.')"');
+});
+
+it('reuses the existing toggleDetails action to expand a row', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    $backup = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertSet('expandedBackupId', null)
+        ->call('toggleDetails', $backup->id)
+        ->assertSet('expandedBackupId', $backup->id)
+        ->call('toggleDetails', $backup->id)
+        ->assertSet('expandedBackupId', null);
+});
+
+it('tells the user nothing was recorded when a queued run has no manifest details', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    // The row the dispatch site writes: QUEUED, no worker has run yet, so the
+    // manifest carries neither a 'snapshot' block nor 'db_dumps'.
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+        'manifest' => ['included' => 2, 'excluded' => 1],
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertSee('No details recorded for this run');
+});
+
+it('renders the empty state only when there is genuinely nothing to show', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    // A real run: the snapshot block is present, so the placeholder must not appear.
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'manifest' => [
+            'snapshot' => [
+                'snapshot_id' => 'abc123def456',
+                'files_new' => 12,
+                'bytes_added' => 2048,
+                'total_files' => 40,
+                'total_bytes' => 40960,
+            ],
+        ],
+    ]);
+
+    // No 'snapshot' key, but db_dumps did record something — still not empty.
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'manifest' => [
+            'db_dumps' => [
+                ['container' => 'app-db', 'engine' => 'pg_dump', 'status' => 'ok'],
+            ],
+        ],
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertDontSee('No details recorded for this run')
+        ->assertSee('abc123def456')
+        ->assertSee('Database Dumps');
+});
