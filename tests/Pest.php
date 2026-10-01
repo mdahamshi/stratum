@@ -44,7 +44,29 @@ expect()->extend('toBeOne', function () {
 |
 */
 
-function something()
+use App\Models\BackupDestination;
+use App\Models\Server;
+use App\Services\Backup\DestinationCheckResult;
+use App\Services\Backup\DestinationConnectionTester;
+use Mockery\MockInterface;
+
+/**
+ * Bind a tester double that answers $result and records every (server,
+ * destination) pair it was handed into $calls.
+ *
+ * @param  list<array{server: Server, destination: BackupDestination}>  $calls
+ */
+function bindProbeTester(DestinationCheckResult $result, array &$calls): MockInterface
 {
-    // ..
+    $tester = Mockery::mock(DestinationConnectionTester::class);
+    $tester->shouldReceive('test')
+        ->andReturnUsing(function (Server $server, BackupDestination $destination) use ($result, &$calls): DestinationCheckResult {
+            $calls[] = ['server' => $server, 'destination' => $destination];
+
+            return $result;
+        });
+
+    app()->instance(DestinationConnectionTester::class, $tester);
+
+    return $tester;
 }

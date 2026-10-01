@@ -3,10 +3,12 @@
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
+use App\Enums\ServerConnectionStatus;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\Server;
 use App\Models\User;
+use App\Services\Backup\DestinationCheckResult;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 
@@ -103,7 +105,7 @@ it('edits a destination and updates fields', function (): void {
     ]);
 });
 
-it('keeps secrets unchanged when keepSecrets is true', function (): void {
+it('keeps stored credentials when all fields left blank on edit', function (): void {
     $user = User::factory()->create();
     $this->actingAs($user);
 
@@ -118,21 +120,21 @@ it('keeps secrets unchanged when keepSecrets is true', function (): void {
 
     Livewire::test('pages::backups.destinations')
         ->call('edit', $destination)
-        ->assertSet('keepSecrets', true)
         ->set('name', 'New Name')
-        ->set('bucket', 'new-bucket')
+        ->set('accessKey', '')
+        ->set('secretKey', '')
+        ->set('repositoryPassword', '')
         ->call('update')
         ->assertSet('showEditModal', false);
 
     $destination->refresh();
     expect($destination->name)->toBe('New Name')
-        ->and($destination->bucket)->toBe('new-bucket')
         ->and($destination->access_key)->toBe('OLD_KEY')
         ->and($destination->secret_key)->toBe('OLD_SECRET')
         ->and($destination->repository_password)->toBe('OLD_REPO_PASS');
 });
 
-it('overwrites secrets when keepSecrets is false', function (): void {
+it('rotates only the filled credential on edit', function (): void {
     $user = User::factory()->create();
     $this->actingAs($user);
 
@@ -147,7 +149,35 @@ it('overwrites secrets when keepSecrets is false', function (): void {
 
     Livewire::test('pages::backups.destinations')
         ->call('edit', $destination)
-        ->set('keepSecrets', false)
+        ->set('name', 'New Name')
+        ->set('accessKey', 'NEW_KEY')
+        ->set('secretKey', '')
+        ->set('repositoryPassword', '')
+        ->call('update')
+        ->assertSet('showEditModal', false);
+
+    $destination->refresh();
+    expect($destination->name)->toBe('New Name')
+        ->and($destination->access_key)->toBe('NEW_KEY')
+        ->and($destination->secret_key)->toBe('OLD_SECRET')
+        ->and($destination->repository_password)->toBe('OLD_REPO_PASS');
+});
+
+it('overwrites all three credentials when all fields are filled on edit', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Test Destination',
+        'driver' => 's3',
+        'access_key' => 'OLD_KEY',
+        'secret_key' => 'OLD_SECRET',
+        'repository_password' => 'OLD_REPO_PASS',
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
         ->set('name', 'New Name')
         ->set('accessKey', 'NEW_KEY')
         ->set('secretKey', 'NEW_SECRET')
@@ -160,6 +190,102 @@ it('overwrites secrets when keepSecrets is false', function (): void {
         ->and($destination->access_key)->toBe('NEW_KEY')
         ->and($destination->secret_key)->toBe('NEW_SECRET')
         ->and($destination->repository_password)->toBe('NEW_REPO_PASS');
+});
+
+it('submitting all three fields blank leaves stored credentials byte-identical', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Test Destination',
+        'driver' => 's3',
+        'access_key' => 'KEY123',
+        'secret_key' => 'SECRET456',
+        'repository_password' => 'REPO_PASS789',
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->set('name', 'New Name')
+        ->set('accessKey', '')
+        ->set('secretKey', '')
+        ->set('repositoryPassword', '')
+        ->call('update')
+        ->assertSet('showEditModal', false);
+
+    $destination->refresh();
+    expect($destination->access_key)->toBe('KEY123')
+        ->and($destination->secret_key)->toBe('SECRET456')
+        ->and($destination->repository_password)->toBe('REPO_PASS789');
+});
+
+it('rotates only accessKey when only accessKey is filled', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Test Destination',
+        'driver' => 's3',
+        'access_key' => 'OLD_KEY',
+        'secret_key' => 'OLD_SECRET',
+        'repository_password' => 'OLD_REPO_PASS',
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->set('name', 'New Name')
+        ->set('accessKey', 'ROTATED_KEY')
+        ->set('secretKey', '')
+        ->set('repositoryPassword', '')
+        ->call('update')
+        ->assertSet('showEditModal', false);
+
+    $destination->refresh();
+    expect($destination->access_key)->toBe('ROTATED_KEY')
+        ->and($destination->secret_key)->toBe('OLD_SECRET')
+        ->and($destination->repository_password)->toBe('OLD_REPO_PASS');
+});
+
+it('triggers connection test auto-run when a credential is changed on save', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->for($user)->create(['name' => 'Media Box', 'connection_status' => ServerConnectionStatus::CONNECTED]);
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'driver' => 's3',
+        'access_key' => 'OLD_KEY',
+        'secret_key' => 'OLD_SECRET',
+        'repository_password' => 'OLD_REPO_PASS',
+    ]);
+
+    // Mock the connection tester to return a successful result
+    $calls = [];
+    bindProbeTester(
+        DestinationCheckResult::uninitialized(),
+        $calls
+    );
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination);
+
+    // Fill only accessKey - should trigger connection test auto-run on save
+    $component->set('accessKey', 'NEW_KEY')
+        ->call('update');
+
+    // The test should have auto-run the connection test and set the result
+    $component->assertSee('Connected — repository will be initialized on first backup');
+
+    // Verify the tester was called with the probe destination (which includes the new key)
+    expect($calls)->toHaveCount(1);
+    expect($calls[0]['destination']->access_key)->toBe('NEW_KEY');
+
+    $destination->refresh();
+    expect($destination->access_key)->toBe('NEW_KEY')
+        ->and($destination->secret_key)->toBe('OLD_SECRET')
+        ->and($destination->repository_password)->toBe('OLD_REPO_PASS');
 });
 
 it('deletes a destination', function (): void {
@@ -523,4 +649,41 @@ it('shows a queued backup in history before any worker has started it', function
         'Queued',
         $destination->name,
     ]);
+});
+
+it('persists repository changes on edit', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Test Destination',
+        'driver' => 's3',
+        'repository' => 'rest:old-repo.example.com/path',
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->set('name', 'Updated Name')
+        ->set('repository', 'rest:new-repo.example.com/path')
+        ->call('update')
+        ->assertSet('showEditModal', false);
+
+    $destination->refresh();
+    expect($destination->repository)->toBe('rest:new-repo.example.com/path');
+});
+
+it('resets repositoryPassword on edit', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+    ]);
+
+    // Simulate having a repositoryPassword value from previous interaction
+    Livewire::test('pages::backups.destinations')
+        ->set('repositoryPassword', 'temporary-value')
+        ->call('edit', $destination)
+        ->assertSet('repositoryPassword', '');
 });

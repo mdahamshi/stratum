@@ -60,53 +60,38 @@
 
     <flux:heading level="4" class="mb-2">{{ __('Credentials') }}</flux:heading>
 
-    @if ($editingDestination)
-        <flux:field>
-            <flux:label>
-                {{ __('Keep existing credentials') }}
-                <flux:tooltip>Leave unchecked to update credentials. Checked = keep current values unchanged.</flux:tooltip>
-            </flux:label>
-            <flux:checkbox wire:model="keepSecrets" />
-        </flux:field>
-    @endif
+    <flux:field>
+        <flux:label>{{ __('Access Key') }}</flux:label>
+        <flux:input
+            wire:model="accessKey"
+            type="password"
+            autocomplete="new-password"
+            placeholder="Leave blank to keep current"
+        />
+        <flux:error name="accessKey" />
+    </flux:field>
 
-    @if (! $editingDestination || ! $keepSecrets)
-        <flux:field>
-            <flux:label>{{ __('Access Key') }}</flux:label>
-            <flux:input
-                wire:model="accessKey"
-                type="password"
-                autocomplete="new-password"
-                placeholder="{{ $editingDestination && $keepSecrets ? '•••••••• (unchanged)' : 'Enter access key' }}"
-                {{ $editingDestination && $keepSecrets ? 'readonly' : '' }}
-            />
-            <flux:error name="accessKey" />
-        </flux:field>
+    <flux:field>
+        <flux:label>{{ __('Secret Key') }}</flux:label>
+        <flux:input
+            wire:model="secretKey"
+            type="password"
+            autocomplete="new-password"
+            placeholder="Leave blank to keep current"
+        />
+        <flux:error name="secretKey" />
+    </flux:field>
 
-        <flux:field>
-            <flux:label>{{ __('Secret Key') }}</flux:label>
-            <flux:input
-                wire:model="secretKey"
-                type="password"
-                autocomplete="new-password"
-                placeholder="{{ $editingDestination && $keepSecrets ? '•••••••• (unchanged)' : 'Enter secret key' }}"
-                {{ $editingDestination && $keepSecrets ? 'readonly' : '' }}
-            />
-            <flux:error name="secretKey" />
-        </flux:field>
-
-        <flux:field>
-            <flux:label>{{ __('Repository Password') }}</flux:label>
-            <flux:input
-                wire:model="repositoryPassword"
-                type="password"
-                autocomplete="new-password"
-                placeholder="{{ $editingDestination && $keepSecrets ? '•••••••• (unchanged)' : 'Enter repository password' }}"
-                {{ $editingDestination && $keepSecrets ? 'readonly' : '' }}
-            />
-            <flux:error name="repositoryPassword" />
-        </flux:field>
-    @endif
+    <flux:field>
+        <flux:label>{{ __('Repository Password') }}</flux:label>
+        <flux:input
+            wire:model="repositoryPassword"
+            type="password"
+            autocomplete="new-password"
+            placeholder="Leave blank to keep current"
+        />
+        <flux:error name="repositoryPassword" />
+    </flux:field>
 
     <hr class="border-zinc-200 dark:border-zinc-700" />
 

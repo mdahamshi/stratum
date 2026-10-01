@@ -9,9 +9,9 @@ use Illuminate\Foundation\Http\FormRequest;
  *
  * The field rules are the same as the create path: what a driver needs is a
  * property of the driver, not of whether the row is new. A caller that leaves
- * the stored credentials in place (the edit form's `keepSecrets`) is
- * responsible for not presenting them as required — the destination page does
- * that in its own validation array.
+ * A caller that leaves the stored credentials in place is responsible for not
+ * presenting them as required — the destination page does that in its own
+ * validation array.
  */
 class UpdateBackupDestinationRequest extends FormRequest
 {

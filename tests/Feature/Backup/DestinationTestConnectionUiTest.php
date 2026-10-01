@@ -10,7 +10,6 @@ use App\Services\Backup\DestinationConnectionTester;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
-use Mockery\MockInterface;
 
 /**
  * GF-26b — the connection test on the Destinations create/edit modals.
@@ -24,27 +23,6 @@ use Mockery\MockInterface;
  * no docker.
  */
 uses(RefreshDatabase::class);
-
-/**
- * Bind a tester double that answers $result and records every (server,
- * destination) pair it was handed into $calls.
- *
- * @param  list<array{server: Server, destination: BackupDestination}>  $calls
- */
-function bindProbeTester(DestinationCheckResult $result, array &$calls): MockInterface
-{
-    $tester = Mockery::mock(DestinationConnectionTester::class);
-    $tester->shouldReceive('test')
-        ->andReturnUsing(function (Server $server, BackupDestination $destination) use ($result, &$calls): DestinationCheckResult {
-            $calls[] = ['server' => $server, 'destination' => $destination];
-
-            return $result;
-        });
-
-    app()->instance(DestinationConnectionTester::class, $tester);
-
-    return $tester;
-}
 
 /**
  * The opening <select> tag carrying the probe's server picker, so assertions

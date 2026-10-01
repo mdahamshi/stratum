@@ -25,7 +25,8 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
 
-new #[Title('Backup Destinations')] class extends Component {
+new #[Title('Backup Destinations')] class extends Component
+{
     use WithPagination;
 
     /**
@@ -34,48 +35,70 @@ new #[Title('Backup Destinations')] class extends Component {
      */
     #[Url(as: 'tab', history: true)]
     public $activeTab = 'destinations';
+
     public $search = '';
+
     public $perPage = 10;
+
     public $historySearch = '';
+
     public $historyPerPage = 15;
 
     // Destination form state
     public $showCreateModal = false;
+
     public $showEditModal = false;
+
     public $showDeleteModal = false;
+
     public $editingDestination = null;
+
     public $deletingDestination = null;
+
     public $name = '';
+
     public $driver = BackupDriver::S3->value;
+
     public $endpoint = '';
+
     public $bucket = '';
+
     public $region = '';
+
     public $accessKey = '';
+
     public $secretKey = '';
+
     public $repository = '';
+
     public $repositoryPassword = '';
-    public $keepSecrets = false;
+
     public $keep_daily = 7;
+
     public $keep_weekly = 4;
+
     public $keep_monthly = 12;
+
     public $expandedBackupId = null;
 
     // Connection-test state. The verdict is deliberately ephemeral: it reports
     // on the values currently sitting in the form, so it is form feedback and
     // never an attribute of the destination.
     public $testServerId = '';
+
     public $testStatus = null;
+
     public $testMessage = null;
 
     protected function rules(): array
     {
-        return (new StoreBackupDestinationRequest())->rules();
+        return (new StoreBackupDestinationRequest)->rules();
     }
 
     protected function validationAttributes(): array
     {
         return array_merge(
-            (new StoreBackupDestinationRequest())->attributes(),
+            (new StoreBackupDestinationRequest)->attributes(),
             // The form holds the credentials as camelCase properties, so their
             // error copy has to be keyed the same way or the message leaks the
             // property name ("The accessKey field is required.").
@@ -94,14 +117,21 @@ new #[Title('Backup Destinations')] class extends Component {
      * Mirrors StoreBackupDestinationRequest::destinationRules(), which is where
      * the required matrix comes from: it is derived from the fields
      * ResticRepository::build() actually reads. Only the credentials differ on
-     * edit, where `keepSecrets` leaves the stored values untouched and so does
-     * not ask the user to retype them.
+     * Per-field blank=keep semantics (Q3 — no all-or-nothing gate). On edit, each
+     * field shows placeholder "Leave blank to keep current" and is nullable: blank
+     * means keep that one stored credential, filled means rotate it. On create,
+     * the fields stay required as today. `formRules()` uses the per-field matrix:
+     * create => required, edit => nullable. `update()` only writes the
+     * `access_key` / `secret_key` / `repository_password` keys whose submitted
+     * value is non-blank.
      *
      * @return array<string, mixed>
      */
-    private function formRules(bool $requireCredentials): array
+    private function formRules(): array
     {
-        $credentials = $requireCredentials
+        $isCreating = $this->editingDestination === null;
+
+        $credentials = $isCreating
             ? ['required', 'string']
             : ['nullable', 'string'];
 
@@ -169,8 +199,8 @@ new #[Title('Backup Destinations')] class extends Component {
             ->when($this->historySearch, function ($q) {
                 $q->where(function ($query) {
                     $query->whereHas('server', fn ($sq) => $sq->where('name', 'like', "%{$this->historySearch}%"))
-                          ->orWhereHas('destination', fn ($dq) => $dq->where('name', 'like', "%{$this->historySearch}%"))
-                          ->orWhere('snapshot_id', 'like', "%{$this->historySearch}%");
+                        ->orWhereHas('destination', fn ($dq) => $dq->where('name', 'like', "%{$this->historySearch}%"))
+                        ->orWhere('snapshot_id', 'like', "%{$this->historySearch}%");
                 });
             })
             // NULLs last for the same reason as latestBackupSummary(): a QUEUED
@@ -191,7 +221,7 @@ new #[Title('Backup Destinations')] class extends Component {
     {
         $this->authorize('create', BackupDestination::class);
 
-        $validated = $this->validate($this->formRules(requireCredentials: true));
+        $validated = $this->validate($this->formRules());
 
         $destination = BackupDestination::create([
             'user_id' => Auth::id(),
@@ -238,18 +268,15 @@ new #[Title('Backup Destinations')] class extends Component {
         $this->keep_daily = $destination->keep_daily ?? 7;
         $this->keep_weekly = $destination->keep_weekly ?? 4;
         $this->keep_monthly = $destination->keep_monthly ?? 12;
-        $this->keepSecrets = true;
         $this->resetConnectionTest();
         $this->showEditModal = true;
     }
 
-    public function update(AuditLogger $audit): void
+    public function update(AuditLogger $audit, DestinationConnectionTester $tester): void
     {
         $this->authorize('update', $this->editingDestination);
 
-        // keepSecrets leaves the stored credentials alone, so only ask for them
-        // when the user is actually replacing them.
-        $validated = $this->validate($this->formRules(requireCredentials: ! $this->keepSecrets));
+        $validated = $this->validate($this->formRules());
 
         $updateData = [
             'name' => $validated['name'],
@@ -263,13 +290,37 @@ new #[Title('Backup Destinations')] class extends Component {
             'keep_monthly' => $validated['keep_monthly'] ?? 12,
         ];
 
-        if (! $this->keepSecrets) {
+        // Per-field blank=keep: only write credentials if non-blank
+        if (($validated['accessKey'] ?? '') !== '') {
             $updateData['access_key'] = $validated['accessKey'] ?? null;
+        }
+        if (($validated['secretKey'] ?? '') !== '') {
             $updateData['secret_key'] = $validated['secretKey'] ?? null;
+        }
+        if (($validated['repositoryPassword'] ?? '') !== '') {
             $updateData['repository_password'] = $validated['repositoryPassword'] ?? null;
         }
 
         $this->editingDestination->update($updateData);
+
+        // Auto-run connection test if any credential was changed
+        $changedCredentials = [];
+        if (($validated['accessKey'] ?? '') !== '') {
+            $changedCredentials[] = 'access_key';
+        }
+        if (($validated['secretKey'] ?? '') !== '') {
+            $changedCredentials[] = 'secret_key';
+        }
+        if (($validated['repositoryPassword'] ?? '') !== '') {
+            $changedCredentials[] = 'repository_password';
+        }
+
+        $autoRanTest = false;
+        if (! empty($changedCredentials) && $this->connectedServers->isNotEmpty()) {
+            $this->testServerId = $this->connectedServers->first()->id;
+            $this->testConnection($tester);
+            $autoRanTest = true;
+        }
 
         $audit->record(
             AuditAction::DESTINATION_UPDATE,
@@ -280,8 +331,13 @@ new #[Title('Backup Destinations')] class extends Component {
         );
 
         $this->dispatch('toast', text: 'Backup destination updated', variant: 'success');
-        $this->showEditModal = false;
-        $this->resetForm();
+
+        // If we auto-ran a connection test, keep the modal open so the user
+        // can see the result inline. Otherwise close and reset as usual.
+        if (! $autoRanTest) {
+            $this->showEditModal = false;
+            $this->resetForm();
+        }
     }
 
     public function confirmDelete(BackupDestination $destination): void
@@ -466,7 +522,6 @@ new #[Title('Backup Destinations')] class extends Component {
         $this->secretKey = '';
         $this->repository = '';
         $this->repositoryPassword = '';
-        $this->keepSecrets = false;
         $this->keep_daily = 7;
         $this->keep_weekly = 4;
         $this->keep_monthly = 12;
@@ -678,7 +733,7 @@ new #[Title('Backup Destinations')] class extends Component {
                     <flux:subheading>{{ __('Configure a new S3-compatible backup destination') }}</flux:subheading>
                 </div>
 
-                @include('pages.backups.partials.destination-form', ['drivers' => $this->drivers, 'editingDestination' => null, 'keepSecrets' => false])
+                @include('pages.backups.partials.destination-form', ['drivers' => $this->drivers, 'editingDestination' => null])
 
                 @include('pages.backups.partials.destination-test-connection')
 
@@ -702,7 +757,7 @@ new #[Title('Backup Destinations')] class extends Component {
                     <flux:subheading>{{ __('Update destination configuration') }}</flux:subheading>
                 </div>
 
-                @include('pages.backups.partials.destination-form', ['drivers' => $this->drivers, 'editingDestination' => $this->editingDestination, 'keepSecrets' => $this->keepSecrets])
+                @include('pages.backups.partials.destination-form', ['drivers' => $this->drivers, 'editingDestination' => $this->editingDestination])
 
                 @include('pages.backups.partials.destination-test-connection')
 

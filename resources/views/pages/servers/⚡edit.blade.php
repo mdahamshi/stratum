@@ -45,7 +45,6 @@ new #[Title('Edit Server')] class extends Component {
     public string $secretKey = '';
     public string $repository = '';
     public string $repositoryPassword = '';
-    public bool $keepSecrets = false;
     public int $keep_daily = 7;
     public int $keep_weekly = 4;
     public int $keep_monthly = 12;
@@ -194,7 +193,6 @@ new #[Title('Edit Server')] class extends Component {
         $this->secretKey = '';
         $this->repository = '';
         $this->repositoryPassword = '';
-        $this->keepSecrets = false;
         $this->keep_daily = 7;
         $this->keep_weekly = 4;
         $this->keep_monthly = 12;
@@ -346,7 +344,7 @@ new #[Title('Edit Server')] class extends Component {
                 <flux:subheading>{{ __('Configure a new S3-compatible backup destination') }}</flux:subheading>
             </div>
 
-            @include('pages.backups.partials.destination-form', ['drivers' => $this->drivers, 'editingDestination' => null, 'keepSecrets' => false])
+            @include('pages.backups.partials.destination-form', ['drivers' => $this->drivers, 'editingDestination' => null])
 
             <div class="flex justify-end space-x-2 rtl:space-x-reverse">
                 <flux:modal.close>

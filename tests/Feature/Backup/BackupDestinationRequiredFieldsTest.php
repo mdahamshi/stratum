@@ -286,7 +286,7 @@ it('blocks a live edit without a bucket', function (): void {
     expect($destination->fresh()->bucket)->toBe('my-bucket');
 });
 
-it('requires credentials on edit only when the secrets are being replaced', function (): void {
+it('allows edit without changing credentials (per-field blank=keep)', function (): void {
     $user = User::factory()->create();
     $this->actingAs($user);
 
@@ -298,10 +298,14 @@ it('requires credentials on edit only when the secrets are being replaced', func
         'repository_password' => 'OLD_REPO_PASS',
     ]);
 
-    // keepSecrets leaves the stored credentials untouched, so they stay optional.
+    // On edit, credentials are nullable: blank = keep current, non-blank = rotate.
+    // Submitting all fields blank should pass validation and keep stored values.
     Livewire::test('pages::backups.destinations')
         ->call('edit', $destination)
         ->set('name', 'Kept Secrets')
+        ->set('accessKey', '')
+        ->set('secretKey', '')
+        ->set('repositoryPassword', '')
         ->call('update')
         ->assertHasNoErrors()
         ->assertSet('showEditModal', false);
@@ -310,16 +314,110 @@ it('requires credentials on edit only when the secrets are being replaced', func
     expect($destination->access_key)->toBe('OLD_KEY')
         ->and($destination->secret_key)->toBe('OLD_SECRET')
         ->and($destination->repository_password)->toBe('OLD_REPO_PASS');
+});
 
-    // Replacing them means every credential the driver needs must be supplied.
+it('rotates only the filled credential(s) on edit (per-field matrix)', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'driver' => BackupDriver::S3->value,
+        'access_key' => 'OLD_KEY',
+        'secret_key' => 'OLD_SECRET',
+        'repository_password' => 'OLD_REPO_PASS',
+    ]);
+
+    // Fill only accessKey - should rotate only access_key
     Livewire::test('pages::backups.destinations')
         ->call('edit', $destination)
-        ->set('keepSecrets', false)
+        ->set('name', 'Rotated Key')
+        ->set('accessKey', 'NEW_KEY')
+        ->set('secretKey', '')
+        ->set('repositoryPassword', '')
         ->call('update')
-        ->assertHasErrors(['accessKey', 'secretKey', 'repositoryPassword']);
+        ->assertHasNoErrors()
+        ->assertSet('showEditModal', false);
 
     $destination->refresh();
-    expect($destination->access_key)->toBe('OLD_KEY')
+    expect($destination->access_key)->toBe('NEW_KEY')
         ->and($destination->secret_key)->toBe('OLD_SECRET')
         ->and($destination->repository_password)->toBe('OLD_REPO_PASS');
+
+    // Fill accessKey and repositoryPassword - should rotate only those two
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->set('name', 'Rotated Two')
+        ->set('accessKey', 'KEY2')
+        ->set('secretKey', '')
+        ->set('repositoryPassword', 'PASS2')
+        ->call('update')
+        ->assertHasNoErrors()
+        ->assertSet('showEditModal', false);
+
+    $destination->refresh();
+    expect($destination->access_key)->toBe('KEY2')
+        ->and($destination->secret_key)->toBe('OLD_SECRET')
+        ->and($destination->repository_password)->toBe('PASS2');
 });
+
+it('requires all three credentials on create (still required)', function (string $driver): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $payload = backupDestinationPayload($driver);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('name', $payload['name'])
+        ->set('driver', $payload['driver'])
+        ->set('endpoint', $payload['endpoint'])
+        ->set('bucket', $payload['bucket'])
+        ->set('accessKey', $payload['access_key'])
+        ->set('secretKey', $payload['secret_key'])
+        ->set('repositoryPassword', $payload['repository_password'])
+        ->call('store')
+        ->assertHasNoErrors()
+        ->assertSet('showCreateModal', false);
+
+    expect(BackupDestination::where('driver', $driver)->exists())->toBeTrue();
+})->with([
+    'aws s3' => [BackupDriver::S3->value],
+    'cloudflare r2' => [BackupDriver::R2->value],
+    'wasabi' => [BackupDriver::WASABI->value],
+    'minio' => [BackupDriver::MINIO->value],
+    'hetzner' => [BackupDriver::HETZNER->value],
+    'backblaze b2' => [BackupDriver::B2->value],
+]);
+
+it('blocks a live create when a credential field is blank', function (string $driver): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $payload = backupDestinationPayload($driver);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('name', $payload['name'])
+        ->set('driver', $payload['driver'])
+        ->set('endpoint', $payload['endpoint'])
+        ->set('bucket', $payload['bucket'])
+        ->set('accessKey', $payload['access_key'])
+        ->set('secretKey', $payload['secret_key'])
+        ->set('repositoryPassword', '');  // blank password should fail
+
+    foreach (['accessKey', 'secretKey', 'repositoryPassword', 'bucket'] as $field) {
+        $component->set($field, '')
+            ->call('store')
+            ->assertHasErrors([$field]);
+
+        expect(BackupDestination::count())->toBe(0);
+    }
+})->with([
+    'aws s3' => [BackupDriver::S3->value],
+    'cloudflare r2' => [BackupDriver::R2->value],
+    'wasabi' => [BackupDriver::WASABI->value],
+    'minio' => [BackupDriver::MINIO->value],
+    'hetzner' => [BackupDriver::HETZNER->value],
+    'backblaze b2' => [BackupDriver::B2->value],
+]);
