@@ -620,6 +620,36 @@ re-runs were fast and green, i.e. a once-only deck hit. Retro folded the two the
       `RecoveryScoreNullsLastOrderingTest` (GF-28b). Postgres CI job deferred —
       git.l Actions availability to be looked up later. `str-161`/`616e1b3`.
 
+Gap-fill round 12 (2026-10-01, from a live broken destination-edit flow — grill
+session, all six decisions settled inline, user pre-approved). Root cause: the
+keepSecrets checkbox in `partials/destination-form.blade.php:68` used a plain
+`wire:model` — deferred in Livewire 3, so toggling never synced/re-rendered and the
+`@if (! $editingDestination || ! $keepSecrets)` credential block never appeared;
+`edit()` pre-set `keepSecrets=true` so the fields were hidden on modal open — the
+edit form could never rotate a credential. Full redesign, NOT the `.live` patch:
+delete the checkbox; per-field blank=keep semantics; auto connection test on
+credential change.
+
+- [x] **GF-35 — Destination edit: drop keepSecrets, per-field blank=keep, auto
+      connection test.** Three credential fields (Access Key / Secret Key /
+      Repository Password) always render; on edit each is nullable with placeholder
+      "Leave blank to keep current" — blank keeps that ONE stored credential, filled
+      rotates it (no all-or-nothing gate); on create they stay required.
+      `formRules(requireCredentials:)` replaced by the per-field matrix
+      (create => required, edit => nullable); `update()` writes only the non-blank
+      credential keys. A save that changed ≥1 credential auto-runs the existing
+      `testConnection`/`resetConnectionTest` wiring (delegate to
+      `DestinationConnectionTester`, never re-implement), gated on connected servers,
+      never blocking the save; the modal stays open to show the inline result.
+      SECURITY INVARIANT held (CredentialLeakRegressionTest): write-only credentials,
+      no secret echoed back or pre-filled. Tests: byte-identical blank-keep,
+      single-field rotation, falsifiable auto-run assertion. `str-162`/`fc57c4d`.
+      Implementation note: round 6 crashed at the finish line (provider 422) and its
+      rollback reverted the redesign; master recovered from `rounds/5/diff.patch` and
+      fixed two regressions the round-5 review missed — `update()` had silently
+      dropped repository persistence while the form input stayed editable, and
+      `edit()` no longer blanked `repositoryPassword` (stale secret pre-fill).
+
 Deferred / parked (2026-09-12, recorded here so they don't resurface as drift):
 
 - **Deferred: PostgreSQL production switch.** Dev stays sqlite (Phase 0.1 decision,

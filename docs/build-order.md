@@ -29,7 +29,7 @@ report, run the gates, and tick the item here **in the same commit as the work**
 | 5 — Backup engine | `docs/build-order/phase-5-backup-engine.md` | done |
 | 6 — Schedules & retention | `docs/build-order/phase-6-schedules-retention.md` | done |
 | 7 — Restore | `docs/build-order/phase-7-restore.md` | done |
-| 7.5 — Gap-fill rounds (2026-09-12) | `docs/build-order/phase-7.5-gap-fill.md` | done (rounds 1–11) |
+| 7.5 — Gap-fill rounds (2026-09-12) | `docs/build-order/phase-7.5-gap-fill.md` | done (rounds 1–12) |
 | 8 — Verified restore + Recovery Score | `docs/build-order/phase-8-verified-restore.md` | done |
 | 9 — Demo asset | `docs/build-order/phase-9-demo-asset.md` | in progress |
 | 10 — Alerts & disk protection | `docs/build-order/phase-10-alerts-disk-protection.md` | done |
