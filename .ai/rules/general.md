@@ -71,3 +71,14 @@ A substring assertion like `->toContain('/srv/data')` can never fail against nes
 
 ## Targeted gates are DEBUG-only evidence — REPORTED needs the full detached run
 A scope=target / `--filter` run proves a single test compiles and passes; it is never acceptance evidence. A task REPORTs only on the full detached `bin/gates.sh <task-id>` run (all gates, round's gates.json, `all_passed: true`). Poll the round's `gates.json` — never run the full suite as a foreground command (it exceeds the 120s bash timeout).
+
+## Database-abstract test convention
+When testing database-dependent behavior that differs between SQLite (used in CI) and Postgres (production), use falsifiable-on-SQLite patterns:
+
+1. **FK assertions use pre-check + raw-SQL pattern** — Never assert live FK-violation expectations on SQLite. Enabling foreign keys there does not make RESTRICT provable, so such a test asserts nothing real. Instead, pre-check that the constraint exists via `PRAGMA foreign_key_list(table)` or inspect schema via raw SQL, then assert behavior against the schema.
+
+2. **Driver-dependent ordering assertions assert SQL text** — For NULLS FIRST/LAST on DESC or nullable timestamp columns (like `started_at`/`completed_at`), when the ordering behavior is unobservable on SQLite (which defaults to NULLS LAST), assert the generated SQL contains the expected nulls-last clause rather than relying on observable ordering.
+
+Precedent tests demonstrating this convention:
+- `tests/Feature/PlanLatestBackupOrderingTest.php` (GF-28a) — SQL-text assertion pattern for latestBackup ordering
+- `tests/Feature/Verification/RecoveryScoreNullsLastOrderingTest.php` (GF-28b) — SQL-text assertion pattern for recovery score calculations
