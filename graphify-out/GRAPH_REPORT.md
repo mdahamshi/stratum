@@ -1,7 +1,7 @@
 # Graph Report - stratum  (2026-10-02)
 
 ## Corpus Check
-- 696 files · ~362,520 words
+- 696 files · ~363,049 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -10,7 +10,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `6f34da66`
+- Built from commit: `61a7ae16`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -938,10 +938,10 @@ _Questions this graph is uniquely positioned to answer:_
 - **What is the exact relationship between `Livewire 4` and `Tailwind CSS v4`?**
   _Edge tagged AMBIGUOUS (relation: conceptually_related_to) - confidence is low._
 - **Why does `Server` connect `Server` to `RestoreTestRunner`, `AppServiceProvider.php`, `Backup`, `CleanupOldBackupsJob`, `ResticJsonParser`, `RecoveryScoreFactory.php`, `SshServerExecutor`, `Illuminate\Support\Collection`, `ResticWrapper`, `Restore`, `RecoveryScoreCalculator`, `RestoreSafetyChecker`, `Illuminate\Database\Eloquent\Factories\Factory`, `HostFact`, `Illuminate\Contracts\Queue\ShouldQueue`, `BackupPlanItem`, `DatabaseDumpEngine`, `StorageItem`, `.probe`, `TimeoutException`, `MetricsCollector`, `Alert`, `ServerExecutor`, `Illuminate\Support\Facades\Gate`, `UserSshKey`, `StorageDiscoveryService`, `BackupPlan`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `User`, `ServerPolicy`, `BackupPolicyDeclarationParser`, `Illuminate\Support\Facades\DB`, `CommandResult`, `ServerSeeder.php`, `AlertEvaluator.php`, `ProxmoxGuestType`, `StorageMeasurementCollector`, `ConnectionCheckResult`, `VerificationRunStatus`?**
-  _High betweenness centrality (0.120) - this node is a cross-community bridge._
+  _High betweenness centrality (0.117) - this node is a cross-community bridge._
 - **Why does `User` connect `User` to `Illuminate\Http\Request`, `DiskLayoutAdvisoryPolicy`, `AppServiceProvider.php`, `RestorePolicy`, `DatabaseSeeder.php`, `Backup`, `CleanupOldBackupsJob`, `ClassificationPolicy`, `SshServerExecutor`, `Illuminate\Support\Collection`, `UserClassificationCorrectionPolicy`, `Restore`, `AuditAction`, `SshKeyGenerator`, `HostFact`, `Illuminate\Contracts\Queue\ShouldQueue`, `BackupPlanItem`, `StorageItem`, `TimeoutException`, `MetricsCollector`, `StorageItemPolicy`, `Laravel\Fortify\Features`, `Alert`, `RecoveryScore`, `LoginListener.php`, `Illuminate\Support\Facades\Gate`, `AuditLoggerTest`, `UserSshKey`, `BackupPlan`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `ServerPolicy`, `Illuminate\Support\Facades\DB`, `CommandResult`, `BackupPlanItemPolicy`, `AlertEvaluator.php`, `ProxmoxGuestType`, `VerificationRunStatus`, `BackupPlanPolicy`, `BackupPolicy`, `HostFactPolicy`, `TestCase`?**
-  _High betweenness centrality (0.074) - this node is a cross-community bridge._
+  _High betweenness centrality (0.072) - this node is a cross-community bridge._
 - **Why does `Laravel Fortify Development skill` connect `Laravel Fortify Development skill` to `Laravel\Fortify\Features`?**
-  _High betweenness centrality (0.069) - this node is a cross-community bridge._
+  _High betweenness centrality (0.067) - this node is a cross-community bridge._
 - **What connects `gates.sh script`, `$schema`, `Controller` to the rest of the system?**
   _651 weakly-connected nodes found - possible documentation gaps or missing edges._
