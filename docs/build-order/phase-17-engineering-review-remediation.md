@@ -98,11 +98,20 @@ Decisions recorded during decomposition (2026-10-02 grilling session):
 
 ### Batch 2 — structural
 
-- [ ] **17h — Kill the seeded `classification_rules` DB table (arch rec 3 / rule 8).**
+- [x] **17h — Kill the seeded `classification_rules` DB table (arch rec 3 / rule 8).** (str-170, e5c9fa4)
       `ClassificationRuleSeeder` writes a table nothing reads; two homes for the core
       IP is the drift hazard rule 8 exists to prevent. Fix: drop table + seeder +
       `ClassificationRule` model/factory (already flagged as dead in 16's
       "Can defer"). Done when: no model/table/seeder remain, gates green.
+      Delivered: drop migration (`down()` deliberately empty — documented; note the
+      rollback chain now ends there since the shipped harden migration's `down()`
+      still rebuilds the table); seeder/model/factory deleted;
+      `DatabaseSeeder` queue trimmed; `SchemaHygieneTest` re-scoped from the harden
+      rollback to the drop migration's round-trip (hasTable false × 3, surviving
+      CHECK constraints + rows undisturbed, re-migrate idempotent) — mutation-proven
+      non-vacuous. `EnumCheckConstraints` helper stays byte-identical to the shipped
+      migration (both still declare the table — deliberate per the helper/migration
+      identity rule). Full deck green: pest 1673/1673, phpstan, pint.
 - [ ] **17i — One-in-flight as a DB constraint (arch rec 1 / P2-6).**
       Four check-then-act guards (`BackupRunner.php:84-96`,
       `⚡index.blade.php:297-306`, `CreateBackupJob.php:116-137`,
