@@ -59,17 +59,21 @@ Decisions recorded during decomposition (2026-10-02 grilling session):
       (`pollContainer` `:222-224`). Tests: collision (two postgres containers → two
       dumps), injection payload in env values, per-network-mode command shape.
       **Depends on 17b.**
-- [ ] **17e — Make verification actually run (P1-1/P1-2).**
+- [x] **17e — Make verification actually run (P1-1/P1-2).** (str-167, 128baa1)
       `RunVerificationNowJob.php:43-44` dispatches to queue `verification`, which no
       Horizon supervisor consumes (`config/horizon.php:199-265`); scheduled
       `CreateRestoreTestVerificationRunsJob` creates QUEUED rows nothing executes,
       then `isDue()` self-blocks on them forever and the staleness cap pins every
       score at 50. Fix per the recorded decision: add a `verification` supervisor
       (redis-long); scheduled jobs dispatch a runner job per created run (rows stay
-      as the record); the in-flight guard then reflects reality. Re-stub
+      as the record); the in-flight guard then reflects reality. Re-stubbed
       `RunVerificationNowJobTest:243` to assert a queue a supervisor consumes.
-      Test required: a QUEUED VerificationRun is picked up and reaches a terminal
-      status; `isDue()` unblocks after a terminal run.
+      Test: a QUEUED VerificationRun reaches PASSED through the real queue stack;
+      `isDue()` un-blocks (time-travel test). Scope note: the worker pulled the
+      verification-domain reaper (`StaleInFlightVerificationReaper`) forward from
+      17k — the isDue self-block cannot be un-poisoned for a lost job without it;
+      17k still owns the restore reaper, restore-tree sweeper, `$timeout` sweep and
+      wizard staging-row expiry.
 - [ ] **17f — Scheduler dispatches each server's latest plan only (P1-8).**
       `CreateBackupJob.php:71-79` fires for *every* finalized plan; superseded plans
       keep `schedule_enabled = true`; N rebuilt plans = N nightly restic runs of
