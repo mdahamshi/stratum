@@ -92,9 +92,34 @@ JSON,
                 return new CommandResult(0, $config['docker_ps']);
             }
 
-            // docker inspect --format '{{json .}}' for container detection
-            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
-                return new CommandResult(0, $config['docker_inspect']);
+            // docker run -d for dump containers (must come before generic docker inspect)
+            if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
+                return new CommandResult(0, 'dump-container-id');
+            }
+
+            // docker inspect state for dump container (polling) - must come before generic docker inspect
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-dump-')) {
+                static $dumpPoll = 0;
+                $dumpPoll++;
+                if ($config['dump_poll_never_exits'] ?? false) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                if ($dumpPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            // docker logs for dump container
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-dump-')) {
+                return new CommandResult(0, '');
+            }
+
+            // test -f for dump file verification
+            if (str_contains($command, 'test -f') && str_contains($command, '.dump')) {
+                return new CommandResult(0, "OK\n");
             }
 
             // docker rm -f for dump containers
@@ -102,14 +127,14 @@ JSON,
                 return $config['docker_rm'];
             }
 
-            // docker kill — the poll-loop timeout cleanup (ResticWrapper:374,
-            // DatabaseDumpEngine:135). Recorded and answered, never thrown on:
-            // the recorded command is what a test pins on, so a budget overrun
-            // has to fail as a NAMED assertion instead of detonating the run
-            // ~130 lines above it with `Unexpected command`. Every other
-            // unmatched command still hits the strict throw at the bottom.
+            // docker kill — the poll-loop timeout cleanup
             if (str_starts_with($command, 'docker kill ')) {
                 return new CommandResult(0, '');
+            }
+
+            // docker inspect --format '{{json .}}' for container detection (exact format, not .State)
+            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
+                return new CommandResult(0, $config['docker_inspect']);
             }
 
             // restic cat config (probe)
@@ -170,6 +195,11 @@ JSON,
                 return $config['snapshots_cleanup'] ?? new CommandResult(0, '');
             }
 
+            // docker logs for probe/init containers (stratum-restic-init-) - must come before generic restic-
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-init-')) {
+                return new CommandResult(0, '');
+            }
+
             // docker inspect state for backup/restic containers (polling)
             if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-')) {
                 static $resticPoll = 0;
@@ -194,32 +224,6 @@ JSON,
             // staging dir cleanup
             if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
                 return $config['staging_cleanup'];
-            }
-
-            // docker run -d for dump containers
-            if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
-                return new CommandResult(0, 'dump-container-id');
-            }
-
-            // docker inspect state for dump container (polling)
-            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-dump-')) {
-                static $dumpPoll = 0;
-                $dumpPoll++;
-                if ($dumpPoll === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-
-            // docker logs for dump container
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-dump-')) {
-                return new CommandResult(0, '');
-            }
-
-            // test -f for dump file verification
-            if (str_contains($command, 'test -f') && str_contains($command, '.dump')) {
-                return new CommandResult(0, "OK\n");
             }
 
             throw new RuntimeException("Unexpected command: {$command}");
@@ -311,8 +315,13 @@ JSON,
     // Verify command sequence
     expect($executed)->toContain('docker ps -q');
     expect($executed)->toContain("docker inspect --format '{{json .}}' a1b2c3d4e5f6");
-    // Dump container launched
-    expect(collect($executed)->filter(fn ($c) => str_starts_with($c, 'docker run -d --name stratum-dump-'))->count())->toBe(1);
+    // Dump container launched with new networking + quoting
+    $dumpCmds = collect($executed)->filter(fn ($c) => str_starts_with($c, 'docker run -d --name stratum-dump-'))->values()->all();
+    expect($dumpCmds)->toHaveCount(1);
+    expect($dumpCmds[0])->toContain('--network container:a1b2c3d4e5f6');
+    expect($dumpCmds[0])->toContain('-h 127.0.0.1');
+    expect($dumpCmds[0])->toContain("-U '\\''postgres'\\''");
+    expect($dumpCmds[0])->toContain("-d '\\''test'\\''");
     // restic cat config
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'cat config'))->count())->toBe(1);
     // restic init (specifically the restic init subcommand, not container names)
@@ -330,6 +339,170 @@ JSON,
     // cleanup (probe rm, init rm, backup start rm, backup end rm, snapshots start rm, snapshots end rm)
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f stratum-restic-'))->count())->toBe(6);
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'rm -rf') && str_contains($c, '/dumps'))->count())->toBe(1);
+});
+
+it('two same-image postgres containers produce two distinct dump files, both ok', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $config = [
+        'docker_ps' => "a1b2c3d4e5f6\nb2c3d4e5f6a1\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+{"Id":"b2c3d4e5f6a1","Name":"/postgres2","Config":{"Hostname":"postgres2","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+    ];
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED);
+
+    $dumps = $backup->manifest['db_dumps'];
+    expect($dumps)->toHaveCount(2)
+        ->and($dumps[0]['status'])->toBe('ok')
+        ->and($dumps[1]['status'])->toBe('ok')
+        ->and($dumps[0]['dump_path'])->toEndWith('/postgres.dump')
+        ->and($dumps[1]['dump_path'])->toEndWith('/postgres2.dump');
+
+    // Sidecar containers are named after the TARGET container, not the shared
+    // image slug — two same-slug sidecars must not collide (the second's
+    // pre-clean `docker rm -f` would kill the first mid-dump).
+    $dumpCmds = collect($executed)->filter(fn ($c) => str_starts_with($c, 'docker run -d --name stratum-dump-'))->values()->all();
+    expect($dumpCmds)->toHaveCount(2);
+    expect(collect($dumpCmds)->some(fn ($c) => str_contains($c, '-f /dumps/postgres.dump')))->toBeTrue();
+    expect(collect($dumpCmds)->some(fn ($c) => str_contains($c, '-f /dumps/postgres2.dump')))->toBeTrue();
+    preg_match('/--name (\S+)/', $dumpCmds[0], $m1);
+    preg_match('/--name (\S+)/', $dumpCmds[1], $m2);
+    expect($m1[1])->not->toBe($m2[1]);
+});
+
+it('shell-quote injection payload in POSTGRES_USER stays inert in the dump command', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $config = [
+        'docker_ps' => "a1b2c3d4e5f6\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=x'; touch /tmp/pwned; #","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+    ];
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    $dumpCmds = collect($executed)->filter(fn ($c) => str_starts_with($c, 'docker run -d --name stratum-dump-'))->values()->all();
+    expect($dumpCmds)->toHaveCount(1);
+    // The -U value starts INSIDE the outer shell-quoted sh -c payload
+    expect($dumpCmds[0])->toContain('sh -c \'pg_dump -h 127.0.0.1 -U ');
+    // The payload made it into the command (dropping the env would also pass otherwise)
+    expect($dumpCmds[0])->toContain('touch /tmp/pwned');
+    // Unquoted interpolation would have produced this executable separator
+    expect($dumpCmds[0])->not->toContain("-U x'; touch");
+    // The dump still completes — quoting kept the payload inert
+    expect($backup->manifest['db_dumps'][0]['status'])->toBe('ok');
+});
+
+it('dump command joins the target network namespace in every docker network mode', function (string $networkMode): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $config = [
+        'docker_ps' => "a1b2c3d4e5f6\n",
+        'docker_inspect' => <<<JSON
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"{$networkMode}"}}
+JSON,
+    ];
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    $dumpCmds = collect($executed)->filter(fn ($c) => str_starts_with($c, 'docker run -d --name stratum-dump-'))->values()->all();
+    expect($dumpCmds)->toHaveCount(1);
+    expect($dumpCmds[0])->toContain('--network container:a1b2c3d4e5f6');
+    expect($dumpCmds[0])->toContain('-h 127.0.0.1');
+    expect($backup->manifest['db_dumps'][0]['status'])->toBe('ok');
+})->with([
+    'bridge' => 'bridge',
+    'user-defined network' => 'customnet',
+    'host' => 'host',
+]);
+
+it('dump poll timeout is reported distinctly, not as an exit-code failure', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 2]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $databases = [
+        [
+            'container_name' => 'postgres',
+            'container_id' => 'a1b2c3d4e5f6',
+            'slug' => 'postgres',
+            'engine' => 'postgres',
+            'image_base' => 'postgres',
+            'env' => ['POSTGRES_USER' => 'postgres', 'POSTGRES_DB' => 'test', 'POSTGRES_PASSWORD' => 'secret', 'network_mode' => 'bridge'],
+            'network_mode' => 'bridge',
+        ],
+    ];
+
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+            if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
+                return new CommandResult(0, 'dump-container-id');
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-dump-')) {
+                return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+            }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-dump-')) {
+                return new CommandResult(0, "pg_dump: still working...\n");
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $engine = new DatabaseDumpEngine($executor);
+    $results = $engine->runDumps($server, 1, '/var/tmp/stratum/1/1/dumps', $databases);
+
+    expect($results)->toHaveCount(1)
+        ->and($results[0]['status'])->toBe('failed')
+        ->and($results[0]['reason'])->toContain('timed out after 2s')
+        ->and($results[0]['reason'])->not->toContain('exit code');
 });
 
 /*
@@ -2171,7 +2344,7 @@ JSON
     $mysqlDump = collect($backup->manifest['db_dumps'])->firstWhere('slug', 'mysql');
     expect($mysqlDump['status'])->toBe('skipped');
     expect($mysqlDump['slug'])->toBe('mysql');
-    expect($mysqlDump['reason'])->toBe('No derivable credentials or container on non-default network');
+    expect($mysqlDump['reason'])->toBe('No derivable credentials from container env');
 
     // Assert notification was sent to the plan owner (server user)
     Notification::assertSentTo(

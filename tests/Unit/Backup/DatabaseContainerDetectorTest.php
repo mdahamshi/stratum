@@ -8,8 +8,10 @@ use Tests\TestCase;
 /**
  * Unit tests for DatabaseContainerDetector.
  *
- * Parses REAL-shaped docker ps --format '{{json .}}' and docker inspect output.
- * Fixtures based on real tool output shapes.
+ * Parses REAL-shaped `docker inspect --format '{{json .}}'` output.
+ * Fixtures based on real tool output shapes. The container ID comes from each
+ * record's own `Id` field (see the detector docblock for why it is not matched
+ * positionally against `docker ps`).
  */
 class DatabaseContainerDetectorTest extends TestCase
 {
@@ -40,18 +42,19 @@ JSON;
 
     public function test_detects_postgres_container(): void
     {
-        $databases = DatabaseContainerDetector::detect($this->dockerPs, $this->dockerInspect);
+        $databases = DatabaseContainerDetector::detect($this->dockerInspect);
 
         $postgres = collect($databases)->firstWhere('engine', 'postgres');
         $this->assertNotNull($postgres);
         $this->assertEquals('postgres', $postgres['container_name']);
+        $this->assertEquals('e5b2f9c0a1d4', $postgres['container_id']);
         $this->assertEquals('postgres', $postgres['slug']);
         $this->assertEquals('postgres', $postgres['image_base']);
     }
 
     public function test_detects_mysql_container(): void
     {
-        $databases = DatabaseContainerDetector::detect($this->dockerPs, $this->dockerInspect);
+        $databases = DatabaseContainerDetector::detect($this->dockerInspect);
 
         $mysql = collect($databases)->firstWhere('engine', 'mysql');
         $this->assertNotNull($mysql);
@@ -62,7 +65,7 @@ JSON;
 
     public function test_detects_mariadb_container(): void
     {
-        $databases = DatabaseContainerDetector::detect($this->dockerPs, $this->dockerInspect);
+        $databases = DatabaseContainerDetector::detect($this->dockerInspect);
 
         $mariadb = collect($databases)->firstWhere('engine', 'mariadb');
         $this->assertNotNull($mariadb);
@@ -73,7 +76,7 @@ JSON;
 
     public function test_ignores_non_database_containers(): void
     {
-        $databases = DatabaseContainerDetector::detect($this->dockerPs, $this->dockerInspect);
+        $databases = DatabaseContainerDetector::detect($this->dockerInspect);
 
         $jellyfin = collect($databases)->firstWhere('container_name', 'jellyfin');
         $this->assertNull($jellyfin);
@@ -81,19 +84,19 @@ JSON;
 
     public function test_returns_empty_for_empty_ps(): void
     {
-        $databases = DatabaseContainerDetector::detect('', '');
+        $databases = DatabaseContainerDetector::detect('');
         $this->assertEmpty($databases);
     }
 
     public function test_returns_empty_for_no_containers(): void
     {
-        $databases = DatabaseContainerDetector::detect("\n\n", '');
+        $databases = DatabaseContainerDetector::detect("\n\n");
         $this->assertEmpty($databases);
     }
 
     public function test_derive_credentials_postgres(): void
     {
-        $databases = DatabaseContainerDetector::detect($this->dockerPs, $this->dockerInspect);
+        $databases = DatabaseContainerDetector::detect($this->dockerInspect);
         $postgres = collect($databases)->firstWhere('engine', 'postgres');
 
         $creds = DatabaseContainerDetector::deriveCredentials($postgres);
@@ -107,7 +110,7 @@ JSON;
 
     public function test_derive_credentials_mysql(): void
     {
-        $databases = DatabaseContainerDetector::detect($this->dockerPs, $this->dockerInspect);
+        $databases = DatabaseContainerDetector::detect($this->dockerInspect);
         $mysql = collect($databases)->firstWhere('engine', 'mysql');
 
         $creds = DatabaseContainerDetector::deriveCredentials($mysql);
@@ -121,7 +124,7 @@ JSON;
 
     public function test_derive_credentials_mariadb_with_root(): void
     {
-        $databases = DatabaseContainerDetector::detect($this->dockerPs, $this->dockerInspect);
+        $databases = DatabaseContainerDetector::detect($this->dockerInspect);
         $mariadb = collect($databases)->firstWhere('engine', 'mariadb');
 
         $creds = DatabaseContainerDetector::deriveCredentials($mariadb);
@@ -135,12 +138,11 @@ JSON;
 
     public function test_derive_credentials_returns_null_for_missing_password(): void
     {
-        $psOutput = "nopass\n";
         $inspectOutput = <<<'JSON'
 {"Id":"nopass","Name":"/nopass","Config":{"Hostname":"nopass","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"]},"HostConfig":{"NetworkMode":"bridge"}}
 JSON;
 
-        $databases = DatabaseContainerDetector::detect($psOutput, $inspectOutput);
+        $databases = DatabaseContainerDetector::detect($inspectOutput);
         $db = $databases[0] ?? null;
 
         $this->assertNotNull($db);
@@ -148,29 +150,31 @@ JSON;
         $this->assertNull($creds);
     }
 
-    public function test_derive_credentials_returns_null_for_non_default_network(): void
+    public function test_derive_credentials_works_for_custom_network(): void
     {
-        $psOutput = "customnet\n";
         $inspectOutput = <<<'JSON'
 {"Id":"customnet","Name":"/customnet","Config":{"Hostname":"customnet","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret","PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"]},"HostConfig":{"NetworkMode":"custom-network"}}
 JSON;
 
-        $databases = DatabaseContainerDetector::detect($psOutput, $inspectOutput);
+        $databases = DatabaseContainerDetector::detect($inspectOutput);
         $db = $databases[0] ?? null;
 
         $this->assertNotNull($db);
         $creds = DatabaseContainerDetector::deriveCredentials($db);
-        $this->assertNull($creds);
+        $this->assertNotNull($creds);
+        $this->assertEquals('postgres', $creds['user']);
+        $this->assertEquals('test', $creds['database']);
+        $this->assertEquals('secret', $creds['password']);
+        $this->assertEquals('customnet', $creds['host']); // host is container name
     }
 
     public function test_derive_credentials_fallback_postgres_user_db(): void
     {
-        $psOutput = "minimal\n";
         $inspectOutput = <<<'JSON'
 {"Id":"minimal","Name":"/minimal","Config":{"Hostname":"minimal","Image":"postgres:16","Labels":{},"Env":["POSTGRES_PASSWORD=secret","PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"]},"HostConfig":{"NetworkMode":"bridge"}}
 JSON;
 
-        $databases = DatabaseContainerDetector::detect($psOutput, $inspectOutput);
+        $databases = DatabaseContainerDetector::detect($inspectOutput);
         $db = $databases[0] ?? null;
 
         $this->assertNotNull($db);
@@ -183,13 +187,12 @@ JSON;
 
     public function test_detect_handles_image_with_tag_and_digest(): void
     {
-        $psOutput = "tagged\ndigested\n";
         $inspectOutput = <<<'JSON'
 {"Id":"tagged","Name":"/tagged","Config":{"Hostname":"tagged","Image":"postgres:16-alpine","Labels":{},"Env":["POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
 {"Id":"digested","Name":"/digested","Config":{"Hostname":"digested","Image":"postgres@sha256:abc123","Labels":{},"Env":["POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
 JSON;
 
-        $databases = DatabaseContainerDetector::detect($psOutput, $inspectOutput);
+        $databases = DatabaseContainerDetector::detect($inspectOutput);
 
         $this->assertCount(2, $databases);
         $this->assertEquals('postgres', $databases[0]['image_base']);

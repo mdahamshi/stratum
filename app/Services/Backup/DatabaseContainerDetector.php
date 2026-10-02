@@ -5,15 +5,22 @@ namespace App\Services\Backup;
 use App\Services\StorageDiscovery\ContainerMountParser;
 
 /**
- * Detects database containers by parsing docker ps and docker inspect output.
+ * Detects database containers by parsing `docker inspect --format '{{json .}}'` output.
  *
  * Pure parsing — no I/O, no executor calls. Fixture-tested against real docker output.
+ *
+ * The container ID is read from each inspect record's own `Id` field, never from a
+ * positional match against a separate `docker ps` listing: the two commands are not
+ * guaranteed to describe the same set in the same order (a container that exits between
+ * the two calls makes docker skip that record), and a wrong ID here means the dump
+ * sidecar joins the wrong network namespace.
  */
 class DatabaseContainerDetector
 {
     /**
      * @return list<array{
      *     container_name: string,
+     *     container_id: string,
      *     slug: string,
      *     engine: 'postgres'|'mysql'|'mariadb',
      *     image_base: string,
@@ -21,12 +28,9 @@ class DatabaseContainerDetector
      *     network_mode: string|null,
      * }>
      */
-    public static function detect(string $psOutput, string $inspectOutput): array
+    public static function detect(string $inspectOutput): array
     {
-        /** @var list<string> $containerIds */
-        $containerIds = array_filter(preg_split('/\r?\n/', trim($psOutput)) ?: []);
-
-        if (empty($containerIds)) {
+        if (trim($inspectOutput) === '') {
             return [];
         }
 
@@ -51,16 +55,17 @@ class DatabaseContainerDetector
             /** @var array<string, string> $env */
             $env = self::normalizeEnv($container['labels']);
 
-            // Extract actual container env from inspect (not labels)
-            $containerEnv = self::extractContainerEnv($inspectOutput, $container['container_name']);
+            // Extract actual container env + id from inspect (not labels)
+            $meta = self::extractContainerMeta($inspectOutput, $container['container_name']);
 
             $databases[] = [
                 'container_name' => $container['container_name'],
+                'container_id' => $meta['id'],
                 'slug' => $container['slug'],
                 'engine' => $engine,
                 'image_base' => $engine,
-                'env' => array_merge($env, $containerEnv),
-                'network_mode' => $containerEnv['network_mode'] ?? null,
+                'env' => array_merge($env, $meta['env']),
+                'network_mode' => $meta['env']['network_mode'] ?? null,
             ];
         }
 
@@ -111,13 +116,11 @@ class DatabaseContainerDetector
     }
 
     /**
-     * Extract container environment variables from docker inspect output.
+     * Extract the container env and ID from docker inspect output for one container.
      *
-     * Parses the raw inspect JSON for a specific container to get Config.Env.
-     *
-     * @return array<string, string>
+     * @return array{env: array<string, string>, id: string}
      */
-    private static function extractContainerEnv(string $inspectOutput, string $containerName): array
+    private static function extractContainerMeta(string $inspectOutput, string $containerName): array
     {
         foreach (preg_split('/\r?\n/', trim($inspectOutput)) ?: [] as $line) {
             $line = trim($line);
@@ -151,18 +154,21 @@ class DatabaseContainerDetector
 
             $env['network_mode'] = $hostConfig['NetworkMode'] ?? 'bridge';
 
-            return $env;
+            return [
+                'env' => $env,
+                'id' => (string) ($data['Id'] ?? ''),
+            ];
         }
 
-        return [];
+        return ['env' => [], 'id' => ''];
     }
 
     /**
      * Derive database connection credentials from container env.
      *
-     * Returns null if credentials cannot be derived (e.g. no env vars, custom network).
+     * Returns null if credentials cannot be derived (e.g. no env vars).
      *
-     * @param  array{container_name: string, slug: string, engine: 'postgres'|'mysql'|'mariadb', image_base: string, env: array<string, string>, network_mode: string|null}  $detectedDb
+     * @param  array{container_name: string, container_id: string, slug: string, engine: 'postgres'|'mysql'|'mariadb', image_base: string, env: array<string, string>, network_mode: string|null}  $detectedDb
      * @return array{user: string, database: string, password: string, host: string}|null
      */
     public static function deriveCredentials(array $detectedDb): ?array
@@ -171,12 +177,6 @@ class DatabaseContainerDetector
         $env = $detectedDb['env'];
         $engine = $detectedDb['engine'];
         $containerName = $detectedDb['container_name'];
-
-        // Check if container is on a non-default network (we can't reach it by name)
-        $networkMode = $env['network_mode'] ?? 'bridge';
-        if ($networkMode !== 'bridge' && $networkMode !== 'host' && $networkMode !== 'default') {
-            return null;
-        }
 
         return match ($engine) {
             'postgres' => self::derivePostgresCredentials($env, $containerName),

@@ -44,7 +44,7 @@ Decisions recorded during decomposition (2026-10-02 grilling session):
       command (OOM, pkill) records as success. Fix: `null` → failure (distinct
       reason, not silent success). Test required: null-exit-status stub →
       `CommandResult::failed()`.
-- [ ] **17d — Dump engine: networking, unique slugs, quoting (P1-4/5/6 + P3 timeout).**
+- [x] **17d — Dump engine: networking, unique slugs, quoting (P1-4/5/6 + P3 timeout).** (str-166)
       One commit, three bugs that compound: (1) dump container launches with no
       `--network` (default bridge — no embedded DNS) while the detector *skips*
       user-defined networks (where DNS works) —

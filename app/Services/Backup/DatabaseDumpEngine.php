@@ -22,7 +22,7 @@ class DatabaseDumpEngine
     /**
      * Run dumps for all detected databases.
      *
-     * @param  list<array{container_name: string, slug: string, engine: 'postgres'|'mysql'|'mariadb', image_base: string, env: array<string, string>, network_mode: string|null}>  $databases
+     * @param  list<array{container_name: string, container_id: string, slug: string, engine: 'postgres'|'mysql'|'mariadb', image_base: string, env: array<string, string>, network_mode: string|null}>  $databases
      * @return list<array{slug: string, engine: string, status: 'ok'|'skipped'|'failed', reason?: string, dump_path?: string}>
      */
     public function runDumps(
@@ -42,7 +42,24 @@ class DatabaseDumpEngine
                     'slug' => $db['slug'],
                     'engine' => $db['engine'],
                     'status' => 'skipped',
-                    'reason' => 'No derivable credentials or container on non-default network',
+                    'reason' => 'No derivable credentials from container env',
+                ];
+
+                continue;
+            }
+
+            // The sidecar joins the target's network namespace (`--network
+            // container:<id>`), which is the only way to reach a database on ANY
+            // network mode — bridge has no embedded DNS, and a user-defined or
+            // host-mode container is not reachable by name. Without the ID there
+            // is no namespace to join, so fail closed instead of launching a dump
+            // that cannot connect.
+            if ($db['container_id'] === '') {
+                $results[] = [
+                    'slug' => $db['slug'],
+                    'engine' => $db['engine'],
+                    'status' => 'skipped',
+                    'reason' => 'No container ID from docker inspect — cannot join the database network namespace',
                 ];
 
                 continue;
@@ -58,7 +75,7 @@ class DatabaseDumpEngine
     /**
      * Run a single database dump.
      *
-     * @param  array{container_name: string, slug: string, engine: 'postgres'|'mysql'|'mariadb', image_base: string, env: array<string, string>, network_mode: string|null}  $db
+     * @param  array{container_name: string, container_id: string, slug: string, engine: 'postgres'|'mysql'|'mariadb', image_base: string, env: array<string, string>, network_mode: string|null}  $db
      * @param  array{user: string, database: string, password: string, host: string}  $credentials
      * @return array{slug: string, engine: string, status: 'ok'|'skipped'|'failed', reason?: string, dump_path?: string}
      */
@@ -69,8 +86,13 @@ class DatabaseDumpEngine
         array $db,
         array $credentials,
     ): array {
-        $containerName = "stratum-dump-{$backupId}-{$db['slug']}";
-        $dumpFile = "{$db['slug']}.dump";
+        // Name the sidecar and the dump file after the TARGET container, not the
+        // image slug: two postgres containers share the slug `postgres`, and a
+        // shared name means the second dump's pre-clean `docker rm -f` kills the
+        // first sidecar mid-dump and the second file overwrites the first.
+        $safeContainerName = self::sanitizeName($db['container_name']);
+        $containerName = "stratum-dump-{$backupId}-{$safeContainerName}";
+        $dumpFile = "{$safeContainerName}.dump";
         $dumpPath = "{$stagingDir}/{$dumpFile}";
 
         // Clean up any leftover container with the same name
@@ -99,6 +121,18 @@ class DatabaseDumpEngine
 
             // Poll until container exits
             $pollResult = $this->pollContainer($server, $containerId, $containerName);
+
+            if ($pollResult['timed_out']) {
+                $maxRunSeconds = Config::get('backup.max_run_seconds', 7200);
+                $logs = $this->executor->execute($server, "docker logs {$containerName} 2>&1");
+
+                return [
+                    'slug' => $db['slug'],
+                    'engine' => $db['engine'],
+                    'status' => 'failed',
+                    'reason' => "Dump timed out after {$maxRunSeconds}s: ".ResticJsonParser::tailErrorOutput($logs->stdout),
+                ];
+            }
 
             if ($pollResult['exit_code'] !== 0) {
                 $logs = $this->executor->execute($server, "docker logs {$containerName} 2>&1");
@@ -151,7 +185,7 @@ class DatabaseDumpEngine
      * Build the docker run command for PostgreSQL pg_dump.
      *
      * @param  array{user: string, database: string, password: string, host: string}  $credentials
-     * @param  array{container_name: string, slug: string, engine: 'postgres'|'mysql'|'mariadb', image_base: string, env: array<string, string>, network_mode: string|null}  $db
+     * @param  array{container_name: string, container_id: string, slug: string, engine: 'postgres'|'mysql'|'mariadb', image_base: string, env: array<string, string>, network_mode: string|null}  $db
      */
     private function buildPostgresDumpCommand(
         string $containerName,
@@ -172,17 +206,21 @@ class DatabaseDumpEngine
 
         $envString = implode(' ', array_map(fn ($e) => "-e {$e}", $envVars));
 
-        // pg_dump command
-        $dumpCmd = "pg_dump -h {$credentials['host']} -U {$credentials['user']} -d {$credentials['database']} -Fc -f /dumps/{$dumpFile}";
+        // Network: join the target database container's network namespace
+        // Connect to localhost inside that network (embedded DNS not needed)
+        $networkFlag = "--network container:{$db['container_id']}";
 
-        return "docker run -d --name {$containerName} {$volumeMount} {$envString} {$pgImage} sh -c ".self::shellQuote($dumpCmd);
+        // pg_dump command - all interpolated values shell-quoted
+        $dumpCmd = 'pg_dump -h 127.0.0.1 -U '.self::shellQuote($credentials['user']).' -d '.self::shellQuote($credentials['database'])." -Fc -f /dumps/{$dumpFile}";
+
+        return "docker run -d --name {$containerName} {$networkFlag} {$volumeMount} {$envString} {$pgImage} sh -c ".self::shellQuote($dumpCmd);
     }
 
     /**
      * Build the docker run command for MySQL/MariaDB mysqldump.
      *
      * @param  array{user: string, database: string, password: string, host: string}  $credentials
-     * @param  array{container_name: string, slug: string, engine: 'postgres'|'mysql'|'mariadb', image_base: string, env: array<string, string>, network_mode: string|null}  $db
+     * @param  array{container_name: string, container_id: string, slug: string, engine: 'postgres'|'mysql'|'mariadb', image_base: string, env: array<string, string>, network_mode: string|null}  $db
      */
     private function buildMysqlDumpCommand(
         string $containerName,
@@ -201,9 +239,14 @@ class DatabaseDumpEngine
 
         $envString = implode(' ', array_map(fn ($e) => "-e {$e}", $envVars));
 
-        $dumpCmd = "mysqldump -h {$credentials['host']} -u {$credentials['user']} {$credentials['database']} --single-transaction --routines --triggers > /dumps/{$dumpFile}";
+        // Network: join the target database container's network namespace
+        // Connect to localhost inside that network (embedded DNS not needed)
+        $networkFlag = "--network container:{$db['container_id']}";
 
-        return "docker run -d --name {$containerName} {$volumeMount} {$envString} {$mysqlImage} sh -c ".self::shellQuote($dumpCmd);
+        // mysqldump command - all interpolated values shell-quoted
+        $dumpCmd = 'mysqldump -h 127.0.0.1 -u '.self::shellQuote($credentials['user']).' '.self::shellQuote($credentials['database'])." --single-transaction --routines --triggers > /dumps/{$dumpFile}";
+
+        return "docker run -d --name {$containerName} {$networkFlag} {$volumeMount} {$envString} {$mysqlImage} sh -c ".self::shellQuote($dumpCmd);
     }
 
     /**
@@ -238,6 +281,20 @@ class DatabaseDumpEngine
                 return ['exit_code' => $state['exit_code'] ?? -1, 'timed_out' => false];
             }
         }
+    }
+
+    /**
+     * Reduce a container name to the characters docker accepts in a container
+     * name and a shell accepts unquoted inside `sh -c` (the dump file name).
+     *
+     * Docker names are `[a-zA-Z0-9][a-zA-Z0-9_.-]*`; everything else becomes a
+     * dash. A name that sanitizes away to nothing falls back to `db`.
+     */
+    private static function sanitizeName(string $containerName): string
+    {
+        $safe = preg_replace('/[^a-zA-Z0-9_.-]/', '-', $containerName) ?? '';
+
+        return $safe === '' ? 'db' : $safe;
     }
 
     /**
