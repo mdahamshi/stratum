@@ -112,7 +112,7 @@ Decisions recorded during decomposition (2026-10-02 grilling session):
       non-vacuous. `EnumCheckConstraints` helper stays byte-identical to the shipped
       migration (both still declare the table — deliberate per the helper/migration
       identity rule). Full deck green: pest 1673/1673, phpstan, pint.
-- [ ] **17i — One-in-flight as a DB constraint (arch rec 1 / P2-6).**
+- [x] **17i — One-in-flight as a DB constraint (arch rec 1 / P2-6).** (str-171, 3f06e6c)
       Four check-then-act guards (`BackupRunner.php:84-96`,
       `⚡index.blade.php:297-306`, `CreateBackupJob.php:116-137`,
       `ServerDiscoveryJob.php:96-106`) plus a non-unique index
@@ -122,6 +122,22 @@ Decisions recorded during decomposition (2026-10-02 grilling session):
       16m pattern), catch the unique violation at the producer sites and surface a
       friendly "already running" instead of a 500. Test required: two racing
       dispatches → one run, one clean rejection.
+      Delivered: partial unique indexes mirroring each guard — backups
+      `(server_id, destination_id)`, verification_runs `(server_id, kind)`, restores
+      on `executingOn()`'s two cases (`target_server_id` set / null-target
+      `server_id`) — SQLite-compatible via the table-rebuild pattern; every producer
+      catches `UniqueConstraintViolationException` and takes the existing
+      "already in flight" branch. `CreateBackupJob` now reaps the pair before the
+      guarded create (the index had made a stranded row permanently unhealable —
+      D6's "a lost job must never strand the plan behind the guard"). Discovery:
+      no index — its guard is the `servers.connection_status` state machine, no
+      in-flight table row exists (documented in backup-engine.md D6). Coverage:
+      DB-layer race + partial-index-semantics tests, producer-path racing-dispatch
+      test (toast, no 500), restored the reap-threshold null-follows-budget test the
+      index had invalidated, three RunBackupPlanJobTest scenarios reworked onto
+      reachable equivalents. Full deck green: pest 1679, phpstan, pint. Known deploy
+      caveat: pre-existing duplicate in-flight rows in prod would fail index creation
+      and need manual resolution (no data surgery in the migration).
 - [ ] **17j — Reap backups on heartbeat, not `started_at` age (P1-7).**
       `StaleInFlightBackupReaper.php:55-59` force-fails any run older than
       `max_run_seconds` — but a legitimate ceiling is the *sum* of per-phase budgets;
