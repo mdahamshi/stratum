@@ -262,6 +262,19 @@ return [
             'timeout' => 7200,
             'nice' => 0,
         ],
+        'verification' => [
+            'connection' => 'redis-long',
+            'queue' => ['verification'],
+            'balance' => 'auto',
+            'autoScalingStrategy' => 'time',
+            'maxProcesses' => 1,
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 128,
+            'tries' => 1,
+            'timeout' => 7200,
+            'nice' => 0,
+        ],
     ],
 
     'environments' => [
@@ -291,6 +304,11 @@ return [
                 'balanceMaxShift' => 1,
                 'balanceCooldown' => 3,
             ],
+            'verification' => [
+                'maxProcesses' => 10,
+                'balanceMaxShift' => 1,
+                'balanceCooldown' => 3,
+            ],
         ],
 
         'local' => [
@@ -307,6 +325,9 @@ return [
                 'maxProcesses' => 3,
             ],
             'cleanup' => [
+                'maxProcesses' => 3,
+            ],
+            'verification' => [
                 'maxProcesses' => 3,
             ],
         ],

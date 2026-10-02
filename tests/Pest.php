@@ -44,10 +44,24 @@ expect()->extend('toBeOne', function () {
 |
 */
 
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
+use App\Enums\BackupStatus;
+use App\Models\Application;
+use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\Server;
+use App\Services\AuditLogger;
 use App\Services\Backup\DestinationCheckResult;
 use App\Services\Backup\DestinationConnectionTester;
+use App\Services\Backup\ResticRepository;
+use App\Services\Backup\ResticWrapper;
+use App\Services\Restore\RestoreTreeRetention;
+use App\Services\Verification\RecoveryScoreCalculator;
+use App\Services\Verification\RestoreSafetyChecker;
+use App\Services\Verification\RestoreTestRunner;
+use App\Services\Verification\ScratchRetentionSweeper;
+use App\Services\Verification\VerificationCadence;
 use Mockery\MockInterface;
 
 /**
@@ -69,4 +83,210 @@ function bindProbeTester(DestinationCheckResult $result, array &$calls): MockInt
     app()->instance(DestinationConnectionTester::class, $tester);
 
     return $tester;
+}
+
+/**
+ * Canned ServerExecutor covering the whole verified-restore-test command surface
+ * (restic snapshots + restore containers, the scratch container lifecycle, the
+ * free-space probe and the scratch-tree housekeeping).
+ *
+ * Lives here, not in a single feature file, because the restore-test path is
+ * driven from more than one: a top-level function declared in a test file is
+ * process-global in Pest, but only once that file has been loaded — so a helper
+ * that a sibling file depends on breaks whenever either file is run on its own.
+ *
+ * @param  array{snapshot_paths?: list<string>, snapshot_logs?: string, health_inspects?: list<array{stdout: string}>, health_timeout?: bool}  $overrides
+ */
+function jobCannedRestoreTestExecutor(
+    Server $server,
+    array &$executed,
+    array $overrides = [],
+): ServerExecutor {
+    $snapshotPaths = $overrides['snapshot_paths'] ?? ['/srv/jellyfin', '/var/tmp/stratum/1/1/dumps'];
+    $snapshotLogs = $overrides['snapshot_logs'] ?? json_encode([['id' => 'abc123', 'paths' => $snapshotPaths]]);
+
+    $healthInspects = $overrides['health_inspects'] ?? [
+        ['stdout' => '{"Running":true,"Health":{"Status":"healthy"}}'],
+    ];
+    $healthTimeout = $overrides['health_timeout'] ?? false;
+
+    $healthCallCount = 0;
+    $restorePollCount = 0;
+    $snapPollCount = 0;
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
+            $executed[] = $command;
+
+            // --- Restic snapshots container lifecycle ---
+
+            // docker rm -f stratum-restic-snap-* (pre-cleanup)
+            if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, '');
+            }
+
+            // restic snapshots launch
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                return new CommandResult(0, 'snap-container-id');
+            }
+
+            // docker inspect for snapshots container
+            if (str_contains($command, 'docker inspect') && str_contains($command, 'stratum-restic-snap-')) {
+                $snapPollCount++;
+                if ($snapPollCount === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            // docker logs for snapshots container
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, $snapshotLogs);
+            }
+
+            // --- Restic restore container lifecycle ---
+
+            // docker rm -f stratum-restic-restore-* (pre-cleanup)
+            if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restic-restore-')) {
+                return new CommandResult(0, '');
+            }
+
+            // restic restore launch
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'restore') && str_contains($command, '--target')) {
+                return new CommandResult(0, 'restore-container-id');
+            }
+
+            // docker inspect for restore container
+            if (str_contains($command, 'docker inspect') && str_contains($command, 'stratum-restic-restore-')) {
+                $restorePollCount++;
+                if ($restorePollCount === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            // docker logs for restore container
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-restore-')) {
+                return new CommandResult(0, 'restore finished');
+            }
+
+            // --- Scratch container lifecycle ---
+
+            // docker rm -f stratum-restore-test-* (pre-cleanup and final cleanup)
+            if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restore-test-')) {
+                return new CommandResult(0, '');
+            }
+
+            // docker run -d --name stratum-restore-test-* (launch scratch)
+            if (str_contains($command, 'docker run -d') && str_contains($command, 'stratum-restore-test-')) {
+                return new CommandResult(0, 'scratch-container-id');
+            }
+
+            // docker inspect for scratch container (health poll)
+            if (str_contains($command, 'docker inspect') && str_contains($command, 'stratum-restore-test-')) {
+                if ($healthTimeout) {
+                    // Always running, no health check → outer timeout
+                    return new CommandResult(0, '{"Running":true}');
+                }
+
+                if (isset($healthInspects[$healthCallCount])) {
+                    $result = $healthInspects[$healthCallCount];
+                    $healthCallCount++;
+
+                    return new CommandResult(0, $result['stdout']);
+                }
+
+                // Default: healthy on second call
+                $healthCallCount++;
+
+                return new CommandResult(0, '{"Running":true,"Health":{"Status":"healthy"}}');
+            }
+
+            // --- Scratch tree housekeeping ---
+
+            // df -Pk free-space probe on the scratch base dir
+            if (str_contains($command, 'df -Pk')) {
+                return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 104857600      22% /\n");
+            }
+
+            // find for the retention sweep — lists expired scratch trees
+            if (str_starts_with($command, 'find ')) {
+                return new CommandResult(0, '');
+            }
+
+            // rm -rf of a scratch tree (teardown or sweep)
+            if (str_starts_with($command, 'rm -rf ')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->zeroOrMoreTimes()
+        ->with(Mockery::type(Server::class));
+
+    return $executor;
+}
+
+/**
+ * Create standard fixtures: server, destination, COMPLETED backup with
+ * snapshot, application with image.
+ */
+function jobCreateServerFixtures(): array
+{
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'repository' => 'test/repo',
+        'repository_password' => 'password123',
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'abc123',
+    ]);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/jellyfin:latest',
+    ]);
+
+    return [$server, $destination, $backup, $application];
+}
+
+/**
+ * Build a fully wired RestoreTestRunner with the canned executor.
+ */
+function jobMakeRunner(Server $server, array &$executed, array $overrides = []): RestoreTestRunner
+{
+    $executor = jobCannedRestoreTestExecutor($server, $executed, $overrides);
+
+    return new RestoreTestRunner(
+        $executor,
+        new ResticRepository,
+        new ResticWrapper($executor),
+        new RestoreSafetyChecker,
+        new ScratchRetentionSweeper($executor),
+        new RestoreTreeRetention($executor),
+        app(AuditLogger::class),
+    );
+}
+
+/**
+ * Build a real RecoveryScoreCalculator.
+ */
+function makeCalculator(): RecoveryScoreCalculator
+{
+    return new RecoveryScoreCalculator(
+        app(VerificationCadence::class),
+    );
 }

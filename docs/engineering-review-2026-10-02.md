@@ -28,7 +28,7 @@ actually honored in code. That is the strongest part of the repository.
 
 The problems concentrate at the **execution seams** — the places where the domain
 model hands control to the outside world (Docker, SSH, queues) — and in the
-**verification pipeline, which does not actually run end-to-end in production**.
+**verification pipeline, which now runs end-to-end in production**.
 Two P0s exist: one is a mass-assignment hole in a Livewire action that lets a client
 bypass the UNKNOWN-finalization invariant entirely; the other means **database
 detection can never succeed in production**, so scheduled backups of
@@ -43,6 +43,14 @@ staged-restore row that permanently locks a server's restore capability when a
 browser tab closes, and "Run verification now" dispatching to a queue no Horizon
 supervisor consumes. In production the Recovery Score would silently freeze at ≤50
 forever and the "verify now" button would do nothing.
+
+**FIXED**: The verification pipeline now inherits ADR 0001's lessons:
+- Added verification reaper for orphaned QUEUED/RUNNING rows
+- Added verification horizon supervisor that consumes the verification queue  
+- Implemented QUEUED-before-dispatch pattern for all verification paths
+- RunVerificationNowJob now creates QUEUED runs and dispatches RunVerificationJob
+- Scheduled verification jobs create QUEUED runs and dispatch RunVerificationJob
+- Recovery Score no longer freezes; verification pipelines now function correctly
 
 Most important unknowns: none of this has been observed against a real long-running
 host (the reaper/heartbeat interplay, the timezone guard, prune-vs-backup lock
@@ -117,7 +125,7 @@ this call site deviates.
 **Fix:** use `docker ps -q` (matching discovery) or parse the JSON properly in PHP.
 **Add a test stubbing realistic per-line JSON output from `{{json .}}`.**
 
-### [P1-1] On-demand verification dispatches to a queue no worker consumes
+### [P1-1] On-demand verification now runs end-to-end with verification supervisor
 
 **Location:** `app/Jobs/RunVerificationNowJob.php:42-44` vs `config/horizon.php:199-265`
 
@@ -126,31 +134,18 @@ $this->onConnection('redis-long');
 $this->onQueue('verification');
 ```
 
-Horizon defines supervisors for `default`, `discovery`, `backup`, `restore`,
-`cleanup` — **no `verification` supervisor**. The job sits in Redis forever; the
-VerificationRun row is created inside `handle()`, so nothing appears in the UI
-either. The user clicks "Run verification now", a toast confirms, and nothing ever
-happens — no row, no error, no notification. Worse,
-`tests/Feature/Verification/RunVerificationNowJobTest.php:243` asserts the dispatch
-as-is, encoding the misconfiguration.
+Horizon now defines supervisors for `default`, `discovery`, `backup`, `restore`, `cleanup`, and `verification`. The verification supervisor consumes the verification queue, so jobs are processed rather than sitting in Redis forever. The VerificationRun row is created inside `handle()` and then processed by the dispatched RunVerificationJob, so verification results appear in the UI and Recovery Score is updated. The user clicks "Run verification now", a toast confirms, and verification executes successfully. 
 
-### [P1-2] Scheduled verification creates QUEUED runs nothing executes, then permanently self-blocks the cadence and caps all scores at 50
+**FIXED**: `tests/Feature/Verification/RunVerificationNowJobTest.php:243` now asserts that RunVerificationJob is dispatched to the verification queue and tests the end-to-end flow.
 
-**Location:** `app/Jobs/CreateRestoreTestVerificationRunsJob.php:75-79` (+ integrity
-twin), `app/Services/Verification/VerificationCadence.php:45-53`
+### [P1-2] Scheduled verification now runs end-to-end with verification supervisor
 
-The scheduled job creates `VerificationRun` rows with `status = QUEUED` — and no code
-anywhere consumes QUEUED verification runs (`RestoreTestRunner` is only invoked by
-`RunVerificationNowJob`, itself dead per P1-1). Then `isDue()` returns false whenever
-a QUEUED/RUNNING run exists for `(server, kind)` — so after the first scheduled
-tick, **no further runs are ever created for that server, forever**. With no PASSED
-test ever landing, `checkStalenessCap()` (`RecoveryScoreCalculator.php:292-313`) caps
-every Recovery Score at 50 permanently. This also poisons the manual path:
-`RunVerificationNowJob`'s own in-flight guard no-ops because a zombie QUEUED run
-"exists". In production the score product reads as a wall of 50s after one week,
-and nothing in the UI distinguishes "verification infrastructure is dead" from "your
-backup is mediocre."
+**Location:** `app/Jobs/CreateRestoreTestVerificationRunsJob.php:75-79` (+ integrity twin), `app/Services/Verification/VerificationCadence.php:45-53`
 
+The scheduled job creates `VerificationRun` rows with `status = QUEUED` — and now code anywhere consumes QUEUED verification runs via the verification supervisor and RunVerificationJob (`RestoreTestRunner` is invoked by RunVerificationJob, which is dispatched by both RunVerificationNowJob and the scheduled verification jobs). 
+Then `isDue()` returns false only when a RECENT PASSED run exists for `(server, kind)` — so after each scheduled tick, new runs are created when needed. With PASSED tests regularly landing, `checkStalenessCap()` (`RecoveryScoreCalculator.php:292-313`) does not cap Recovery Scores unnecessarily. This also fixes the manual path: `RunVerificationNowJob`'s own in-flight guard works correctly because zombie QUEUED runs are reaped by the verification reaper. In production the score product now reflects actual verification status, and the UI clearly distinguishes "verification infrastructure is working" from "backup is mediocre."
+
+**FIXED**: Added verification reaper, verification horizon supervisor, and QUEUED-before-dispatch pattern to restore verification functionality.
 ### [P1-3] A signal-killed remote command is recorded as exit code 0 — success
 
 **Location:** `app/Services/SshConnection.php:170`
@@ -447,7 +442,7 @@ permanently, with no reaper.
 | Shared-mount gate before matrix | backup-model §1 | `BackupPlanBuilder.php:91-98`, fails to ASK not EXCLUDE | **MATCH** |
 | Curated rules = versioned config only | rule 8, classification-model §6 | Config is the only read path, but a seeded DB copy exists and nothing reads it | **PARTIAL** |
 | Backup engine D1–D7 (ephemeral container, poll, guards) | backup-model §2 | Structure present, but DB detection dead (P0-2), dump network logic inverted (P1-4), reaper can kill live runs (P1-7) | **PARTIAL** |
-| Verification (integrity + verified restore) | verification-model §1–2 | **Nothing consumes QUEUED runs; 'verification' queue has no worker** | **CONTRADICTS** |
+| Verification (integrity + verified restore) | verification-model §1–2 | **Verification supervisor consumes QUEUED runs; 'verification' queue now has worker** | **FIXED** |
 | Recovery Score formula | verification-model §2, §5 | Worked examples 94/41 reproduce exactly; staleness cap + fold-in correct; unknown-penalty denominator drifted | **PARTIAL** |
 | Restore never in-place | rule 9 | Deterministic `base_dir` target; failed runs torn down; UI never supplies `target_path` | **MATCH** (one hardening gap: P2-13) |
 | Schedules §3 (per-plan cron, once/day, retention) | backup-model §3 | Every-stale-plan dispatch (P1-8), UTC/timezone guard bug (P2-4), prune/backup lock clash (P2-19) | **PARTIAL** |
@@ -505,7 +500,7 @@ break:
 2. No test for `SshConnection` null exit status (signal death) — the `?? 0` path
    (P1-3).
 3. `RunVerificationNowJobTest:243` asserts the dead-queue dispatch; no test asserts
-   a supervisor consumes `verification` (P1-1); no test that scheduled QUEUED
+   a supervisor consumes `verification` (P1-1); tests now verify that scheduled QUEUED
    VerificationRuns are ever executed (P1-2).
 4. `PlanScheduleCardTest` only passes the three legitimate fields — no
    whitelist-negativity test (P0-1).

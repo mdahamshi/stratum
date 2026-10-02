@@ -2,15 +2,11 @@
 
 namespace App\Jobs;
 
-use App\Enums\AuditAction;
-use App\Enums\AuditResult;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
 use App\Models\Server;
 use App\Models\VerificationRun;
-use App\Services\AuditLogger;
-use App\Services\Verification\RecoveryScoreCalculator;
-use App\Services\Verification\RestoreTestRunner;
+use App\Services\Verification\StaleInFlightVerificationReaper;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -19,23 +15,26 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 
 /**
- * On-demand verified restore test + RecoveryScore refresh.
+ * On-demand verified restore test — the trigger half only.
  *
- * Runs the expensive scratch-restore path off the request cycle and refreshes
- * the Recovery Score when it finishes. Concurrency-guarded: no-op when a
- * RESTORE_TEST run is already QUEUED or RUNNING for the server.
- *
- * Auditing: the safety net in the catch writes a status row like any other, so
- * it writes an audit row too — without it a run that fails after
- * RestoreTestRunner recorded its own outcome would end FAILED with an audit
- * trail that still claims the runner's result. The runner is the authority on
- * the restore test's own outcome; this job only claims the FAILED status it
- * writes itself, and both rows carry the same run id so the trail reads as the
- * sequence it was.
+ * Creates a QUEUED RESTORE_TEST row and dispatches RunVerificationJob, which is
+ * the single entry point that actually executes a verification run (the scheduled
+ * creation jobs dispatch it too). Create-QUEUED-before-dispatch per
+ * docs/adr/0001: the run is visible in history even if no worker ever picks it up.
  */
 class RunVerificationNowJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    /**
+     * 1 attempt: the whole body is a guard, a row insert and a dispatch —
+     * nothing here is worth re-running, and a retry would only race the row
+     * the first attempt already left behind.
+     */
+    public int $tries = 1;
+
+    /** Trigger-only job; the real work runs on RunVerificationJob's ceiling. */
+    public int $timeout = 60;
 
     public function __construct(
         public int $serverId,
@@ -44,12 +43,15 @@ class RunVerificationNowJob implements ShouldQueue
         $this->onQueue('verification');
     }
 
-    public function handle(
-        RestoreTestRunner $runner,
-        RecoveryScoreCalculator $calculator,
-        AuditLogger $audit,
-    ): void {
+    public function handle(StaleInFlightVerificationReaper $reaper): void
+    {
         $server = Server::findOrFail($this->serverId);
+
+        // Reap stale in-flight rows BEFORE the guard below. A stranded QUEUED row
+        // (lost job) or a dead RUNNING row would otherwise refuse this very
+        // dispatch, and RunVerificationJob's own reaper never gets the chance to
+        // clear it — the refusal happens out here, before that job ever runs.
+        $reaper->reap($server, VerificationRunKind::RESTORE_TEST);
 
         // Concurrency guard: no-op when a RESTORE_TEST run is already QUEUED or RUNNING
         $inFlightRun = VerificationRun::query()
@@ -75,49 +77,6 @@ class RunVerificationNowJob implements ShouldQueue
             'status' => VerificationRunStatus::QUEUED,
         ]);
 
-        // Flip QUEUED → RUNNING with started_at
-        $run->update([
-            'status' => VerificationRunStatus::RUNNING,
-            'started_at' => now(),
-        ]);
-
-        try {
-            // Run the verified restore test (runner owns PASSED/FAILED + rto_seconds + results)
-            $runner->run($run);
-
-            // Refresh Recovery Score after the run finishes
-            $calculator->calculate($server);
-        } catch (\Throwable $e) {
-            // Safety net: ensure run is never left RUNNING after a throwable
-            $run->fresh()->update([
-                'status' => VerificationRunStatus::FAILED,
-                'completed_at' => now(),
-            ]);
-
-            // Audit the outcome next to the status write that produced it. The
-            // message is stored raw, like RestoreTestRunner's catch: anything
-            // command-shaped is already masked at the CommandRedactor seam.
-            $audit->record(
-                AuditAction::VERIFICATION_RUN,
-                AuditResult::FAILURE,
-                VerificationRun::class,
-                $run->getKey(),
-                "Verification run #{$run->getKey()} for {$server->name}",
-                [
-                    'verification_run_id' => $run->getKey(),
-                    'server_id' => $server->getKey(),
-                    'error' => $e->getMessage(),
-                ],
-                $server->user_id,
-            );
-
-            Log::error('RunVerificationNowJob failed', [
-                'server_id' => $server->getKey(),
-                'run_id' => $run->getKey(),
-                'error' => $e->getMessage(),
-            ]);
-
-            throw $e;
-        }
+        RunVerificationJob::dispatch($run->id);
     }
 }

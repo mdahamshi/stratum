@@ -32,6 +32,32 @@ return [
     'health_check_timeout_seconds' => env('VERIFICATION_HEALTH_CHECK_TIMEOUT_SECONDS', 300),
 
     /**
+     * Age in seconds after which an in-flight verification run (QUEUED with no
+     * started_at, or RUNNING) is treated as orphaned by
+     * StaleInFlightVerificationReaper and force-failed.
+     *
+     * Named after the backup domain's equivalent knob
+     * (`backup.max_run_seconds`, itself the fallback for
+     * `backup.reap_threshold_seconds`) so the two domains read the same way.
+     * It is NOT a wall-clock ceiling on a live run — that is
+     * `RunVerificationJob::$timeout` (7200s, matching the `verification`
+     * Horizon supervisor and `queue.connections.redis-long.retry_after`).
+     *
+     * @see StaleInFlightVerificationReaper
+     */
+    'max_run_seconds' => env('VERIFICATION_MAX_RUN_SECONDS', 7200),
+
+    /**
+     * Age in seconds after which StaleInFlightVerificationReaper force-fails a
+     * QUEUED or RUNNING verification run. Its OWN knob, so reaping can be tuned
+     * without re-tuning the live run's timeout. When unset it FOLLOWS
+     * `max_run_seconds` at read time (see the reaper's `??` logic).
+     *
+     * @see StaleInFlightVerificationReaper
+     */
+    'reap_threshold_seconds' => env('VERIFICATION_REAP_THRESHOLD_SECONDS'),
+
+    /**
      * Milliseconds between docker inspect polls during health check.
      *
      * @see verification-model.md §1

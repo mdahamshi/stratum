@@ -1,0 +1,184 @@
+<?php
+
+use App\Enums\VerificationRunKind;
+use App\Enums\VerificationRunStatus;
+use App\Jobs\CreateRestoreTestVerificationRunsJob;
+use App\Jobs\RunVerificationJob;
+use App\Models\BackupPlan;
+use App\Models\RecoveryScore;
+use App\Models\Server;
+use App\Models\VerificationRun;
+use App\Services\AuditLogger;
+use App\Services\Verification\RecoveryScoreCalculator;
+use App\Services\Verification\RestoreTestRunner;
+use App\Services\Verification\StaleInFlightVerificationReaper;
+use App\Services\Verification\VerificationCadence;
+use Carbon\Carbon;
+
+/**
+ * Feature tests for RunVerificationJob — the single entry point that executes a
+ * verification run, for every producer (on-demand trigger + both scheduled
+ * creation jobs).
+ *
+ * These drive the dispatch through the QUEUE, never a direct `handle()` call on
+ * the runner job: both producers force the `redis-long` connection, so the
+ * beforeEach drives that connection's driver to `sync`. The job still travels the
+ * real queue stack (dispatch → queue → resolve from container → handle), which is
+ * the property the old test suite never checked — it asserted a push and nothing
+ * more, so a `verification` queue with no Horizon supervisor consuming it (the
+ * P1-1 bug) read as green.
+ *
+ * Fixture helpers (`jobCreateServerFixtures`, `jobMakeRunner`, …) are declared in
+ * tests/Pest.php; top-level functions are process-global in Pest, so they are
+ * reused rather than redeclared.
+ */
+beforeEach(function (): void {
+    config([
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+        'verification.health_check_timeout_seconds' => 300,
+        'queue.connections.redis-long.driver' => 'sync',
+    ]);
+});
+
+afterEach(function (): void {
+    Carbon::setTestNow();
+});
+
+it('consumes the dispatch: a scheduled QUEUED RESTORE_TEST run reaches PASSED through the queue', function (): void {
+    [$server] = jobCreateServerFixtures();
+    $executed = [];
+    app()->instance(RestoreTestRunner::class, jobMakeRunner($server, $executed));
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+        'verification_enabled' => true,
+    ]);
+
+    (new CreateRestoreTestVerificationRunsJob($server->user_id))
+        ->handle(app(VerificationCadence::class), app(StaleInFlightVerificationReaper::class));
+
+    // Terminal on return, with no direct handle() call anywhere in the test: the
+    // row got there because a worker consumed the `verification` queue.
+    $run = VerificationRun::sole();
+
+    expect($run->kind)->toBe(VerificationRunKind::RESTORE_TEST)
+        ->and($run->status)->toBe(VerificationRunStatus::PASSED)
+        ->and($run->started_at)->not->toBeNull()
+        ->and($run->completed_at)->not->toBeNull();
+
+    // The run is more than a row: the score refresh the job performs also landed.
+    expect(RecoveryScore::where('server_id', $server->id)->latest()->first())->not->toBeNull();
+});
+
+it('unblocks isDue() once the queued run reaches a terminal status', function (): void {
+    Carbon::setTestNow(Carbon::create(2026, 10, 2, 4, 0, 0, 'UTC'));
+
+    [$server] = jobCreateServerFixtures();
+    $executed = [];
+    app()->instance(RestoreTestRunner::class, jobMakeRunner($server, $executed));
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+        'verification_enabled' => true,
+        'verification_restore_interval_minutes' => 60,
+    ]);
+
+    $cadence = app(VerificationCadence::class);
+
+    // Never run, nothing in flight → due on the first tick.
+    expect($cadence->isDue($plan, VerificationRunKind::RESTORE_TEST))->toBeTrue();
+
+    (new CreateRestoreTestVerificationRunsJob($server->user_id))
+        ->handle($cadence, app(StaleInFlightVerificationReaper::class));
+
+    expect(VerificationRun::sole()->status)->toBe(VerificationRunStatus::PASSED);
+
+    // Inside the interval window → not due, but for the interval reason now that
+    // the in-flight guard no longer refuses.
+    expect($cadence->isDue($plan, VerificationRunKind::RESTORE_TEST))->toBeFalse();
+
+    // Past the interval the plan comes due again. While the scheduled rows stayed
+    // QUEUED forever, this is exactly where the cadence died: the in-flight guard
+    // refused on every subsequent tick, so no run ever executed and every Recovery
+    // Score stayed capped at 50.
+    Carbon::setTestNow(Carbon::create(2026, 10, 2, 6, 0, 0, 'UTC'));
+
+    expect($cadence->isDue($plan, VerificationRunKind::RESTORE_TEST))->toBeTrue();
+});
+
+it('refuses to adopt a row that is not QUEUED', function (): void {
+    $server = Server::factory()->create();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::RUNNING,
+    ]);
+
+    $runner = Mockery::mock(RestoreTestRunner::class);
+    $runner->shouldNotReceive('run');
+
+    expect(fn () => (new RunVerificationJob($run->id))->handle(
+        $runner,
+        app(RecoveryScoreCalculator::class),
+        app(StaleInFlightVerificationReaper::class),
+        app(AuditLogger::class),
+    ))->toThrow(InvalidArgumentException::class);
+});
+
+it('terminalizes an INTEGRITY run instead of driving the restore-test path for it', function (): void {
+    $server = Server::factory()->create();
+
+    $run = VerificationRun::create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::INTEGRITY,
+        'status' => VerificationRunStatus::QUEUED,
+    ]);
+
+    // Strict mock: the restore path must not run for an integrity row —
+    // verification-model.md §1 keeps the cheap checksum pass separate from the
+    // expensive scratch restore, so routing it here would burn a full snapshot
+    // restore per tick and write restore-test results into an integrity row.
+    $runner = Mockery::mock(RestoreTestRunner::class);
+    $runner->shouldNotReceive('run');
+
+    (new RunVerificationJob($run->id))->handle(
+        $runner,
+        app(RecoveryScoreCalculator::class),
+        app(StaleInFlightVerificationReaper::class),
+        app(AuditLogger::class),
+    );
+
+    $run->refresh();
+
+    // Terminal rather than left QUEUED: isDue() refuses while any QUEUED/RUNNING
+    // row exists, so a row nothing can execute would self-block that cadence.
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->completed_at)->not->toBeNull()
+        ->and($run->results['error'])->toContain('no integrity runner is implemented');
+});
+
+it('routes onto the redis-long connection and verification queue with a bounded try/timeout', function (): void {
+    $job = new RunVerificationJob(1);
+
+    expect($job->connection)->toBe('redis-long')
+        ->and($job->queue)->toBe('verification')
+        ->and($job->tries)->toBe(1)
+        ->and($job->timeout)->toBe(7200);
+});
+
+it('declares a verification supervisor that consumes the verification queue', function (): void {
+    // The dispatch is dead without this: no supervisor, no consumer, a QUEUED row
+    // that nothing ever closes (P1-1).
+    $config = require base_path('config/horizon.php');
+
+    expect($config['defaults']['verification'])->toBeArray()
+        ->and($config['defaults']['verification']['queue'])->toBe(['verification'])
+        ->and($config['defaults']['verification']['connection'])->toBe('redis-long')
+        ->and($config['environments']['production']['verification'])->toBeArray();
+});

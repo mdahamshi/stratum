@@ -1,364 +1,124 @@
 <?php
 
-use App\Contracts\CommandResult;
-use App\Contracts\ServerExecutor;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
-use App\Enums\BackupStatus;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
+use App\Jobs\RunVerificationJob;
 use App\Jobs\RunVerificationNowJob;
-use App\Models\Application;
 use App\Models\AuditLog;
-use App\Models\Backup;
-use App\Models\BackupDestination;
 use App\Models\RecoveryScore;
 use App\Models\Server;
 use App\Models\VerificationRun;
 use App\Services\AuditLogger;
-use App\Services\Backup\ResticRepository;
-use App\Services\Backup\ResticWrapper;
-use App\Services\Restore\RestoreTreeRetention;
 use App\Services\Verification\RecoveryScoreCalculator;
-use App\Services\Verification\RestoreSafetyChecker;
 use App\Services\Verification\RestoreTestRunner;
-use App\Services\Verification\ScratchRetentionSweeper;
-use App\Services\Verification\VerificationCadence;
+use App\Services\Verification\StaleInFlightVerificationReaper;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Queue;
 
 /**
- * Feature tests for RunVerificationNowJob.
+ * Feature tests for RunVerificationNowJob — the on-demand trigger.
  *
- * Tests the job's queue routing, concurrency guard, run lifecycle,
- * RecoveryScore refresh, and exception safety.
+ * Its whole responsibility is: reap stale in-flight rows, refuse if a real run is
+ * in flight, create the QUEUED row, and dispatch RunVerificationJob. The restore
+ * path itself is RunVerificationJob's (covered in RunVerificationJobTest).
+ *
+ * `redis-long` is the connection this job forces; the beforeEach drives that
+ * connection's driver to `sync` so the queue actually CONSUMES the dispatch in the
+ * tests that need it, and the rest fake the queue to pin the push.
  */
 beforeEach(function (): void {
     config([
         'backup.poll_interval_ms' => 10,
         'verification.poll_interval_ms' => 10,
         'verification.health_check_timeout_seconds' => 300,
+        'queue.connections.redis-long.driver' => 'sync',
     ]);
 });
 
-/**
- * Build a canned ServerExecutor for restore-test operations.
- *
- * @param  array{snapshot_paths?: list<string>, snapshot_logs?: string, health_inspects?: list<array{stdout: string}>, health_timeout?: bool}  $overrides
- */
-function jobCannedRestoreTestExecutor(
-    Server $server,
-    array &$executed,
-    array $overrides = [],
-): ServerExecutor {
-    $snapshotPaths = $overrides['snapshot_paths'] ?? ['/srv/jellyfin', '/var/tmp/stratum/1/1/dumps'];
-    $snapshotLogs = $overrides['snapshot_logs'] ?? json_encode([['id' => 'abc123', 'paths' => $snapshotPaths]]);
+it('consumes the verification queue: the dispatched RunVerificationJob runs and the row reaches a terminal status', function (): void {
+    [$server] = jobCreateServerFixtures();
 
-    $healthInspects = $overrides['health_inspects'] ?? [
-        ['stdout' => '{"Running":true,"Health":{"Status":"healthy"}}'],
-    ];
-    $healthTimeout = $overrides['health_timeout'] ?? false;
+    $executed = [];
+    app()->instance(RestoreTestRunner::class, jobMakeRunner($server, $executed));
 
-    $healthCallCount = 0;
-    $restorePollCount = 0;
-    $snapPollCount = 0;
+    (new RunVerificationNowJob($server->id))->handle(app(StaleInFlightVerificationReaper::class));
 
-    $executor = Mockery::mock(ServerExecutor::class);
+    // The old assertion here was `Queue::assertPushed(...)`, which stayed green
+    // with NO supervisor consuming the `verification` queue — the P1-1 bug read
+    // as a passing test. What the button actually promises is a finished run, so
+    // that is what is asserted: the dispatch is consumed, through the queue, with
+    // no direct handle() call on the runner job anywhere in the test.
+    $run = VerificationRun::sole();
 
-    $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
-            $executed[] = $command;
+    expect($run->kind)->toBe(VerificationRunKind::RESTORE_TEST)
+        ->and($run->status)->toBe(VerificationRunStatus::PASSED)
+        ->and($run->started_at)->not->toBeNull()
+        ->and($run->completed_at)->not->toBeNull()
+        ->and(RecoveryScore::where('server_id', $server->id)->latest()->first())->not->toBeNull();
+});
 
-            // --- Restic snapshots container lifecycle ---
-
-            // docker rm -f stratum-restic-snap-* (pre-cleanup)
-            if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restic-snap-')) {
-                return new CommandResult(0, '');
-            }
-
-            // restic snapshots launch
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
-                return new CommandResult(0, 'snap-container-id');
-            }
-
-            // docker inspect for snapshots container
-            if (str_contains($command, 'docker inspect') && str_contains($command, 'stratum-restic-snap-')) {
-                $snapPollCount++;
-                if ($snapPollCount === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-
-            // docker logs for snapshots container
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
-                return new CommandResult(0, $snapshotLogs);
-            }
-
-            // --- Restic restore container lifecycle ---
-
-            // docker rm -f stratum-restic-restore-* (pre-cleanup)
-            if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restic-restore-')) {
-                return new CommandResult(0, '');
-            }
-
-            // restic restore launch
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'restore') && str_contains($command, '--target')) {
-                return new CommandResult(0, 'restore-container-id');
-            }
-
-            // docker inspect for restore container
-            if (str_contains($command, 'docker inspect') && str_contains($command, 'stratum-restic-restore-')) {
-                $restorePollCount++;
-                if ($restorePollCount === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-
-            // docker logs for restore container
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-restore-')) {
-                return new CommandResult(0, 'restore finished');
-            }
-
-            // --- Scratch container lifecycle ---
-
-            // docker rm -f stratum-restore-test-* (pre-cleanup and final cleanup)
-            if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restore-test-')) {
-                return new CommandResult(0, '');
-            }
-
-            // docker run -d --name stratum-restore-test-* (launch scratch)
-            if (str_contains($command, 'docker run -d') && str_contains($command, 'stratum-restore-test-')) {
-                return new CommandResult(0, 'scratch-container-id');
-            }
-
-            // docker inspect for scratch container (health poll)
-            if (str_contains($command, 'docker inspect') && str_contains($command, 'stratum-restore-test-')) {
-                if ($healthTimeout) {
-                    // Always running, no health check → outer timeout
-                    return new CommandResult(0, '{"Running":true}');
-                }
-
-                if (isset($healthInspects[$healthCallCount])) {
-                    $result = $healthInspects[$healthCallCount];
-                    $healthCallCount++;
-
-                    return new CommandResult(0, $result['stdout']);
-                }
-
-                // Default: healthy on second call
-                $healthCallCount++;
-
-                return new CommandResult(0, '{"Running":true,"Health":{"Status":"healthy"}}');
-            }
-
-            // --- Scratch tree housekeeping ---
-
-            // df -Pk free-space probe on the scratch base dir
-            if (str_contains($command, 'df -Pk')) {
-                return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 104857600      22% /\n");
-            }
-
-            // find for the retention sweep — lists expired scratch trees
-            if (str_starts_with($command, 'find ')) {
-                return new CommandResult(0, '');
-            }
-
-            // rm -rf of a scratch tree (teardown or sweep)
-            if (str_starts_with($command, 'rm -rf ')) {
-                return new CommandResult(0, '');
-            }
-
-            throw new RuntimeException("Unexpected command: {$command}");
-        });
-
-    $executor->shouldReceive('disconnect')
-        ->zeroOrMoreTimes()
-        ->with(Mockery::type(Server::class));
-
-    return $executor;
-}
-
-/**
- * Create standard fixtures: server, destination, COMPLETED backup with
- * snapshot, application with image.
- */
-function jobCreateServerFixtures(): array
-{
-    $server = Server::factory()->create();
-    $destination = BackupDestination::factory()->create([
-        'driver' => 's3',
-        'endpoint' => null,
-        'bucket' => 'test-bucket',
-        'access_key' => 'AKIA...',
-        'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
-    ]);
-    $backup = Backup::factory()->create([
-        'server_id' => $server->id,
-        'destination_id' => $destination->id,
-        'status' => BackupStatus::COMPLETED,
-        'snapshot_id' => 'abc123',
-    ]);
-    $application = Application::factory()->create([
-        'server_id' => $server->id,
-        'image' => 'lscr.io/linuxserver/jellyfin:latest',
-    ]);
-
-    return [$server, $destination, $backup, $application];
-}
-
-/**
- * Build a fully wired RestoreTestRunner with the canned executor.
- */
-function jobMakeRunner(Server $server, array &$executed, array $overrides = []): RestoreTestRunner
-{
-    $executor = jobCannedRestoreTestExecutor($server, $executed, $overrides);
-
-    return new RestoreTestRunner(
-        $executor,
-        new ResticRepository,
-        new ResticWrapper($executor),
-        new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
-        app(AuditLogger::class),
-    );
-}
-
-/**
- * Build a real RecoveryScoreCalculator.
- */
-function makeCalculator(): RecoveryScoreCalculator
-{
-    return new RecoveryScoreCalculator(
-        app(VerificationCadence::class),
-    );
-}
-
-it('dispatches to redis-long connection on verification queue', function (): void {
+it('routes RunVerificationJob onto the redis-long connection and verification queue', function (): void {
     Queue::fake();
 
     $server = Server::factory()->create();
 
-    RunVerificationNowJob::dispatch($server->id);
+    (new RunVerificationNowJob($server->id))->handle(app(StaleInFlightVerificationReaper::class));
 
-    Queue::assertPushed(RunVerificationNowJob::class, function ($job) use ($server) {
-        return $job->serverId === $server->id
+    Queue::assertPushed(RunVerificationJob::class, function (RunVerificationJob $job) use ($server): bool {
+        $run = VerificationRun::where('server_id', $server->id)
+            ->where('kind', VerificationRunKind::RESTORE_TEST)
+            ->first();
+
+        return $job->verificationRunId === $run->id
             && $job->connection === 'redis-long'
             && $job->queue === 'verification';
     });
 });
 
-it('creates a QUEUED RESTORE_TEST run for the server', function (): void {
+it('creates a QUEUED RESTORE_TEST run for the server and dispatches that exact row', function (): void {
+    Queue::fake();
     [$server] = jobCreateServerFixtures();
 
-    $job = new RunVerificationNowJob($server->id);
-    $runner = Mockery::mock(RestoreTestRunner::class);
-    $calculator = Mockery::mock(RecoveryScoreCalculator::class);
-
-    $runner->shouldReceive('run')
-        ->once()
-        ->with(Mockery::type(VerificationRun::class))
-        ->andReturnUsing(function (VerificationRun $run): void {
-            $run->update([
-                'status' => VerificationRunStatus::PASSED,
-                'completed_at' => now(),
-                'rto_seconds' => 120,
-                'results' => ['health_check' => 'healthy'],
-            ]);
-        });
-
-    $calculator->shouldReceive('calculate')
-        ->once()
-        ->with(Mockery::type(Server::class));
-
-    $job->handle($runner, $calculator, app(AuditLogger::class));
+    (new RunVerificationNowJob($server->id))->handle(app(StaleInFlightVerificationReaper::class));
 
     $run = VerificationRun::where('server_id', $server->id)
         ->where('kind', VerificationRunKind::RESTORE_TEST)
         ->first();
 
     expect($run)->not->toBeNull()
-        ->and($run->status)->toBe(VerificationRunStatus::PASSED);
-});
-
-it('records run lifecycle: QUEUED → RUNNING → PASSED/FAILED with rto_seconds', function (): void {
-    [$server, , $backup, $application] = jobCreateServerFixtures();
-
-    $executed = [];
-    $runner = jobMakeRunner($server, $executed);
-    $calculator = makeCalculator();
-
-    $job = new RunVerificationNowJob($server->id);
-    $job->handle($runner, $calculator, app(AuditLogger::class));
-
-    $run = VerificationRun::where('server_id', $server->id)
-        ->where('kind', VerificationRunKind::RESTORE_TEST)
-        ->first();
-
-    expect($run)->not->toBeNull()
-        ->and($run->status)->toBe(VerificationRunStatus::PASSED)
-        ->and($run->rto_seconds)->toBeInt()->toBeGreaterThanOrEqual(0)
-        ->and($run->started_at)->not->toBeNull()
-        ->and($run->completed_at)->not->toBeNull()
-        ->and($run->results['health_check'])->toBe('healthy');
-});
-
-it('invokes RecoveryScoreCalculator and persists a refreshed RecoveryScore', function (): void {
-    [$server, , $backup, $application] = jobCreateServerFixtures();
-
-    $executed = [];
-    $runner = jobMakeRunner($server, $executed);
-    $calculator = makeCalculator();
-
-    $job = new RunVerificationNowJob($server->id);
-    $job->handle($runner, $calculator, app(AuditLogger::class));
-
-    $score = RecoveryScore::where('server_id', $server->id)->latest()->first();
-
-    expect($score)->not->toBeNull()
-        ->and($score->total)->toBeInt()->toBeGreaterThanOrEqual(0)
-        ->and($score->calculated_at)->not->toBeNull();
+        ->and($run->status)->toBe(VerificationRunStatus::QUEUED)
+        // Create-QUEUED-before-dispatch (docs/adr/0001): the handed-over id IS
+        // the row the runner adopts, so a lost job still leaves a visible record.
+        ->and(Queue::pushed(RunVerificationJob::class)[0]->verificationRunId)->toBe($run->id);
 });
 
 it('concurrency guard: no-op when RESTORE_TEST already QUEUED', function (): void {
+    Queue::fake();
     [$server] = jobCreateServerFixtures();
 
-    // Pre-create a QUEUED run
     $existingRun = VerificationRun::create([
         'server_id' => $server->id,
         'kind' => VerificationRunKind::RESTORE_TEST,
         'status' => VerificationRunStatus::QUEUED,
     ]);
 
-    $job = new RunVerificationNowJob($server->id);
-    $runner = Mockery::mock(RestoreTestRunner::class);
-    $calculator = Mockery::mock(RecoveryScoreCalculator::class);
+    (new RunVerificationNowJob($server->id))->handle(app(StaleInFlightVerificationReaper::class));
 
-    // Neither should be called
-    $runner->shouldReceive('run')->never();
-    $calculator->shouldReceive('calculate')->never();
-
-    $job->handle($runner, $calculator, app(AuditLogger::class));
-
-    // No new run created
     $runs = VerificationRun::where('server_id', $server->id)
         ->where('kind', VerificationRunKind::RESTORE_TEST)
         ->count();
 
     expect($runs)->toBe(1)
-        ->and($existingRun->fresh()->status)->toBe(VerificationRunStatus::QUEUED);
+        ->and($existingRun->fresh()->status)->toBe(VerificationRunStatus::QUEUED)
+        ->and(Queue::pushed(RunVerificationJob::class))->toBeEmpty();
 });
 
 it('concurrency guard: no-op when RESTORE_TEST already RUNNING', function (): void {
+    Queue::fake();
     [$server] = jobCreateServerFixtures();
 
-    // Pre-create a RUNNING run
     $existingRun = VerificationRun::create([
         'server_id' => $server->id,
         'kind' => VerificationRunKind::RESTORE_TEST,
@@ -366,56 +126,61 @@ it('concurrency guard: no-op when RESTORE_TEST already RUNNING', function (): vo
         'started_at' => now(),
     ]);
 
-    $job = new RunVerificationNowJob($server->id);
-    $runner = Mockery::mock(RestoreTestRunner::class);
-    $calculator = Mockery::mock(RecoveryScoreCalculator::class);
+    (new RunVerificationNowJob($server->id))->handle(app(StaleInFlightVerificationReaper::class));
 
-    // Neither should be called
-    $runner->shouldReceive('run')->never();
-    $calculator->shouldReceive('calculate')->never();
-
-    $job->handle($runner, $calculator, app(AuditLogger::class));
-
-    // No new run created
     $runs = VerificationRun::where('server_id', $server->id)
         ->where('kind', VerificationRunKind::RESTORE_TEST)
         ->count();
 
     expect($runs)->toBe(1)
-        ->and($existingRun->fresh()->status)->toBe(VerificationRunStatus::RUNNING);
+        ->and($existingRun->fresh()->status)->toBe(VerificationRunStatus::RUNNING)
+        ->and(Queue::pushed(RunVerificationJob::class))->toBeEmpty();
 });
 
-it('exception safety: marks run FAILED with completed_at and rethrows', function (): void {
+it('reaps a stranded QUEUED row before the guard, so a lost job cannot block the server forever', function (): void {
+    Queue::fake();
     [$server] = jobCreateServerFixtures();
 
-    $job = new RunVerificationNowJob($server->id);
+    // A row whose dispatched job was lost (Horizon restart, queue flush). It is
+    // exactly the shape that used to self-block: the guard below refuses while
+    // any QUEUED/RUNNING row exists, and nothing was ever going to close it.
+    $stranded = VerificationRun::create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::QUEUED,
+    ]);
+    $stranded->forceFill(['created_at' => now()->subHours(3)])->saveQuietly();
 
-    $runner = Mockery::mock(RestoreTestRunner::class);
-    $runner->shouldReceive('run')
-        ->once()
-        ->andThrow(new RuntimeException('runner exploded'));
+    (new RunVerificationNowJob($server->id))->handle(app(StaleInFlightVerificationReaper::class));
 
-    $calculator = Mockery::mock(RecoveryScoreCalculator::class);
-    $calculator->shouldReceive('calculate')->never();
+    expect($stranded->fresh()->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($stranded->fresh()->results['error'])->toBe('queued run never picked up — reaped');
 
-    expect(fn () => $job->handle($runner, $calculator, app(AuditLogger::class)))->toThrow(RuntimeException::class, 'runner exploded');
+    // The guard now passes, so this dispatch is not lost too.
+    expect(Queue::pushed(RunVerificationJob::class))->toHaveCount(1);
+});
 
-    $run = VerificationRun::where('server_id', $server->id)
-        ->where('kind', VerificationRunKind::RESTORE_TEST)
-        ->first();
+it('keeps a fresh QUEUED row in flight — a live run is never reaped', function (): void {
+    Queue::fake();
+    [$server] = jobCreateServerFixtures();
 
-    expect($run)->not->toBeNull()
-        ->and($run->status)->toBe(VerificationRunStatus::FAILED)
-        ->and($run->completed_at)->not->toBeNull();
+    $inFlight = VerificationRun::create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::QUEUED,
+    ]);
+
+    (new RunVerificationNowJob($server->id))->handle(app(StaleInFlightVerificationReaper::class));
+
+    expect($inFlight->fresh()->status)->toBe(VerificationRunStatus::QUEUED)
+        ->and(Queue::pushed(RunVerificationJob::class))->toBeEmpty();
 });
 
 it('fail loudly when server does not exist', function (): void {
     $job = new RunVerificationNowJob(999999);
 
-    $runner = Mockery::mock(RestoreTestRunner::class);
-    $calculator = Mockery::mock(RecoveryScoreCalculator::class);
-
-    expect(fn () => $job->handle($runner, $calculator, app(AuditLogger::class)))->toThrow(ModelNotFoundException::class);
+    expect(fn () => $job->handle(app(StaleInFlightVerificationReaper::class)))
+        ->toThrow(ModelNotFoundException::class);
 });
 
 /*
@@ -431,6 +196,7 @@ it('fail loudly when server does not exist', function (): void {
 */
 
 it('a throwable after the runner records the run outcome still writes a FAILURE audit row beside the FAILED status write', function (): void {
+    Queue::fake();
     [$server] = jobCreateServerFixtures();
 
     $executed = [];
@@ -441,15 +207,20 @@ it('a throwable after the runner records the run outcome still writes a FAILURE 
         ->once()
         ->andThrow(new RuntimeException('score calculation exploded'));
 
-    $job = new RunVerificationNowJob($server->id);
-
-    expect(fn () => $job->handle($runner, $calculator, app(AuditLogger::class)))
-        ->toThrow(RuntimeException::class, 'score calculation exploded');
+    // First, create the QUEUED run and get the dispatched verification job
+    (new RunVerificationNowJob($server->id))->handle(app(StaleInFlightVerificationReaper::class));
 
     $run = VerificationRun::where('server_id', $server->id)
         ->where('kind', VerificationRunKind::RESTORE_TEST)
         ->sole();
 
+    $verificationJob = Queue::pushed(RunVerificationJob::class)[0];
+
+    // Now run the verification job which will throw during calculate()
+    expect(fn () => $verificationJob->handle($runner, $calculator, app(StaleInFlightVerificationReaper::class), app(AuditLogger::class)))
+        ->toThrow(RuntimeException::class, 'score calculation exploded');
+
+    $run->refresh();
     expect($run->status)->toBe(VerificationRunStatus::FAILED);
 
     // Two rows, same run: the runner's own SUCCESS, then the job's FAILURE for
