@@ -24,7 +24,10 @@ new #[Title('Audit Log')] class extends Component {
     }
 
     /**
-     * All audit log entries (unscoped - visible only to owner).
+     * The authenticated user's own audit log entries, newest first.
+     * Scoped to the owning user — never a global query. Entries with a null
+     * user_id (failed logins, lockouts) belong to no tenant and are invisible
+     * on every tenant's page.
      *
      * @return Collection<int, AuditLog>
      */
@@ -32,6 +35,7 @@ new #[Title('Audit Log')] class extends Component {
     public function entries(): Collection
     {
         $query = AuditLog::query()
+            ->where('user_id', Auth::id())
             ->with('user')
             ->latest('created_at');
 
@@ -55,7 +59,8 @@ new #[Title('Audit Log')] class extends Component {
     }
 
     /**
-     * All users for the user filter dropdown.
+     * The viewing user for the user filter dropdown.
+     * Scoped to the owning user — never a global query.
      *
      * @return Collection<int, User>
      */
@@ -63,6 +68,7 @@ new #[Title('Audit Log')] class extends Component {
     public function users(): Collection
     {
         return User::query()
+            ->where('id', Auth::id())
             ->orderBy('name')
             ->get(['id', 'name']);
     }
@@ -124,7 +130,7 @@ new #[Title('Audit Log')] class extends Component {
     </flux:breadcrumbs>
 
     <flux:heading level="1" class="mb-2">{{ __('Audit Log') }}</flux:heading>
-    <flux:subheading>{{ __('System-wide audit trail of all actions') }}</flux:subheading>
+    <flux:subheading>{{ __('Audit trail of the actions on your account') }}</flux:subheading>
 
     <div class="mt-8 w-full max-w-4xl space-y-8">
         <flux:card class="p-6">

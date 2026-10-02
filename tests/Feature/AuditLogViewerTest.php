@@ -15,19 +15,19 @@ test('guests are redirected to login when visiting audit log', function (): void
 });
 
 test('owner can view the audit log page', function (): void {
-    $owner = User::factory()->create(); // First user = owner
-    $other = User::factory()->create();
+    $owner = User::factory()->create(['name' => 'Tenant A Owner']); // First user = owner
+    $tenantB = User::factory()->create(['name' => 'Tenant B Admin']);
 
-    AuditLog::factory()->create(['user_id' => $owner->id, 'action' => AuditAction::SERVER_CREATE]);
-    AuditLog::factory()->create(['user_id' => $other->id, 'action' => AuditAction::SSH_KEY_GENERATE]);
+    AuditLog::factory()->create(['user_id' => $owner->id, 'action' => AuditAction::SERVER_CREATE, 'resource_label' => 'own-server']);
+    AuditLog::factory()->create(['user_id' => $tenantB->id, 'action' => AuditAction::SSH_KEY_GENERATE, 'resource_label' => 'their-key']);
 
     $this->actingAs($owner)
         ->withSession(['auth.password_confirmed_at' => time()])
         ->get(route('audit-log.index'))
         ->assertOk()
         ->assertSee('Audit Log')
-        ->assertSee('Server Create')
-        ->assertSee('SSH Key Generate');
+        ->assertSee('own-server')
+        ->assertDontSee('their-key');
 });
 
 test('non-owner gets 403 when accessing audit log', function (): void {
@@ -40,64 +40,108 @@ test('non-owner gets 403 when accessing audit log', function (): void {
         ->assertForbidden();
 });
 
-test('audit log shows all entries unscoped for owner', function (): void {
-    $owner = User::factory()->create(); // First user = owner
-    $user1 = User::factory()->create();
-    $user2 = User::factory()->create();
+test('audit log lists only the viewing user\'s own entries', function (): void {
+    $owner = User::factory()->create(['name' => 'Tenant A Owner']); // First user = owner
+    $tenantB = User::factory()->create(['name' => 'Tenant B Admin']);
 
-    $entry1 = AuditLog::factory()->create([
-        'user_id' => $user1->id,
+    $ownServer = AuditLog::factory()->create([
+        'user_id' => $owner->id,
         'action' => AuditAction::SERVER_CREATE,
-        'resource_label' => 'server-1',
+        'resource_label' => 'own-server-1',
         'result' => AuditResult::SUCCESS,
     ]);
 
-    $entry2 = AuditLog::factory()->create([
-        'user_id' => $user2->id,
+    $ownKey = AuditLog::factory()->create([
+        'user_id' => $owner->id,
         'action' => AuditAction::SSH_KEY_GENERATE,
-        'resource_label' => 'key-1',
+        'resource_label' => 'own-key-1',
         'result' => AuditResult::FAILURE,
     ]);
 
-    $entry3 = AuditLog::factory()->loginFailed()->create([
-        'resource_label' => 'user@example.com',
+    $theirServer = AuditLog::factory()->create([
+        'user_id' => $tenantB->id,
+        'action' => AuditAction::SERVER_CREATE,
+        'resource_label' => 'their-server-1',
+        'result' => AuditResult::SUCCESS,
     ]);
+
+    $theirKey = AuditLog::factory()->create([
+        'user_id' => $tenantB->id,
+        'action' => AuditAction::SSH_KEY_GENERATE,
+        'resource_label' => 'their-key-1',
+        'result' => AuditResult::FAILURE,
+    ]);
+
+    expect($ownServer->user_id)->not->toBe($theirServer->user_id);
 
     $this->actingAs($owner)
         ->withSession(['auth.password_confirmed_at' => time()])
         ->get(route('audit-log.index'))
         ->assertOk()
-        ->assertSee($entry1->resource_label)
-        ->assertSee($entry2->resource_label)
-        ->assertSee($entry3->resource_label)
-        ->assertSee('Server Create')
-        ->assertSee('SSH Key Generate')
-        ->assertSee('Auth Login Failed');
+        ->assertSee($ownServer->resource_label)
+        ->assertSee($ownKey->resource_label)
+        ->assertDontSee($theirServer->resource_label)
+        ->assertDontSee($theirKey->resource_label);
 });
 
-test('user filter narrows results', function (): void {
-    $owner = User::factory()->create(); // First user = owner
-    $user1 = User::factory()->create(['name' => 'Alice']);
-    $user2 = User::factory()->create(['name' => 'Bob']);
+test('second tenant audit rows and users are invisible on the first registered user\'s audit log page', function (): void {
+    $owner = User::factory()->create(['name' => 'Tenant A Owner']); // First user = owner
+    $tenantBUser = User::factory()->create(['name' => 'Tenant B Admin']);
 
-    AuditLog::factory()->create(['user_id' => $user1->id, 'action' => AuditAction::SERVER_CREATE, 'resource_label' => 'alice-server']);
-    AuditLog::factory()->create(['user_id' => $user2->id, 'action' => AuditAction::SERVER_CREATE, 'resource_label' => 'bob-server']);
+    AuditLog::factory()->create([
+        'user_id' => $owner->id,
+        'action' => AuditAction::SERVER_CREATE,
+        'resource_label' => 'tenant-a-server-01',
+    ]);
+
+    AuditLog::factory()->create([
+        'user_id' => $tenantBUser->id,
+        'action' => AuditAction::DESTINATION_CREATE,
+        'resource_label' => 'tenant-b-destination-01',
+    ]);
+
+    expect($tenantBUser->id)->not->toBe($owner->id);
+
+    $this->actingAs($owner)
+        ->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('audit-log.index'))
+        ->assertOk()
+        ->assertSee('tenant-a-server-01')
+        ->assertDontSee('tenant-b-destination-01')
+        ->assertDontSee('Tenant B Admin')
+        // The filter dropdown is scoped too: the foreign user is not offered,
+        // the viewing user's own record still is.
+        ->assertDontSee('<option value="'.$tenantBUser->id.'">Tenant B Admin</option>', false)
+        ->assertSee('<option value="'.$owner->id.'">Tenant A Owner</option>', false);
+});
+
+test('user filter cannot widen results to another tenant', function (): void {
+    $owner = User::factory()->create(['name' => 'Tenant A Owner']); // First user = owner
+    $tenantBUser = User::factory()->create(['name' => 'Tenant B Admin']);
+
+    AuditLog::factory()->create(['user_id' => $owner->id, 'action' => AuditAction::SERVER_CREATE, 'resource_label' => 'own-server']);
+    AuditLog::factory()->create(['user_id' => $tenantBUser->id, 'action' => AuditAction::SERVER_CREATE, 'resource_label' => 'their-server']);
 
     $this->actingAs($owner)
         ->withSession(['auth.password_confirmed_at' => time()]);
 
     Livewire::test('pages::settings.audit-log')
-        ->set('filterUserId', $user1->id)
-        ->assertSee('alice-server')
-        ->assertDontSee('bob-server');
+        ->set('filterUserId', $owner->id)
+        ->assertSee('own-server')
+        ->assertDontSee('their-server')
+        // A forged filter for a foreign user narrows inside the tenant scope
+        // down to nothing — it never widens the result set.
+        ->set('filterUserId', $tenantBUser->id)
+        ->assertDontSee('their-server')
+        ->assertDontSee('own-server')
+        ->assertSee('No audit log entries');
 });
 
 test('action filter narrows results', function (): void {
     $owner = User::factory()->create(); // First user = owner
-    $user = User::factory()->create();
 
-    AuditLog::factory()->create(['user_id' => $user->id, 'action' => AuditAction::SERVER_CREATE, 'resource_label' => 'server-1']);
-    AuditLog::factory()->create(['user_id' => $user->id, 'action' => AuditAction::SSH_KEY_GENERATE, 'resource_label' => 'key-1']);
+    AuditLog::factory()->create(['user_id' => $owner->id, 'action' => AuditAction::SERVER_CREATE, 'resource_label' => 'server-1']);
+    AuditLog::factory()->create(['user_id' => $owner->id, 'action' => AuditAction::SSH_KEY_GENERATE, 'resource_label' => 'key-1']);
 
     $this->actingAs($owner)
         ->withSession(['auth.password_confirmed_at' => time()]);
@@ -110,10 +154,9 @@ test('action filter narrows results', function (): void {
 
 test('result filter narrows results', function (): void {
     $owner = User::factory()->create(); // First user = owner
-    $user = User::factory()->create();
 
-    AuditLog::factory()->create(['user_id' => $user->id, 'action' => AuditAction::SERVER_CREATE, 'result' => AuditResult::SUCCESS, 'resource_label' => 'success-entry']);
-    AuditLog::factory()->create(['user_id' => $user->id, 'action' => AuditAction::SERVER_DELETE, 'result' => AuditResult::FAILURE, 'resource_label' => 'failure-entry']);
+    AuditLog::factory()->create(['user_id' => $owner->id, 'action' => AuditAction::SERVER_CREATE, 'result' => AuditResult::SUCCESS, 'resource_label' => 'success-entry']);
+    AuditLog::factory()->create(['user_id' => $owner->id, 'action' => AuditAction::SERVER_DELETE, 'result' => AuditResult::FAILURE, 'resource_label' => 'failure-entry']);
 
     $this->actingAs($owner)
         ->withSession(['auth.password_confirmed_at' => time()]);
@@ -126,20 +169,19 @@ test('result filter narrows results', function (): void {
 
 test('date filter narrows results', function (): void {
     $owner = User::factory()->create(); // First user = owner
-    $user = User::factory()->create();
 
     $today = now()->toDateString();
     $yesterday = now()->subDay()->toDateString();
 
     AuditLog::factory()->create([
-        'user_id' => $user->id,
+        'user_id' => $owner->id,
         'action' => AuditAction::SERVER_CREATE,
         'resource_label' => 'today-entry',
         'created_at' => now(),
     ]);
 
     AuditLog::factory()->create([
-        'user_id' => $user->id,
+        'user_id' => $owner->id,
         'action' => AuditAction::SERVER_CREATE,
         'resource_label' => 'yesterday-entry',
         'created_at' => now()->subDay(),
@@ -156,10 +198,9 @@ test('date filter narrows results', function (): void {
 
 test('clear filters resets all filters', function (): void {
     $owner = User::factory()->create(); // First user = owner
-    $user = User::factory()->create();
 
-    AuditLog::factory()->create(['user_id' => $user->id, 'action' => AuditAction::SERVER_CREATE, 'resource_label' => 'entry-1']);
-    AuditLog::factory()->create(['user_id' => $user->id, 'action' => AuditAction::SSH_KEY_GENERATE, 'resource_label' => 'entry-2']);
+    AuditLog::factory()->create(['user_id' => $owner->id, 'action' => AuditAction::SERVER_CREATE, 'resource_label' => 'entry-1']);
+    AuditLog::factory()->create(['user_id' => $owner->id, 'action' => AuditAction::SSH_KEY_GENERATE, 'resource_label' => 'entry-2']);
 
     $this->actingAs($owner)
         ->withSession(['auth.password_confirmed_at' => time()]);
@@ -175,20 +216,22 @@ test('clear filters resets all filters', function (): void {
 
 test('entries render with correct badge colors for result', function (): void {
     $owner = User::factory()->create(); // First user = owner
-    $user = User::factory()->create();
 
-    AuditLog::factory()->create(['user_id' => $user->id, 'result' => AuditResult::SUCCESS, 'resource_label' => 'success-entry']);
-    AuditLog::factory()->create(['user_id' => $user->id, 'result' => AuditResult::FAILURE, 'resource_label' => 'failure-entry']);
+    AuditLog::factory()->create(['user_id' => $owner->id, 'result' => AuditResult::SUCCESS, 'resource_label' => 'success-entry']);
+    AuditLog::factory()->create(['user_id' => $owner->id, 'result' => AuditResult::FAILURE, 'resource_label' => 'failure-entry']);
 
     $this->actingAs($owner)
         ->withSession(['auth.password_confirmed_at' => time()])
         ->get(route('audit-log.index'))
         ->assertOk()
-        ->assertSee('success') // SUCCESS badge renders green
-        ->assertSee('failure'); // FAILURE badge renders red
+        ->assertSee('success-entry')
+        ->assertSee('failure-entry')
+        // flux renders the badge color prop as these palette classes.
+        ->assertSee('bg-green-400/20')  // SUCCESS badge renders green
+        ->assertSee('bg-red-400/20');    // FAILURE badge renders red
 });
 
-test('entries without user_id render System placeholder', function (): void {
+test('system entries with a null user are invisible to every tenant', function (): void {
     $owner = User::factory()->create(); // First user = owner
 
     AuditLog::factory()->loginFailed()->create(['resource_label' => 'failed-login']);
@@ -197,7 +240,8 @@ test('entries without user_id render System placeholder', function (): void {
         ->withSession(['auth.password_confirmed_at' => time()])
         ->get(route('audit-log.index'))
         ->assertOk()
-        ->assertSee('System');
+        ->assertDontSee('failed-login')
+        ->assertSee('No audit log entries');
 });
 
 test('route carries password.confirm middleware', function (): void {
@@ -220,9 +264,8 @@ test('audit log appears in settings navigation', function (): void {
 
 test('empty state shows when no entries match filters', function (): void {
     $owner = User::factory()->create(); // First user = owner
-    $user = User::factory()->create();
 
-    AuditLog::factory()->create(['user_id' => $user->id, 'action' => AuditAction::SERVER_CREATE, 'resource_label' => 'server-1']);
+    AuditLog::factory()->create(['user_id' => $owner->id, 'action' => AuditAction::SERVER_CREATE, 'resource_label' => 'server-1']);
 
     $this->actingAs($owner)
         ->withSession(['auth.password_confirmed_at' => time()]);
