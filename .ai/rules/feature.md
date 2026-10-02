@@ -49,6 +49,14 @@ Never `sleep`/`usleep` in a test; make a timeout real only in the single test th
   other's knob; a low reap threshold no longer starves the live run's poll loop, so the budget can
   stay generous and the `docker kill` flake stays gone.
 
+## Never run the big feature test files inline — filter or use the gates deck
+`tests/Feature/BackupRunnerTest.php` and `tests/Feature/PlanFinalizationScreenTest.php`
+(each ~1.5–7k lines, dozens of poll-loop tests) exceed the 120s single-command cap when
+run as whole files — the command dies mid-run with no output and looks like a hang
+(str-171 burned 4 worker rounds this way). Run them with `--filter='<single regex>'`
+for the tests you touched, or verify via the detached gates deck. Never chain two big
+files in one inline pest invocation.
+
 ## Top-level functions in test files are global to the pest process — reuse, never redeclare
 A `function createUserWithKey()` declared at the top level of one feature test file is visible
 to the whole suite run, not scoped to its file: declaring the same name in a sibling file is a
