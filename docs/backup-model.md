@@ -127,7 +127,10 @@ Implementation (scheduling, §3.1–§3.3): `app/Jobs/CreateBackupJob.php`, `app
 
 Each `BackupPlan` carries its own schedule configuration:
 
-- `schedule_enabled` (bool, default `true`) — master on/off switch
+- `schedule_enabled` (bool, default `true`) — master on/off switch. A plan rebuild
+  (`BackupPlanBuilder::build`) sets `schedule_enabled = false` on the superseded
+  previous plan (the new plan keeps the default), and the scheduler dispatches only
+  each server's most recent finalized plan — a replaced plan never keeps firing.
 - `schedule_cron` (string, default `'0 2 * * *'`) — standard cron expression
 - `schedule_timezone` (string, nullable) — timezone for the cron; when null, inherits the app timezone (`config('app.timezone')`)
 

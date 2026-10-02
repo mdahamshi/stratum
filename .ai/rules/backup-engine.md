@@ -71,7 +71,7 @@ Container names are deterministic: `stratum-restic-<serverId>-<backupId>` / `str
 
 ## D8 — Schedules & retention (str-017)
 
-- **Schedule lives on the Plan** — `backup_plans` table has `schedule_enabled` (bool, default true), `schedule_cron` (string, default `'0 2 * * *'`), `schedule_timezone` (string, nullable). No separate Schedule model/table.
+- **Schedule lives on the Plan** — `backup_plans` table has `schedule_enabled` (bool, default true), `schedule_cron` (string, default `'0 2 * * *'`), `schedule_timezone` (string, nullable). No separate Schedule model/table. A rebuild (`BackupPlanBuilder::build`) sets `schedule_enabled = false` on the superseded previous plan, and `CreateBackupJob` dispatches only each server's most recent finalized plan (`generated_at` desc, id desc tie-break) — a replaced plan never keeps firing nightly (P1-8, str-168).
 - **Retention lives on the Destination** — `backup_destinations` table has `keep_daily` (uint, default 7), `keep_weekly` (uint, default 4), `keep_monthly` (uint, default 12).
 - **Preferred destination per server** — `servers.preferred_backup_destination_id` nullable FK → `backup_destinations`, nullOnDelete. Only the user's own destinations are offered.
 - **Two scheduled jobs via Laravel Scheduler (`bootstrap/app.php` `withSchedule`)**:

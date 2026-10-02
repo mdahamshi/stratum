@@ -74,7 +74,7 @@ Decisions recorded during decomposition (2026-10-02 grilling session):
       17k — the isDue self-block cannot be un-poisoned for a lost job without it;
       17k still owns the restore reaper, restore-tree sweeper, `$timeout` sweep and
       wizard staging-row expiry.
-- [ ] **17f — Scheduler dispatches each server's latest plan only (P1-8).**
+- [x] **17f — Scheduler dispatches each server's latest plan only (P1-8).** (str-168, 9672528)
       `CreateBackupJob.php:71-79` fires for *every* finalized plan; superseded plans
       keep `schedule_enabled = true`; N rebuilt plans = N nightly restic runs of
       progressively staler sets. Fix per the recorded decision: dispatch-time filter
