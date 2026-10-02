@@ -212,18 +212,23 @@ it('can be dispatched with Queue::fake', function (): void {
         && $job->backupId === $backup->id);
 });
 
-it('one-in-flight guard prevents second dispatch for same server/destination', function (): void {
+it('a re-delivered RunBackupPlanJob is refused fail-closed without touching the finished row', function (): void {
     Notification::fake();
 
     $user = User::factory()->create();
     $this->server->update(['user_id' => $user->id]);
 
-    // First run creates a RUNNING row
-    $running = Backup::factory()->create([
+    // The queue re-delivers the same job (retry_after re-reservation, a worker
+    // retry) after the runner already finished its row. The partial unique index
+    // (P2-6) makes the old "two in-flight rows for one pair" state impossible,
+    // so the reachable refusal is the non-QUEUED adopt check — still fail-closed.
+    $completed = Backup::factory()->create([
         'server_id' => $this->server->id,
+        'plan_id' => $this->plan->id,
         'destination_id' => $this->destination->id,
-        'status' => BackupStatus::RUNNING,
+        'status' => BackupStatus::COMPLETED,
         'started_at' => now(),
+        'completed_at' => now(),
     ]);
 
     $executed = [];
@@ -237,28 +242,18 @@ it('one-in-flight guard prevents second dispatch for same server/destination', f
         app(AuditLogger::class),
     );
 
-    // Try to start a second run with a QUEUED row - should be blocked by one-in-flight guard
-    $queued = Backup::factory()->create([
-        'server_id' => $this->server->id,
-        'destination_id' => $this->destination->id,
-        'status' => BackupStatus::QUEUED,
-        'started_at' => null,
-    ]);
-
-    $job = new RunBackupPlanJob($this->plan->id, $this->destination->id, $queued->id);
-
     try {
-        $job->handle($runner);
-        $this->fail('Expected LogicException from one-in-flight guard');
-    } catch (LogicException $e) {
-        expect($e->getMessage())->toContain('A QUEUED or RUNNING backup already exists');
+        (new RunBackupPlanJob($this->plan->id, $this->destination->id, $completed->id))->handle($runner);
+        $this->fail('Expected InvalidArgumentException from the non-QUEUED adopt refusal');
+    } catch (InvalidArgumentException $e) {
+        expect($e->getMessage())->toContain('refusing to adopt');
     }
 
-    // Original RUNNING row unchanged, QUEUED row not adopted
-    expect($running->refresh()->status)->toBe(BackupStatus::RUNNING);
-    expect($queued->refresh()->status)->toBe(BackupStatus::QUEUED);
+    // The refusal happens before any command runs: nothing executed, the row
+    // stays COMPLETED, and no failure notification goes out.
+    expect($completed->refresh()->status)->toBe(BackupStatus::COMPLETED)
+        ->and($executed)->toBe([]);
 
-    // No notification sent since run never started
     Notification::assertNothingSent();
 });
 
@@ -327,26 +322,32 @@ it('sends BackupFailedNotification on real runner failure (manual path with back
         ->and($queued->started_at)->not->toBeNull();
 });
 
-it('flips ONLY its own row to FAILED when two rows are RUNNING for the same server/destination', function (): void {
+it('flips ONLY its own row to FAILED, never a sibling in-flight row of the same server', function (): void {
     config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
     Notification::fake();
 
     $user = User::factory()->create();
     $this->server->update(['user_id' => $user->id]);
 
+    // A sibling run of the same SERVER on a DIFFERENT destination (the partial
+    // unique index only constrains one in-flight row per (server, destination),
+    // so two in-flight rows for one pair are impossible — but a naive
+    // server-scoped blast flip in the catch would still hit the sibling).
+    $otherDestination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
     $handed = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $this->plan->id,
         'destination_id' => $this->destination->id,
-        'status' => BackupStatus::RUNNING,
-        'started_at' => now(),
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
         'completed_at' => null,
     ]);
 
     $other = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $this->plan->id,
-        'destination_id' => $this->destination->id,
+        'destination_id' => $otherDestination->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now(),
         'completed_at' => null,
@@ -363,14 +364,12 @@ it('flips ONLY its own row to FAILED when two rows are RUNNING for the same serv
         app(AuditLogger::class),
     );
 
-    $job = new RunBackupPlanJob($this->plan->id, $this->destination->id, $handed->id);
-
     try {
-        $job->handle($runner);
-        $this->fail('Expected LogicException from the one-in-flight guard');
-    } catch (LogicException) {
-        // expected — the second RUNNING row trips the D6 guard; the failure
-        // handling in the catch must still flip ONLY the handed row
+        (new RunBackupPlanJob($this->plan->id, $this->destination->id, $handed->id))->handle($runner);
+        $this->fail('Expected RuntimeException from failing runner');
+    } catch (RuntimeException) {
+        // expected — the run died inside restic; the catch must still flip
+        // ONLY the handed row
     }
 
     $handed->refresh();
@@ -644,20 +643,17 @@ it('a run blocked before adoption is not audited — nothing ran, nothing failed
     $user = User::factory()->create();
     $this->server->update(['user_id' => $user->id]);
 
-    // An in-flight row trips the D6 guard before this run adopts its own row.
-    Backup::factory()->create([
-        'server_id' => $this->server->id,
-        'destination_id' => $this->destination->id,
-        'status' => BackupStatus::RUNNING,
-        'started_at' => now(),
-    ]);
-
-    $queued = Backup::factory()->create([
+    // The queue re-delivers a job whose row the runner already finished (the
+    // partial unique index (P2-6) makes the old "two in-flight rows for one
+    // pair" state impossible, so re-delivery is the reachable blocked-before-
+    // adoption case). The refusal must stay un-audited: nothing ran, nothing failed.
+    $completed = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $this->plan->id,
         'destination_id' => $this->destination->id,
-        'status' => BackupStatus::QUEUED,
-        'started_at' => null,
+        'status' => BackupStatus::COMPLETED,
+        'started_at' => now(),
+        'completed_at' => now(),
     ]);
 
     $executed = [];
@@ -672,13 +668,13 @@ it('a run blocked before adoption is not audited — nothing ran, nothing failed
     );
 
     try {
-        (new RunBackupPlanJob($this->plan->id, $this->destination->id, $queued->id))->handle($runner);
-        $this->fail('Expected LogicException from the one-in-flight guard');
-    } catch (LogicException) {
+        (new RunBackupPlanJob($this->plan->id, $this->destination->id, $completed->id))->handle($runner);
+        $this->fail('Expected InvalidArgumentException from the non-QUEUED adopt refusal');
+    } catch (InvalidArgumentException) {
         // expected — refused, not failed
     }
 
-    expect($queued->fresh()->status)->toBe(BackupStatus::QUEUED)
+    expect($completed->fresh()->status)->toBe(BackupStatus::COMPLETED)
         ->and(AuditLog::where('action', AuditAction::BACKUP_RUN)->count())->toBe(0);
 });
 

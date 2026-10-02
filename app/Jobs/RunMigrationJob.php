@@ -13,6 +13,7 @@ use App\Services\Backup\BackupRunner;
 use App\Services\Backup\ResticJsonParser;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
@@ -112,14 +113,24 @@ class RunMigrationJob implements ShouldQueue
         try {
             $backup = $runner->run($source, $destination, $latestPlan);
 
-            $restore = Restore::create([
-                'server_id' => $source->getKey(),
-                'backup_id' => $backup->getKey(),
-                'target_server_id' => $target->getKey(),
-                'restore_databases' => true,
-                'restore_persistent' => true,
-                'status' => RestoreStatus::QUEUED,
-            ]);
+            // Create Restore row. Catch unique violation from the partial unique
+            // index — if a concurrent request already created a QUEUED/RUNNING
+            // restore executing on this target server, throw the same exception
+            // the application-level guard (Guard 7) throws.
+            try {
+                $restore = Restore::create([
+                    'server_id' => $source->getKey(),
+                    'backup_id' => $backup->getKey(),
+                    'target_server_id' => $target->getKey(),
+                    'restore_databases' => true,
+                    'restore_persistent' => true,
+                    'status' => RestoreStatus::QUEUED,
+                ]);
+            } catch (UniqueConstraintViolationException $e) {
+                throw new \InvalidArgumentException(
+                    "A QUEUED or RUNNING restore already exists executing on target server {$target->getKey()}"
+                );
+            }
 
             RunRestoreJob::dispatch($restore->getKey());
         } catch (\Throwable $e) {

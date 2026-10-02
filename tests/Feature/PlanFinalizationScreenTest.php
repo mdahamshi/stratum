@@ -430,6 +430,67 @@ test('run backup now: creates the row QUEUED before any worker runs, and hands i
     });
 });
 
+test('run backup now: the one-in-flight unique index rejects a racing dispatch with a friendly toast, not a 500', function (): void {
+    Queue::fake();
+
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    app(PlanFinalization::class)->finalize($plan);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'driver' => 's3',
+        'bucket' => 'my-bucket',
+        'region' => 'us-east-1',
+    ]);
+
+    $this->actingAs($this->user);
+
+    // The racing winner: an in-flight QUEUED row already exists for this pair.
+    $winner = Backup::create([
+        'server_id' => $this->server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'manifest' => ['db_dumps' => [], 'snapshot' => null],
+    ]);
+
+    // The racing loser: the check-then-act guard is gone (it was the race
+    // window itself); the partial unique index + catch is the only protection.
+    // It must surface the friendly toast — never a 500.
+    Livewire::test('pages::plans.index')
+        ->call('openRunBackupModal', $plan)
+        ->set('selectedDestinationId', $destination->id)
+        ->call('runBackupNow')
+        ->assertDispatched('toast', text: 'A backup is already queued or running for this server and destination', variant: 'error');
+
+    // Still exactly one in-flight row — the winner, untouched.
+    $rows = Backup::where('server_id', $this->server->id)
+        ->where('destination_id', $destination->id)
+        ->get();
+
+    expect($rows)->toHaveCount(1)
+        ->and($rows->first()->id)->toBe($winner->id)
+        ->and($rows->first()->status)->toBe(BackupStatus::QUEUED);
+
+    // The loser dispatched nothing.
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+});
+
 test('run backup now: a queue that cannot be reached refuses before the QUEUED row is written', function (): void {
     Queue::fake();
 

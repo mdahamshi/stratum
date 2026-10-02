@@ -9,6 +9,7 @@ use App\Models\VerificationRun;
 use App\Services\Verification\StaleInFlightVerificationReaper;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
@@ -70,12 +71,23 @@ class RunVerificationNowJob implements ShouldQueue
             return;
         }
 
-        // Create QUEUED RESTORE_TEST run
-        $run = VerificationRun::create([
-            'server_id' => $server->getKey(),
-            'kind' => VerificationRunKind::RESTORE_TEST,
-            'status' => VerificationRunStatus::QUEUED,
-        ]);
+        // Create QUEUED RESTORE_TEST run.
+        // Catch unique violation from the partial unique index — if a concurrent
+        // request already created a QUEUED/RUNNING row for this (server, kind),
+        // silently no-op (same as the application-level guard above).
+        try {
+            $run = VerificationRun::create([
+                'server_id' => $server->getKey(),
+                'kind' => VerificationRunKind::RESTORE_TEST,
+                'status' => VerificationRunStatus::QUEUED,
+            ]);
+        } catch (UniqueConstraintViolationException $e) {
+            Log::warning('RunVerificationNowJob skipped: restore test already in progress (race)', [
+                'server_id' => $server->getKey(),
+            ]);
+
+            return;
+        }
 
         RunVerificationJob::dispatch($run->id);
     }

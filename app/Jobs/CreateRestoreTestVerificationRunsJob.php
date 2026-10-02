@@ -11,6 +11,7 @@ use App\Services\Verification\StaleInFlightVerificationReaper;
 use App\Services\Verification\VerificationCadence;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
@@ -80,11 +81,23 @@ class CreateRestoreTestVerificationRunsJob implements ShouldQueue
                 continue;
             }
 
-            $run = VerificationRun::create([
-                'server_id' => $plan->server_id,
-                'kind' => VerificationRunKind::RESTORE_TEST,
-                'status' => VerificationRunStatus::QUEUED,
-            ]);
+            // Create QUEUED run. Catch unique violation from the partial unique
+            // index — if a concurrent job already created a QUEUED/RUNNING row
+            // for this (server, kind), skip this plan (same as the cadence guard).
+            try {
+                $run = VerificationRun::create([
+                    'server_id' => $plan->server_id,
+                    'kind' => VerificationRunKind::RESTORE_TEST,
+                    'status' => VerificationRunStatus::QUEUED,
+                ]);
+            } catch (UniqueConstraintViolationException $e) {
+                Log::info('CreateRestoreTestVerificationRunsJob: skipped - run already in flight', [
+                    'plan_id' => $plan->id,
+                    'server_id' => $plan->server_id,
+                ]);
+
+                continue;
+            }
 
             RunVerificationJob::dispatch($run->id);
 

@@ -1905,32 +1905,41 @@ it('reap threshold follows the poll budget when backup.reap_threshold_seconds is
     // to yield the poll budget. Note a `config(key, default)` read cannot do this:
     // the key EXISTS with a null value, and Laravel only falls back to a default
     // for an ABSENT key.
-    [$server, $destination] = [Server::factory()->create(), BackupDestination::factory()->create()];
+    config(['backup.reap_threshold_seconds' => null, 'backup.max_run_seconds' => 5]);
+
+    $server = Server::factory()->create();
+
+    // One destination per fixture row: the partial unique index (P2-6) permits
+    // only ONE in-flight row per (server, destination), so rows that must
+    // coexist for threshold comparisons each get their own destination.
+    [$youngDest, $staleDest, $raisedDest] = [
+        BackupDestination::factory()->create(),
+        BackupDestination::factory()->create(),
+        BackupDestination::factory()->create(),
+    ];
 
     // A young row (5s) against a 5s budget is borderline by design; a threshold
     // that silently collapsed to 0 would reap it and the following assertion would
     // not be reached. The row MUST exist before this first reap — without it the
     // `toBe(0)` is vacuous (reaping an empty table returns 0 under any threshold).
-    config(['backup.reap_threshold_seconds' => null, 'backup.max_run_seconds' => 5]);
-
     $youngRow = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'destination_id' => $youngDest->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subSeconds(5), // young vs the 5s budget
     ]);
 
-    $reaped = (new StaleInFlightBackupReaper)->reap($server, $destination);
+    $reaped = (new StaleInFlightBackupReaper)->reap($server, $youngDest);
     expect($reaped)->toBe(0)
         ->and(Backup::find($youngRow->id)->status)->toBe(BackupStatus::RUNNING);
 
     $stranded = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'destination_id' => $staleDest->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subSeconds(30), // 30s ago (> 5s budget)
     ]);
-    expect((new StaleInFlightBackupReaper)->reap($server, $destination))->toBe(1)
+    expect((new StaleInFlightBackupReaper)->reap($server, $staleDest))->toBe(1)
         ->and(Backup::find($stranded->id)->status)->toBe(BackupStatus::FAILED);
 
     // Raising the budget while the threshold stays unset raises what counts as
@@ -1938,11 +1947,11 @@ it('reap threshold follows the poll budget when backup.reap_threshold_seconds is
     config(['backup.max_run_seconds' => 3600]);
     $wouldHaveBeenReaped = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'destination_id' => $raisedDest->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subSeconds(30), // 30s ago, now well inside 1h
     ]);
-    expect((new StaleInFlightBackupReaper)->reap($server, $destination))->toBe(0)
+    expect((new StaleInFlightBackupReaper)->reap($server, $raisedDest))->toBe(0)
         ->and(Backup::find($wouldHaveBeenReaped->id)->status)->toBe(BackupStatus::RUNNING);
 });
 

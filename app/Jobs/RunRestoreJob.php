@@ -7,6 +7,7 @@ use App\Models\Restore;
 use App\Services\Restore\RestoreRunner;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
@@ -45,10 +46,24 @@ class RunRestoreJob implements ShouldQueue
             return;
         }
 
-        $restore->update([
-            'status' => RestoreStatus::RUNNING,
-            'started_at' => now(),
-        ]);
+        // Race guard: catch unique violation from the partial unique index.
+        // If a concurrent job already flipped another row to RUNNING for this
+        // server (and target_server_id scope), the index blocks our UPDATE —
+        // surface the same "already in flight" path the application-level guard takes.
+        try {
+            $restore->update([
+                'status' => RestoreStatus::RUNNING,
+                'started_at' => now(),
+            ]);
+        } catch (UniqueConstraintViolationException $e) {
+            Log::warning('RunRestoreJob skipped: restore already in progress (race)', [
+                'restore_id' => $restore->getKey(),
+                'server_id' => $restore->server_id,
+                'backup_id' => $restore->backup_id,
+            ]);
+
+            return;
+        }
 
         try {
             $runner->run($restore);

@@ -12,6 +12,7 @@ use App\Models\BackupPlan;
 use App\Models\Server;
 use App\Notifications\BackupCompletedWithSkipsNotification;
 use App\Services\AuditLogger;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Config;
 
 /**
@@ -97,17 +98,7 @@ class BackupRunner
 
             $backup = $queuedBackup !== null
                 ? $this->adoptQueuedBackup($queuedBackup, $server, $destination, $plan)
-                : Backup::create([
-                    'server_id' => $server->getKey(),
-                    'plan_id' => $plan->getKey(),
-                    'destination_id' => $destination->getKey(),
-                    'status' => BackupStatus::RUNNING,
-                    'started_at' => now(),
-                    'manifest' => [
-                        'db_dumps' => [],
-                        'snapshot' => null,
-                    ],
-                ]);
+                : $this->createBackupRow($server, $destination, $plan);
 
             $stagingDir = $this->buildStagingDir($server->getKey(), $backup->getKey());
 
@@ -303,6 +294,38 @@ class BackupRunner
         ]);
 
         return $queuedBackup;
+    }
+
+    /**
+     * Create a new RUNNING backup row, catching unique violations from the
+     * partial unique index on (server_id, destination_id) where status in
+     * ('queued','running'). If a concurrent request already created the row,
+     * throw the same LogicException the application-level guard throws.
+     *
+     * @throws \LogicException
+     */
+    private function createBackupRow(
+        Server $server,
+        BackupDestination $destination,
+        BackupPlan $plan,
+    ): Backup {
+        try {
+            return Backup::create([
+                'server_id' => $server->getKey(),
+                'plan_id' => $plan->getKey(),
+                'destination_id' => $destination->getKey(),
+                'status' => BackupStatus::RUNNING,
+                'started_at' => now(),
+                'manifest' => [
+                    'db_dumps' => [],
+                    'snapshot' => null,
+                ],
+            ]);
+        } catch (UniqueConstraintViolationException $e) {
+            throw new \LogicException(
+                "A QUEUED or RUNNING backup already exists for server {$server->getKey()} and destination {$destination->getKey()}"
+            );
+        }
     }
 
     /**

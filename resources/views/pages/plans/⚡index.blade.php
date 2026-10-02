@@ -20,6 +20,7 @@ use App\Services\PlanItemChange;
 use App\Support\BackupQueueHealth;
 use App\Support\ByteSize;
 use App\Support\CronSchedule;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -293,18 +294,6 @@ new #[Title('Backup Plans')] class extends Component
             );
         }
 
-        // Check if a backup is already queued or running for this server/destination
-        $existingInFlight = Backup::where('server_id', $plan->server_id)
-            ->where('destination_id', $destination->id)
-            ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
-            ->exists();
-
-        if ($existingInFlight) {
-            $this->dispatch('toast', text: 'A backup is already queued or running for this server and destination', variant: 'error');
-
-            return;
-        }
-
         // Refuse BEFORE the row is created. A dispatch against an unreachable
         // redis dies after the QUEUED row exists, and the one-in-flight guard
         // above then counts that stranded row forever (GF-25f).
@@ -317,17 +306,26 @@ new #[Title('Backup Plans')] class extends Component
         // Create the row QUEUED *before* dispatching so the run is visible in the
         // history tab even if no worker ever picks the job up. The runner adopts
         // this row (flips it to RUNNING) rather than creating a second one.
-        $backup = Backup::create([
-            'server_id' => $plan->server_id,
-            'plan_id' => $plan->id,
-            'destination_id' => $destination->id,
-            'status' => BackupStatus::QUEUED,
-            'started_at' => null,
-            'manifest' => [
-                'db_dumps' => [],
-                'snapshot' => null,
-            ],
-        ]);
+        // Catch unique violation from the partial unique index — if a concurrent
+        // request already created a QUEUED/RUNNING row, show the same error
+        // the application-level guard shows.
+        try {
+            $backup = Backup::create([
+                'server_id' => $plan->server_id,
+                'plan_id' => $plan->id,
+                'destination_id' => $destination->id,
+                'status' => BackupStatus::QUEUED,
+                'started_at' => null,
+                'manifest' => [
+                    'db_dumps' => [],
+                    'snapshot' => null,
+                ],
+            ]);
+        } catch (UniqueConstraintViolationException $e) {
+            $this->dispatch('toast', text: 'A backup is already queued or running for this server and destination', variant: 'error');
+
+            return;
+        }
 
         // Dispatch the backup job, handing off the QUEUED row's identity
         RunBackupPlanJob::dispatch($plan->id, $destination->id, $backup->id);

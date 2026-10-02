@@ -14,6 +14,7 @@ use App\Services\Verification\RestoreTestRunner;
 use App\Services\Verification\StaleInFlightVerificationReaper;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
@@ -81,20 +82,34 @@ class RunVerificationJob implements ShouldQueue
         // that could clear it.
         $reaper->reap($server, $kind);
 
-        try {
-            // Adopt the QUEUED row: flip to RUNNING with started_at. Fails closed
-            // on a row that isn't actually a QUEUED row.
-            if ($verificationRun->status !== VerificationRunStatus::QUEUED) {
-                throw new \InvalidArgumentException(
-                    "Verification run {$verificationRun->getKey()} is not QUEUED (status: {$verificationRun->status->value}) — refusing to adopt it"
-                );
-            }
+        // Adopt the QUEUED row: flip to RUNNING with started_at. Fails closed
+        // on a row that isn't actually a QUEUED row.
+        if ($verificationRun->status !== VerificationRunStatus::QUEUED) {
+            throw new \InvalidArgumentException(
+                "Verification run {$verificationRun->getKey()} is not QUEUED (status: {$verificationRun->status->value}) — refusing to adopt it"
+            );
+        }
 
+        // Race guard: catch unique violation from the partial unique index.
+        // If a concurrent job already flipped another row to RUNNING for this
+        // (server, kind), the index blocks our UPDATE — surface the same
+        // "already in flight" path the application-level guard takes.
+        try {
             $verificationRun->update([
                 'status' => VerificationRunStatus::RUNNING,
                 'started_at' => now(),
             ]);
+        } catch (UniqueConstraintViolationException $e) {
+            Log::warning('RunVerificationJob skipped: verification run already in progress (race)', [
+                'verification_run_id' => $verificationRun->getKey(),
+                'server_id' => $server->getKey(),
+                'kind' => $kind->value,
+            ]);
 
+            return;
+        }
+
+        try {
             $restoreTestRunner->run($verificationRun);
 
             // Refresh Recovery Score after the run finishes

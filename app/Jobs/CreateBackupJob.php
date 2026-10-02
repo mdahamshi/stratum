@@ -7,10 +7,12 @@ use App\Models\Backup;
 use App\Models\BackupPlan;
 use App\Models\User;
 use App\Notifications\BackupPlanSkippedNotification;
+use App\Services\Backup\StaleInFlightBackupReaper;
 use App\Support\CronSchedule;
 use Carbon\Carbon;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
@@ -191,16 +193,37 @@ class CreateBackupJob implements ShouldQueue
             return;
         }
 
-        // Create QUEUED row (GF-25c shape) and pass its id to RunBackupPlanJob
-        $queued = Backup::create([
-            'server_id' => $server->id,
-            'plan_id' => $plan->id,
-            'destination_id' => $destination->id,
-            'status' => BackupStatus::QUEUED,
-            'started_at' => null,
-            'completed_at' => null,
-            'manifest' => null,
-        ]);
+        // Orphan reaper BEFORE the guarded create (D6): a stranded in-flight row
+        // for this pair (a QUEUED row no worker ever picked up, or a RUNNING row
+        // whose worker died) can no longer be healed by BackupRunner's own reaper —
+        // the partial unique index rejects the new QUEUED row before the runner is
+        // ever reached — and without this reap it would silently block this plan's
+        // schedule forever (every tick catches the violation and skips).
+        app(StaleInFlightBackupReaper::class)->reap($server, $destination);
+
+        // Create QUEUED row (GF-25c shape) and pass its id to RunBackupPlanJob.
+        // Catch unique violation from the partial unique index — if a concurrent
+        // request already created a QUEUED/RUNNING row, silently no-op (same as
+        // the application-level guard in BackupRunner).
+        try {
+            $queued = Backup::create([
+                'server_id' => $server->id,
+                'plan_id' => $plan->id,
+                'destination_id' => $destination->id,
+                'status' => BackupStatus::QUEUED,
+                'started_at' => null,
+                'completed_at' => null,
+                'manifest' => null,
+            ]);
+        } catch (UniqueConstraintViolationException $e) {
+            Log::info('CreateBackupJob: skipped - backup already in flight', [
+                'plan_id' => $plan->id,
+                'destination_id' => $destination->id,
+                'server_id' => $server->id,
+            ]);
+
+            return;
+        }
 
         // Dispatch the backup job with the QUEUED row identity
         RunBackupPlanJob::dispatch($plan->id, $destination->id, $queued->id);
