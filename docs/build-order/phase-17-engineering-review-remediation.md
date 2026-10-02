@@ -22,7 +22,7 @@ Decisions recorded during decomposition (2026-10-02 grilling session):
 
 ### Batch 1 — P0s + surgical P1s
 
-- [ ] **17a — Whitelist `$field` in `updatePlanSchedule` (P0-1).**
+- [x] **17a — Whitelist `$field` in `updatePlanSchedule` (P0-1).** (str-163, c91537e)
       `resources/views/pages/plans/⚡index.blade.php:413-441` passes the
       client-controlled `$field` straight into `$plan->update([$field => $value])`;
       `BackupPlan::$fillable` includes `finalized_at`, `blocked_reason`, `server_id` —
@@ -31,7 +31,7 @@ Decisions recorded during decomposition (2026-10-02 grilling session):
       `['schedule_enabled', 'schedule_cron', 'schedule_timezone']` before the
       validation branches. Test required: `finalized_at` and `blocked_reason` fields
       are rejected (current `PlanScheduleCardTest` only passes legitimate fields).
-- [ ] **17b — Fix `detectDatabases()` parsing (P0-2).**
+- [x] **17b — Fix `detectDatabases()` parsing (P0-2).** (str-164, 952b0a8)
       `BackupRunner.php:352-368` runs `docker ps --format '{{json .}}'` then splits
       stdout on `\s+` — JSON fragments, not IDs; inspect fails; detection returns
       `[]`; backups complete with zero DB dumps. Fix: `docker ps -q` (delegate to the
@@ -39,7 +39,7 @@ Decisions recorded during decomposition (2026-10-02 grilling session):
       per-line `{{json .}}` output (and a `-q` ID list) — current fixture
       (`BackupRunnerTest.php:283`) encodes plain names and asserts the broken
       inspect command shape. **Blocks 17d.**
-- [ ] **17c — Null SSH exit status is a failure (P1-3).**
+- [x] **17c — Null SSH exit status is a failure (P1-3).** (str-165, 7e2e3ba)
       `SshConnection.php:170` coerces `getExitStatus() ?? 0` — a signal-killed remote
       command (OOM, pkill) records as success. Fix: `null` → failure (distinct
       reason, not silent success). Test required: null-exit-status stub →
