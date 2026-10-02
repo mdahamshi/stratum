@@ -82,12 +82,19 @@ Decisions recorded during decomposition (2026-10-02 grilling session):
       build-time `schedule_enabled = false` on the superseded plan
       (`BackupPlanBuilder`). Test required: two finalized plans → only the newer
       dispatches; older plan's schedule_enabled is false.
-- [ ] **17g — Scope the audit log per tenant (P2-11).**
+- [x] **17g — Scope the audit log per tenant (P2-11).** (str-169, b2e4c0d)
       `⚡audit-log.blade.php:19-55` is globally unscoped and `User::isOwner()`
       (`User.php:91-99`, `min('id')`) means the first-registered user of the SaaS
       reads every tenant's audit entries. Fix: scope the page to the owner's
       tenant/users the way the other 16 policies do. Test required: non-owner tenant
       rows invisible; cross-tenant server names never rendered.
+      Delivered: `entries()`/`users()` scope `where('user_id'|'id', Auth::id())`
+      (policy `owns()` pattern); forged `filterUserId` narrows inside the tenant
+      scope, never widens; the old unscoped test was replaced. Recorded decision:
+      system entries (`user_id = null` — failed logins, lockouts) belong to no
+      tenant and are invisible on every tenant's page (pinned by test).
+      `User::isOwner()`'s SaaS-wide `min('id')` itself remains as-is (out of 17g
+      scope; the scoped queries cap the blast radius).
 
 ### Batch 2 — structural
 
