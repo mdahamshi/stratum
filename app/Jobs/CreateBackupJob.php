@@ -78,6 +78,21 @@ class CreateBackupJob implements ShouldQueue
             ->with(['server', 'server.preferredBackupDestination'])
             ->get();
 
+        // Newest finalized plan per server only (P1-8). A superseded plan can
+        // still carry schedule_enabled=true (built before the builder started
+        // disabling the plan it supersedes) — dispatching it would run nightly
+        // restic jobs against a staler plan set alongside the current one.
+        // Tie-break on id desc: rebuilds inside one second share a generated_at.
+        $plans = $plans
+            ->groupBy('server_id')
+            ->map(fn ($serverPlans) => $serverPlans
+                ->sort(function (BackupPlan $a, BackupPlan $b): int {
+                    $byGenerated = $b->generated_at <=> $a->generated_at;
+
+                    return $byGenerated !== 0 ? $byGenerated : ($b->id <=> $a->id);
+                })
+                ->first());
+
         foreach ($plans as $plan) {
             $this->processPlan($plan, $userId);
         }

@@ -52,6 +52,14 @@ class BackupPlanBuilder
                 'unknown_size_bytes' => 0,
             ]);
 
+            // The new plan supersedes the previous one's schedule (P1-8): a
+            // rebuild must never leave the older plan schedulable, or the
+            // nightly scheduler fires restic runs against a plan set the user
+            // already replaced. The NEW plan keeps the column default.
+            if ($previousPlan !== null) {
+                $previousPlan->update(['schedule_enabled' => false]);
+            }
+
             $items = $server->storageItems()
                 ->with(['application'])
                 ->where('is_stale', false)

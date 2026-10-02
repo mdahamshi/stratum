@@ -85,6 +85,57 @@ it('does not dispatch when schedule is disabled', function (): void {
     Queue::assertNotPushed(RunBackupPlanJob::class);
 });
 
+it('dispatches only the newest plan when one server has two eligible plans', function (): void {
+    Queue::fake();
+    ['user' => $user, 'plan' => $olderPlan, 'destination' => $destination] = dueBackupSetup([
+        'generated_at' => now()->subDay(),
+    ]);
+
+    // The older plan is still schedule_enabled — the shape left behind by plans
+    // built before BackupPlanBuilder started disabling the plan it supersedes.
+    // Both plans pass every gate and the once-per-day guard is keyed per plan_id,
+    // so without a newest-per-server filter both would dispatch.
+    $newerPlan = BackupPlan::factory()->create([
+        'server_id' => $olderPlan->server_id,
+        'previous_plan_id' => $olderPlan->id,
+        'generated_at' => now()->subHour(),
+        'finalized_at' => now()->subHour(),
+        'blocked_reason' => null,
+        'schedule_enabled' => true,
+        'schedule_cron' => '0 2 * * *',
+    ]);
+
+    (new CreateBackupJob($user->id))->handle();
+
+    Queue::assertPushed(RunBackupPlanJob::class, 1);
+    Queue::assertPushed(RunBackupPlanJob::class, fn (RunBackupPlanJob $job): bool => $job->planId === $newerPlan->id);
+});
+
+it('breaks a generated_at tie on the newest plan id', function (): void {
+    Queue::fake();
+    $generatedAt = now()->subDay();
+    ['user' => $user, 'plan' => $firstPlan] = dueBackupSetup([
+        'generated_at' => $generatedAt,
+    ]);
+
+    // Two rebuilds inside one second share a generated_at (the builder stamps
+    // now()), so the per-server selection needs the id tie-break to be stable.
+    $secondPlan = BackupPlan::factory()->create([
+        'server_id' => $firstPlan->server_id,
+        'previous_plan_id' => $firstPlan->id,
+        'generated_at' => $generatedAt,
+        'finalized_at' => now()->subHour(),
+        'blocked_reason' => null,
+        'schedule_enabled' => true,
+        'schedule_cron' => '0 2 * * *',
+    ]);
+
+    (new CreateBackupJob($user->id))->handle();
+
+    Queue::assertPushed(RunBackupPlanJob::class, 1);
+    Queue::assertPushed(RunBackupPlanJob::class, fn (RunBackupPlanJob $job): bool => $job->planId === $secondPlan->id);
+});
+
 it('does not dispatch when cron is not due yet today', function (): void {
     Queue::fake();
     ['user' => $user] = dueBackupSetup(['schedule_cron' => '0 23 * * *']); // 23:00, now is 05:00

@@ -232,6 +232,31 @@ test('plan linkage: builds twice → second plan previous_plan_id = first plan i
     expect($secondPlan->previous_plan_id)->toBe($firstPlan->id);
 });
 
+test('rebuild supersedes the previous plan: the older plan loses its schedule', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $item = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $item->id,
+    ]);
+
+    $firstPlan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $secondPlan = app(BackupPlanBuilder::class)->build($this->server);
+
+    // The rebuild supersedes the older plan's schedule, so the scheduler can
+    // never fire a nightly run against a plan set the user already replaced.
+    // The NEW plan keeps the column default — a fresh plan stays schedulable.
+    expect($firstPlan->refresh()->schedule_enabled)->toBeFalse()
+        ->and($secondPlan->refresh()->schedule_enabled)->toBeTrue();
+});
+
 test('idempotent + transactional: on a simulated failure mid-build nothing is persisted', function (): void {
     $jellyfin = Application::factory()->create([
         'server_id' => $this->server->id,
