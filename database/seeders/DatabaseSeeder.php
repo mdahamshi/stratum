@@ -26,7 +26,6 @@ class DatabaseSeeder extends Seeder
             HostFactSeeder::class,
             ApplicationSeeder::class,
             StorageItemSeeder::class,
-            ClassificationRuleSeeder::class,
             ClassificationSeeder::class,
             BackupPlanSeeder::class,
             BackupPlanItemSeeder::class,

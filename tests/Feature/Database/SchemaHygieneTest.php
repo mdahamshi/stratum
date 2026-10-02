@@ -12,7 +12,6 @@ use App\Models\Alert;
 use App\Models\Backup;
 use App\Models\BackupPlanItem;
 use App\Models\Classification;
-use App\Models\ClassificationRule;
 use App\Models\DiskLayoutAdvisory;
 use App\Models\Restore;
 use App\Models\Server;
@@ -32,8 +31,6 @@ use Illuminate\Support\Facades\Schema;
  */
 
 dataset('constrained domain columns', [
-    'classification_rules.data_nature' => ['classification_rules', 'data_nature', DataNature::class, ClassificationRule::class],
-    'classification_rules.tier' => ['classification_rules', 'tier', Tier::class, ClassificationRule::class],
     'classifications.data_nature' => ['classifications', 'data_nature', DataNature::class, Classification::class],
     'classifications.tier' => ['classifications', 'tier', Tier::class, Classification::class],
     'backup_plan_items.policy' => ['backup_plan_items', 'policy', Policy::class, BackupPlanItem::class],
@@ -167,7 +164,7 @@ test('the reusable refresh helper rebuilds the constraints so a valid case passe
     }
 });
 
-test('rolling the migration down removes the constraints and rolling it back up keeps every row', function (): void {
+test('rolling the drop migration back and forward again leaves the surviving constraints and every row intact', function (): void {
     $connection = 'schema_hygiene_probe';
     $path = storage_path('framework/testing/schema-hygiene-probe.sqlite');
 
@@ -185,6 +182,7 @@ test('rolling the migration down removes the constraints and rolling it back up 
         Artisan::call('migrate', ['--database' => $connection, '--force' => true]);
 
         $conn = DB::connection($connection);
+        $builder = Schema::connection($connection);
         $now = now();
 
         $userId = $conn->table('users')->insertGetId([
@@ -207,20 +205,22 @@ test('rolling the migration down removes the constraints and rolling it back up 
         $writeBogusNature = fn () => $conn->table('classifications')
             ->where('id', $classificationId)->update(['data_nature' => 'not_a_nature']);
 
+        expect($builder->hasTable('classification_rules'))->toBeFalse();
         expect(fn () => $writeBogusNature())->toThrow(QueryException::class);
 
         Artisan::call('migrate:rollback', ['--database' => $connection, '--step' => 1, '--force' => true]);
 
-        // The constraint is gone, and the rebuild that removed it kept the row.
-        expect($writeBogusNature())->toBe(1);
+        // A drop is one-way: rolling it back does not bring the dead table back.
+        // What it must not do is disturb the tables that survived it.
+        expect($builder->hasTable('classification_rules'))->toBeFalse();
+        expect(fn () => $writeBogusNature())->toThrow(QueryException::class);
         expect($conn->table('classifications')->where('id', $classificationId)->count())->toBe(1);
-
-        // Back inside the enum's domain, so re-applying the constraint has a row
-        // it can legitimately accept.
-        $conn->table('classifications')->where('id', $classificationId)->update(['data_nature' => 'derived']);
 
         Artisan::call('migrate', ['--database' => $connection, '--force' => true]);
 
+        // The drop is re-runnable: re-applying it is a no-op on an absent table and
+        // still leaves the surviving constraints and rows exactly as they were.
+        expect($builder->hasTable('classification_rules'))->toBeFalse();
         expect(fn () => $writeBogusNature())->toThrow(QueryException::class);
         expect($conn->table('classifications')->where('id', $classificationId)->value('data_nature'))->toBe('derived');
     } finally {
