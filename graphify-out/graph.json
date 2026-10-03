@@ -18879,7 +18879,7 @@
       "node_kind": "heading",
       "norm_label": "can defer (remaining review findings \u2014 round 3 decision after batch 1)",
       "source_file": "docs/build-order/phase-17-engineering-review-remediation.md",
-      "source_location": "L180"
+      "source_location": "L187"
     },
     {
       "id": "app_enums_verificationrunkind",
@@ -40136,7 +40136,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Jobs/CreateBackupJob.php",
-      "source_location": "L143",
+      "source_location": "L149",
       "weight": 1.0
     },
     {
@@ -40148,7 +40148,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Jobs/CreateBackupJob.php",
-      "source_location": "L171",
+      "source_location": "L177",
       "weight": 1.0
     },
     {
@@ -40160,7 +40160,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Jobs/CreateBackupJob.php",
-      "source_location": "L190",
+      "source_location": "L196",
       "weight": 1.0
     },
     {
@@ -92412,7 +92412,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "docs/build-order/phase-17-engineering-review-remediation.md",
-      "source_location": "L180",
+      "source_location": "L187",
       "weight": 1.0
     },
     {
@@ -105916,7 +105916,7 @@
       "confidence_score": 0.85,
       "context": "call",
       "source_file": "app/Jobs/CreateBackupJob.php",
-      "source_location": "L235",
+      "source_location": "L241",
       "weight": 1.0
     },
     {
@@ -119898,5 +119898,5 @@
       "source_file": ".agents/skills/testing-best-practices/SKILL.md"
     }
   ],
-  "built_at_commit": "a8b77772ef3e0bdeab55e88dd5c5ed9b48ca0e8a"
+  "built_at_commit": "ea7d35b36df520ab421ec74cca29567d2027fc37"
 }
