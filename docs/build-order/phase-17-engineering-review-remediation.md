@@ -177,12 +177,18 @@ Decisions recorded during decomposition (2026-10-02 grilling session):
       local run) with red state demonstrated against the unfixed guard — the first
       round's green-but-unfalsifiable tests were caught master-side and re-briefed
       (gaps.md r2). Full deck green: pest 1704, phpstan, pint.
-- [ ] **17m — Catch cron overflow in the scheduler loop (P2-5).**
+- [x] **17m — Catch cron overflow in the scheduler loop (P2-5).** (str-175, 079d6e5)
       `CronSchedule::nextRun()` (`:45`) doesn't catch `getNextRunDate()`'s overflow
       throw; `CreateBackupJob.php:92-101` only handles `null` — one bad cron crashes
       the per-user loop every minute and every user after the offender is silently
       never scheduled. Fix: catch at the loop, skip that plan, log + surface. Test
       required: never-matching cron → other users still scheduled.
+      Delivered: `getNextRunDate()` wrapped in the same `\Throwable` catch as the
+      factory call (null contract unchanged, comments truthed up); warning log
+      asserted; the review caught that the spec's `0 31 2 * *` example is an
+      invalid hour rejected by the factory (dead test) and the real overflow case
+      is `0 0 30 2 *` (factory-valid, unresolvable — reachable through the UI's
+      factory-only save-time gate). Full deck green: pest, phpstan, pint.
 
 ### Can defer (remaining review findings — round 3 decision after batch 1)
 
