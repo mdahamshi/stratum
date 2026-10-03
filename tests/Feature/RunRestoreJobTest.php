@@ -8,6 +8,7 @@ use App\Models\BackupDestination;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Services\Restore\RestoreRunner;
+use App\Services\Restore\StaleInFlightRestoreReaper;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
@@ -48,8 +49,14 @@ it('flips QUEUED→RUNNING, delegates to runner, marks COMPLETED', function (): 
             $restore->update(['status' => RestoreStatus::COMPLETED]);
         });
 
+    $reaper = Mockery::mock(StaleInFlightRestoreReaper::class);
+    $reaper->shouldReceive('reap')
+        ->once()
+        ->with(Mockery::on(fn ($s) => $s->id === $this->server->id))
+        ->andReturn(0);
+
     $job = new RunRestoreJob($this->restore->id);
-    $job->handle($runner);
+    $job->handle($runner, $reaper);
 
     $this->restore->refresh();
 
@@ -66,8 +73,14 @@ it('keeps the row RUNNING while the runner is in flight', function (): void {
             $restore->update(['status' => RestoreStatus::COMPLETED]);
         });
 
+    $reaper = Mockery::mock(StaleInFlightRestoreReaper::class);
+    $reaper->shouldReceive('reap')
+        ->once()
+        ->with(Mockery::on(fn ($s) => $s->id === $this->server->id))
+        ->andReturn(0);
+
     $job = new RunRestoreJob($this->restore->id);
-    $job->handle($runner);
+    $job->handle($runner, $reaper);
 });
 
 it('runner throwable: marks FAILED and rethrows', function (): void {
@@ -80,10 +93,16 @@ it('runner throwable: marks FAILED and rethrows', function (): void {
         ->once()
         ->andThrow(new RuntimeException('restic restore failed'));
 
+    $reaper = Mockery::mock(StaleInFlightRestoreReaper::class);
+    $reaper->shouldReceive('reap')
+        ->once()
+        ->with(Mockery::on(fn ($s) => $s->id === $this->server->id))
+        ->andReturn(0);
+
     $job = new RunRestoreJob($this->restore->id);
 
     try {
-        $job->handle($runner);
+        $job->handle($runner, $reaper);
         $this->fail('Expected RuntimeException');
     } catch (RuntimeException $e) {
         expect($e->getMessage())->toBe('restic restore failed');
@@ -111,10 +130,16 @@ it('safety net: preserves runner-set error, never leaves RUNNING', function (): 
             throw new RuntimeException('unhelpful');
         });
 
+    $reaper = Mockery::mock(StaleInFlightRestoreReaper::class);
+    $reaper->shouldReceive('reap')
+        ->once()
+        ->with(Mockery::on(fn ($s) => $s->id === $this->server->id))
+        ->andReturn(0);
+
     $job = new RunRestoreJob($this->restore->id);
 
     try {
-        $job->handle($runner);
+        $job->handle($runner, $reaper);
         $this->fail('Expected RuntimeException');
     } catch (RuntimeException $e) {
         // expected
@@ -137,8 +162,12 @@ it('skips entirely when restore is not QUEUED', function (): void {
     $runner = Mockery::mock(RestoreRunner::class);
     $runner->shouldReceive('run')->never();
 
+    $reaper = Mockery::mock(StaleInFlightRestoreReaper::class);
+    $reaper->shouldReceive('reap')
+        ->never();
+
     $job = new RunRestoreJob($this->restore->id);
-    $job->handle($runner);
+    $job->handle($runner, $reaper);
 
     $this->restore->refresh();
 

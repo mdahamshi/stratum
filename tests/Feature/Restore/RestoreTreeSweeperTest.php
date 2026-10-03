@@ -1,0 +1,167 @@
+<?php
+
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
+use App\Enums\RestoreStatus;
+use App\Models\Restore;
+use App\Models\Server;
+use App\Services\Restore\RestoreTreeRetention;
+use App\Services\Restore\RestoreTreeSweeper;
+use Carbon\Carbon;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    config(['restore.scratch_failed_retention_days' => 7]);
+});
+
+afterEach(function (): void {
+    Carbon::setTestNow();
+});
+
+it('sweeps expired restore target trees not owned by in-flight restores', function (): void {
+    $server = Server::factory()->create();
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $retention = new RestoreTreeRetention($executor);
+    config(['restore.scratch_failed_retention_days' => 7]);
+
+    $sweeper = new RestoreTreeSweeper($executor, $retention);
+
+    // find only returns directories older than 7 days (the -mtime +7 filter)
+    $findOutput = "/var/tmp/stratum/restores/{$server->id}/old-tree-1\n/var/tmp/stratum/restores/{$server->id}/old-tree-2";
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "find '/var/tmp/stratum/restores/{$server->id}' -mindepth 1 -maxdepth 1 -type d -mtime +7 2>/dev/null || true")
+        ->andReturn(new CommandResult(0, $findOutput));
+
+    // rm -rf should be called for the two old trees
+    $executor->shouldReceive('execute')
+        ->with($server, "rm -rf '/var/tmp/stratum/restores/{$server->id}/old-tree-1' 2>/dev/null || true")
+        ->once()
+        ->andReturn(new CommandResult(0));
+    $executor->shouldReceive('execute')
+        ->with($server, "rm -rf '/var/tmp/stratum/restores/{$server->id}/old-tree-2' 2>/dev/null || true")
+        ->once()
+        ->andReturn(new CommandResult(0));
+
+    $removed = $sweeper->sweep($server);
+
+    expect($removed)->toHaveCount(2)
+        ->and($removed[0])->toBe("/var/tmp/stratum/restores/{$server->id}/old-tree-1")
+        ->and($removed[1])->toBe("/var/tmp/stratum/restores/{$server->id}/old-tree-2");
+});
+
+it('skips trees owned by in-flight QUEUED restores', function (): void {
+    $server = Server::factory()->create();
+
+    // Create an in-flight QUEUED restore with a target path
+    $inFlightRestore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'status' => RestoreStatus::QUEUED,
+        'target_path' => "/var/tmp/stratum/restores/{$server->id}/in-flight-tree",
+    ]);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $retention = new RestoreTreeRetention($executor);
+    config(['restore.scratch_failed_retention_days' => 7]);
+
+    $sweeper = new RestoreTreeSweeper($executor, $retention);
+
+    // find returns both the in-flight tree and an old tree
+    $findOutput = "/var/tmp/stratum/restores/{$server->id}/in-flight-tree\n/var/tmp/stratum/restores/{$server->id}/old-tree";
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "find '/var/tmp/stratum/restores/{$server->id}' -mindepth 1 -maxdepth 1 -type d -mtime +7 2>/dev/null || true")
+        ->andReturn(new CommandResult(0, $findOutput));
+
+    // Only the old tree should be removed
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "rm -rf '/var/tmp/stratum/restores/{$server->id}/old-tree' 2>/dev/null || true")
+        ->andReturn(new CommandResult(0));
+
+    $removed = $sweeper->sweep($server);
+
+    expect($removed)->toHaveCount(1)
+        ->and($removed[0])->toBe("/var/tmp/stratum/restores/{$server->id}/old-tree");
+});
+
+it('skips trees owned by in-flight RUNNING restores', function (): void {
+    $server = Server::factory()->create();
+
+    // Create an in-flight RUNNING restore with a target path
+    $inFlightRestore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'status' => RestoreStatus::RUNNING,
+        'target_path' => "/var/tmp/stratum/restores/{$server->id}/running-tree",
+    ]);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $retention = new RestoreTreeRetention($executor);
+    config(['restore.scratch_failed_retention_days' => 7]);
+
+    $sweeper = new RestoreTreeSweeper($executor, $retention);
+
+    $findOutput = "/var/tmp/stratum/restores/{$server->id}/running-tree\n/var/tmp/stratum/restores/{$server->id}/old-tree";
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "find '/var/tmp/stratum/restores/{$server->id}' -mindepth 1 -maxdepth 1 -type d -mtime +7 2>/dev/null || true")
+        ->andReturn(new CommandResult(0, $findOutput));
+
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "rm -rf '/var/tmp/stratum/restores/{$server->id}/old-tree' 2>/dev/null || true")
+        ->andReturn(new CommandResult(0));
+
+    $removed = $sweeper->sweep($server);
+
+    expect($removed)->toHaveCount(1)
+        ->and($removed[0])->toBe("/var/tmp/stratum/restores/{$server->id}/old-tree");
+});
+
+it('does not sweep when retention window is non-positive', function (): void {
+    $server = Server::factory()->create();
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $retention = new RestoreTreeRetention($executor);
+    config(['restore.scratch_failed_retention_days' => 0]);
+
+    $sweeper = new RestoreTreeSweeper($executor, $retention);
+
+    // find should never be called
+    $executor->shouldReceive('execute')->never();
+
+    $removed = $sweeper->sweep($server);
+
+    expect($removed)->toBeEmpty();
+});
+
+it('does not sweep outside the server root', function (): void {
+    $server = Server::factory()->create();
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $retention = new RestoreTreeRetention($executor);
+    config(['restore.scratch_failed_retention_days' => 7]);
+
+    $sweeper = new RestoreTreeSweeper($executor, $retention);
+
+    // find returns a path outside the server root (should be skipped)
+    $findOutput = "/var/tmp/stratum/restores/{$server->id}/old-tree\n/var/tmp/stratum/restores/other-server/old-tree";
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "find '/var/tmp/stratum/restores/{$server->id}' -mindepth 1 -maxdepth 1 -type d -mtime +7 2>/dev/null || true")
+        ->andReturn(new CommandResult(0, $findOutput));
+
+    // Only the tree under this server's root should be removed
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "rm -rf '/var/tmp/stratum/restores/{$server->id}/old-tree' 2>/dev/null || true")
+        ->andReturn(new CommandResult(0));
+
+    $removed = $sweeper->sweep($server);
+
+    expect($removed)->toHaveCount(1)
+        ->and($removed[0])->toBe("/var/tmp/stratum/restores/{$server->id}/old-tree");
+});

@@ -5,6 +5,7 @@ namespace App\Services\Backup;
 use App\Contracts\ServerExecutor;
 use App\Exceptions\TimeoutException;
 use App\Models\Backup;
+use App\Models\Restore;
 use App\Models\Server;
 use Illuminate\Support\Facades\Config;
 
@@ -241,6 +242,8 @@ class ResticWrapper
      *
      * @param  array<string, string>  $env  Environment variables from ResticRepository
      * @param  list<string>  $includes  Absolute path roots to restore (may be empty → entire snapshot)
+     * @param  int|null  $restoreId  Optional restore ID — heartbeated while polling, so a
+     *                               slow restore is not mistaken for a dead run
      *
      * @throws \RuntimeException If restore fails or times out
      */
@@ -250,6 +253,7 @@ class ResticWrapper
         string $target,
         array $env,
         array $includes = [],
+        ?int $restoreId = null,
     ): void {
         $resticImage = Config::get('backup.restic_image', 'restic/restic:latest');
         $containerName = 'stratum-restic-restore-'.uniqid();
@@ -273,7 +277,7 @@ class ResticWrapper
 
         $containerId = trim($launchResult->stdout);
 
-        $pollResult = $this->pollContainer($server, $containerId, $containerName);
+        $pollResult = $this->pollContainer($server, $containerId, $containerName, $restoreId);
 
         $logsResult = $this->executor->execute($server, "docker logs {$containerName} 2>&1");
         $rawLogs = $logsResult->stdout;
@@ -374,15 +378,15 @@ class ResticWrapper
     /**
      * Poll a container until it exits or max run time exceeded.
      *
-     * Every iteration heartbeats `$backupId` when one is given — the only place
-     * in this class that touches the backups table (P1-7) — and it writes BEFORE
+     * Every iteration heartbeats `$runId` when one is given — the only place
+     * in this class that touches the backups/restores tables (P1-7) — and it writes BEFORE
      * the round trip, so an iteration whose `docker inspect` times out and is
      * retried still refreshes the row.
      *
-     * @param  int|null  $backupId  Optional backup ID for heartbeat updates
+     * @param  int|null  $runId  Optional backup/restore ID for heartbeat updates
      * @return array{exit_code: int, timed_out: bool}
      */
-    private function pollContainer(Server $server, string $containerId, string $containerName, ?int $backupId = null): array
+    private function pollContainer(Server $server, string $containerId, string $containerName, ?int $runId = null): array
     {
         $pollIntervalMs = Config::get('backup.poll_interval_ms', 5000);
         $maxRunSeconds = Config::get('backup.max_run_seconds', 7200);
@@ -398,13 +402,18 @@ class ResticWrapper
 
             usleep($pollIntervalMs * 1000);
 
-            // Heartbeat: touch the backup row's updated_at so the reaper sees a
+            // Heartbeat: touch the row's updated_at so the reaper sees a
             // fresh heartbeat. Written before the poll, not after it — an
             // iteration that ends in a dropped SSH session skips the block below
             // the `!running` return, and a run polling across a flapping host
             // would then stop looking alive and get reaped mid-run.
-            if ($backupId !== null) {
-                Backup::whereKey($backupId)->update(['updated_at' => now()]);
+            if ($runId !== null) {
+                // Determine if this is a backup or restore based on the container name prefix
+                if (str_starts_with($containerName, 'stratum-restic-restore-')) {
+                    Restore::whereKey($runId)->update(['updated_at' => now()]);
+                } else {
+                    Backup::whereKey($runId)->update(['updated_at' => now()]);
+                }
             }
 
             try {

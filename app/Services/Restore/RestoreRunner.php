@@ -147,7 +147,8 @@ class RestoreRunner
                 $target = $restore->fresh()->target_path;
             }
 
-            $this->resticWrapper->restore($executionServer, $backup->snapshot_id, $target, $env, $includes);
+            // Pass the restore ID for heartbeat updates during polling (P1-7 / 17k)
+            $this->resticWrapper->restore($executionServer, $backup->snapshot_id, $target, $env, $includes, $restore->getKey());
 
             $restore->update([
                 'status' => RestoreStatus::COMPLETED,

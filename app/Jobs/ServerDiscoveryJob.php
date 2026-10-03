@@ -65,6 +65,12 @@ class ServerDiscoveryJob implements ShouldQueue
      */
     public const MAX_SCAN_WINDOW_SECONDS = 7200;
 
+    /** Wall-clock ceiling; matches the `discovery` Horizon supervisor. */
+    public int $timeout = 7200;
+
+    /** One attempt: a scan whose server was deleted is discarded via deleteWhenMissingModels. */
+    public int $tries = 1;
+
     public function __construct(public Server $server)
     {
         // Dedicated long-timeout Horizon queue (GF-12): the discovery supervisor

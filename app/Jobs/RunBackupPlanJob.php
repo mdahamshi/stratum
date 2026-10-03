@@ -37,6 +37,12 @@ class RunBackupPlanJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    /** Wall-clock ceiling; matches the `backup` Horizon supervisor. */
+    public int $timeout = 7200;
+
+    /** One attempt: adoption is fail-closed and not idempotent. */
+    public int $tries = 1;
+
     public function __construct(
         public int $planId,
         public int $destinationId,

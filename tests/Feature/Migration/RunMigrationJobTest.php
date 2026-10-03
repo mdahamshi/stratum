@@ -12,6 +12,8 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\Backup\BackupRunner;
+use App\Services\Restore\StaleInFlightRestoreReaper;
+use Carbon\Carbon;
 use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -19,6 +21,10 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 
 uses(RefreshDatabase::class);
+
+afterEach(function (): void {
+    Carbon::setTestNow();
+});
 
 beforeEach(function (): void {
     $this->user = User::factory()->create();
@@ -388,4 +394,90 @@ it('failure before Restore row creation: no Restore row created, exception propa
 
     expect(Restore::count())->toBe(0);
     Queue::assertNotPushed(RunRestoreJob::class);
+});
+
+/**
+ * The reap call site is the wiring under test, not the reaper's own logic
+ * (that is covered in tests/Feature/Restore/StaleInFlightRestoreReaperTest.php):
+ * deleting `app(StaleInFlightRestoreReaper::class)->reap($target)` from
+ * handle() makes this test fail — guard 7 still sees the stranded RUNNING row,
+ * refuses the migration, and RunRestoreJob is never dispatched.
+ */
+it('reaps a stale in-flight restore on the target before the guard, unblocking the migration', function (): void {
+    Queue::fake();
+
+    config([
+        'restore.reap_threshold_seconds' => 2,
+        'restore.max_run_seconds' => 10,
+    ]);
+    Carbon::setTestNow(Carbon::now());
+
+    $existingBackup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    // Worker died mid-restore on the target: RUNNING, heartbeat 5s stale.
+    $zombie = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $existingBackup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::RUNNING,
+        'started_at' => now()->subSeconds(5),
+        'updated_at' => now()->subSeconds(5),
+        'completed_at' => null,
+    ]);
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldReceive('run')
+        ->once()
+        ->andReturn($existingBackup);
+
+    (new RunMigrationJob($this->source->id, $this->target->id))->handle($runner);
+
+    // Reaped, so the partial unique index on restores no longer refuses …
+    expect($zombie->fresh()->status)->toBe(RestoreStatus::FAILED)
+        ->and($zombie->fresh()->error)->toBe('orphaned run — process died mid-run; auto-reaped');
+
+    // … and the migration's own Restore row is admitted and dispatched.
+    $created = Restore::query()
+        ->where('status', RestoreStatus::QUEUED)
+        ->firstOrFail();
+
+    expect($created->id)->not->toBe($zombie->id)
+        ->and($created->target_server_id)->toBe($this->target->id);
+
+    Queue::assertPushed(RunRestoreJob::class, fn (RunRestoreJob $job): bool => $job->restoreId === $created->id);
+});
+
+/**
+ * Mock pin for the reap wiring (mirrors RunRestoreJobTest's
+ * `$reaper->shouldReceive('reap')->once()`): the job must reap exactly once,
+ * for the TARGET server, on the happy path. Mockery verifies this expectation
+ * at teardown, so removing the call turns the test red.
+ */
+it('reaps exactly once for the target server before dispatching', function (): void {
+    Queue::fake();
+
+    $reaper = Mockery::mock(StaleInFlightRestoreReaper::class);
+    $reaper->shouldReceive('reap')
+        ->once()
+        ->with(Mockery::on(fn (Server $s): bool => $s->id === $this->target->id))
+        ->andReturn(0);
+    $this->app->instance(StaleInFlightRestoreReaper::class, $reaper);
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap789',
+    ]);
+    $runner->shouldReceive('run')->once()->andReturn($backup);
+
+    (new RunMigrationJob($this->source->id, $this->target->id))->handle($runner);
+
+    expect(Restore::query()->where('status', RestoreStatus::QUEUED)->exists())->toBeTrue();
 });

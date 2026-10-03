@@ -25,6 +25,12 @@ class CollectStorageMeasurementsJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    /** Sane ceiling for measuring all volumes on a host. */
+    public int $timeout = 3600;
+
+    /** One attempt: measurements are idempotent per server, re-running is fine but not needed. */
+    public int $tries = 1;
+
     public function __construct(
         public ?int $userId = null,
     ) {}

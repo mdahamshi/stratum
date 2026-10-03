@@ -37,6 +37,12 @@ class CreateIntegrityVerificationRunsJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    /** Trigger-only job; the real work runs on RunVerificationJob's ceiling. */
+    public int $timeout = 60;
+
+    /** One attempt: creating rows and dispatching is not worth re-running. */
+    public int $tries = 1;
+
     public function __construct(
         public ?int $userId = null,
     ) {}

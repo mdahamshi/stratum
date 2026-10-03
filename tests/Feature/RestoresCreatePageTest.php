@@ -10,6 +10,7 @@ use App\Models\BackupDestination;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
@@ -36,6 +37,10 @@ beforeEach(function (): void {
         'manifest' => ['db_dumps' => [['status' => 'ok']]],
     ]);
     $this->actingAs($this->user);
+});
+
+afterEach(function (): void {
+    Carbon::setTestNow();
 });
 
 test('zero servers → No servers yet + Add your first server', function (): void {
@@ -155,7 +160,7 @@ test('cache component is shown but disabled by design', function (): void {
         ->assertSeeHtml('disabled');
 });
 
-test('openConfirm stages a QUEUED restore without dispatching', function (): void {
+test('openConfirm validates and opens modal without creating a row', function (): void {
     Queue::fake();
 
     $component = Livewire::test('pages::restores.create')
@@ -165,12 +170,8 @@ test('openConfirm stages a QUEUED restore without dispatching', function (): voi
 
     expect($component->get('showConfirmModal'))->toBeTrue();
 
-    $staged = Restore::where('backup_id', $this->backup->id)->firstOrFail();
-    expect($staged->status)->toBe(RestoreStatus::QUEUED)
-        ->and($staged->restore_databases)->toBeTrue()
-        ->and($staged->restore_persistent)->toBeTrue();
-
-    $component->assertSee("/var/tmp/stratum/restores/{$this->server->id}/{$this->backup->id}/{$staged->id}");
+    // No row created at openConfirm (create-at-dispatch)
+    expect(Restore::count())->toBe(0);
 
     Queue::assertNotPushed(RunRestoreJob::class);
 });
@@ -214,7 +215,7 @@ test('openConfirm: database selected but snapshot has no dumps errors', function
     Queue::assertNotPushed(RunRestoreJob::class);
 });
 
-test('confirmRestore: stages target path and dispatches the job', function (): void {
+test('confirmRestore: creates row, stages target path and dispatches the job', function (): void {
     Queue::fake();
 
     Livewire::test('pages::restores.create')
@@ -226,8 +227,11 @@ test('confirmRestore: stages target path and dispatches the job', function (): v
 
     $restore = Restore::where('backup_id', $this->backup->id)->firstOrFail();
 
-    expect($restore->target_path)
-        ->toBe("/var/tmp/stratum/restores/{$this->server->id}/{$this->backup->id}/{$restore->id}");
+    expect($restore->status)->toBe(RestoreStatus::QUEUED)
+        ->and($restore->target_path)
+        ->toBe("/var/tmp/stratum/restores/{$this->server->id}/{$this->backup->id}/{$restore->id}")
+        ->and($restore->restore_databases)->toBeTrue()
+        ->and($restore->restore_persistent)->toBeTrue();
 
     Queue::assertPushed(RunRestoreJob::class, fn (RunRestoreJob $job): bool => $job->restoreId === $restore->id);
 
@@ -253,7 +257,7 @@ test('confirmRestore: wizard resets after dispatch', function (): void {
 
     expect($component->get('showConfirmModal'))->toBeFalse()
         ->and($component->get('serverId'))->toBeNull()
-        ->and($component->get('stagedRestore'))->toBeNull();
+        ->and($component->get('backupId'))->toBeNull();
 });
 
 test('D6: an active restore blocks a second one on the same server', function (): void {
@@ -275,7 +279,107 @@ test('D6: an active restore blocks a second one on the same server', function ()
     Queue::assertNotPushed(RunRestoreJob::class);
 });
 
-test('closeConfirm: cancel deletes the staged row', function (): void {
+/**
+ * The reaper must be wired into the WIZARD's call sites, not just exercised
+ * at the service level: deleting `StaleInFlightRestoreReaper::reap($server)`
+ * from openConfirm() makes this test fail — the D6 guard still sees the stale
+ * RUNNING row, refuses with "A restore is already running for this server",
+ * the modal never opens, and confirmRestore() never dispatches.
+ */
+test('openConfirm reaps a stale RUNNING restore so re-dispatch is admitted', function (): void {
+    Queue::fake();
+
+    config([
+        'restore.reap_threshold_seconds' => 2,
+        'restore.max_run_seconds' => 10,
+    ]);
+    Carbon::setTestNow(Carbon::now());
+
+    // A worker died mid-run: the row is still RUNNING but its heartbeat
+    // (updated_at) went stale 5s ago, past the 2s reap threshold.
+    $zombie = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::RUNNING,
+        'started_at' => now()->subSeconds(5),
+        'updated_at' => now()->subSeconds(5),
+        'completed_at' => null,
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('openConfirm');
+
+    // The reap ran inside openConfirm() — the zombie is now terminal …
+    expect($zombie->fresh()->status)->toBe(RestoreStatus::FAILED)
+        ->and($zombie->fresh()->error)->toBe('orphaned run — process died mid-run; auto-reaped');
+
+    // … so the guard no longer refuses and the modal opens.
+    expect($component->get('showConfirmModal'))->toBeTrue()
+        ->and($component->get('serverHasActiveRestore'))->toBeFalse();
+
+    $component->call('confirmRestore');
+
+    // Re-dispatch was admitted: a fresh QUEUED row for the same server.
+    $dispatched = Restore::query()
+        ->where('backup_id', $this->backup->id)
+        ->where('status', RestoreStatus::QUEUED)
+        ->firstOrFail();
+
+    expect($dispatched->id)->not->toBe($zombie->id);
+    Queue::assertPushed(RunRestoreJob::class, fn (RunRestoreJob $job): bool => $job->restoreId === $dispatched->id);
+});
+
+/**
+ * The dispatch-moment reap is the second wizard call site, and it is what keeps
+ * the partial unique index healable between the modal opening and the user
+ * clicking confirm: the abandoned-row case lands here. Deleting the
+ * `reap($server)` call from confirmRestore() makes this test fail — the stale
+ * row survives, the guard refuses, and nothing is dispatched.
+ */
+test('confirmRestore reaps a stale QUEUED restore staged after the modal opened', function (): void {
+    Queue::fake();
+
+    config([
+        'restore.reap_threshold_seconds' => 2,
+        'restore.max_run_seconds' => 10,
+    ]);
+    Carbon::setTestNow(Carbon::now());
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('openConfirm');
+
+    expect($component->get('showConfirmModal'))->toBeTrue();
+
+    // A stranded row appears while the modal is open: QUEUED, never picked up,
+    // so its age is read off created_at (5s > the 2s threshold).
+    $stranded = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+    $stranded->forceFill(['created_at' => now()->subSeconds(5)])->saveQuietly();
+
+    $component->call('confirmRestore');
+
+    expect($stranded->fresh()->status)->toBe(RestoreStatus::FAILED)
+        ->and($stranded->fresh()->error)->toBe('queued run never picked up — reaped');
+
+    $dispatched = Restore::query()
+        ->where('backup_id', $this->backup->id)
+        ->where('status', RestoreStatus::QUEUED)
+        ->firstOrFail();
+
+    expect($dispatched->id)->not->toBe($stranded->id);
+    Queue::assertPushed(RunRestoreJob::class, fn (RunRestoreJob $job): bool => $job->restoreId === $dispatched->id);
+});
+
+test('closeConfirm: cancel closes modal without creating a row', function (): void {
     Queue::fake();
 
     Livewire::test('pages::restores.create')

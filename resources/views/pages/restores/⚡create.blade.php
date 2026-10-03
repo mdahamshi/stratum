@@ -23,9 +23,6 @@ new #[Title('Restore')] class extends Component {
     public bool $restorePersistent = true;
     public bool $showConfirmModal = false;
 
-    /** The QUEUED Restore row staged while the confirmation modal is open. */
-    public ?Restore $stagedRestore = null;
-
     /**
      * The authenticated user's servers that have at least one restorable
      * backup, ordered by name.
@@ -117,18 +114,14 @@ new #[Title('Restore')] class extends Component {
     }
 
     /**
-     * The target root the staged restore will land in. Before a run is
-     * staged it shows the stable base (base/server/backup); once the QUEUED
-     * row exists it resolves to the exact deterministic path from
-     * RestoreRunner::buildTargetPath().
+     * The target root the restore will land in. Shows the stable base
+     * (base/server/backup) before the run is dispatched; the exact
+     * deterministic path from RestoreRunner::buildTargetPath() requires
+     * a persisted row ID which we only have after confirm.
      */
     #[Computed]
     public function targetPreview(): string
     {
-        if ($this->stagedRestore !== null) {
-            return app(RestoreRunner::class)->buildTargetPath($this->stagedRestore);
-        }
-
         $selectedServer = $this->selectedServer;
         $base = config('restore.base_dir');
 
@@ -144,19 +137,19 @@ new #[Title('Restore')] class extends Component {
         $this->backupId = null;
         $this->restoreDatabases = false;
         $this->restorePersistent = true;
-        $this->stagedRestore = null;
     }
 
     public function updatedBackupId(): void
     {
         $this->restoreDatabases = $this->backupHasDumps;
         $this->restorePersistent = true;
-        $this->stagedRestore = null;
     }
 
 #[Computed]
      /**
       * D6: at most one QUEUED/RUNNING restore per server, scoped to owned servers.
+      * Mirrors the partial unique indexes on restores (target_server_id when set,
+      * else server_id).
       */
      public function serverHasActiveRestore(): bool
      {
@@ -164,7 +157,7 @@ new #[Title('Restore')] class extends Component {
              return false;
          }
 
-         return Restore::where('server_id', $this->selectedServer->id)
+         return Restore::executingOn($this->selectedServer)
              ->whereHas('backup', fn ($query) => $query
                  ->whereHas('destination', fn ($destQuery) => $destQuery
                      ->where('user_id', Auth::id())
@@ -201,13 +194,25 @@ new #[Title('Restore')] class extends Component {
     #[Computed]
     public function hasRunningRestore(): bool
     {
-        return $this->recentRestores
-            ->contains(fn (Restore $restore): bool => in_array($restore->status, [RestoreStatus::QUEUED, RestoreStatus::RUNNING], true));
+        if ($this->selectedServer === null) {
+            return false;
+        }
+
+        return Restore::executingOn($this->selectedServer)
+            ->whereHas('backup', fn ($query) => $query
+                ->whereHas('destination', fn ($destQuery) => $destQuery
+                    ->where('user_id', Auth::id())
+                )
+            )
+            ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
+            ->exists();
     }
 
     /**
-     * Validate the selection and stage the QUEUED Restore row so the shipment
-     * confirmation can show the exact target path.
+     * Validate the selection and open the confirmation modal.
+     * The QUEUED Restore row is created at dispatch time in confirmRestore()
+     * (create-at-dispatch), so an abandoned modal never leaves a row that
+     * blocks re-dispatch via the partial unique index.
      */
     public function openConfirm(): void
     {
@@ -221,6 +226,11 @@ new #[Title('Restore')] class extends Component {
         }
 
         $this->authorize('update', $server);
+
+        // Reap orphaned QUEUED/RUNNING restores for this server BEFORE the
+        // guard — a stranded row would otherwise refuse the very run that
+        // could clear it.
+        app(\App\Services\Restore\StaleInFlightRestoreReaper::class)->reap($server);
 
         if ($this->serverHasActiveRestore) {
             $this->dispatch('toast', text: 'A restore is already running for this server', variant: 'error');
@@ -240,36 +250,51 @@ new #[Title('Restore')] class extends Component {
             return;
         }
 
-        $this->stagedRestore = Restore::create([
+        $this->showConfirmModal = true;
+    }
+
+    public function confirmRestore(AuditLogger $audit): void
+    {
+        $server = $this->selectedServer;
+        $backup = $this->selectedBackup;
+
+        if ($server === null || $backup === null) {
+            $this->dispatch('toast', text: 'Select a server and a backup to restore', variant: 'error');
+
+            return;
+        }
+
+        $this->authorize('update', $server);
+
+        // Re-validate the guard at dispatch time (create-at-dispatch)
+        app(\App\Services\Restore\StaleInFlightRestoreReaper::class)->reap($server);
+
+        if ($this->serverHasActiveRestore) {
+            $this->dispatch('toast', text: 'A restore is already running for this server', variant: 'error');
+
+            return;
+        }
+
+        if (! $this->restoreDatabases && ! $this->restorePersistent) {
+            $this->dispatch('toast', text: 'Select at least one component to restore', variant: 'error');
+
+            return;
+        }
+
+        if ($this->restoreDatabases && ! $this->backupHasDumps) {
+            $this->dispatch('toast', text: 'This backup contains no database dumps', variant: 'error');
+
+            return;
+        }
+
+        // Create the QUEUED Restore row at dispatch moment
+        $restore = Restore::create([
             'server_id' => $server->id,
             'backup_id' => $backup->id,
             'status' => RestoreStatus::QUEUED,
             'restore_databases' => $this->restoreDatabases,
             'restore_persistent' => $this->restorePersistent,
         ]);
-
-        $this->showConfirmModal = true;
-    }
-
-    public function confirmRestore(AuditLogger $audit): void
-    {
-        $restore = $this->stagedRestore;
-
-        if ($restore === null || $restore->status !== RestoreStatus::QUEUED) {
-            $this->dispatch('toast', text: 'Nothing staged to restore', variant: 'error');
-
-            return;
-        }
-
-        $server = $this->servers->firstWhere('id', $restore->server_id);
-
-        if ($server === null) {
-            $this->dispatch('toast', text: 'Server not found', variant: 'error');
-
-            return;
-        }
-
-        $this->authorize('update', $server);
 
         $runner = app(RestoreRunner::class);
         $targetPath = $runner->buildTargetPath($restore);
@@ -293,15 +318,11 @@ new #[Title('Restore')] class extends Component {
     }
 
     /**
-     * Cancel the staged restore without dispatching anything.
+     * Cancel the confirmation modal without dispatching anything.
+     * No staged row exists (create-at-dispatch), so just close the modal.
      */
     public function closeConfirm(): void
     {
-        if ($this->stagedRestore !== null && $this->stagedRestore->status === RestoreStatus::QUEUED) {
-            $this->stagedRestore->delete();
-        }
-
-        $this->stagedRestore = null;
         $this->showConfirmModal = false;
     }
 
@@ -318,7 +339,6 @@ new #[Title('Restore')] class extends Component {
     private function resetWizard(): void
     {
         $this->showConfirmModal = false;
-        $this->stagedRestore = null;
         $this->backupId = null;
         $this->serverId = null;
         $this->restoreDatabases = false;
@@ -502,7 +522,7 @@ new #[Title('Restore')] class extends Component {
                     </flux:subheading>
                 </div>
 
-                @if ($this->stagedRestore !== null)
+                @if ($this->showConfirmModal)
                     <div>
                         <flux:label>{{ __('Restore destination') }}</flux:label>
                         <div class="rounded-lg bg-zinc-100 px-3 py-2 font-mono text-sm break-all dark:bg-zinc-800">

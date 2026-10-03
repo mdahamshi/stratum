@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Enums\RestoreStatus;
 use App\Models\Restore;
 use App\Services\Restore\RestoreRunner;
+use App\Services\Restore\StaleInFlightRestoreReaper;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -24,6 +25,12 @@ class RunRestoreJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    /** Wall-clock ceiling; matches the `restore` Horizon supervisor. */
+    public int $timeout = 7200;
+
+    /** One attempt: adoption is fail-closed and not idempotent. */
+    public int $tries = 1;
+
     public function __construct(
         public int $restoreId,
     ) {
@@ -31,7 +38,7 @@ class RunRestoreJob implements ShouldQueue
         $this->onQueue('restore');
     }
 
-    public function handle(RestoreRunner $runner): void
+    public function handle(RestoreRunner $runner, StaleInFlightRestoreReaper $reaper): void
     {
         $restore = Restore::with(['server', 'backup'])
             ->findOrFail($this->restoreId);
@@ -45,6 +52,12 @@ class RunRestoreJob implements ShouldQueue
 
             return;
         }
+
+        // Reap orphaned QUEUED/RUNNING restores for this server BEFORE the
+        // adoption guard — a stranded row would otherwise refuse the very run
+        // that could clear it.
+        $server = $restore->server;
+        $reaper->reap($server);
 
         // Race guard: catch unique violation from the partial unique index.
         // If a concurrent job already flipped another row to RUNNING for this

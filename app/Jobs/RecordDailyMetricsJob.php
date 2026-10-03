@@ -28,6 +28,12 @@ class RecordDailyMetricsJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    /** Quick job; metric collection per server is fast. */
+    public int $timeout = 300;
+
+    /** One attempt: updateOrCreate is idempotent per day. */
+    public int $tries = 1;
+
     public function __construct(
         public ?int $userId = null,
     ) {}

@@ -11,6 +11,7 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Services\Backup\BackupRunner;
 use App\Services\Backup\ResticJsonParser;
+use App\Services\Restore\StaleInFlightRestoreReaper;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -28,6 +29,12 @@ use Illuminate\Support\Facades\Log;
 class RunMigrationJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    /** Wall-clock ceiling; matches the `backup` Horizon supervisor (backup + restore). */
+    public int $timeout = 7200;
+
+    /** One attempt: the whole pipeline is not idempotent. */
+    public int $tries = 1;
 
     public function __construct(
         public int $sourceServerId,
@@ -97,6 +104,11 @@ class RunMigrationJob implements ShouldQueue
                 "A RUNNING backup already exists for source server {$source->getKey()} and destination {$destination->getKey()}"
             );
         }
+
+        // Reap orphaned QUEUED/RUNNING restores for the target server BEFORE
+        // the in-flight guard — a stranded row would otherwise refuse the very
+        // migration that could clear it.
+        app(StaleInFlightRestoreReaper::class)->reap($target);
 
         // Guard 7: No Restore executingOn(target) in QUEUED or RUNNING status
         $executingRestore = Restore::executingOn($target)

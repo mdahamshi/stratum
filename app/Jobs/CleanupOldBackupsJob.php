@@ -28,6 +28,12 @@ class CleanupOldBackupsJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    /** Wall-clock ceiling; matches the `cleanup` Horizon supervisor. */
+    public int $timeout = 7200;
+
+    /** One attempt: restic forget is idempotent and re-running would re-prune. */
+    public int $tries = 1;
+
     public function __construct(
         public ?int $userId = null,
     ) {
