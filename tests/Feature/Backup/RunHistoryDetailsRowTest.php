@@ -136,3 +136,63 @@ it('renders the empty state only when there is genuinely nothing to show', funct
         ->assertSee('abc123def456')
         ->assertSee('Database Dumps');
 });
+
+it('shows the failure section for a FAILED run whose error tail was persisted but has no snapshot block', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    // The regression: restic emits no snapshot summary when the run fails
+    // mid-upload (e.g. a provider storage cap rejecting the PutObject), but
+    // RunBackupPlanJob still persists the stderr tail under manifest['error'].
+    // The details row used to gate the error behind the snapshot block, so the
+    // FAILED row expanded to "No details recorded for this run".
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::FAILED,
+        'manifest' => [
+            'error' => 'unable to create lock in backend: client.PutObject: Cannot upload files, storage cap exceeded.',
+        ],
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertDontSee('No details recorded for this run')
+        ->assertSee('storage cap exceeded');
+});
+
+it('tells the user no error output was captured when a FAILED run has an empty error tail', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::FAILED,
+        'manifest' => ['error' => '   '],
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertDontSee('No details recorded for this run')
+        ->assertSee('Run failed — no error output was captured.');
+});
+
+it('keeps the failure section visible for a FAILED run that also has no manifest at all', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::FAILED,
+        'manifest' => null,
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertSee('Run failed — no error output was captured.');
+});

@@ -890,12 +890,35 @@ new #[Title('Backup Destinations')] class extends Component
                                         @php
                                             $dbDumps = $this->getDbDumpStatus($backup);
                                             $hasManifestSnapshot = $backup->manifest && isset($backup->manifest['snapshot']);
+                                            $isFailed = $backup->status === \App\Enums\BackupStatus::FAILED;
+                                            $error = $isFailed && $backup->manifest
+                                                ? ($backup->manifest['error'] ?? null)
+                                                : null;
+                                            $hasError = is_string($error) && trim($error) !== '';
                                         @endphp
+
+                                        {{-- A FAILED run always gets a failure section — the error tail
+                                             (`manifest['error']`, already trimmed via tailErrorOutput) or
+                                             an explicit placeholder when nothing was captured. Never hide
+                                             behind the snapshot gate: restic emits no snapshot summary on
+                                             failure, which used to leave FAILED rows with "No details". --}}
+                                        @if ($isFailed)
+                                            <div class="p-4 rounded-lg bg-red-50 dark:bg-red-950/40 ring-1 ring-red-200 dark:ring-red-900">
+                                                <flux:text class="text-xs font-medium text-red-600 dark:text-red-400 mb-1">{{ __('Failure') }}</flux:text>
+                                                <div class="font-mono text-sm text-red-600 dark:text-red-400 max-h-24 overflow-auto break-all">
+                                                    @if ($hasError)
+                                                        {{ $error }}
+                                                    @else
+                                                        {{ __('Run failed — no error output was captured.') }}
+                                                    @endif
+                                                </div>
+                                            </div>
+                                        @endif
 
                                         {{-- A run that never reached the backup engine (e.g. QUEUED)
                                              has neither a snapshot block nor db_dumps, which used to
                                              expand into an empty box. --}}
-                                        @if (! $hasManifestSnapshot && empty($dbDumps))
+                                        @if (! $hasManifestSnapshot && empty($dbDumps) && ! $isFailed)
                                             <flux:text class="text-sm text-zinc-500 dark:text-zinc-400">
                                                 {{ __('No details recorded for this run') }}
                                             </flux:text>
@@ -923,12 +946,6 @@ new #[Title('Backup Destinations')] class extends Component
                                                 <div class="md:col-span-2">
                                                     <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Total Size') }}</flux:text>
                                                     <div class="font-mono text-sm">{{ ByteSize::from($backup->manifest['snapshot']['total_bytes'] ?? 0)->toNullableHuman() }}</div>
-                                                </div>
-                                                <div class="md:col-span-2">
-                                                    @if (isset($backup->manifest['error']))
-                                                        <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Error') }}</flux:text>
-                                                        <div class="font-mono text-sm text-red-600 dark:text-red-400 max-h-24 overflow-auto">{{ $backup->manifest['error'] }}</div>
-                                                    @endif
                                                 </div>
                                             </div>
                                         @endif
