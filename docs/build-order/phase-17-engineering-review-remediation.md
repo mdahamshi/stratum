@@ -138,13 +138,7 @@ Decisions recorded during decomposition (2026-10-02 grilling session):
       reachable equivalents. Full deck green: pest 1679, phpstan, pint. Known deploy
       caveat: pre-existing duplicate in-flight rows in prod would fail index creation
       and need manual resolution (no data surgery in the migration).
-- [ ] **17j — Reap backups on heartbeat, not `started_at` age (P1-7).**
-      `StaleInFlightBackupReaper.php:55-59` force-fails any run older than
-      `max_run_seconds` — but a legitimate ceiling is the *sum* of per-phase budgets;
-      a 3-hour initial backup gets reaped while live, then the guard admits a second
-      concurrent run. Fix: heartbeat `updated_at` during polling (runner already
-      polls); reap on heartbeat age. Test required: long-running backup with fresh
-      heartbeat survives; stale-heartbeat run reaped; guard admits re-dispatch.
+- [x] **17j — Reap backups on heartbeat, not `started_at` age (P1-7).** (str-172, 6ce5aff)
 - [ ] **17k — ADR-0001 treatment for restore/verification (P1-9 / arch rec 2).**
       No reaper exists for `Restore`/`VerificationRun`; worker death leaves RUNNING
       rows blocking forever, leaked partial restore trees (no sweeper walks
