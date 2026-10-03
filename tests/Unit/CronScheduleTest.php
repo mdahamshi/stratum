@@ -83,6 +83,11 @@ class CronScheduleTest extends TestCase
         $this->assertFalse(CronSchedule::isValidTimezone('Not/AZone'));
     }
 
+    public function test_never_matching_cron_returns_null(): void
+    {
+        $this->assertNull(CronSchedule::nextRun('0 0 30 2 *', 'UTC'));
+    }
+
     public function test_invalid_cron_is_invalid(): void
     {
         $this->assertFalse(CronSchedule::isValid('bogus'));

@@ -20,7 +20,7 @@ class CronSchedule
      * @param  string  $cron  Cron expression (e.g. '0 2 * * *')
      * @param  string|null  $tz  Timezone (e.g. 'UTC', 'America/New_York'). If null, uses app default.
      * @param  CarbonInterface|null  $from  Reference time. Defaults to now() in the given timezone.
-     * @return CarbonImmutable|null Next run time, or null if cron is invalid.
+     * @return CarbonImmutable|null Next run time, or null if cron is invalid or no computable next run.
      */
     public static function nextRun(string $cron, ?string $tz = null, ?CarbonInterface $from = null): ?CarbonImmutable
     {
@@ -41,8 +41,12 @@ class CronSchedule
         // Ensure we're working in the correct timezone
         $reference = $reference->setTimezone($timezone);
 
-        // Get the next run date (the library returns a DateTime or false)
-        $nextRun = $expression->getNextRunDate($reference, 0, true);
+        // Get the next run date (the library returns a DateTime or throws)
+        try {
+            $nextRun = $expression->getNextRunDate($reference, 0, true);
+        } catch (\Throwable) {
+            return null;
+        }
 
         // @phpstan-ignore-next-line
         if ($nextRun === false) {

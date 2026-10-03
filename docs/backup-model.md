@@ -138,7 +138,7 @@ The Plans page shows a **Schedule card** with:
 - Enable/disable toggle
 - Cron expression input (pre-filled with default)
 - Timezone input (optional)
-- **Next scheduled run** line computed from the cron via `CronSchedule::nextRun()` — shows "—" when disabled or cron is invalid
+- **Next scheduled run** line computed from the cron via `CronSchedule::nextRun()` — shows "—" when disabled, the cron is invalid, or the cron has no computable next run (e.g. Feb 30)
 
 The `CreateBackupJob` runs every minute via Laravel Scheduler and:
 - Iterates the user(s)' finalized plans (`finalized_at` set, `blocked_reason` null) — there is no authenticated

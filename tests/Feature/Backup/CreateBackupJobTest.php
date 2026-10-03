@@ -454,3 +454,38 @@ it('does not skip day when plan is west of UTC (America/Los_Angeles)', function 
     // Dead-assertion: if the guard were reverted to wall-clock-vs-UTC, the 03:00 UTC
     // started_at would fall inside the local-window and guard would block → today's run skipped.
 });
+
+it('skips a plan with a never-matching cron and continues processing later users/plans', function (): void {
+    Queue::fake();
+    Log::spy();
+    $resultA = dueBackupSetup([
+        'schedule_cron' => '0 0 30 2 *', // Factory-valid but never matches (Feb 30)
+    ]);
+
+    $userA = $resultA['user'];
+    $planA = $resultA['plan'];
+    $destinationA = $resultA['destination'];
+
+    // Create a second user with a valid due plan that should be scheduled
+    $resultB = dueBackupSetup([
+        'schedule_cron' => '0 2 * * *', // Valid and due
+    ]);
+    $userB = $resultB['user'];
+    $planB = $resultB['plan'];
+    $destinationB = $resultB['destination'];
+
+    (new CreateBackupJob)->handle();
+
+    // Plan A should be skipped (never-matching cron)
+    Queue::assertNotPushed(RunBackupPlanJob::class, fn (RunBackupPlanJob $job): bool => $job->planId === $planA->id);
+
+    // Plan B should still be scheduled
+    Queue::assertPushed(RunBackupPlanJob::class, fn (RunBackupPlanJob $job): bool => $job->planId === $planB->id);
+
+    // Assert the warning log was fired for the skipped plan
+    Log::shouldHaveReceived('warning')->withArgs(function ($message, $context) use ($planA) {
+        return str_contains($message, 'invalid cron expression')
+            && $context['plan_id'] === $planA->id
+            && $context['cron'] === '0 0 30 2 *';
+    });
+});

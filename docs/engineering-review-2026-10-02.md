@@ -278,7 +278,9 @@ permanently, with no reaper.
   timezone but `started_at` is stored UTC. East of UTC: double dispatch; west of
   UTC: a whole day's backup silently skipped. Needs a UTC-normalized window.
 - **[P2-5] `CronSchedule::nextRun()` doesn't catch the overflow throw** —
-  `CronSchedule.php:45`: a cron that parses but never matches (e.g. `0 31 2 * *`)
+  `CronSchedule.php:45`: a cron that parses but never matches (e.g. `0 0 30 2 *`;
+  the originally cited `0 31 2 * *` is in fact an invalid hour rejected by the
+  factory, not an overflow case)
   throws out of `getNextRunDate()`; `CreateBackupJob.php:92-101` only handles
   `null`, so one bad cron crashes the per-user loop every minute and **every user
   processed after the offender never gets scheduled**, silently.
