@@ -51,6 +51,9 @@ crashes), `pest` (new logic needs new tests, not just green CI).
 - Don't mock ServerExecutor responses with made-up output — base fixtures on real
   `docker inspect` / `lsblk` / `findmnt` output shapes.
 
+## Never run destructive DB commands against the configured dev database
+The Pest suite runs on `sqlite :memory:` (phpunit.xml sets DB_CONNECTION/DB_DATABASE), so **testing never requires touching the dev database** — do not run `migrate:fresh`, `db:wipe`, `db:drop`, or `--force` variants against the DB your `.env` points at. A worker did exactly this (2026-10-03) and wiped the user's account plus all seeded dev state. If a task genuinely needs the dev DB migrated (e.g. a new migration smoke-tested against Postgres), say so in the report and stop — propose it, never execute it unasked; or use an explicitly temporary database (a throwaway DB_* override), never the configured one.
+
 ## Commit / PR hygiene
 - Small, single-concern commits. This is a solo project but history is how design decisions
   get traced back later.
