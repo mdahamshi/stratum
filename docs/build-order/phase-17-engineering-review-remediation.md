@@ -139,7 +139,7 @@ Decisions recorded during decomposition (2026-10-02 grilling session):
       caveat: pre-existing duplicate in-flight rows in prod would fail index creation
       and need manual resolution (no data surgery in the migration).
 - [x] **17j — Reap backups on heartbeat, not `started_at` age (P1-7).** (str-172, 6ce5aff)
-- [ ] **17k — ADR-0001 treatment for restore/verification (P1-9 / arch rec 2).**
+- [x] **17k — ADR-0001 treatment for restore/verification (P1-9 / arch rec 2).** (str-173)
       No reaper exists for `Restore`/`VerificationRun`; worker death leaves RUNNING
       rows blocking forever, leaked partial restore trees (no sweeper walks
       `base_dir/{server}`), and the restore wizard stages a QUEUED row in
@@ -149,6 +149,22 @@ Decisions recorded during decomposition (2026-10-02 grilling session):
       restore-target trees + `$timeout`/`$tries` on all jobs; wizard staging row gets
       an expiry or is created at dispatch. Test required: zombie RUNNING/QUEUED rows
       reaped; re-dispatch unblocked; no `$timeout`-less jobs remain.
+      Delivered: `StaleInFlightRestoreReaper` (heartbeat RUNNING arm / `created_at`
+      QUEUED arm, `executingOn()` scope, `??` threshold idiom) wired before the guard
+      at `RunRestoreJob`, `RunMigrationJob` guard 7, and both wizard sites;
+      `RestoreTreeSweeper` + scheduled `SweepRestoreTreesJob` (daily 03:45,
+      ServerExecutor-only `find`+`rm -rf`, direct-children-of-`base_dir/{server}`
+      only, skips in-flight-owned trees, log-and-continue per server); explicit
+      `$timeout`/`$tries` on all 13 job classes; wizard switched to
+      create-at-dispatch (abandoned modal leaves zero rows; guard re-checked at
+      dispatch). Verification reaper left as 17e shipped (started_at arm, safe under
+      the new hard `$timeout`s). Zombie-reaped → re-dispatch-admitted wizard tests,
+      sweeper log-and-continue test, migration reaper pin — each mutation-proven
+      (red state demonstrated per test). Full deck green: pest 1702/1702 (6589
+      assertions), phpstan, pint. **Residual (user decision, code-only round): ADR-0001
+      amendment covering the restore/verification extension deliberately not written —
+      the ADR's "all backup paths" title now understates shipped behavior until a
+      follow-up doc task amends it.**
 - [ ] **17l — Once-per-day guard timezone math (P2-4).**
       `CreateBackupJob.php:120-133` compares UTC-stored `started_at` against
       plan-timezone wall-clock boundaries — east of UTC double-dispatches, west of
