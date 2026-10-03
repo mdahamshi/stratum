@@ -398,3 +398,59 @@ it('dispatches RunBackupPlanJob and sends no notification on happy path', functi
     // Should send NO notification on the happy path
     Notification::assertNothingSent();
 });
+
+it('does not double dispatch when plan is east of UTC (Asia/Jerusalem)', function (): void {
+    Queue::fake();
+    // 2026-09-11 05:00 UTC == 2026-09-11 08:00 in Asia/Jerusalem (UTC+3 IDT in Sept).
+    // Cron at 02:00 Jerusalem already fired; plan is due.
+    Carbon::setTestNow(Carbon::create(2026, 9, 11, 5, 0, 0, 'UTC'));
+    ['user' => $user, 'plan' => $plan, 'destination' => $destination] = dueBackupSetup([
+        'schedule_timezone' => 'Asia/Jerusalem',
+    ]);
+
+    // A run from the PREVIOUS UTC day that appears as early-local-morning today.
+    // Fixed window (Sep 10 21:00 UTC – Sep 11 20:59 UTC) contains this timestamp → guard blocks.
+    // Buggy window (naive Sep 11 00:00–23:59 UTC) misses this timestamp → dispatches.
+    Backup::factory()->create([
+        'server_id' => $plan->server_id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'started_at' => Carbon::create(2026, 9, 10, 22, 30, 0, 'UTC'),
+    ]);
+
+    (new CreateBackupJob($user->id))->handle();
+
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+    // Dead-assertion: if the guard were reverted to wall-clock-vs-UTC, the 22:30 UTC Sep 10
+    // started_at would fall outside the local-window and dispatch would proceed (double dispatch).
+});
+
+it('does not skip day when plan is west of UTC (America/Los_Angeles)', function (): void {
+    Queue::fake();
+    // 2026-09-11 15:00 UTC == 2026-09-11 08:00 in America/Los_Angeles (UTC-7 PDT in Sept).
+    // Cron at 02:00 LA already fired; plan is due.
+    Carbon::setTestNow(Carbon::create(2026, 9, 11, 15, 0, 0, 'UTC'));
+    ['user' => $user, 'plan' => $plan, 'destination' => $destination] = dueBackupSetup([
+        'schedule_timezone' => 'America/Los_Angeles',
+    ]);
+
+    // A run from YESTERDAY evening local that appears as inside today's buggy UTC window.
+    // Fixed window (Sep 11 07:00 – Sep 12 06:59 UTC) does NOT contain this timestamp → guard does not block → today's backup must dispatch.
+    // Buggy window (naive Sep 11 00:00–23:59 UTC) contains this timestamp → guard blocks → today's run silently skipped.
+    Backup::factory()->create([
+        'server_id' => $plan->server_id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'started_at' => Carbon::create(2026, 9, 11, 3, 0, 0, 'UTC'),
+    ]);
+
+    (new CreateBackupJob($user->id))->handle();
+
+    Queue::assertPushed(RunBackupPlanJob::class, function (RunBackupPlanJob $job) use ($plan, $destination): bool {
+        return $job->planId === $plan->id && $job->destinationId === $destination->id;
+    });
+    // Dead-assertion: if the guard were reverted to wall-clock-vs-UTC, the 03:00 UTC
+    // started_at would fall inside the local-window and guard would block → today's run skipped.
+});

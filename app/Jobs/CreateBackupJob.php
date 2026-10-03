@@ -140,17 +140,23 @@ class CreateBackupJob implements ShouldQueue
         // FAILED deliberately does not block: the next tick retries it, so a day's
         // successful backup is what makes the plan protected and a transient failure
         // cannot leave it unprotected for 24h.
+        //
+        // started_at/created_at are UTC-stored; day window is in plan timezone.
+        // Convert window boundaries to UTC for DB comparison (see docs/backup-model.md §3.1).
+        $windowStart = $now->copy()->startOfDay()->setTimezone('UTC');
+        $windowEnd = $now->copy()->endOfDay()->setTimezone('UTC');
+
         $runStartedOrQueuedToday = Backup::query()
             ->where('plan_id', $plan->id)
-            ->where(function ($q) use ($now) {
-                $q->where(function ($q2) use ($now) {
+            ->where(function ($q) use ($windowStart, $windowEnd) {
+                $q->where(function ($q2) use ($windowStart, $windowEnd) {
                     $q2->whereIn('status', [BackupStatus::RUNNING, BackupStatus::COMPLETED])
-                        ->where('started_at', '>=', $now->copy()->startOfDay())
-                        ->where('started_at', '<=', $now->copy()->endOfDay());
-                })->orWhere(function ($q2) use ($now) {
+                        ->where('started_at', '>=', $windowStart)
+                        ->where('started_at', '<=', $windowEnd);
+                })->orWhere(function ($q2) use ($windowStart, $windowEnd) {
                     $q2->where('status', BackupStatus::QUEUED)
-                        ->where('created_at', '>=', $now->copy()->startOfDay())
-                        ->where('created_at', '<=', $now->copy()->endOfDay());
+                        ->where('created_at', '>=', $windowStart)
+                        ->where('created_at', '<=', $windowEnd);
                 });
             })
             ->exists();
