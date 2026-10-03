@@ -165,11 +165,18 @@ Decisions recorded during decomposition (2026-10-02 grilling session):
       amendment covering the restore/verification extension deliberately not written —
       the ADR's "all backup paths" title now understates shipped behavior until a
       follow-up doc task amends it.**
-- [ ] **17l — Once-per-day guard timezone math (P2-4).**
+- [x] **17l — Once-per-day guard timezone math (P2-4).** (str-174, 596bc83)
       `CreateBackupJob.php:120-133` compares UTC-stored `started_at` against
       plan-timezone wall-clock boundaries — east of UTC double-dispatches, west of
       UTC skips a whole day. Fix: UTC-normalized window. Test required: non-UTC
       timezone matrix (east + west of UTC).
+      Delivered: window boundaries derived in the plan tz then converted to UTC
+      before the DB comparison, both arms (`started_at` + `created_at`);
+      `Asia/Jerusalem` east + `America/Los_Angeles` west matrix tests, each pinned
+      to the discriminating band (previous-UTC-day early-local run / yesterday-evening
+      local run) with red state demonstrated against the unfixed guard — the first
+      round's green-but-unfalsifiable tests were caught master-side and re-briefed
+      (gaps.md r2). Full deck green: pest 1704, phpstan, pint.
 - [ ] **17m — Catch cron overflow in the scheduler loop (P2-5).**
       `CronSchedule::nextRun()` (`:45`) doesn't catch `getNextRunDate()`'s overflow
       throw; `CreateBackupJob.php:92-101` only handles `null` — one bad cron crashes
