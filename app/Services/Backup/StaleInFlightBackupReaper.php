@@ -17,8 +17,13 @@ use App\Models\Server;
  * threshold FOLLOWS `backup.max_run_seconds` at read time, which is exactly the
  * pre-split behavior:
  *
- *   - RUNNING rows older than the threshold on `started_at`: the process died
- *     mid-poll, so nothing will ever close them.
+ *   - RUNNING rows older than the threshold on `updated_at` (heartbeat age):
+ *     the process died mid-poll, so nothing will ever close them. Every poll
+ *     loop a live run drives touches `updated_at` on each iteration, written
+ *     before the round trip so a dropped SSH session is retried without going
+ *     dark — `DatabaseDumpEngine`'s dump poll, and `ResticWrapper`'s init probe,
+ *     init, backup and snapshots polls — so a live multi-hour initial backup
+ *     that respects every phase budget keeps its age fresh and is not reaped.
  *   - QUEUED rows older than the same threshold on `created_at`: a QUEUED row
  *     is never adopted, so it has NO `started_at` — `created_at` is how long it
  *     has sat unpicked, i.e. how long its job has been missing (filtering on
@@ -51,11 +56,14 @@ class StaleInFlightBackupReaper
             ?? config('backup.max_run_seconds', 7200);
         $orphanedThreshold = now()->subSeconds($reapThresholdSeconds);
 
-        // Clean up orphaned RUNNING backups that exceeded the reap threshold
+        // Clean up orphaned RUNNING backups whose heartbeat went stale
+        // RUNNING rows key on updated_at (heartbeat age) — the runner heartbeats
+        // on every poll iteration, so a live run keeps its age fresh even when
+        // started_at is old, and a stale heartbeat means nothing is refreshing it.
         $orphanedBackups = Backup::where('server_id', $server->getKey())
             ->where('destination_id', $destination->getKey())
             ->where('status', BackupStatus::RUNNING)
-            ->where('started_at', '<', $orphanedThreshold)
+            ->where('updated_at', '<', $orphanedThreshold)
             ->get();
 
         foreach ($orphanedBackups as $backup) {

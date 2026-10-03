@@ -4,6 +4,7 @@ namespace App\Services\Backup;
 
 use App\Contracts\ServerExecutor;
 use App\Exceptions\TimeoutException;
+use App\Models\Backup;
 use App\Models\Server;
 use Illuminate\Support\Facades\Config;
 
@@ -12,6 +13,14 @@ use Illuminate\Support\Facades\Config;
  *
  * All operations use detached containers with polling to avoid the 30s
  * SSH read timeout. Credentials passed only via -e env vars.
+ *
+ * Every operation that belongs to a BACKUP RUN — initIfNeeded()'s probe/init
+ * polls, backup(), and snapshotPaths() — takes an optional `?int $backupId` and
+ * heartbeats that row's `updated_at` on every poll iteration (written before the
+ * round trip, so a dropped SSH session is retried without going dark), so
+ * `StaleInFlightBackupReaper` keys the RUNNING arm on heartbeat age (P1-7) and a
+ * live run cannot be reaped mid-phase. `restore()` and `forget()` deliberately
+ * pass no id: they run outside a backup run.
  */
 class ResticWrapper
 {
@@ -31,10 +40,12 @@ class ResticWrapper
      * etc., and cleans up both containers with `docker rm -f`.
      *
      * @param  array<string, string>  $env  Environment variables from ResticRepository
+     * @param  int|null  $backupId  Optional backup ID — heartbeated while polling, so a
+     *                              slow probe/init is not mistaken for a dead run (P1-7)
      *
      * @throws \RuntimeException If the probe or init launch fails, times out, or init exits non-zero.
      */
-    public function initIfNeeded(Server $server, array $env): void
+    public function initIfNeeded(Server $server, array $env, ?int $backupId = null): void
     {
         $resticImage = Config::get('backup.restic_image', 'restic/restic:latest');
 
@@ -48,7 +59,7 @@ class ResticWrapper
         }
 
         $probeId = trim($probeLaunch->stdout);
-        $probeResult = $this->pollContainer($server, $probeId, $probeContainer);
+        $probeResult = $this->pollContainer($server, $probeId, $probeContainer, $backupId);
 
         // Cleanup probe container
         $this->executor->execute($server, "docker rm -f {$probeContainer} 2>/dev/null || true");
@@ -72,7 +83,7 @@ class ResticWrapper
         }
 
         $initId = trim($initLaunch->stdout);
-        $initResult = $this->pollContainer($server, $initId, $initContainer);
+        $initResult = $this->pollContainer($server, $initId, $initContainer, $backupId);
         $initLogs = $this->executor->execute($server, "docker logs {$initContainer} 2>&1")->stdout;
 
         // Cleanup init container
@@ -94,6 +105,7 @@ class ResticWrapper
      *
      * @param  array<string, string>  $env  Environment variables from ResticRepository
      * @param  list<string>  $paths  Host paths to back up (each will be mounted read-only)
+     * @param  int|null  $backupId  Optional backup ID for heartbeat updates during polling
      * @return array{snapshot_id: string, files_new: int, bytes_added: int, total_files: int, total_bytes: int, raw_logs: string}
      *
      * @throws \RuntimeException If backup fails or times out
@@ -103,6 +115,7 @@ class ResticWrapper
         string $containerName,
         array $env,
         array $paths,
+        ?int $backupId = null,
     ): array {
         $resticImage = Config::get('backup.restic_image', 'restic/restic:latest');
 
@@ -132,7 +145,7 @@ class ResticWrapper
         $containerId = trim($launchResult->stdout);
 
         // Poll until completion
-        $pollResult = $this->pollContainer($server, $containerId, $containerName);
+        $pollResult = $this->pollContainer($server, $containerId, $containerName, $backupId);
 
         // Get logs for parsing
         $logsResult = $this->executor->execute($server, "docker logs {$containerName} 2>&1");
@@ -176,11 +189,12 @@ class ResticWrapper
      * are built from these in PHP, never on the remote host.
      *
      * @param  array<string, string>  $env  Environment variables from ResticRepository
+     * @param  int|null  $backupId  Optional backup ID — heartbeated while polling (P1-7)
      * @return list<string> Snapshot path roots.
      *
      * @throws \RuntimeException If restic snapshots fails or times out
      */
-    public function snapshotPaths(Server $server, string $snapshotId, array $env): array
+    public function snapshotPaths(Server $server, string $snapshotId, array $env, ?int $backupId = null): array
     {
         $resticImage = Config::get('backup.restic_image', 'restic/restic:latest');
         $containerName = 'stratum-restic-snap-'.uniqid();
@@ -198,7 +212,7 @@ class ResticWrapper
 
         $containerId = trim($launchResult->stdout);
 
-        $pollResult = $this->pollContainer($server, $containerId, $containerName);
+        $pollResult = $this->pollContainer($server, $containerId, $containerName, $backupId);
 
         $logsResult = $this->executor->execute($server, "docker logs {$containerName} 2>&1");
         $rawLogs = $logsResult->stdout;
@@ -360,9 +374,15 @@ class ResticWrapper
     /**
      * Poll a container until it exits or max run time exceeded.
      *
+     * Every iteration heartbeats `$backupId` when one is given — the only place
+     * in this class that touches the backups table (P1-7) — and it writes BEFORE
+     * the round trip, so an iteration whose `docker inspect` times out and is
+     * retried still refreshes the row.
+     *
+     * @param  int|null  $backupId  Optional backup ID for heartbeat updates
      * @return array{exit_code: int, timed_out: bool}
      */
-    private function pollContainer(Server $server, string $containerId, string $containerName): array
+    private function pollContainer(Server $server, string $containerId, string $containerName, ?int $backupId = null): array
     {
         $pollIntervalMs = Config::get('backup.poll_interval_ms', 5000);
         $maxRunSeconds = Config::get('backup.max_run_seconds', 7200);
@@ -377,6 +397,15 @@ class ResticWrapper
             }
 
             usleep($pollIntervalMs * 1000);
+
+            // Heartbeat: touch the backup row's updated_at so the reaper sees a
+            // fresh heartbeat. Written before the poll, not after it — an
+            // iteration that ends in a dropped SSH session skips the block below
+            // the `!running` return, and a run polling across a flapping host
+            // would then stop looking alive and get reaped mid-run.
+            if ($backupId !== null) {
+                Backup::whereKey($backupId)->update(['updated_at' => now()]);
+            }
 
             try {
                 $result = $this->executor->execute($server, "docker inspect --format '{{json .State}}' {$containerName}");

@@ -4,6 +4,7 @@ namespace App\Services\Backup;
 
 use App\Contracts\ServerExecutor;
 use App\Exceptions\TimeoutException;
+use App\Models\Backup;
 use App\Models\Server;
 use Illuminate\Support\Facades\Config;
 
@@ -120,7 +121,7 @@ class DatabaseDumpEngine
             $containerId = trim($launchResult->stdout);
 
             // Poll until container exits
-            $pollResult = $this->pollContainer($server, $containerId, $containerName);
+            $pollResult = $this->pollContainer($server, $containerId, $containerName, $backupId);
 
             if ($pollResult['timed_out']) {
                 $maxRunSeconds = Config::get('backup.max_run_seconds', 7200);
@@ -252,9 +253,15 @@ class DatabaseDumpEngine
     /**
      * Poll a container until it exits or max run time exceeded.
      *
+     * Every iteration heartbeats `$backupId` (the only write this loop makes to
+     * the backups table, P1-7) and it writes BEFORE the round trip, so an
+     * iteration whose `docker inspect` times out and is retried still refreshes
+     * the row.
+     *
+     * @param  int  $backupId  Backup row ID to heartbeat
      * @return array{exit_code: int, timed_out: bool}
      */
-    private function pollContainer(Server $server, string $containerId, string $containerName): array
+    private function pollContainer(Server $server, string $containerId, string $containerName, int $backupId): array
     {
         $pollIntervalMs = Config::get('backup.poll_interval_ms', 5000);
         $maxRunSeconds = Config::get('backup.max_run_seconds', 7200);
@@ -267,6 +274,13 @@ class DatabaseDumpEngine
             }
 
             usleep($pollIntervalMs * 1000);
+
+            // Heartbeat: touch the backup row's updated_at so the reaper sees a
+            // fresh heartbeat. Written before the poll, not after it — an
+            // iteration that ends in a dropped SSH session skips the block below
+            // the `!running` return, and a run polling across a flapping host
+            // would then stop looking alive and get reaped mid-run.
+            Backup::whereKey($backupId)->update(['updated_at' => now()]);
 
             try {
                 $result = $this->executor->execute($server, "docker inspect --format '{{json .State}}' {$containerName}");

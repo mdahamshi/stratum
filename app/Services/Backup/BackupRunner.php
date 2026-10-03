@@ -73,9 +73,11 @@ class BackupRunner
                 );
             }
 
-            // D6: The orphan sweep (RUNNING rows dead past the poll budget, and
-            // QUEUED rows whose job was lost) runs BEFORE the guard: a stranded
-            // row would otherwise refuse the very run that could clear it.
+            // D6: The orphan sweep (RUNNING rows whose heartbeat went stale past
+            // the reap threshold, and QUEUED rows whose job was lost) runs
+            // BEFORE the guard: a stranded row would otherwise refuse the very
+            // run that could clear it. This run keeps its own row's heartbeat
+            // fresh through every poll loop below (P1-7).
             // Extracted verbatim from this method — see StaleInFlightBackupReaper.
             $this->reaper()->reap($server, $destination);
 
@@ -121,17 +123,17 @@ class BackupRunner
 
             // Initialize restic repository
             $repoConfig = $this->resticRepository->build($destination);
-            $this->resticWrapper->initIfNeeded($server, $repoConfig['env']);
+            $this->resticWrapper->initIfNeeded($server, $repoConfig['env'], $backup->getKey());
 
             // Prepare paths for restic: included host paths + staging dump dir
             $resticPaths = array_merge($includedPaths, [$stagingDir]);
 
             // Run restic backup
             $containerName = "stratum-restic-{$server->getKey()}-{$backup->getKey()}";
-            $resticResult = $this->resticWrapper->backup($server, $containerName, $repoConfig['env'], $resticPaths);
+            $resticResult = $this->resticWrapper->backup($server, $containerName, $repoConfig['env'], $resticPaths, $backup->getKey());
 
             // Get snapshot paths for verification
-            $snapshotPaths = $this->resticWrapper->snapshotPaths($server, $resticResult['snapshot_id'], $repoConfig['env']);
+            $snapshotPaths = $this->resticWrapper->snapshotPaths($server, $resticResult['snapshot_id'], $repoConfig['env'], $backup->getKey());
 
             // Build manifest
             $manifest = [

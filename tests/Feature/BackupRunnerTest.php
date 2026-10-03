@@ -7,6 +7,7 @@ use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\MountType;
 use App\Enums\Policy;
+use App\Exceptions\TimeoutException;
 use App\Jobs\RunBackupPlanJob;
 use App\Models\Application;
 use App\Models\AuditLog;
@@ -23,6 +24,8 @@ use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Backup\StaleInFlightBackupReaper;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -77,6 +80,12 @@ JSON,
         'snapshots_cleanup' => new CommandResult(0, ''),
         // staging dir cleanup
         'staging_cleanup' => new CommandResult(0, ''),
+        // Debug knobs (default off): make the SECOND poll round trip of the dump
+        // container / the restic backup container throw TimeoutException, the way
+        // a flaky SSH session does. The poll loops catch it and retry, so the run
+        // still completes — but only if the heartbeat lands on that iteration too.
+        'dump_poll_times_out_once' => false,
+        'restic_poll_times_out_once' => false,
     ];
 
     $config = array_merge($defaults, $overrides);
@@ -103,6 +112,15 @@ JSON,
                 $dumpPoll++;
                 if ($config['dump_poll_never_exits'] ?? false) {
                     return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                if ($config['dump_poll_times_out_once'] ?? false) {
+                    // Poll 1: running. Poll 2: the SSH session drops. Poll 3: stopped.
+                    if ($dumpPoll === 2) {
+                        throw new TimeoutException('SSH command timed out: '.$command);
+                    }
+
+                    return new CommandResult(0, '{"Running":'.($dumpPoll === 1 ? 'true' : 'false').',"ExitCode":0}');
                 }
 
                 if ($dumpPoll === 1) {
@@ -204,6 +222,15 @@ JSON,
             if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-')) {
                 static $resticPoll = 0;
                 $resticPoll++;
+                if ($config['restic_poll_times_out_once'] ?? false) {
+                    // Poll 1: running. Poll 2: the SSH session drops. Poll 3: stopped.
+                    if ($resticPoll === 2) {
+                        throw new TimeoutException('SSH command timed out: '.$command);
+                    }
+
+                    return new CommandResult(0, '{"Running":'.($resticPoll === 1 ? 'true' : 'false').',"ExitCode":0}');
+                }
+
                 if ($resticPoll === 1) {
                     return new CommandResult(0, $config['docker_inspect_state_running']);
                 }
@@ -1765,12 +1792,13 @@ it('orphaned RUNNING backup is reaped and new backup proceeds', function (): voi
     [$server, $destination, $plan] = createBackupTestFixtures();
 
     // Create an OLD RUNNING backup (older than reap_threshold_seconds, younger
-    // than the poll budget)
+    // than the poll budget) with stale heartbeat
     $oldBackup = Backup::factory()->create([
         'server_id' => $server->id,
         'destination_id' => $destination->id,
         'status' => BackupStatus::RUNNING,
-        'started_at' => now()->subSeconds(5), // 5 seconds ago (> 2s reap threshold)
+        'started_at' => now()->subSeconds(5), // 5 seconds ago (age; the reaper reads updated_at, not started_at)
+        'updated_at' => now()->subSeconds(5), // stale heartbeat (> 2s reap threshold)
     ]);
 
     $executed = [];
@@ -1869,6 +1897,7 @@ it('reaps on its own threshold, not the raised poll budget', function (): void {
         'destination_id' => $destination->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subSeconds(5),
+        'updated_at' => now()->subSeconds(5), // stale heartbeat (> 2s reap threshold)
     ]);
 
     $executed = [];
@@ -1922,6 +1951,7 @@ it('reap threshold follows the poll budget when backup.reap_threshold_seconds is
     // that silently collapsed to 0 would reap it and the following assertion would
     // not be reached. The row MUST exist before this first reap — without it the
     // `toBe(0)` is vacuous (reaping an empty table returns 0 under any threshold).
+    // The row has a fresh updated_at (defaults to now on create) so it survives.
     $youngRow = Backup::factory()->create([
         'server_id' => $server->id,
         'destination_id' => $youngDest->id,
@@ -1933,23 +1963,28 @@ it('reap threshold follows the poll budget when backup.reap_threshold_seconds is
     expect($reaped)->toBe(0)
         ->and(Backup::find($youngRow->id)->status)->toBe(BackupStatus::RUNNING);
 
+    // A stranded row with BOTH started_at AND updated_at 30s ago (stale heartbeat)
+    // This simulates a dead process that stopped heartbeating
     $stranded = Backup::factory()->create([
         'server_id' => $server->id,
         'destination_id' => $staleDest->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subSeconds(30), // 30s ago (> 5s budget)
+        'updated_at' => now()->subSeconds(30), // stale heartbeat
     ]);
     expect((new StaleInFlightBackupReaper)->reap($server, $staleDest))->toBe(1)
         ->and(Backup::find($stranded->id)->status)->toBe(BackupStatus::FAILED);
 
     // Raising the budget while the threshold stays unset raises what counts as
     // stranded with it — the tracking semantic, unchanged by this split.
+    // The row has updated_at 30s ago, but the threshold is now 3600, so it survives.
     config(['backup.max_run_seconds' => 3600]);
     $wouldHaveBeenReaped = Backup::factory()->create([
         'server_id' => $server->id,
         'destination_id' => $raisedDest->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subSeconds(30), // 30s ago, now well inside 1h
+        'updated_at' => now()->subSeconds(30), // stale heartbeat but within new threshold
     ]);
     expect((new StaleInFlightBackupReaper)->reap($server, $raisedDest))->toBe(0)
         ->and(Backup::find($wouldHaveBeenReaped->id)->status)->toBe(BackupStatus::RUNNING);
@@ -1999,12 +2034,13 @@ it('reaped row carries the orphaned manifest note', function (): void {
     ]);
     [$server, $destination, $plan] = createBackupTestFixtures();
 
-    // Create an OLD RUNNING backup
+    // Create an OLD RUNNING backup with stale heartbeat (updated_at 5s ago)
     $oldBackup = Backup::factory()->create([
         'server_id' => $server->id,
         'destination_id' => $destination->id,
         'status' => BackupStatus::RUNNING,
-        'started_at' => now()->subSeconds(5), // 5 seconds ago (> 2s reap threshold)
+        'started_at' => now()->subSeconds(5), // 5 seconds ago (age; the reaper reads updated_at, not started_at)
+        'updated_at' => now()->subSeconds(5), // stale heartbeat (> 2s reap threshold)
         'manifest' => ['existing' => 'data'], // Start with some existing manifest data
     ]);
 
@@ -2181,6 +2217,300 @@ it('fresh QUEUED backup still triggers LogicException guard', function (): void 
     expect($untouched->status)->toBe(BackupStatus::QUEUED);
     expect($untouched->completed_at)->toBeNull();
     expect($untouched->manifest)->toBeNull();
+});
+
+it('fresh heartbeat RUNNING backup survives reap even with old started_at', function (): void {
+    // RED STATE FIRST: This test demonstrates the NEW behavior — a RUNNING row with
+    // a FRESH updated_at (heartbeat) but an OLD started_at survives the reap.
+    // Before the fix, the reaper keyed on started_at and would incorrectly reap this row.
+    config([
+        'backup.poll_interval_ms' => 10,
+        'backup.reap_threshold_seconds' => 5,
+        'backup.max_run_seconds' => 3600,
+    ]);
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create();
+
+    // A RUNNING row with started_at 30s ago (old) but updated_at 1s ago (fresh heartbeat)
+    // This simulates a long-running backup that's been heartbeating during polling
+    $freshHeartbeat = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now()->subSeconds(30), // 30s ago — would be reaped by OLD reaper
+        'updated_at' => now()->subSeconds(1),  // 1s ago — fresh heartbeat
+    ]);
+
+    // With the NEW reaper (keying on updated_at), this row should SURVIVE
+    $reaped = (new StaleInFlightBackupReaper)->reap($server, $destination);
+    expect($reaped)->toBe(0)
+        ->and(Backup::find($freshHeartbeat->id)->status)->toBe(BackupStatus::RUNNING);
+});
+
+it('stale heartbeat RUNNING backup is reaped and re-dispatch is admitted', function (): void {
+    // Two knobs, deliberately straddling the stale row exactly like the pre-P1-7
+    // sibling above: the reaper reads `reap_threshold_seconds` (2s) while the poll
+    // loops read `max_run_seconds` (10s) as their own wall-clock ceiling, so the
+    // 5s-old row sits between them — 5s > 2s reaps, 5s < 10s is nowhere near the
+    // live run's budget — and this test fails if either consumer drifts onto the
+    // other's knob.
+    config([
+        'backup.poll_interval_ms' => 10,
+        'backup.reap_threshold_seconds' => 2,
+        'backup.max_run_seconds' => 10,
+    ]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // A RUNNING row with both started_at AND updated_at 5s ago (stale heartbeat)
+    // This simulates a dead process that stopped heartbeating
+    $staleHeartbeat = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now()->subSeconds(5),
+        'updated_at' => now()->subSeconds(5), // 5s ago — stale heartbeat (> 2s reap threshold)
+    ]);
+
+    // The reaper should reap this row
+    $reaped = (new StaleInFlightBackupReaper)->reap($server, $destination);
+    expect($reaped)->toBe(1)
+        ->and(Backup::find($staleHeartbeat->id)->status)->toBe(BackupStatus::FAILED);
+
+    // Now a new run should be admitted (the one-in-flight guard no longer refuses)
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, [
+        'docker_ps' => '',
+        'docker_inspect' => '',
+    ]);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    $backup = $runner->run($server, $destination, $plan);
+    expect($backup->status)->toBe(BackupStatus::COMPLETED);
+    expect($backup->id)->not->toBe($staleHeartbeat->id);
+});
+
+it('QUEUED handling unchanged — still keys on created_at', function (): void {
+    // QUEUED rows are never adopted, so they have no heartbeat — they still key on
+    // created_at. Same straddle as the RUNNING arm test above: a 2s reap threshold
+    // reaps the 5s-old row, and the poll budget keeps its 10s of headroom.
+    config([
+        'backup.poll_interval_ms' => 10,
+        'backup.reap_threshold_seconds' => 2,
+        'backup.max_run_seconds' => 10,
+    ]);
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create();
+    $plan = BackupPlan::factory()->create(['server_id' => $server->id]);
+
+    // A QUEUED row with created_at 5s ago (stale) but updated_at 1s ago (fresh — irrelevant for QUEUED)
+    $staleQueued = Backup::factory()->create([
+        'server_id' => $server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'snapshot_id' => null,
+        'started_at' => null,
+        'completed_at' => null,
+        'manifest' => null,
+        'created_at' => now()->subSeconds(5), // 5s ago — stale (> 2s reap threshold)
+        'updated_at' => now()->subSeconds(1),  // 1s ago — fresh but IGNORED for QUEUED
+    ]);
+
+    // The reaper should reap this QUEUED row based on created_at
+    $reaped = (new StaleInFlightBackupReaper)->reap($server, $destination);
+    expect($reaped)->toBe(1)
+        ->and(Backup::find($staleQueued->id)->status)->toBe(BackupStatus::FAILED)
+        ->and(Backup::find($staleQueued->id)->manifest['error'])->toBe('queued run never picked up — reaped');
+});
+
+it('fresh QUEUED backup with fresh created_at survives reap', function (): void {
+    // A QUEUED row with created_at 1s ago (fresh) survives a 2s reap threshold,
+    // while its 5s-old updated_at would be stale for the RUNNING arm — so this
+    // still pins that the QUEUED arm never reads a heartbeat.
+    config([
+        'backup.poll_interval_ms' => 10,
+        'backup.reap_threshold_seconds' => 2,
+        'backup.max_run_seconds' => 10,
+    ]);
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create();
+    $plan = BackupPlan::factory()->create(['server_id' => $server->id]);
+
+    $freshQueued = Backup::factory()->create([
+        'server_id' => $server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'snapshot_id' => null,
+        'started_at' => null,
+        'completed_at' => null,
+        'manifest' => null,
+        'created_at' => now()->subSeconds(1), // 1s ago — fresh
+        'updated_at' => now()->subSeconds(5), // 5s ago — stale but IGNORED for QUEUED
+    ]);
+
+    $reaped = (new StaleInFlightBackupReaper)->reap($server, $destination);
+    expect($reaped)->toBe(0)
+        ->and(Backup::find($freshQueued->id)->status)->toBe(BackupStatus::QUEUED);
+});
+
+it('a live run heartbeats its own row from every poll loop while polling', function (): void {
+    // Why this test exists: the reaper's RUNNING arm keys on heartbeat age, and
+    // every test above builds its rows by FACTORY — so a factory stamps
+    // `updated_at` once and the heartbeat write itself is never exercised. Delete
+    // both heartbeat blocks and the whole suite still passes, while the reaper
+    // keys on a timestamp no live run ever touches. This test drives a real
+    // `BackupRunner::run()` and counts the writes a running row receives.
+    //
+    // FLIP: delete the heartbeat write in DatabaseDumpEngine::pollContainer() →
+    // the `stratum-dump-` bucket empties and the first count below fails. Delete
+    // the same write in ResticWrapper::pollContainer() → the backup-container
+    // bucket empties and the second fails. Dropping the id argument at the
+    // `initIfNeeded()` / `snapshotPaths()` call sites empties their two buckets
+    // (why those are `not->toBeEmpty()` rather than counted exactly).
+    config([
+        'backup.poll_interval_ms' => 10,
+        'backup.reap_threshold_seconds' => 5,
+        'backup.max_run_seconds' => 10,
+    ]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, [
+        // A real postgres container, so the DUMP poll loop runs at all: with no
+        // DB detected, DatabaseDumpEngine's heartbeat is dead code on this path
+        // and nothing here could pin it.
+        'docker_ps' => "a1b2c3d4e5f6\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+    ]);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    // Captured LIVE rather than read afterwards: the run's own COMPLETED write
+    // overwrites the same column, so a post-hoc `updated_at` read cannot tell a
+    // heartbeating run from a silent one. `updated_at` alone in the SET clause
+    // is the heartbeat's fingerprint — no other write in this run touches just
+    // that column — and `after` records the last command dispatched when the
+    // write landed, which is the `docker inspect` of the container being polled.
+    $heartbeats = [];
+    DB::listen(function (QueryExecuted $query) use (&$heartbeats, &$executed): void {
+        if (! str_starts_with($query->sql, 'update "backups" set "updated_at" = ?')) {
+            return;
+        }
+
+        $heartbeats[] = [
+            'bindings' => $query->bindings,
+            'after' => $executed[count($executed) - 1] ?? '',
+        ];
+    });
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED)
+        // The live run never crossed its own wall-clock ceiling.
+        ->and(collect($executed)->filter(fn (string $c): bool => str_starts_with($c, 'docker kill '))->all())->toBe([]);
+
+    $afterDumpContainer = collect($heartbeats)->filter(fn (array $h): bool => str_contains($h['after'], 'stratum-dump-'))->all();
+    $afterBackupContainer = collect($heartbeats)->filter(fn (array $h): bool => str_contains($h['after'], "stratum-restic-{$server->id}-{$backup->id}"))->all();
+    $afterInitContainer = collect($heartbeats)->filter(fn (array $h): bool => str_contains($h['after'], 'stratum-restic-init-'))->all();
+    $afterSnapshotsContainer = collect($heartbeats)->filter(fn (array $h): bool => str_contains($h['after'], 'stratum-restic-snap-'))->all();
+
+    // Two heartbeats per container: the canned executor reports `Running:true` on
+    // the FIRST poll of each and stopped on the second, and both loops write
+    // BEFORE the round trip (so a dropped SSH session cannot skip a write — see
+    // the next test), which means the iteration that observes the exit is
+    // counted too.
+    expect($afterDumpContainer)->toHaveCount(2)
+        ->and($afterBackupContainer)->toHaveCount(2)
+        ->and($afterInitContainer)->not->toBeEmpty()
+        ->and($afterSnapshotsContainer)->not->toBeEmpty();
+
+    // Every heartbeat targeted THIS run's own row — bindings are
+    // [updated_at, id] — so the reaper is looking at a heartbeat that keeps
+    // getting refreshed, not a write to some other row.
+    expect(collect($heartbeats)->pluck('bindings.1')->all())->each->toBe($backup->getKey());
+});
+
+it('a run polling across a dropped SSH session still heartbeats its row', function (): void {
+    // Why this test exists: both poll loops `continue` on a TimeoutException so a
+    // flaky SSH session does not fail a live run — but the heartbeat used to sit
+    // AFTER that `continue`, so every dropped round trip was an iteration that
+    // refreshed nothing. A run stuck on a flapping host therefore stopped
+    // looking alive and got reaped mid-run, admitting the duplicate run P1-7
+    // exists to prevent. FLIP: move the heartbeat block back below the `!running`
+    // return in either loop → the counts below drop to 1 and fail.
+    config([
+        'backup.poll_interval_ms' => 10,
+        'backup.reap_threshold_seconds' => 2,
+        'backup.max_run_seconds' => 10,
+    ]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, [
+        // A real postgres container, so DatabaseDumpEngine's poll loop runs.
+        'docker_ps' => "a1b2c3d4e5f6\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+        // The SECOND poll round trip of each loop times out, which is the
+        // iteration that used to skip the heartbeat.
+        'dump_poll_times_out_once' => true,
+        'restic_poll_times_out_once' => true,
+    ]);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    $heartbeats = [];
+    DB::listen(function (QueryExecuted $query) use (&$heartbeats, &$executed): void {
+        if (! str_starts_with($query->sql, 'update "backups" set "updated_at" = ?')) {
+            return;
+        }
+
+        $heartbeats[] = [
+            'bindings' => $query->bindings,
+            'after' => $executed[count($executed) - 1] ?? '',
+        ];
+    });
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    // The dropped session is retried, not fatal: the run still completes and is
+    // never killed for exceeding its wall-clock ceiling.
+    expect($backup->status)->toBe(BackupStatus::COMPLETED)
+        ->and(collect($executed)->filter(fn (string $c): bool => str_starts_with($c, 'docker kill '))->all())->toBe([]);
+
+    $afterDumpContainer = collect($heartbeats)->filter(fn (array $h): bool => str_contains($h['after'], 'stratum-dump-'))->all();
+    $afterBackupContainer = collect($heartbeats)->filter(fn (array $h): bool => str_contains($h['after'], "stratum-restic-{$server->id}-{$backup->id}"))->all();
+
+    // Three iterations each — running, dropped session, exit observed — so three
+    // heartbeats each. The heartbeat is written BEFORE the round trip, so the
+    // retry iteration is covered: `toHaveCount(2)` would mean the dropped round
+    // trip got no write and the row goes stale again on the next reaper pass.
+    expect($afterDumpContainer)->toHaveCount(3)
+        ->and($afterBackupContainer)->toHaveCount(3)
+        ->and(collect($heartbeats)->pluck('bindings.1')->all())->each->toBe($backup->getKey());
 });
 
 it('sends notification when backup completes with skipped database dumps', function (): void {

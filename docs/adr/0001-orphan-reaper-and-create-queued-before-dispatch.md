@@ -4,6 +4,7 @@ Date: 2026-09-29
 Status: Accepted
 Amends: `docs/backup-model.md` §2 D6, §3.1 (frozen doc, deliberately unfrozen for this reconciliation)
 Amended: 2026-10-01 (GF-34a) — decisions 2 and 3, see [Amendment](#amendment-2026-10-01-gf-34a)
+Amended: 2026-10-03 (P1-7) — decision 2, see [Amendment](#amendment-2026-10-03-p1-7)
 
 ## Context
 
@@ -33,13 +34,16 @@ doc was the stale side of the drift.
    fail-closed on mismatch); the create-in-runner path survives only as a legacy fallback
    when no id is handed. A run is visible in history even when no worker picks it up.
 2. **Orphan reaper for RUNNING rows (shipped).** Before the guard, a RUNNING row for the
-   same `(server_id, destination_id)` with `started_at` older than
-   `config('backup.max_run_seconds')` is force-failed: `completed_at=now`,
+   same `(server_id, destination_id)` whose **heartbeat** (`updated_at`) is older than
+   `config('backup.reap_threshold_seconds')` is force-failed: `completed_at=now`,
    `manifest.error = 'orphaned run — process died mid-poll; auto-reaped'`.
    (Amended 2026-10-01: the threshold is read from `backup.reap_threshold_seconds`, which
    follows `backup.max_run_seconds` when unset — see Amendment.)
-3. **Orphan reaper for QUEUED rows (shipped).** Same sweep, same threshold: a QUEUED row
-   older than `max_run_seconds` is force-failed with a distinct manifest error
+   (Amended 2026-10-03: the RUNNING arm keys on heartbeat age (`updated_at`), not
+   `started_at` wall-clock age, because a legitimate ceiling is the sum of the per-phase
+   budgets — see Amendment.)
+3. **Orphan reaper for QUEUED rows (shipped).**    Same sweep, same threshold: a QUEUED row older than
+   `config('backup.reap_threshold_seconds')` is force-failed with a distinct manifest error
    (`queued run never picked up — reaped`). A queued row is never adopted, so it has no
    `started_at`: the sweep keys its age on `created_at`, i.e. how long the row has sat
    unpicked. Rationale: the same stranding argument applies — a row whose job was lost
@@ -86,3 +90,38 @@ the poll budget's own knob.
   a `null` value when the env var is absent, and Laravel's `Arr::get` falls back to a default only
   for an ABSENT key — so the two-argument form reads `null`, which Carbon coerces to 0 and turns
   the threshold into `now()`, reaping every in-flight row (a live run's own included).
+
+## Amendment (2026-10-03, P1-7)
+
+Decision 2 is amended: the RUNNING arm of the orphan reaper now reaps on **heartbeat age**
+(`updated_at`) instead of `started_at` wall-clock age.
+
+- **Rationale:** A legitimate backup's ceiling is the SUM of its per-phase budgets (database
+  dumps + restic), so a live multi-hour initial backup that respects every phase budget would
+  still outlive `max_run_seconds` on `started_at` — the reaper would force-fail it mid-run,
+  and the guard would then admit a duplicate run against the same destination.
+- **Mechanism:** The runner heartbeats the in-flight row during polling. Every poll
+  iteration touches that row's `updated_at` — `DatabaseDumpEngine`'s dump poll, and
+  `ResticWrapper`'s init probe, init, backup and snapshots polls (each of those takes an
+  optional `?int $backupId`; `BackupRunner` passes `$backup->getKey()` into `initIfNeeded()`,
+  `backup()` and `snapshotPaths()`). `restore()`/`forget()` deliberately pass no id — they run
+  outside a backup run — and the heartbeat writes only `updated_at`, so the final
+  COMPLETED/FAILED write still wins. A row whose heartbeat is older than
+  `reap_threshold_seconds` is stalled and safe to reap — including one polling across a
+  dropped SSH session, because both loops write the heartbeat BEFORE each `docker inspect`:
+  a timed-out round trip is retried with the row already refreshed.
+- **The threshold must exceed the heartbeat-free gap, not just the poll interval.** A live
+  row's heartbeat age is bounded below by one poll interval (`poll_interval_ms / 1000`
+  seconds) PLUS the longest heartbeat-free window a run takes — several sequential SSH
+  round trips (worst: the stretch from the row flipping RUNNING to the first heartbeat
+  write, four round trips — `docker ps`, `docker inspect`, the cleanup `rm -f` and
+  `docker run -d`), each capped by the ~30s SSH read timeout — so the worst
+  heartbeat-free window is ~2 minutes at the 5s poll default, and a
+  `reap_threshold_seconds` at or below that gap reaps live rows. Unset (the shape
+  `config/backup.php` ships) it follows `max_run_seconds` (7200s), ~60× that window.
+- **QUEUED arm unchanged:** It keeps keying on `created_at` (a QUEUED row is never adopted,
+  has no heartbeat; same treatment as ADR decision 3).
+- **Threshold semantics and manifest error text unchanged:** The RUNNING arm still uses
+  `backup.reap_threshold_seconds` (falling back to `max_run_seconds` per the existing
+  `??` read idiom) and the same `orphaned run — process died mid-poll; auto-reaped`
+  manifest error.

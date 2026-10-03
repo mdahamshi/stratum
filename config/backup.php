@@ -36,11 +36,22 @@ return [
 
     /**
      * Age in seconds after which StaleInFlightBackupReaper force-fails a
-     * stranded RUNNING/QUEUED row (ADR 0001).
+     * stranded RUNNING/QUEUED row (ADR 0001). The RUNNING arm measures heartbeat
+     * age (`updated_at`, refreshed on every poll iteration, before its round
+     * trip), the QUEUED arm `created_at`.
      *
      * Null (the default) means the reaper follows `max_run_seconds` AT READ TIME,
      * which is the pre-split behavior. Set it to tune reaping independently of
      * the poll budget — raising the budget then no longer moves what gets reaped.
+     * Keep it above the heartbeat-free gap, not just `poll_interval_ms`: a live
+     * row's heartbeat age is bounded below by one poll interval
+     * (`poll_interval_ms / 1000` seconds) PLUS the longest heartbeat-free window
+     * a run takes — several sequential SSH round trips (worst: the stretch from
+     * the row flipping RUNNING to the first heartbeat write, four round trips —
+     * `docker ps`, `docker inspect`, the cleanup `rm -f` and `docker run -d`),
+     * each capped by the ~30s SSH read timeout — so the worst heartbeat-free
+     * window is ~2 minutes at the 5s poll default, and a threshold at or below
+     * it reaps live rows.
      */
     'reap_threshold_seconds' => env('BACKUP_REAP_THRESHOLD_SECONDS'),
 ];
