@@ -45,6 +45,22 @@ new #[Title('Backup Plans')] class extends Component
             : [...$this->expandedServerIds, $id];
     }
 
+    public $expandedPlanDiffs = [];
+
+    /**
+     * Toggle a plan's "What changed since the last run" list between the
+     * capped inline view and the full list.
+     *
+     * Independent per-plan state (the page renders one diff section per
+     * server's plan), mirroring toggleServer above.
+     */
+    public function togglePlanDiff(int $planId): void
+    {
+        $this->expandedPlanDiffs = in_array($planId, $this->expandedPlanDiffs, true)
+            ? array_values(array_diff($this->expandedPlanDiffs, [$planId]))
+            : [...$this->expandedPlanDiffs, $planId];
+    }
+
     // Manual backup trigger state
     public $showRunBackupModal = false;
 
@@ -621,8 +637,16 @@ new #[Title('Backup Plans')] class extends Component
                             </flux:heading>
 
                             @if ($diff->isNotEmpty())
+                                @php
+                                    // Cap the inline list: a rescan that adds/removes dozens of
+                                    // paths used to expand into a wall of cards per plan. The
+                                    // first 5 always show; the rest live behind a per-plan toggle.
+                                    $planDiffExpanded = in_array($plan->id, $this->expandedPlanDiffs, true);
+                                    $visibleChanges = $planDiffExpanded ? $diff : $diff->take(5);
+                                    $hasDiffOverflow = $diff->count() > 5;
+                                @endphp
                                 <div class="space-y-2">
-                                    @foreach ($diff as $change)
+                                    @foreach ($visibleChanges as $change)
                                         @php
                                             // Get the storage item from either current or previous plan
                                             $storageItem = $plan->items->firstWhere('storage_item_id', $change->storageItemId)?->storageItem
@@ -676,6 +700,16 @@ new #[Title('Backup Plans')] class extends Component
                                             </div>
                                         </div>
                                     @endforeach
+
+                                    @if ($hasDiffOverflow)
+                                        <flux:button variant="ghost" size="xs" wire:click="togglePlanDiff({{ $plan->id }})" data-test="plan-diff-toggle-{{ $plan->id }}">
+                                            @if ($planDiffExpanded)
+                                                {{ __('Show fewer changes') }}
+                                            @else
+                                                {{ __('Show all :count changes', ['count' => $diff->count()]) }}
+                                            @endif
+                                        </flux:button>
+                                    @endif
                                 </div>
                             @else
                                 <div class="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-800/50 text-zinc-500 dark:text-zinc-400 text-sm" data-test="plan-diff-no-changes">

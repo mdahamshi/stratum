@@ -160,7 +160,134 @@ test('plan with previous shows diff block with added/removed/changed rows', func
         ->assertSee('Reason changed')
         ->assertSee('old reason')
         ->assertSee('new reason')
-        ->assertSee('/config');
+        ->assertSee('/config')
+        // Under the cap — no expander.
+        ->assertDontSee('Show all');
+});
+
+test('plan diff caps the inline list at five changes behind a per-plan toggle', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    // Previous plan holds one item that disappears; the current plan adds
+    // seven brand-new items, so the diff has 8 changes (1 removed + 7 added).
+    $removedItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_old', '/removed')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 1073741824]);
+
+    $previousPlan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'generated_at' => now()->subDay(),
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $previousPlan->id,
+        'storage_item_id' => $removedItem->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 1073741824,
+        'reason' => 'old',
+    ]);
+
+    $currentPlan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'previous_plan_id' => $previousPlan->id,
+        'generated_at' => now(),
+    ]);
+
+    $addedItems = [];
+    foreach (range(1, 7) as $i) {
+        $item = StorageItem::factory()->forApplication($jellyfin, "jellyfin_added{$i}", "/added-{$i}")
+            ->create(['server_id' => $this->server->id, 'size_bytes' => 1073741824]);
+        BackupPlanItem::factory()->create([
+            'plan_id' => $currentPlan->id,
+            'storage_item_id' => $item->id,
+            'policy' => Policy::REQUIRED,
+            'included' => true,
+            'size_bytes' => 1073741824,
+            'reason' => "added {$i}",
+        ]);
+        $addedItems[$i] = $item;
+    }
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id);
+
+    // Collapsed: exactly the first 5 change cards render (diff is sorted by
+    // storage_item_id asc → removed + added-1..4), the expander shows the full
+    // count, and the beyond-cap cards are absent from the diff markup entirely
+    // (asserted via data-test: the mount paths themselves also appear in the
+    // plan items table, which is not capped).
+    $html = $component->html();
+    expect(substr_count($html, 'data-test="diff-change-'))->toBe(5)
+        ->and($html)->toContain('Show all 8 changes')
+        ->and($html)->toContain('data-test="diff-change-'.$removedItem->id.'"')
+        ->and($html)->not->toContain('data-test="diff-change-'.$addedItems[6]->id.'"')
+        ->and($html)->not->toContain('data-test="diff-change-'.$addedItems[7]->id.'"');
+
+    $component->call('togglePlanDiff', $currentPlan->id);
+
+    // Expanded: all 8 rows render and the toggle flips to its collapse label.
+    $html = $component->html();
+    expect(substr_count($html, 'data-test="diff-change-'))->toBe(8)
+        ->and($html)->toContain('/removed')
+        ->and($html)->toContain('Show fewer changes');
+});
+
+test('plan diff toggle state is independent per plan', function (): void {
+    // Each server's card renders only its latest plan, so per-plan independence
+    // needs two servers: expanding one plan's diff must not reveal the other's
+    // capped rows.
+    $makeServerWithPlan = function (string $name): array {
+        $server = Server::factory()->create(['user_id' => $this->user->id, 'name' => $name]);
+        $app = Application::factory()->create([
+            'server_id' => $server->id,
+            'slug' => strtolower($name),
+            'name' => $name,
+        ]);
+
+        $previousPlan = BackupPlan::factory()->create([
+            'server_id' => $server->id,
+            'generated_at' => now()->subDay(),
+        ]);
+        $currentPlan = BackupPlan::factory()->create([
+            'server_id' => $server->id,
+            'previous_plan_id' => $previousPlan->id,
+            'generated_at' => now(),
+        ]);
+
+        foreach (range(1, 6) as $i) {
+            $item = StorageItem::factory()->forApplication($app, strtolower($name)."_{$i}", "/{$name}-added-{$i}")
+                ->create(['server_id' => $server->id, 'size_bytes' => 1073741824]);
+            BackupPlanItem::factory()->create([
+                'plan_id' => $currentPlan->id,
+                'storage_item_id' => $item->id,
+                'policy' => Policy::REQUIRED,
+                'included' => true,
+                'size_bytes' => 1073741824,
+                'reason' => "added {$i}",
+            ]);
+        }
+
+        return [$server, $currentPlan];
+    };
+
+    [$server1, $plan1] = $makeServerWithPlan('Alpha');
+    [$server2, $plan2] = $makeServerWithPlan('Beta');
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $server1->id)
+        ->call('toggleServer', $server2->id)
+        ->call('togglePlanDiff', $plan2->id)
+        // Beta's diff is expanded — its toggle flipped to the collapse label.
+        ->assertSee('Show fewer changes')
+        // Alpha's diff is still capped — its expander still shows the full count.
+        ->assertSee('Show all 6 changes');
 });
 
 test('plan with previous but zero changes shows "No changes since the last run" notice', function (): void {
