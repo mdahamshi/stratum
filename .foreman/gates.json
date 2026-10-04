@@ -1,5 +1,6 @@
 {
-  "pint": "/usr/bin/php -d memory_limit=1G ./vendor/bin/pint --format agent",
-  "phpstan": "/usr/bin/php -d memory_limit=1G ./vendor/bin/phpstan analyse --memory-limit=1G",
-  "pest": "/usr/bin/php -d memory_limit=1G ./vendor/bin/pest --compact {changed_tests}"
+  "setup": "cp .env.example .env && composer install --no-interaction --prefer-dist && npm ci && npm run build && /home/mohammad/.config/herd-lite/bin/php artisan key:generate --force --no-interaction",
+  "pint": "/home/mohammad/.config/herd-lite/bin/php -d memory_limit=1G ./vendor/bin/pint --format agent",
+  "phpstan": "/home/mohammad/.config/herd-lite/bin/php -d memory_limit=1G ./vendor/bin/phpstan analyse --memory-limit=1G",
+  "pest": "/home/mohammad/.config/herd-lite/bin/php -d memory_limit=1G ./vendor/bin/pest --compact {changed_tests}"
 }
