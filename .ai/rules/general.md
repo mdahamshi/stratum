@@ -51,6 +51,19 @@ crashes), `pest` (new logic needs new tests, not just green CI).
 - Don't mock ServerExecutor responses with made-up output — base fixtures on real
   `docker inspect` / `lsblk` / `findmnt` output shapes.
 
+## A Pest group excluded from the default suite has ZERO gate coverage
+Groups like `e2e-live` are excluded in `phpunit.xml`, so the gates deck never runs them —
+a group that is dead at HEAD (fatal in `beforeAll`, namespace/file-path mismatch) survives
+a full close with green gates (str-179 shipped its whole Tier B group non-functional; only
+p18c's attempt to run it exposed the fatal). Any task that adds or repairs an excluded
+group MUST run the group explicitly (`php -d memory_limit=1G ./vendor/bin/pest
+--group=<name>`, within the 120s bash cap — boot probes first, see
+`tests/Support/E2E/LiveStack::assertResticReachable()`) and paste its output in the report;
+skipped-with-reason is fine, silently-never-run is not. When a live harness substitutes a
+docker image for the brief's named one, prefer stores that FAIL LOUD: a mock store that
+retries a bad request instead of answering 404 converts a config bug into a multi-hour
+hang (str-180, s3mock vs `restic init`).
+
 ## Never run destructive DB commands against the configured dev database
 The Pest suite runs on `sqlite :memory:` (phpunit.xml sets DB_CONNECTION/DB_DATABASE), so **testing never requires touching the dev database** — do not run `migrate:fresh`, `db:wipe`, `db:drop`, or `--force` variants against the DB your `.env` points at. A worker did exactly this (2026-10-03) and wiped the user's account plus all seeded dev state. If a task genuinely needs the dev DB migrated (e.g. a new migration smoke-tested against Postgres), say so in the report and stop — propose it, never execute it unasked; or use an explicitly temporary database (a throwaway DB_* override), never the configured one.
 
