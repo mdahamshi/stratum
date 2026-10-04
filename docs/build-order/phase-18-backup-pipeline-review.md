@@ -13,7 +13,7 @@ existed only in that transcript); taskwarrior annotations carry the per-task con
 
 - [x] Backup pipeline review Part A — prior-finding reconciliation + seam hunt; draft report sections 1–4, 7–10 (p18a, task 4) (str-176, f02c05b)
 - [x] Tier A e2e scenario suite — realistic-wire canned ServerExecutor + scenarios 1–20 (p18b, task 5) (str-179, 8fcb245)
-- [ ] Tier B live docker run (or documented runbook) + report assembly + verification block (p18c, task 6)
+- [ ] Tier B live docker run (or documented runbook) + report assembly + verification block (p18c, task 6) (str-180, 8f3f1db)
 
 ## Task registry
 
