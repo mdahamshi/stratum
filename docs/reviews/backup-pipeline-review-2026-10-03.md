@@ -692,11 +692,13 @@ settle which plan should win.
 | --- | --- |
 | Before (p18a close deck, `str-176` round 7, `rounds/7/gates.json`) | pest: 1711 tests, 1709 passed, **2 failed**, 0 skipped — both failures are the stale `RegistrationTest` (asserts registration-404 from the p12 era; `18eb1dc` deliberately re-enabled registration on Oct 3). Pre-existing at HEAD, unrelated to the backup pipeline. phpstan/pint green. |
 | E2E directory (`tests/Feature/E2E`, after) | 61 tests: 50 passed, 10 `->todo` (counted separately), 1 `->skip` (spec ambiguity). 229→225 assertions after the master-side dead-assertion fixes. |
-| Full default suite (after, close deck) | recorded in the verification block at close — see below. |
+| Full default suite (after, `str-179` close deck, `rounds/3/gates.json`) | pest: **1772 tests, 1761 passed, 0 failed, 11 skipped** (the 10 `->todo` + 1 `->skip` from the E2E suite); 6840 assertions. Baseline arithmetic checks: 1711 + 61 new tests = 1772, and the 2 previously-failed `RegistrationTest` tests now pass (fixed in the separate commit `9b85a09`). phpstan green (6s), pint green. |
 
-**Default suite green caveat:** the two stale `RegistrationTest` failures predate this
-phase and are outside this phase's allowed file set; they are escalated to the user and
-tracked for a follow-up test-only fix. Everything else in the default suite is green.
+**Baseline resolution:** the two stale `RegistrationTest` failures were fixed in a
+separate master commit (`9b85a09` — tests updated to the enabled-registration
+behaviour: the screen renders 200 and a POST creates the user with its `default` SSH
+key and redirects to the dashboard), so the close deck above runs over a fully green
+default suite. Everything else in the default suite was already green.
 
 ---
 
