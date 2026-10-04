@@ -1,6 +1,6 @@
 <?php
 
-namespace Tests\Feature\E2E;
+namespace Tests\Support\E2E;
 
 use RuntimeException;
 use Symfony\Component\Process\Process;
@@ -21,81 +21,188 @@ use Symfony\Component\Process\Process;
  * `localstack` all resolve. `adobe/s3mock` stands in: it serves the same S3 HTTP
  * API on the same wire, which is the part under test. What it does NOT model is
  * MinIO's disk layout and its own bucket/credential handling — irrelevant here,
- * because nothing in Stratum knows or cares what the object store keeps.
+ * because nothing in Stratum knows or cares what the object store keeps. A live
+ * MinIO run is a re-run of this file with `up()` swapping the image and the
+ * `COM_ADOBE_TESTING_S3MOCK_*` env pair for `MINIO_ROOT_USER`/`MINIO_ROOT_PASSWORD`;
+ * nothing else in the harness changes.
  *
- * Every container name is prefixed `stratum-e2e-`, so a crashed run leaves a
- * known set behind rather than an unknown set.
+ * Container names carry a per-run token, so two concurrent runs — or a run beside
+ * an unrelated container that happens to share the daemon — cannot collide, and a
+ * crashed run leaves a *nameable* leftover rather than an anonymous one.
  */
 final class LiveStack
 {
-    public const S3 = 'stratum-e2e-s3';
-
-    public const POSTGRES = 'stratum-e2e-postgres';
-
     public const BUCKET = 'stratum-e2e-backups';
 
     public const ACCESS_KEY = 'stratumE2EAccess';
 
     public const SECRET_KEY = 'stratum-e2e-secret-key-01';
 
-    public const REPO_PASSWORD = 'stratum-e2e-restic-password';
+    public const RESTIC_PASSWORD = 'stratum-e2e-restic-password';
 
-    public function __construct(
-        /** `host:port` of the object store as reachable from the docker bridge. */
-        public readonly string $endpoint,
-    ) {}
+    public const POSTGRES_USER = 'stratum';
+
+    public const POSTGRES_PASSWORD = 'stratum-e2e-pg';
+
+    public const POSTGRES_DB = 'stratum_e2e';
+
+    /** `host:port` of the object store as reachable from the docker bridge. */
+    public readonly string $endpoint;
+
+    public readonly string $postgresContainer;
+
+    private bool $torndown = false;
 
     /**
-     * Bring the stack up, reusing whatever is already running.
+     * Every name `up()` has created, including one created by a run that then
+     * failed mid-bring-up — so the teardown backstop can remove a half-built
+     * stack, which is exactly the state a crashed Tier B run leaves behind.
      *
-     * Idempotency matters: a Tier B run is slow, and re-running the suite should
-     * not re-create containers or re-seed the database from scratch.
+     * @var list<string>
+     */
+    private static array $created = [];
+
+    private function __construct(public readonly string $s3Container, string $postgresContainer)
+    {
+        $this->postgresContainer = $postgresContainer;
+
+        $gateway = self::bridgeGateway();
+
+        self::$created[] = $this->s3Container;
+
+        $this->docker([
+            'run', '-d', '--name', $this->s3Container,
+            // Published on the default bridge's gateway, not on 0.0.0.0: the
+            // restic container ResticWrapper launches carries no --network
+            // flag, so it sits on that bridge and reaches the host through
+            // this address. Binding the gateway keeps the port off the LAN.
+            '-p', $gateway.'::9090',
+            // Pre-creates the bucket at boot, so there is no provisioning
+            // race: the first `restic init` already sees the bucket. The value
+            // is a plain comma-separated bucket-name list — s3mock's syntax is
+            // `name[:region]`, so an extra `:100` here silently creates a
+            // bucket that is never the one the repository URL asks for.
+            '-e', 'COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS='.self::BUCKET,
+            '-e', 'COM_ADOBE_TESTING_S3MOCK_STORE_ROOT=/tmp/s3mock',
+            'adobe/s3mock:4.7.0',
+        ]);
+
+        self::$created[] = $this->postgresContainer;
+
+        $this->docker([
+            'run', '-d', '--name', $this->postgresContainer,
+            '-e', 'POSTGRES_USER='.self::POSTGRES_USER,
+            '-e', 'POSTGRES_PASSWORD='.self::POSTGRES_PASSWORD,
+            '-e', 'POSTGRES_DB='.self::POSTGRES_DB,
+            'postgres:16-alpine',
+        ]);
+
+        $this->endpoint = self::waitForEndpoint($gateway, $this->s3Container);
+
+        self::waitForPostgres($this->postgresContainer);
+    }
+
+    /**
+     * Bring the stack up.
+     *
+     * Names are per-run, so this is never a reuse of somebody else's (or a
+     * previous run's) container: every call creates two fresh throwaways and
+     * `down()` removes exactly those two.
      */
     public static function up(): self
     {
-        $gateway = self::bridgeGateway();
+        $token = substr(bin2hex(random_bytes(4)), 0, 8);
 
-        if (! self::containerExists(self::S3)) {
-            self::docker([
-                'run', '-d', '--name', self::S3,
-                // Published on the default bridge's gateway, not on 0.0.0.0: the
-                // restic container ResticWrapper launches carries no --network
-                // flag, so it sits on that bridge and reaches the host through
-                // this address. Binding the gateway keeps the port off the LAN.
-                '-p', $gateway.'::9090',
-                // Pre-creates the bucket at boot, so there is no provisioning
-                // race: the first `restic init` already sees the bucket.
-                '-e', 'COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS='.self::BUCKET.':100',
-                '-e', 'COM_ADOBE_TESTING_S3MOCK_STORE_ROOT=/tmp/s3mock',
-                'adobe/s3mock:4.7.0',
-            ]);
+        try {
+            $stack = new self("stratum-e2e-{$token}-s3", "stratum-e2e-{$token}-postgres");
+
+            self::assertResticReachable($stack);
+
+            return $stack;
+        } catch (\Throwable $e) {
+            // A half-built stack is the worst kind to leave on a shared daemon.
+            self::removeCreated();
+
+            throw $e;
         }
-
-        if (! self::containerExists(self::POSTGRES)) {
-            self::docker([
-                'run', '-d', '--name', self::POSTGRES,
-                '-e', 'POSTGRES_USER=stratum',
-                '-e', 'POSTGRES_PASSWORD=stratum-e2e-pg',
-                '-e', 'POSTGRES_DB=stratum_e2e',
-                'postgres:16-alpine',
-            ]);
-        }
-
-        $endpoint = self::waitForEndpoint($gateway);
-
-        self::waitForPostgres();
-
-        return new self($endpoint);
     }
 
-    /** Remove both containers and the scratch trees. Safe when they are not there. */
-    public static function down(): void
+    /**
+     * Prove, before any test runs, that REAL restic can talk to the endpoint.
+     *
+     * This is the same probe `ResticWrapper::initIfNeeded()` performs first
+     * (`restic cat config`, exit 0 = repo exists, non-zero = init it), run here
+     * against the throwaway stack with a hard 30s ceiling so a hostile endpoint
+     * cannot turn into a two-hour wait: the production poll loop only gives up
+     * after `backup.max_run_seconds` (7200s by default), and restic's S3 backend
+     * retries with growing backoff for the whole of it.
+     *
+     * The one acceptable answer here is "repository does not exist": anything
+     * else means the harness has built a stack the pipeline still cannot reach,
+     * and every test would otherwise fail at the first restic call with a
+     * 20-minute delay each.
+     */
+    private static function assertResticReachable(self $stack): void
     {
-        foreach ([self::S3, self::POSTGRES] as $name) {
-            (new Process(['docker', 'rm', '-f', $name]))->run();
+        $image = config('backup.restic_image', 'restic/restic:latest');
+        $repository = "s3:{$stack->endpoint}/".self::BUCKET;
+
+        $process = new Process([
+            'docker', 'run', '--rm',
+            '-e', "RESTIC_REPOSITORY={$repository}",
+            '-e', 'RESTIC_PASSWORD='.self::RESTIC_PASSWORD,
+            '-e', 'AWS_ACCESS_KEY_ID='.self::ACCESS_KEY,
+            '-e', 'AWS_SECRET_ACCESS_KEY='.self::SECRET_KEY,
+            $image, 'cat', 'config',
+        ], timeout: 30);
+        $process->run();
+
+        $output = $process->getOutput().$process->getErrorOutput();
+
+        if ($process->isSuccessful()) {
+            return;
         }
 
-        (new Process(['rm', '-rf', sys_get_temp_dir().'/stratum-e2e']))->run();
+        if (str_contains($output, 'repository does not exist')) {
+            return;
+        }
+
+        $tail = trim(implode(' | ', array_slice(array_filter(explode("\n", $output)), -2)));
+
+        throw new RuntimeException(
+            "real restic could not reach {$repository} within 30s (exit {$process->getExitCode()}): "
+            .($tail === '' ? 'no output' : $tail)
+        );
+    }
+
+    /** Remove this run's containers. Safe to call twice, and safe when they are already gone. */
+    public function down(): void
+    {
+        if ($this->torndown) {
+            return;
+        }
+
+        $this->torndown = true;
+
+        foreach ([$this->s3Container, $this->postgresContainer] as $name) {
+            (new Process(['docker', 'rm', '-f', $name]))->setTimeout(120)->run();
+        }
+
+        self::$created = array_values(array_diff(self::$created, [$this->s3Container, $this->postgresContainer]));
+    }
+
+    /**
+     * Remove everything `up()` created in this process, whether or not the run
+     * that asked for it survived. Registered as a shutdown function by the test
+     * file, so a fatal error mid-suite still leaves no containers behind.
+     */
+    public static function removeCreated(): void
+    {
+        foreach (self::$created as $name) {
+            (new Process(['docker', 'rm', '-f', $name]))->setTimeout(120)->run();
+        }
+
+        self::$created = [];
     }
 
     /**
@@ -123,7 +230,7 @@ final class LiveStack
      *
      * @return list<string> the labels, in id order
      */
-    public static function seedRows(): array
+    public function seedRows(): array
     {
         $labels = [
             'alpha-row-'.bin2hex(random_bytes(4)),
@@ -131,11 +238,11 @@ final class LiveStack
             'gamma-row-'.bin2hex(random_bytes(4)),
         ];
 
-        self::psql('create table if not exists e2e_fixture (id integer primary key, label text not null)');
-        self::psql('truncate e2e_fixture');
+        $this->psql('create table if not exists e2e_fixture (id integer primary key, label text not null)');
+        $this->psql('truncate e2e_fixture');
 
         foreach ($labels as $index => $label) {
-            self::psql(sprintf(
+            $this->psql(sprintf(
                 "insert into e2e_fixture (id, label) values (%d, '%s')",
                 $index + 1,
                 str_replace("'", "''", $label),
@@ -146,50 +253,54 @@ final class LiveStack
     }
 
     /** Row count of the fixture table, as the database itself reports it. */
-    public static function rowCount(): int
+    public function rowCount(?string $database = null): int
     {
-        return (int) trim(self::psql('select count(*) from e2e_fixture'));
+        return (int) trim($this->psql('select count(*) from e2e_fixture', $database));
     }
 
     /** Every label currently in the fixture table, in id order. */
-    public static function labels(): array
+    public function labels(?string $database = null): array
     {
-        $lines = array_values(array_filter(array_map('trim', explode("\n", trim(self::psql('select label from e2e_fixture order by id'))))));
+        $lines = array_values(array_filter(array_map('trim', explode("\n", trim($this->psql('select label from e2e_fixture order by id', $database))))));
 
         return array_values(array_filter($lines, fn (string $line): bool => $line !== ''));
     }
 
-    /** Run SQL inside the Postgres container. */
-    public static function psql(string $sql): string
+    /**
+     * Run SQL inside this run's Postgres container.
+     *
+     * `database` defaults to the fixture database; pass another name to read a
+     * database this run restored INTO, which is how the dump check proves the
+     * archive was not merely well-formed but loadable.
+     */
+    public function psql(string $sql, ?string $database = null): string
     {
-        return self::inContainer(self::POSTGRES, [
-            'psql', '-U', 'stratum', '-d', 'stratum_e2e', '-t', '-A', '-c', $sql,
-        ], env: ['PGPASSWORD' => 'stratum-e2e-pg']);
+        return self::inContainer($this->postgresContainer, [
+            'psql', '-U', self::POSTGRES_USER, '-d', $database ?? self::POSTGRES_DB, '-t', '-A', '-c', $sql,
+        ], env: ['PGPASSWORD' => self::POSTGRES_PASSWORD]);
     }
 
-    /** Run SQL in a NON-default database of the Postgres container. */
-    public static function psqlOn(string $database, string $sql): string
+    /** Run a program inside this run's Postgres container and return its stdout. */
+    public function exec(array $arguments, array $env = []): string
     {
-        return self::inContainer(self::POSTGRES, [
-            'psql', '-U', 'stratum', '-d', $database, '-t', '-A', '-c', $sql,
-        ], env: ['PGPASSWORD' => 'stratum-e2e-pg']);
+        return self::inContainer($this->postgresContainer, $arguments, $env);
     }
 
     /**
-     * A scratch directory on the local host, created empty.
+     * Copy a file from this host into the Postgres container.
      *
-     * Used both for the payload Stratum backs up and for the staging directory
-     * dumps land in — so a dump file really is on the same filesystem restic
-     * mounts, and the restore really can read it back.
+     * `pg_restore` cannot read the host filesystem, so the restored dump has to
+     * be handed to it somehow; this is that handover, and nothing else.
      */
-    public static function scratchDir(string $name): string
+    public function putFile(string $hostPath, string $containerPath): void
     {
-        $path = sys_get_temp_dir()."/stratum-e2e/{$name}";
+        $process = new Process(['docker', 'cp', $hostPath, $this->postgresContainer.':'.$containerPath]);
+        $process->setTimeout(120);
+        $process->run();
 
-        (new Process(['rm', '-rf', $path]))->run();
-        (new Process(['mkdir', '-p', $path]))->run();
-
-        return $path;
+        if (! $process->isSuccessful()) {
+            throw new RuntimeException("docker cp {$hostPath} failed: {$process->getErrorOutput()}");
+        }
     }
 
     /**
@@ -205,7 +316,7 @@ final class LiveStack
         $prefix[] = $container;
 
         $process = new Process(array_merge($prefix, $arguments));
-        $process->setTimeout(120);
+        $process->setTimeout(180);
         $process->run();
 
         if (! $process->isSuccessful()) {
@@ -215,12 +326,12 @@ final class LiveStack
         return $process->getOutput();
     }
 
-    private static function waitForEndpoint(string $gateway): string
+    private static function waitForEndpoint(string $gateway, string $container): string
     {
         $deadline = microtime(true) + 180;
 
         while (microtime(true) < $deadline) {
-            $inspect = new Process(['docker', 'port', self::S3, '9090/tcp']);
+            $inspect = new Process(['docker', 'port', $container, '9090/tcp']);
             $inspect->setTimeout(30);
             $inspect->run();
             $mapped = trim($inspect->getOutput());
@@ -244,14 +355,14 @@ final class LiveStack
         throw new RuntimeException('The S3 endpoint did not answer within 180s');
     }
 
-    private static function waitForPostgres(): void
+    private static function waitForPostgres(string $container): void
     {
         $deadline = microtime(true) + 120;
 
         while (microtime(true) < $deadline) {
             $probe = new Process([
-                'docker', 'exec', self::POSTGRES,
-                'pg_isready', '-U', 'stratum', '-d', 'stratum_e2e',
+                'docker', 'exec', $container,
+                'pg_isready', '-U', self::POSTGRES_USER, '-d', self::POSTGRES_DB,
             ]);
             $probe->setTimeout(10);
             $probe->run();
@@ -266,18 +377,10 @@ final class LiveStack
         throw new RuntimeException('Postgres did not become ready within 120s');
     }
 
-    private static function containerExists(string $name): bool
-    {
-        $process = new Process(['docker', 'inspect', '--type', 'container', $name]);
-        $process->run();
-
-        return $process->isSuccessful();
-    }
-
     /**
      * @param  list<string>  $arguments
      */
-    private static function docker(array $arguments): void
+    private function docker(array $arguments): void
     {
         $process = new Process(array_merge(['docker'], $arguments));
         $process->setTimeout(600);
