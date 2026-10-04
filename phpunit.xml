@@ -12,6 +12,14 @@
             <directory>tests/Feature</directory>
         </testsuite>
     </testsuites>
+    <groups>
+        <!-- Tier B: needs a live docker daemon, pulls two images and takes tens of
+             seconds. Excluded from the default suite on purpose; run it explicitly
+             with: ./vendor/bin/pest  (with group e2e-live selected). -->
+        <exclude>
+            <group>e2e-live</group>
+        </exclude>
+    </groups>
     <source>
         <include>
             <directory>app</directory>

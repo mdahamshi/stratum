@@ -616,7 +616,87 @@ before production; P2 important; P3 improvement; P4 optional.
 
 ## 5. Scenario suite
 
-(pending — appended by Part B / p18b scenario suite)
+Built by Part B (p18b). The harness is a **realistic-wire canned executor**
+(`tests/Support/E2E/RealisticWireExecutor.php` + `WireHost`/`WireFixtures`): it answers
+by exact command-shape pattern with payloads in docker's and restic's REAL wire formats
+(`docker ps -q` ID lines, `docker inspect --format '{{json .}}'` JSON, `restic backup
+--json` line streams including the `summary` line, `.State` JSON for
+Running/exited/OOMKilled), records every command in order per server, and throws
+`UnexpectedWireCommand` on anything it did not expect. The production classes under
+test are never mocked — the only substitution is the transport.
+
+Scenario files: `tests/Feature/E2E/BackupHappyPathE2ETest.php` (S1–S3, S5, S15),
+`BackupFailureModesE2ETest.php` (S4, S6–S9, S13–S14), `BackupSchedulingE2ETest.php`
+(S10–S12), `BackupRetentionRestoreScoreE2ETest.php` (S16–S20). Every bug-exposing test
+ships twice: once asserting the CORRECT behaviour (marked `->todo('FINDING-ID: …')`
+after its red run — the default suite stays green), and once asserting the observed
+behaviour so the regression is pinned either way. **No assertion was weakened to make
+a test pass.**
+
+### Scenario results (the 20 mission scenarios)
+
+| # | Scenario | Verdict | Test(s) | Falsifiability mutation (passes flip red when applied) |
+| --- | --- | --- | --- | --- |
+| 1 | Happy path: dump in the manifest and inside the snapshot | **PASS** | `BackupHappyPathE2ETest` → S1 completes…; S1 asserts the exact command sequence… | Query `restic snapshots` without the snapshot-id filter (returns oldest) → the dump-path-under-snapshot-root assertion fails |
+| 2 | Detection among 2+ running containers, one non-DB | **PASS** | S2 detects…; S2 edge: a container NAMED like a database…; S2 spec-ambiguity edge | Key detection on container NAME instead of image slug → the decoy-container edge fails |
+| 3 | Two same-image DB containers, distinct dumps | **PASS** | S3 gives two same-image database containers… | Key dump sidecars/paths by image slug instead of container name → paths collide, `toHaveCount(2)` on unique paths fails |
+| 4 | All dumps fail/skipped → FAILED, never COMPLETED (D4) | **FAIL → B2E-16** | S4 fails the backup and keeps the reason… (`->todo`) + S4 records the actual behaviour… | Red-state captured: `BackupRunner` throws the fixed string "All detected database dumps failed or were skipped" before building the manifest, discarding the per-database reasons (incl. stderr) it just collected |
+| 5 | Dump env with spaces / `;` / `$(...)` is inert | **PASS** | S5 quotes database credentials…; S5 edge: a password containing a single quote… | Drop the `'\''` single-quote escaping in `shellQuote` → both S5 tests fail (value breaks out of one shell word) |
+| 6 | Fresh repo inits; existing repo does not | **PASS** | S6 initialises a fresh repository…; S6 does not re-initialise… | Always run `restic init` (or never) → exactly one of the two S6 tests fails |
+| 7 | Remote command killed by signal → FAILED (null exit status) | **PASS** + **FAIL → B2E-16** | S7 treats a remote command killed by a signal… (PASS); S7 propagates a distinct error when the dump sidecar is OOM-killed (`->todo`) | Treat a null exit status as success → the signal test's FAILED-row assertion fails. The OOM arm is red for the same B2E-16 defect (exit 137/logs dropped on the floor) |
+| 8 | Non-zero exit / budget exceeded → kill, distinct reason, cleanup | **PASS** | S8 fails on a non-zero restic exit…; S8 kills a sidecar that outlives the poll budget | Remove the budget check → the hung-sidecar test's `docker kill` count assertion fails |
+| 9 | `docker inspect` transient failure mid-poll must not kill a live run | **FAIL → B2E-9** | S9 retries a transient docker inspect failure… (`->todo`) + S9 marks the backup failed when restic cannot start at all (PASS) | Red-state captured: `pollContainer()` never checks `CommandResult::failed()`, so a failed inspect with empty stdout parses as `running=false`, ends the run ("exit code 1"), and force-removes a live container |
+| 10 | Worker death: stale rows reaped, fresh-heartbeat rows not; stale QUEUED reaped, young QUEUED blocks | **PASS** | S10 reaps a RUNNING row…; S10 does not reap a live RUNNING row…; S10 reaps a stale QUEUED row…; S10 refuses to dispatch… young QUEUED | Reap on `started_at` age instead of heartbeat (`updated_at`) → the live-row test fails (a 2h-running, 1s-fresh backup is destroyed) |
+| 11 | Racing dispatch: exactly one run, clean rejection | **PASS** | S11 lets exactly one of two racing dispatches…; S11 gives the losing runner a clean domain rejection… | Replace the partial unique index with a check-then-act guard → the `UniqueConstraintViolationException` test fails |
+| 12 | Scheduler: latest plan only; once-per-day guard across timezones; FAILED retries; COMPLETED/RUNNING block | **PASS** (one arm `->skip`, see below) | S12 dispatches only the newest finalized plan…; S12 runs a FAILED plan again…; S12 does not dispatch… COMPLETED…; S12 does not dispatch… RUNNING…; S12 counts today in the plan timezone… (4 zones); S12 dispatches again the next local day | Compute the day window in UTC instead of the plan timezone → the Tokyo/Auckland/Los Angeles arms of S12-counts-today fail (demonstrated red master-side: deliberate UTC-window mutation dispatched a second run in exactly those three zones); suppress the cron due-gate → the COMPLETED/RUNNING tests fail |
+| 13 | Unresolved/ASK item cannot finalize; runner refuses; crafted client call cannot finalize | **PASS** | S13 refuses to run a plan that was never finalized…; S13 refuses to finalize… ASK…; S13 ignores a crafted finalize attempt…; S13 finalizes through the UI only when the schedule itself is legal | Add `finalized_at`/`blocked_reason` to the Livewire update whitelist → the crafted-call test fails |
+| 14 | REQUIRED item with null `host_path` not silently dropped | **FAIL → P2-1** | S14 does not silently drop a REQUIRED plan item… (`->todo`) + S14 records the actual behaviour… | Red-state captured: `getIncludedPaths()` filters null `host_path`s out of the restic argv and the run reports COMPLETED — the REQUIRED path is missing from the archive and the manifest |
+| 15 | Nested/identical included paths → `LogicException` naming both | **PASS** | S15 refuses a plan whose included paths nest…; S15 refuses two plan items pointing at the same host path…; S15 edge: sibling paths sharing a string prefix… | Weaken the boundary check to a string `str_contains` prefix → the `/data` vs `/database` edge fails |
+| 16 | Secret-leak sweep after a FAILED run | **PASS** | S16 leaks no secret into the manifest, audit rows, log output or notification body | Remove `CommandRedactor::redact()` at the `SshConnection::exec()` seam → the sweep finds `RESTIC_PASSWORD`/`AWS_SECRET_ACCESS_KEY` values in the recorded failure text |
+| 17 | Notification failure after success must not flip COMPLETED → FAILED | **FAIL → P2-18** | S17 keeps a COMPLETED row COMPLETED… (`->todo`) + S17 records the actual behaviour… | Red-state captured: a mailer exception after the COMPLETED write is caught by the same catch that marks runs failed; the row ends FAILED while still carrying a full snapshot manifest and `snapshot_id` |
+| 18 | Retention: per-server `--host stratum-<id>`; one locked repo doesn't abort the rest | **PASS** + **FAIL → P2-19** | S18 prunes each server… (PASS); S18 keeps pruning the other servers… (`->todo`) + S18 records the actual behaviour… | Red-state captured: `cleanupDestination()` re-throws inside its per-server loop — the first locked repo aborts retention for every other server sharing the destination |
+| 19 | Restore of scenario 1's snapshot into a fresh dir (never in place) + FAILED-restore teardown | **PASS** | S19 restores the snapshot…; S19 tears down the partial tree of a FAILED restore… | Point `RestoreRunner` at the original mount path (or skip the `rm -rf` teardown) → the target-path / teardown assertions fail |
+| 20 | Recovery Score derived from snapshot content, not plan state; in-flight verification run never "latest" | **PASS** | S20 derives the persistent-volumes component…; S20 derives the DB-dump-integrity component…; S20 does not select an in-flight verification run… | Make `persistentVolumesScore()` read plan items instead of `manifest.snapshot_paths` → the doctored-listing arm fails (component stays 20 with the path gone from the snapshot) |
+
+### Worker-added scenarios (risks surfaced by Part A)
+
+| Finding | Scenario | Verdict | Test(s) |
+| --- | --- | --- | --- |
+| B2E-7 | One unreachable database must not abort the whole run | **FAIL → B2E-7** | B2E-7 skips one unreachable database… (`->todo`) + B2E-7 records the actual behaviour… (unguarded `MYSQL_ROOT_PASSWORD` read → `ErrorException` kills the run) |
+| B2E-8 | Docker-secrets `*_FILE` credential indirection | **FAIL → B2E-8** | B2E-8 resolves a docker-secret style `*_FILE` credential indirection (`->todo`; masked by B2E-7 — fix B2E-7 first) |
+| B2E-10 | Empty snapshot id must not return the oldest snapshot's paths | **FAIL → B2E-10** | B2E-10 does not let snapshotPaths() fall back… (`->todo`) + B2E-10 records the actual behaviour… (unfiltered query, parser reads `[0]`) |
+| B2E-17 | Manifest totals use restic's real field names | **FAIL → B2E-17** | B2E-17 records restic file and byte totals under the names restic actually uses (`->todo`; parser reads `total_files`/`total_bytes`, restic emits `total_files_processed`/`total_bytes_processed`) |
+
+### Master-side takeover notes (recorded 2026-10-04)
+
+Three worker rounds crashed at the finish line (free-model gateway deaths) and the
+master completed the round: the tree's Tier A suite was kept as the worker left it
+(verified by its own recorded runs), with three master fixes — (1) the S12 timezone
+dataset was strengthened because its "90 minutes ago" arm could not distinguish a
+UTC-window mutation from the plan-timezone math (the new arms were demonstrated red
+under a deliberate UTC-window mutation and re-greened after revert); (2) two vacuous
+assertions removed (a tautological ternary in `BackupRetentionRestoreScoreE2ETest`, a
+`X \|\| !X` expect in the old S12 timezone test); (3) the two NEW findings the suite
+established were renumbered B2E-21→**B2E-16**, B2E-22→**B2E-17** to close the gap
+after Part A's B2E-1…15. The worker also built the Tier B scaffolding
+(`LocalDockerExecutor`, `LiveStack`, `BackupPipelineLiveE2ETest` in the `e2e-live`
+group, excluded from the default suite via `phpunit.xml`) — p18c's job, kept in the
+tree for p18c to run or document rather than rebuilt; it has **not** been executed
+here. One S12 arm (a disabled NEWEST plan silencing an older enabled one) is
+`->skip('spec ambiguity…')` — B2E-4 documents it; the once-per-day contract does not
+settle which plan should win.
+
+### Suite counts
+
+| Suite | Result |
+| --- | --- |
+| Before (p18a close deck, `str-176` round 7, `rounds/7/gates.json`) | pest: 1711 tests, 1709 passed, **2 failed**, 0 skipped — both failures are the stale `RegistrationTest` (asserts registration-404 from the p12 era; `18eb1dc` deliberately re-enabled registration on Oct 3). Pre-existing at HEAD, unrelated to the backup pipeline. phpstan/pint green. |
+| E2E directory (`tests/Feature/E2E`, after) | 61 tests: 50 passed, 10 `->todo` (counted separately), 1 `->skip` (spec ambiguity). 229→225 assertions after the master-side dead-assertion fixes. |
+| Full default suite (after, close deck) | recorded in the verification block at close — see below. |
+
+**Default suite green caveat:** the two stale `RegistrationTest` failures predate this
+phase and are outside this phase's allowed file set; they are escalated to the user and
+tracked for a follow-up test-only fix. Everything else in the default suite is green.
 
 ---
 
