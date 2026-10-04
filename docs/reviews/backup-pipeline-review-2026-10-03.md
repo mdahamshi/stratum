@@ -78,8 +78,27 @@ section 5 is reserved for the p18b scenario suite.
   (`*_FILE` secrets) is reasoned from container-env conventions, not observed.
 - **No remote Docker.** Docker 28.3.3 and restic 0.18.1 exist on the *review* host,
   but the pipeline's targets were never contacted, so no wire contract was
-  differentially tested against a real daemon.
-- **Docker / Tier B lines are pending p18c.**
+  differentially tested against a remote daemon.
+- **Tier B (live local run) is built but could NOT execute on this host — p18c.**
+  Docker *is* usable here (28.3.3, `overlay2`, reachable, `postgres:16-alpine` /
+  `restic/restic` / `adobe/s3mock` / `coollabsio/maxio` all present), and the harness
+  (`tests/Support/E2E/{LocalDockerExecutor,LiveStack,LiveRun}.php` +
+  `tests/Feature/E2E/BackupPipelineLiveE2ETest.php`, group `e2e-live`) brings the
+  stack up and seeds a real Postgres. The five live scenarios **skip with a reason**,
+  and the reason is not environmental trivia: `ResticRepository::buildS3RepositoryUrl()`
+  strips any scheme from the configured endpoint
+  (`app/Services/Backup/ResticRepository.php:78-80`), so restic only ever receives a
+  scheme-less `s3:host:port/bucket` and **upgrades it to HTTPS** — and no S3 server
+  available on this host can serve HTTPS in a form restic accepts (`adobe/s3mock`
+  answers `restic init` with `client.BucketExists: The specified key does not exist`;
+  `coollabsio/maxio`, the only MinIO-class image present, has no TLS support at all;
+  `minio/minio` and `garagehq/garage` cannot be pulled from this registry). What
+  *was* proved, mechanically, is **B2E-18**: the same two-hour wait Part A could only
+  predict from reading `max_run_seconds`. Everything else in this list therefore still
+  holds — in particular, **no live Postgres ran the pipeline**, so Postgres-specific
+  behaviour (B2E-8's `*_FILE` secrets, dump fidelity) remains reasoned, not observed.
+  The full runbook, including the TLS-front recipe that got as far as a working
+  `restic cat config`, is in section 5.
 - Two prior items are `COULD-NOT-VERIFY` because the code they concern is not
   reachable from any live path (see section 3).
 
@@ -92,12 +111,12 @@ section 5 is reserved for the p18b scenario suite.
 | PHP binary | `/home/mohammad/.config/herd-lite/bin/php` |
 | PHP version | 8.5.0 (cli), built Nov 20 2025, NTS x86_64-linux-musl-gcc |
 | Composer platform requirement | `"php": "^8.5"` |
-| Docker (review host only) | version 28.3.3, build 980b856 — **present but unused**; no remote host was contacted |
-| restic (review host only) | 0.18.1 — **not exercised**; never invoked by the review |
+| Docker (review host only) | version 28.3.3, build 980b856, driver `overlay2` — **usable, and used by p18c**: Tier B brought up real containers here, but the `e2e-live` scenarios skip (see section 5 and B2E-18) |
+| restic (review host only) | 0.18.1 — **exercised** by p18c (`restic cat config` / `init` were run directly against the throwaway stack, both from PHP and from the host binary) |
 | ssh binary | present — **never invoked**; no SSH session was established to any host |
 | Baseline commit reviewed | `6a86369f5ad0b7cefc19b84b8197ef9bb435d63a` |
 | Working tree at start | **clean** (`git status --porcelain` empty) |
-| `git rev-parse HEAD` observed at start | `61cb59c857dcc6da8be8ebdeee5f6de692a869dc` |
+| `git rev-parse HEAD` observed at start | `61cb59c857dcc6da8be8ebdeee5f6de692a869dc` (Part A) / **`d509d5f13884d9df0755b6fe83c82c07622e6b19`** (p18c re-run, after `8fcb245` p18b) |
 | Delta between the two | one commit, a generated `chore(graphify)` artifact refresh; **no `app/`, `config/`, `database/`, `resources/` or `routes/` change** between them, so all line citations below are identical at either SHA |
 
 Recorded baseline per the task contract: working tree clean at `6a86369…`. The
@@ -576,6 +595,64 @@ before production; P2 important; P3 improvement; P4 optional.
   history, add retention and an index.
 - **Test required**: none until the intent is settled.
 
+### B2E-18 [P1] — A plain-HTTP S3 endpoint is unreachable, and the failure costs up to two hours before anything is reported
+
+**Location**: `app/Services/Backup/ResticRepository.php:78-80` (scheme stripped);
+`app/Services/Backup/ResticWrapper.php:49-102` + `:392` (`max_run_seconds` 7200).
+
+**What happens.** `buildS3RepositoryUrl()` rewrites any `http(s)://` prefix off the
+configured endpoint and emits `s3:host:port/bucket`. restic 0.18.1 then *defaults that to
+HTTPS*. Against an endpoint that speaks plain HTTP — MinIO's out-of-the-box mode, or any
+S3-compatible box without a TLS certificate — it does not fail: it retries with
+exponential backoff, and the poll loop is bounded only by `backup.max_run_seconds`
+(7200 by default). Proven live on this host, not inferred:
+
+```
+Stat(<config/>) returned error, retrying after 1m16.005937067s: Stat: Get
+"https://172.17.0.1:32776/stratum-e2e-backups/?location=": http: server gave HTTP
+response to HTTPS client
+```
+
+(backoff continues to climb; the same retry loop is what `ResticWrapper` would sit in
+for `initIfNeeded`, `backup()`, `restore()` and `forget()` alike). So a user who
+configures a MinIO on their LAN — the single most common self-hosted deployment for this
+product's `MINIO` driver, which `BackupDriver::MINIO` maps to the same `s3` backend —
+gets a backup that sits in RUNNING for two hours per phase and then fails with restic's
+raw retry text. It also means the destination's TLS posture is unstateable: there is no
+way to say "this endpoint is HTTP".
+
+**Invariant / spec line violated**: the destination form does not round-trip. A value
+the user may legitimately enter (`http://minio.lan:9000`) is accepted by
+`StoreBackupDestinationRequest::destinationRules()` (`['required','string','max:255']`, no
+scheme rule, no `in:` list) and is silently rewritten into something that cannot connect.
+Nothing in `docs/` specifies the scheme semantics, which is why this is filed as a finding
+and not a spec violation — but it needs a decision (see section 9 Batch E).
+
+**Repro** (test name or command): `LiveStack::assertResticReachable()` —
+`tests/Support/E2E/LiveStack.php:142-183`, reached by
+`php vendor/bin/pest --group=e2e-live`; it launches real restic with the scheme-less
+`RESTIC_REPOSITORY` production builds and asserts the probe fails *fast* with
+`repository does not exist`. Against an HTTP-only store it instead hits the 30s ceiling:
+
+```
+booted_in=35.6s stack=NULL
+failure=The process "'docker' 'run' '--rm' '-e'
+'RESTIC_REPOSITORY=s3:172.17.0.1:32784/stratum-e2e-backups' … 'cat' 'config'" exceeded
+the timeout of 30 seconds.
+```
+
+**Suggested fix sketch** (not applied — review only): keep the scheme the user gave
+(`s3:https://host/bucket` is valid restic syntax), or add a per-destination
+`insecure_skip_tls_verify`/`use_tls` flag that maps to restic's own option, and validate
+it at the form layer. Independently: give `initIfNeeded()` a *probe* budget far smaller
+than the operation budget — the probe only decides "does this repository exist", so
+minutes, not `max_run_seconds` — and surface a destination-unreachable error instead of
+restic's retry text.
+
+**Test required**: a `ResticRepositoryTest` case asserting `http://` endpoints keep their
+scheme (red today), and one asserting `initIfNeeded` throws within a bounded time when
+the endpoint is unreachable (red today; needs a wall-clock guard, not a sleep).
+
 ### Buckets
 
 **must-fix**
@@ -587,6 +664,7 @@ before production; P2 important; P3 improvement; P4 optional.
 | B2E-3 | P1 silent loss of a day's backups for every affected plan |
 | B2E-4 | P1 users cannot stop a schedule by disabling it |
 | B2E-5 | P1 false data-hygiene claim on the Recovery Score |
+| B2E-18 | P1 a legitimately-configured plain-HTTP S3/MinIO endpoint silently becomes HTTPS and burns `max_run_seconds` before reporting anything |
 
 **should-fix**
 
@@ -696,9 +774,84 @@ settle which plan should win.
 
 **Baseline resolution:** the two stale `RegistrationTest` failures were fixed in a
 separate master commit (`9b85a09` — tests updated to the enabled-registration
-behaviour: the screen renders 200 and a POST creates the user with its `default` SSH
-key and redirects to the dashboard), so the close deck above runs over a fully green
-default suite. Everything else in the default suite was already green.
+behaviour: the screen renders 200 and a POST creates the user with its `default` SSH key
+and redirects to the dashboard), so the close deck above runs over a fully green default
+suite. Everything else in the default suite was already green.
+
+### Tier B — live local run (p18c, str-180)
+
+Tier A proves Stratum emits the right commands; it cannot prove restic accepts them, that
+`pg_dump` output is a dump Postgres will restore, or that the computed repository URL
+points at a working object store. Tier B replaces **only the transport**
+(`tests/Support/E2E/LocalDockerExecutor.php` runs the identical command line against the
+local docker daemon) and keeps every production class — `BackupRunner`,
+`ResticWrapper`, `DatabaseDumpEngine`, `DatabaseContainerDetector`, `RestoreRunner`,
+`CleanupOldBackupsJob`, `RecoveryScoreCalculator`. Nothing in the pipeline is mocked.
+
+| Item | Result |
+| --- | --- |
+| Docker available? | **Yes** — 28.3.3, `overlay2`; `postgres:16-alpine`, `restic/restic:latest`, `adobe/s3mock:4.7.0`, `coollabsio/maxio:latest`, `minio/mc`, `localstack` all present locally |
+| Harness state | brought up successfully: two throwaway containers per run, uniquely named (`stratum-e2e-<token>-s3` / `-postgres`), seeded real Postgres rows (3 labels, content-checked not existence-checked) |
+| `e2e-live` group result | **NOT-RUN (harness-level blocker)** — `Tests: 5 skipped (0 assertions)`, 6.1s, exit 0 |
+| Skip reason (verbatim) | `the live docker stack did not come up: The process "'docker' 'run' '--rm' '-e' 'RESTIC_REPOSITORY=s3:172.17.0.1:32784/stratum-e2e-backups' … 'restic/restic:latest' 'cat' 'config'" exceeded the timeout of 30 seconds.` |
+| Why | production always emits a scheme-less `s3:` URL, so restic demands HTTPS; see **B2E-18**. `adobe/s3mock` answers a real `restic init` with `client.BucketExists: The specified key does not exist`; `coollabsio/maxio` (MaxIO v0.4.2, the only MinIO-class image present) has no TLS support; `minio/minio` and `garagehq/garage` are not pullable from this registry (`pull access denied for minio/minio, repository does not exist`) |
+| Default-suite impact | none — `phpunit.xml:19-21` excludes `<group>e2e-live</group>`, so the close-deck count above (1772 tests) is unaffected by the group existing at all |
+| Teardown | verified: `docker ps -a` after the runs shows no `stratum-e2e-*` or `stratum-restic-*` container from any round (the one 11-hour-old `stratum-e2e-s3` is str-179's, left before this review) |
+
+**What was proved live, and what was not.** Proved: restic 0.18.1's HTTPS upgrade and its
+exponential-backoff retry (B2E-18, quoted output in section 4); that the harness can
+bring up containers, seed a Postgres and tear everything down; that a real `restic cat
+config` against a *reachable* HTTPS endpoint returns in 0.5s with
+`Fatal: repository does not exist` — i.e. the probe the suite gates on is a sound
+discriminator, not a sleep. Not proved, and therefore still unknown: restic `init`,
+`backup`, `restore` and `forget` against a real store; `pg_dump` output restored by
+Postgres; row-level fidelity across the round trip. **T-B1…T-B5 remain NOT-RUN** and no
+result is claimed for them.
+
+**Runbook to execute Tier B on a host with a TLS-capable S3** (exact, in order — this is
+what the next attempt should run, and it is the harness's own gate, so each step states
+what "good" looks like):
+
+1. `./vendor/bin/pest --group=e2e-live -v`. `LiveRun::boot()` must reach
+   `stack=UP`; if it reports the restic probe timeout, the endpoint is HTTP-only and the
+   rest of the run is meaningless (stop here).
+2. Serve the object store over HTTPS with a certificate restic trusts. The recipe that
+   got furthest on this host: generate a CA plus an `IP:172.17.0.1` server cert; publish
+   the store on the docker bridge gateway (`-p 172.17.0.1::9000`); terminate TLS in
+   front of it with `socat OPENSSL-LISTEN:<port>,bind=172.17.0.1,fork,cert=…,key=… TCP:<gateway>:<s3-port>`
+   (note: `OPENSSL-LISTEN` + `TCP:` is the two-address form — the three-address
+   `TCP-LISTEN … OPENSSL-LISTEN … TCP:…` form is rejected with "exactly 2 addresses
+   required"); and build a test-only restic image that trusts the CA
+   (`FROM restic/restic:latest` + `COPY ca.pem /usr/local/share/ca-certificates/` +
+   `RUN update-ca-certificates`), selected via `config('backup.restic_image')` — the
+   only injection point the production env-builder leaves open. With that in place
+   `restic cat config` against the plain store succeeds in 0.5s and `restic init`
+   proceeds; on this host `init` then failed with
+   `client.BucketExists: The specified key does not exist` (s3mock), which is why
+   `localstack/localstack:3.8` (locally present, faithful `HeadBucket` +
+   `GetBucketLocation`) is the next store to try.
+3. With `stack=UP` and `restic init` green, the five scenarios need no further work:
+   T-B1 asserts the snapshot exists in the store by id (`total_files_processed ≥ 3`,
+   one `db_dumps` entry `ok`, `cat config` before `init` in the recorded command log);
+   T-B2 restores into a fresh tree and byte-compares `notes.txt` and `blob.bin`;
+   T-B3 `pg_restore --list` **and** loads the archive into a fresh database and compares
+   row labels; T-B4 asserts the three Recovery Score components from the real manifest;
+   T-B5 runs real `forget --prune` and checks the snapshot survives.
+4. Teardown is automatic on every path (`LiveRun::shutdown()` + a
+   `register_shutdown_function` backstop, because `afterAll` does not run when a suite
+   dies of a fatal error). Confirm with `docker ps -a | grep stratum-`.
+
+### Reconciliation with the recorded p18b counts
+
+p18c re-ran the default suite rather than trusting the close-deck numbers: **the counts
+match exactly** — 1772 tests / 1761 passed / 0 failed / 11 skipped, phpstan green, pint
+green (p18c round 4 deck, `rounds/4/gates.json`). No count moved, so no divergence needs
+explaining. The one structural change p18c makes to the E2E surface is that the five
+`e2e-live` tests moved from *skipped-because-broken* (at `d509d5f` the group died with
+`Error: Using $this when not in object context` at
+`tests/Feature/E2E/BackupPipelineLiveE2ETest.php:58` — str-179 shipped it non-functional,
+so no prior Tier B evidence existed at all) to *skipped-because-unreachable-here*, with
+the reason naming the real blocker.
 
 ---
 
@@ -978,6 +1131,16 @@ Names and dependencies only. **No tasks created, no build-order edited.**
 17. **E2 · ADR 0001 amendment** for the restore/verification extension. Named as an
     explicit residual in the phase-17 doc and still unwritten; without it the ADR's "all
     backup paths" title understates shipped behavior. Pairs with A4.
+18. **E3 · S3 endpoint scheme semantics** (B2E-18). *Blocked on a decision nothing in
+    `docs/` covers* — may an `http://` endpoint keep its scheme in the restic repository
+    URL, or must every S3-compatible endpoint be TLS? Do not code first. The two halves
+    are independently landable once decided: the bounded-probe-budget half (fold into
+    A1's spirit, fail fast instead of after 7200s) and the scheme/validation half (a
+    `ResticRepositoryTest` case plus one form rule).
+19. **E4 · Tier B as a CI gate.** *Blocked on the same decision as E3, or on a fixture* —
+    a TLS-capable S3 server plus a restic image carrying its CA. Until one of those
+    exists, `e2e-live` stays a deliberately-invoked group rather than a gate, which
+    means the round trip stays unproven on every host that does not have one.
 
 ### Ordering note
 
