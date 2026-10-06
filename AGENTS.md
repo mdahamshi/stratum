@@ -6,7 +6,7 @@ Instructions for AI coding agents (opencode, Claude Code, etc.) working on this 
 
 A storage-aware backup and recovery SaaS. It classifies Docker volumes and Proxmox VM/LXC
 disks *before* backup (so restic/vzdump/PBS never see disposable data), and verifies
-restores with a Recovery Score. Full spec lives in `docs/`:
+restores with a Recovery Score. Full spec lives in `docs`:
 
 ```
 docs/architecture.md            frozen domain model, execution abstraction, non-goals
@@ -25,40 +25,12 @@ a design decision not covered in `docs/`, stop and ask rather than inventing one
 docs are the product's actual IP and inconsistency between code and spec is the main risk
 on a solo project like this.
 
-## Working process (master/worker pipeline)
+## Orchestration
 
-Work is driven from `docs/build-order.md` (an index; per-phase detail lives in
-`docs/build-order/<phase>.md`) through a file-based master/worker protocol that
-lives **outside this repo** in `~/opencode`. Read `~/opencode/README.md` — it is the source
-of truth for the protocol, state machine, and escalation rules. `.ai/rules/index.md` maps
-the rule files whose globs cover the paths in scope; read those before editing anything.
-
-- **Plan.** Pick the next item. Run `~/opencode/bin/next-task.sh` (or `orch_next`) for the
-  READY atomic tasks — do **not** explore by hand (no `cat tasks.json`, no `grep` over
-  `~/opencode`, no `sed` ranges over build-order). If an item is bigger than one session,
-  decompose it into atomic taskwarrior tasks using the **`taskwarrior-atomic`** skill
-  (`project:stratum.<phase>`, `+atomic` + exactly one of `+mechanical`/`+judgment` +
-  `+gf<NN>` umbrella [+ `+gf<NN><x>`]); read only the current `docs/build-order/<phase>.md`.
-  **Never** hand a worker a "go implement §X"-shaped task. Record each task's uuid in the
-  worker's `prompt.md` as a `task_uuid:` header line and a `str: str-<n>` annotation.
-- **Execute.** Launch a headless worker with `~/opencode/bin/launch-worker.sh <task-id>`.
-  It returns immediately; the supervised `run-worker.sh` owns the run and sends one Telegram
-  message per terminal state (REPORTED / STUCK / CRASHED / BLOCKED). Check on it with
-  `orch_status` (never poll-sleep in a loop) — there is no `watch-task.sh`. Workers read only
-  `~/opencode/tasks/<id>/prompt.md` (plus `gaps.md` on a revision round), write `report.md`,
-  and **never commit until `gaps.md` explicitly says to**.
-- **Close.** Review `report.md` + the diff, run the gates below, and record the commit in
-  `~/opencode/tasks.json`. When the atomic task's stated "done when" is met, close it with
-  `task <uuid> done` (uuid from the prompt's `task_uuid:` line) — leaving it pending blocks
-  its dependents. Tick the phase's umbrella item in `docs/build-order/<phase>.md` **only
-  when all its atomic tasks are done** (taskwarrior is execution truth; `next-task.sh`
-  flags it) — no per-item checkbox churn, and completed phases stay frozen. Prefer sending
-  corrections through `gaps.md`; if you edit `report.md` directly, leave an explicit inline
-  marker so the worker's substance stays traceable. Commit only with the user's explicit
-  go; never push.
-- **Master takeover** is allowed only when the scope collapses to a trivial diff, a worker
-  died on a bad spec, or a gate is red from an obvious fixture bug — and `report.md` must
-  say so (e.g. str-031). Otherwise keep the worker/master split.
+This repo is driven by foreman; run state lives in `.foreman/state.json`. Quality gates
+(pint, phpstan, pest) are defined in `.foreman/gates.json` and executed by the foreman
+worker runner. Task specs live in `.foreman/specs/`. The master protocol canon is
+`~/git/foreman-2/agent/master.md`; no agent in this repo improvises the orchestration protocol.
 
 ## Stack
 
@@ -133,11 +105,11 @@ If a task seems to require one of these, flag it instead of implementing it.
 
 ## Testing & quality gates
 
-Run the three gates via the detached runner (`~/opencode/bin/gates.sh <task-id>`) — the full
-`pest` suite is ~156s and a single bash call is capped at 120s. Machine-specific gate-binary
-rules and the domain-testing requirements live in `.ai/rules/general.md`; per-path code
-conventions (Livewire, Form Requests, enums, services, queues, factories) live in
-`.ai/rules/laravel.md`, loaded by glob.
+The three gates (pint, phpstan, pest) are defined in `.foreman/gates.json` and executed
+by the foreman worker runner. Machine-specific gate-binary rules and the domain-testing
+requirements live in `.ai/rules/general.md`; per-path code conventions (Livewire, Form
+Requests, enums, services, queues, factories) live in `.ai/rules/laravel.md`, loaded by
+glob.
 
 ## Agent skills
 
