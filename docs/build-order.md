@@ -50,3 +50,9 @@ report, run the gates, and tick the item here **in the same commit as the work**
 > — that section now lives in the phase file whose number matches N (`§1.7` →
 > `phase-1-host-connection-discovery.md`, `§7.5` → `phase-7.5-gap-fill.md`). No need to edit
 > frozen spec prose; resolve it through this table.
+
+---
+
+## Task log
+
+- 2026-10-06 doc-001 AGENTS.md: replace retired ~/opencode protocol with foreman workflow (592b8fa)
