@@ -6,7 +6,7 @@ Instructions for AI coding agents (opencode, Claude Code, etc.) working on this 
 
 A storage-aware backup and recovery SaaS. It classifies Docker volumes and Proxmox VM/LXC
 disks *before* backup (so restic/vzdump/PBS never see disposable data), and verifies
-restores with a Recovery Score. Full spec lives in `docs`:
+restores with a Recovery Score. Full spec lives in `docs/`:
 
 ```
 docs/architecture.md            frozen domain model, execution abstraction, non-goals
