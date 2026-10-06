@@ -521,7 +521,7 @@ migration history stays append-only from today (no edit-in-place doctrine).
       a COMPLETED row → the completed one is `latestBackup`). Engine-dependence of
       the fixture (sqlite orders NULLs last on DESC) is documented in
       `PlanLastRunCalloutTest` — do not "fix" it here.
-- [ ] **GF-28b — Verification-side nullable-timestamp ordering sweep.** Same idiom
+- [x] **GF-28b — Verification-side nullable-timestamp ordering sweep.** Same idiom
       as GF-28a, applied to `app/Services/Verification/RecoveryScoreCalculator.php`
       (7× `latest('completed_at')`, lines ~29–331) and
       `app/Services/Verification/RestoreTestRunner.php:78` — an in-flight

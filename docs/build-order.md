@@ -39,8 +39,8 @@ report, run the gates, and tick the item here **in the same commit as the work**
 | 14 — Deep analysis & gap round | `docs/build-order/phase-14-analysis.md` | pending |
 | 15 — CI/CD & deployment | `docs/build-order/phase-15-cicd.md` | pending (blocked by 14) |
 | 16 — Post-audit improvements (2026-09-28 audit) | `docs/build-order/phase-16-post-audit-improvements.md` | done |
-| 17 — Engineering review remediation (2026-10-02 review) | `docs/build-order/phase-17-engineering-review-remediation.md` | in progress |
-| 18 — Backup-pipeline review + e2e verification (2026-10-03, out-of-band) | `docs/build-order/phase-18-backup-pipeline-review.md` | in progress |
+| 17 — Engineering review remediation (2026-10-02 review) | `docs/build-order/phase-17-engineering-review-remediation.md` | done |
+| 18 — Backup-pipeline review + e2e verification (2026-10-03, out-of-band) | `docs/build-order/phase-18-backup-pipeline-review.md` | done |
 | Explicitly not a session on this list | `docs/build-order/not-a-session.md` | — |
 
 > This file is the **index**. The planner reads only the phase file it is decomposing;
