@@ -5,8 +5,7 @@ session run past its scope. Check items off as they land; update this file in th
 PR/commit as the work, same as any other doc in `docs/`.
 
 Start every session with: *"Read AGENTS.md, then docs/README.md, then whichever docs it
-points you to for this task."* Then name the specific item below. implement the item,
-update this file in the same commit as the work.
+points you to for this task."* Then name the specific item below. Implement the item, then update this file in the same commit as the work.
 
 ---
 

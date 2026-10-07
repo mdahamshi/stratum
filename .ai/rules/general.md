@@ -17,7 +17,7 @@ Verify public/build exists before pest. The OLD note (pest via /usr/bin/php, her
 ## Redis + Horizon are required for job dispatch in dev
 
 ## Testing & quality gates (detail)
-Run before marking a task done; in a worker/master session the three gates (pint, phpstan, pest) run on every task. Machine-specific gate-binary rules and the domain-testing requirements live in `.ai/rules/general.md`; per-path code conventions (Livewire, Form Requests, enums, services, queues, factories) live in `.ai/rules/laravel.md`, loaded by glob.
+Run before marking a task done; the three gates (pint, phpstan, pest) run on every task. Machine-specific gate-binary rules and the domain-testing requirements live in `.ai/rules/general.md`; per-path code conventions (Livewire, Form Requests, enums, services, queues, factories) live in `.ai/rules/laravel.md`, loaded by glob.
 - `pint` (fix, don't just report) via `/home/mohammad/.config/herd-lite/bin/php ./vendor/bin/pint --format agent`
 - `phpstan -d memory_limit=1G` (must pass; default 128M crashes)
 - `pest` (new logic needs new tests, not just green CI)
@@ -60,9 +60,6 @@ The full suite and even some single page tests exceed the PHP CLI's 128M default
 
 ## Path assertions: `toContain` on a path prefix is vacuous — anchor positionally
 A substring assertion like `->toContain('/srv/data')` can never fail against nested paths (`/srv/data/db` contains `/srv/data`), so the test passes even when the code under test is wrong. Anchor the whole value instead: `->toEndWith('/srv/data')` / `->toStartWith(...)` / full equality (str-106 r4: a nested-path guard test had `toContain('/srv/data')` assertions that were vacuous — every failure mode passed). When a test asserts a failure condition, demonstrate the red state (deliberately break the asserted condition, watch the assertion fail, revert) before trusting it.
-
-## Targeted gates are DEBUG-only evidence — REPORTED needs the full run
-A scope=target / `--filter` run proves a single test compiles and passes; it is never acceptance evidence. A task REPORTs only on the full run (all gates, gates.json, `all_passed: true`). Poll the round's gates.json — never run the full suite as a foreground command (it exceeds the 120s bash timeout).
 
 ## Database-abstract test convention
 When testing database-dependent behavior that differs between SQLite (used in CI) and Postgres (production), use falsifiable-on-SQLite patterns:
