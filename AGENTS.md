@@ -25,13 +25,6 @@ a design decision not covered in `docs/`, stop and ask rather than inventing one
 docs are the product's actual IP and inconsistency between code and spec is the main risk
 on a solo project like this.
 
-## Orchestration
-
-This repo is driven by foreman; run state lives in `.foreman/state.json`. Quality gates
-(pint, phpstan, pest) are defined in `.foreman/gates.json` and executed by the foreman
-worker runner. Task specs live in `.foreman/specs/`. The master protocol canon is
-`~/git/foreman-2/agent/master.md`; no agent in this repo improvises the orchestration protocol.
-
 ## Stack
 
 PHP 8.5 / Laravel 13 / Livewire 4 / Tailwind / PostgreSQL / Redis / Horizon / Pest /
@@ -105,11 +98,7 @@ If a task seems to require one of these, flag it instead of implementing it.
 
 ## Testing & quality gates
 
-The three gates (pint, phpstan, pest) are defined in `.foreman/gates.json` and executed
-by the foreman worker runner. Machine-specific gate-binary rules and the domain-testing
-requirements live in `.ai/rules/general.md`; per-path code conventions (Livewire, Form
-Requests, enums, services, queues, factories) live in `.ai/rules/laravel.md`, loaded by
-glob.
+The three gates (pint, phpstan, pest) run on every task; machine-specific gate-binary rules and the domain-testing requirements live in `.ai/rules/general.md`; per-path code conventions (Livewire, Form Requests, enums, services, queues, factories) live in `.ai/rules/laravel.md`, loaded by glob.
 
 ## Agent skills
 

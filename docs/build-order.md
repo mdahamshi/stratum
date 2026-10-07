@@ -5,12 +5,8 @@ session run past its scope. Check items off as they land; update this file in th
 PR/commit as the work, same as any other doc in `docs/`.
 
 Start every session with: *"Read AGENTS.md, then docs/README.md, then whichever docs it
-points you to for this task."* Then name the specific item below. Implementation runs
-through the master/worker pipeline (AGENTS.md "Working process", `~/opencode/README.md`):
-decompose with the `taskwarrior-atomic` skill if the item exceeds one session → launch a
-worker (`~/opencode/bin/launch-worker.sh`; the supervised `run-worker.sh` reports one Telegram
-message per terminal state) → review the
-report, run the gates, and tick the item here **in the same commit as the work**.
+points you to for this task."* Then name the specific item below. implement the item,
+update this file in the same commit as the work.
 
 ---
 
@@ -43,8 +39,8 @@ report, run the gates, and tick the item here **in the same commit as the work**
 | 18 — Backup-pipeline review + e2e verification (2026-10-03, out-of-band) | `docs/build-order/phase-18-backup-pipeline-review.md` | done |
 | Explicitly not a session on this list | `docs/build-order/not-a-session.md` | — |
 
-> This file is the **index**. The planner reads only the phase file it is decomposing;
-> completed phases are frozen. taskwarrior is execution truth.
+> This file is the **index**. Completed phases are frozen narrative — resolve legacy
+> `§N.M` references through this table.
 
 > **Legacy references:** older prose (spec docs, rules, worker prompts) cites `build-order.md §N.M`
 > — that section now lives in the phase file whose number matches N (`§1.7` →
