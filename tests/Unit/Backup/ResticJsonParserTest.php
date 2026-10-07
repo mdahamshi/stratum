@@ -17,7 +17,7 @@ class ResticJsonParserTest extends TestCase
         $rawOutput = <<<'JSON'
 {"message_type":"starting","files_total":100,"bytes_total":1024}
 {"message_type":"status","files_done":50,"bytes_done":512}
-{"message_type":"summary","snapshot_id":"abc123def456","files_new":10,"bytes_added":2048,"total_files":110,"total_bytes":3072}
+{"message_type":"summary","snapshot_id":"abc123def456","files_new":10,"data_added":2048,"total_files_processed":110,"total_bytes_processed":3072}
 JSON;
 
         $summary = ResticJsonParser::parseResticSummary($rawOutput);
@@ -33,9 +33,9 @@ JSON;
     public function test_parse_restic_summary_returns_last_summary(): void
     {
         $rawOutput = <<<'JSON'
-{"message_type":"summary","snapshot_id":"first","files_new":1,"bytes_added":100,"total_files":10,"total_bytes":1000}
+{"message_type":"summary","snapshot_id":"first","files_new":1,"data_added":100,"total_files_processed":10,"total_bytes_processed":1000}
 {"message_type":"status","files_done":5}
-{"message_type":"summary","snapshot_id":"second","files_new":2,"bytes_added":200,"total_files":12,"total_bytes":1200}
+{"message_type":"summary","snapshot_id":"second","files_new":2,"data_added":200,"total_files_processed":12,"total_bytes_processed":1200}
 JSON;
 
         $summary = ResticJsonParser::parseResticSummary($rawOutput);

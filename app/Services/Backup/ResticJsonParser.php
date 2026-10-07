@@ -41,9 +41,9 @@ class ResticJsonParser
                 $summary = [
                     'snapshot_id' => (string) ($data['snapshot_id'] ?? ''),
                     'files_new' => (int) ($data['files_new'] ?? 0),
-                    'bytes_added' => (int) ($data['bytes_added'] ?? 0),
-                    'total_files' => (int) ($data['total_files'] ?? 0),
-                    'total_bytes' => (int) ($data['total_bytes'] ?? 0),
+                    'bytes_added' => (int) ($data['data_added'] ?? 0),
+                    'total_files' => (int) ($data['total_files_processed'] ?? 0),
+                    'total_bytes' => (int) ($data['total_bytes_processed'] ?? 0),
                 ];
             }
         }
