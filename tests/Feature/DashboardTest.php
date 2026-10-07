@@ -1,12 +1,12 @@
 <?php
 
+use App\Enums\DataNature;
+use App\Enums\Tier;
 use App\Models\BackupPlan;
 use App\Models\Classification;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
-use App\Enums\DataNature;
-use App\Enums\Tier;
 
 test('guests are redirected to the login page', function () {
     $response = $this->get(route('dashboard'));
@@ -29,7 +29,7 @@ test('dashboard renders server count for user\'s servers', function () {
 
     $response = $this->get(route('dashboard'));
 
-    $response->assertSee((string) Server::where('user_id', $user->id)->count());
+    $response->assertSeeInOrder(['Servers', '3']);
 });
 
 test('dashboard renders UNKNOWN-tier storage item count', function () {
@@ -48,10 +48,7 @@ test('dashboard renders UNKNOWN-tier storage item count', function () {
 
     $response = $this->get(route('dashboard'));
 
-    $response->assertSee((string) StorageItem::whereHas('server', fn ($q) => $q->where('user_id', $user->id))
-        ->whereHas('classifications', fn ($q) => $q->where('tier', Tier::UNKNOWN->value))
-        ->distinct()
-        ->count());
+    $response->assertSeeInOrder(['UNKNOWN-tier storage items', '1']);
 });
 
 test('dashboard renders blocked plan count', function () {
@@ -63,7 +60,5 @@ test('dashboard renders blocked plan count', function () {
 
     $response = $this->get(route('dashboard'));
 
-    $response->assertSee((string) BackupPlan::whereHas('server', fn ($q) => $q->where('user_id', $user->id))
-        ->whereNotNull('blocked_reason')
-        ->count());
+    $response->assertSeeInOrder(['Blocked plans', '1']);
 });

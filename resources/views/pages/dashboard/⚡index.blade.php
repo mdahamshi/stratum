@@ -3,6 +3,7 @@
 use App\Enums\BackupStatus;
 use App\Enums\Tier;
 use App\Models\Backup;
+use App\Models\BackupPlan;
 use App\Models\Server;
 use App\Models\StorageItem;
 use Illuminate\Support\Facades\Auth;
@@ -32,7 +33,7 @@ new #[Title('Dashboard')] class extends Component
     #[Computed]
     public function lastBackup(): ?Backup
     {
-        return Backup::whereHas('server', fn ($query): void => {
+        return Backup::whereHas('server', function ($query): void {
             $query->where('user_id', Auth::id());
         })
             ->latest('started_at')
@@ -67,10 +68,10 @@ new #[Title('Dashboard')] class extends Component
     #[Computed]
     public function unknownTierCount(): int
     {
-        return StorageItem::whereHas('server', fn ($query): void => {
+        return StorageItem::whereHas('server', function ($query): void {
             $query->where('user_id', Auth::id());
         })
-            ->whereHas('classifications', fn ($query): void => {
+            ->whereHas('classifications', function ($query): void {
                 $query->where('tier', Tier::UNKNOWN->value);
             })
             ->distinct()
@@ -85,39 +86,47 @@ new #[Title('Dashboard')] class extends Component
     #[Computed]
     public function blockedPlanCount(): int
     {
-        return BackupPlan::whereHas('server', fn ($query): void => {
+        return BackupPlan::whereHas('server', function ($query): void {
             $query->where('user_id', Auth::id());
         })
             ->whereNotNull('blocked_reason')
             ->count();
     }
-}
+};
 ?>
 
 <section class="w-full">
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <x-stat-card
-            title="Servers"
-            description="Total server count"
-            value="{{ $this->serverCount }}"
-        />
+        <a href="{{ route('servers.index') }}" class="block">
+            <x-stat-card
+                title="Servers"
+                description="Total server count"
+                value="{{ $this->serverCount }}"
+            />
+        </a>
 
-        <x-stat-card
-            title="Last backup run"
-            description="Status"
-            value="{{ $this->lastBackupStatus }}"
-        />
+        <a href="{{ route('plans.index') }}" class="block">
+            <x-stat-card
+                title="Last backup run"
+                description="Status"
+                value="{{ $this->lastBackupStatus() }}"
+            />
+        </a>
 
-        <x-stat-card
-            title="UNKNOWN-tier storage items"
-            description="Items blocking plan finalization"
-            value="{{ $this->unknownTierCount }}"
-        />
+        <a href="{{ route('classifications.index') }}" class="block">
+            <x-stat-card
+                title="UNKNOWN-tier storage items"
+                description="Items blocking plan finalization"
+                value="{{ $this->unknownTierCount }}"
+            />
+        </a>
 
-        <x-stat-card
-            title="Blocked plans"
-            description="Plans blocked from finalization"
-            value="{{ $this->blockedPlanCount }}"
-        />
+        <a href="{{ route('plans.index') }}" class="block">
+            <x-stat-card
+                title="Blocked plans"
+                description="Plans blocked from finalization"
+                value="{{ $this->blockedPlanCount }}"
+            />
+        </a>
     </div>
 </section>
