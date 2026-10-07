@@ -52,3 +52,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 
 - 2026-10-06 doc-001 AGENTS.md: replace retired ~/opencode protocol with foreman workflow (592b8fa)
 - 2026-10-07 doc-002 Strip retired orchestration references from live repo docs; delete gates.sh deck (f2844f1)
+- 2026-10-07 dash-001 Dashboard: replace starter-kit placeholder with a real 4-card Livewire dashboard (82096e0)
