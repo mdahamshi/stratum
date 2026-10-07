@@ -54,3 +54,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-07 doc-002 Strip retired orchestration references from live repo docs; delete gates.sh deck (f2844f1)
 - 2026-10-07 dash-001 Dashboard: replace starter-kit placeholder with a real 4-card Livewire dashboard (82096e0)
 - 2026-10-07 task-001 Parse restic summary stats from restic's real JSON key names so run history no longer shows 0 B (e62690e)
+- 2026-10-07 task-003 Plans screen: unmeasured item sizes render as unknown, never as a number (797fe30)
