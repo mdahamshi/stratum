@@ -24,7 +24,7 @@ export default defineConfig({
         host: true,
         cors: true,
         hmr: {
-            host: process.env.VITE_HMR_HOST || 'mmd.l',
+            host: process.env.VITE_HMR_HOST || 'localhost',
         },
         watch: {
             ignored: [
