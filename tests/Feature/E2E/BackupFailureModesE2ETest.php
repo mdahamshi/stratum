@@ -609,6 +609,200 @@ it('B2E-10 does not let snapshotPaths() fall back to the whole repository on an 
     expect($paths)->toBe(['/srv/new-app']);
 })->todo('B2E-10: ResticWrapper::snapshotPaths() passes an empty snapshot id straight into `restic snapshots  --json`, so an unparseable or missing snapshot id silently returns the OLDEST snapshot\'s paths (the array restic returns is oldest-first and the parser reads [0]) — a run then records another run\'s path set in manifest.snapshot_paths');
 
+it('S15 records a failed dump when the postgres integrity check sidecar exits non-zero', function (): void {
+    $fixture = E2EFixture::make();
+    $fixture->includePath('/srv/jellyfin');
+
+    $fixture->wire->host->withContainer(
+        'pg-main',
+        'postgres:16-alpine',
+        ['POSTGRES_USER' => 'jellyfin', 'POSTGRES_DB' => 'jellyfin_prod', 'POSTGRES_PASSWORD' => 'pg-secret'],
+        [['Source' => '/srv/jellyfin', 'Destination' => '/config']],
+    );
+
+    // Script the main pg_dump sidecar to exit cleanly (dump file created)
+    $fixture->wire->host->script(
+        '/pg_dump/',
+        LaunchBehaviour::exitsCleanly(),
+    );
+
+    // Script the postgres integrity-check sidecar to exit non-zero
+    // (corrupt/truncated archive). The command pattern matches the
+    // dynamically-generated pg_restore --list sidecar launch.
+    $fixture->wire->host->script(
+        '/stratum-integrity-/',
+        LaunchBehaviour::exitsWithCode(1, 'pg_restore: error: could not read from archive format'),
+    );
+
+    $queued = $fixture->queueBackup();
+    $thrown = null;
+    try {
+        app(BackupRunner::class)->run($fixture->server, $fixture->destination, $fixture->plan, $queued);
+    } catch (Throwable $e) {
+        $thrown = $e;
+    }
+
+    $backup = $queued->fresh();
+
+    // The dump is recorded as failed with an integrity-check reason,
+    // and the all-dumps-failed error path is triggered.
+    $postgresDump = collect($backup->manifest['db_dumps'])->firstWhere('slug', 'postgres');
+    expect($thrown)->toBeInstanceOf(RuntimeException::class)
+        ->and($backup->status)->toBe(BackupStatus::FAILED)
+        ->and($backup->manifest['error'])->toBe('All detected database dumps failed or were skipped')
+        // The per-dump reason is discarded by the all-failed throw, but the
+        // manifest db_dumps entry retains the failure detail. Slug is the image slug (postgres).
+        ->and($postgresDump['status'])->toBe('failed')
+        ->and($postgresDump['reason'])->toContain('Dump integrity check failed');
+
+    // Sidecar cleanup.
+    expect($fixture->wire->host->hasContainer('stratum-dump-pg-main'))->toBeFalse();
+    expect($fixture->wire->host->hasContainerStartingWith('stratum-integrity-'))->toBeFalse();
+});
+
+it('S16 records ok when postgres dump passes integrity check', function (): void {
+    $fixture = E2EFixture::make();
+    $fixture->includePath('/srv/jellyfin');
+
+    $queued = $fixture->queueBackup();
+
+    $fixture->wire->host->withContainer(
+        'pg-main',
+        'postgres:16-alpine',
+        ['POSTGRES_USER' => 'jellyfin', 'POSTGRES_DB' => 'jellyfin_prod', 'POSTGRES_PASSWORD' => 'pg-secret'],
+        [['Source' => '/srv/jellyfin', 'Destination' => '/config']],
+    );
+
+    // Script the main pg_dump sidecar to exit cleanly
+    $fixture->wire->host->script(
+        '/pg_dump/',
+        LaunchBehaviour::exitsCleanly(),
+    );
+
+    // Script the postgres integrity-check sidecar to exit 0 (valid archive)
+    $fixture->wire->host->script(
+        '/stratum-integrity-/',
+        LaunchBehaviour::exitsCleanly(),
+    );
+
+    $backup = app(BackupRunner::class)->run($fixture->server, $fixture->destination, $fixture->plan, $queued);
+
+    // The dump is recorded as ok with its dump_path in the manifest.
+    // Slug is the image slug (postgres).
+    $postgresDump = collect($backup->manifest['db_dumps'])->firstWhere('slug', 'postgres');
+    expect($backup->status)->toBe(BackupStatus::COMPLETED)
+        ->and($postgresDump['status'])->toBe('ok')
+        ->and(array_key_exists('dump_path', $postgresDump))->toBeTrue();
+
+    // Sidecar cleanup.
+    expect($fixture->wire->host->hasContainer('stratum-dump-pg-main'))->toBeFalse();
+    expect($fixture->wire->host->hasContainerStartingWith('stratum-integrity-'))->toBeFalse();
+});
+
+it('S17 records a failed mysql/mariadb dump when the dump file is zero-byte', function (): void {
+    $fixture = E2EFixture::make();
+    $fixture->includePath('/srv/jellyfin');
+
+    // MySQL container that produces a zero-byte dump (e.g. empty database)
+    $fixture->wire->host->withContainer(
+        'mysql-main',
+        'mysql:8.0',
+        ['MYSQL_DATABASE' => 'jellyfin', 'MYSQL_ROOT_PASSWORD' => 'root-secret'],
+        [['Source' => '/srv/jellyfin', 'Destination' => '/config']],
+    );
+
+    // Also add a postgres container that will dump successfully, so the run
+    // completes and we can inspect the per-dump manifest entry.
+    $fixture->wire->host->withContainer(
+        'pg-main',
+        'postgres:16-alpine',
+        ['POSTGRES_USER' => 'jellyfin', 'POSTGRES_DB' => 'jellyfin_prod', 'POSTGRES_PASSWORD' => 'pg-secret'],
+        [['Source' => '/srv/jellyfin', 'Destination' => '/config']],
+    );
+
+    // The main mysqldump sidecar exits 0 but the dump file is empty.
+    // WireHost will model this by having the target path exist as an
+    // empty string in the files array, so test -f passes but test -s fails.
+    $fixture->wire->host->script(
+        '/mysqldump/',
+        LaunchBehaviour::exitsCleanly(),
+    );
+
+    // pg_dump sidecar exits cleanly (default behaviour).
+    $fixture->wire->host->script(
+        '/pg_dump/',
+        LaunchBehaviour::exitsCleanly(),
+    );
+
+    // Postgres integrity check sidecar exits cleanly (default behaviour).
+    $fixture->wire->host->script(
+        '/stratum-integrity-/',
+        LaunchBehaviour::exitsCleanly(),
+    );
+
+    $queued = $fixture->queueBackup();
+
+    // Derive the dump file path the same way the engine does:
+    //   {staging_dir}/{server_id}/{backup_id}/dumps/{safe_container_name}.dump
+    $dumpPath = config('backup.staging_dir')."/{$fixture->server->id}/{$queued->id}/dumps/mysql-main.dump";
+
+    // Mark the dump file as empty (zero-byte) so that test -f passes but
+    // test -s (file non-empty check) fails, driving the integrity check failure.
+    $fixture->wire->host->markFileAsEmpty($dumpPath);
+
+    $backup = app(BackupRunner::class)->run($fixture->server, $fixture->destination, $fixture->plan, $queued);
+
+    // The run completes because the postgres dump succeeds. The mysql dump
+    // is recorded as failed with an integrity-check reason in the manifest.
+    // Slug is the image slug (mysql).
+    $mysqlDump = collect($backup->manifest['db_dumps'])->firstWhere('slug', 'mysql');
+    $postgresDump = collect($backup->manifest['db_dumps'])->firstWhere('slug', 'postgres');
+    expect($backup->status)->toBe(BackupStatus::COMPLETED)
+        ->and($mysqlDump['status'])->toBe('failed')
+        ->and($mysqlDump['reason'])->toContain('Dump integrity check failed')
+        // Postgres dump should be ok.
+        ->and($postgresDump['status'])->toBe('ok');
+
+    // Sidecar cleanup.
+    expect($fixture->wire->host->hasContainer('stratum-dump-mysql-main'))->toBeFalse();
+    expect($fixture->wire->host->hasContainer('stratum-dump-pg-main'))->toBeFalse();
+});
+
+it('S18 records ok when mysql dump is non-empty', function (): void {
+    $fixture = E2EFixture::make();
+    $fixture->includePath('/srv/jellyfin');
+
+    // MySQL container with data that produces a non-empty dump
+    $fixture->wire->host->withContainer(
+        'mysql-main',
+        'mysql:8.0',
+        ['MYSQL_DATABASE' => 'jellyfin', 'MYSQL_ROOT_PASSWORD' => 'root-secret'],
+        [['Source' => '/srv/jellyfin', 'Destination' => '/config']],
+    );
+
+    // Script the main mysqldump sidecar to exit cleanly
+    $fixture->wire->host->script(
+        '/mysqldump/',
+        LaunchBehaviour::exitsCleanly(),
+    );
+
+    // Ensure the dump file path is marked as existing (non-empty)
+    // so test -f passes and test -s also passes.
+    $queued = $fixture->queueBackup();
+
+    $backup = app(BackupRunner::class)->run($fixture->server, $fixture->destination, $fixture->plan, $queued);
+
+    // The mysql dump is recorded as ok with its dump_path.
+    // Slug is the image slug (mysql).
+    $mysqlDump = collect($backup->manifest['db_dumps'])->firstWhere('slug', 'mysql');
+    expect($backup->status)->toBe(BackupStatus::COMPLETED)
+        ->and($mysqlDump['status'])->toBe('ok')
+        ->and(array_key_exists('dump_path', $mysqlDump))->toBeTrue();
+
+    // Sidecar cleanup.
+    expect($fixture->wire->host->hasContainer('stratum-dump-mysql-main'))->toBeFalse();
+});
+
 it('B2E-10 records the actual behaviour when the snapshot id is empty', function (): void {
     $fixture = E2EFixture::make();
 

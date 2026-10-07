@@ -189,6 +189,11 @@ class BackupRunner
             // D6: Exception safety - mark FAILED
             if (isset($backup)) {
                 $errorManifest = $backup->manifest ?? [];
+                // Include db_dumps results in the error manifest so the operator
+                // can see which dumps succeeded/failed even when the overall run fails.
+                if (isset($dbDumpResults)) {
+                    $errorManifest['db_dumps'] = $dbDumpResults;
+                }
                 // Same scrubbed tail the FAILED row stores, so the audit row
                 // and the backup row can never disagree about what went wrong.
                 $error = ResticJsonParser::tailErrorOutput($e->getMessage());

@@ -45,6 +45,9 @@ final class WireHost
     /** @var array<string, bool> host paths that exist as files */
     private array $files = [];
 
+    /** @var array<string, bool> host paths that are known to be empty (zero-byte) */
+    private array $fileEmpties = [];
+
     /** @var array<string, array<string, int>> base dir => child dir => age in days */
     private array $childDirectories = [];
 
@@ -150,6 +153,18 @@ final class WireHost
         return isset($this->live[$name]);
     }
 
+    /** True if any live sidecar name starts with the given prefix. */
+    public function hasContainerStartingWith(string $prefix): bool
+    {
+        foreach (array_keys($this->live) as $name) {
+            if (str_starts_with($name, $prefix)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** True if the host path exists as a file. */
     public function hasFile(string $path): bool
     {
@@ -247,6 +262,10 @@ final class WireHost
 
         if (preg_match('/^docker kill (?<name>\S+) 2>\/dev\/null \|\| true$/', $normalised, $m) === 1) {
             return $this->dockerKill($m['name']);
+        }
+
+        if (preg_match("/^test -s (?<path>'.+') && echo OK$/", $normalised, $m) === 1) {
+            return $this->testFileSize(unquote($m['path']));
         }
 
         if (preg_match("/^test -f (?<path>'.+') && echo OK$/", $normalised, $m) === 1) {
@@ -436,6 +455,21 @@ final class WireHost
         return isset($this->files[$path])
             ? new CommandResult(0, "OK\n")
             : new CommandResult(1, '');
+    }
+
+    /** Check if a file exists and has non-zero size. */
+    private function testFileSize(string $path): CommandResult
+    {
+        return isset($this->files[$path]) && ! isset($this->fileEmpties[$path])
+            ? new CommandResult(0, "OK\n")
+            : new CommandResult(1, '');
+    }
+
+    /** Mark a host path as known to be empty (zero-byte), so that test -f passes
+     *  but test -s fails. Useful for modelling a dump that left a zero-byte file. */
+    public function markFileAsEmpty(string $path): void
+    {
+        $this->fileEmpties[$path] = true;
     }
 
     private function df(): CommandResult

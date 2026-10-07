@@ -158,6 +158,21 @@ class DatabaseDumpEngine
                 ];
             }
 
+            // Integrity check after file-exists verification
+            $integrityCheck = match ($db['engine']) {
+                'postgres' => $this->checkPostgresDumpIntegrity($server, $backupId, $dumpPath),
+                'mysql', 'mariadb' => $this->checkMysqlDumpIntegrity($server, $dumpPath),
+            };
+
+            if ($integrityCheck['failed']) {
+                return [
+                    'slug' => $db['slug'],
+                    'engine' => $db['engine'],
+                    'status' => 'failed',
+                    'reason' => 'Dump integrity check failed: '.$integrityCheck['reason'],
+                ];
+            }
+
             return [
                 'slug' => $db['slug'],
                 'engine' => $db['engine'],
@@ -309,6 +324,72 @@ class DatabaseDumpEngine
         $safe = preg_replace('/[^a-zA-Z0-9_.-]/', '-', $containerName) ?? '';
 
         return $safe === '' ? 'db' : $safe;
+    }
+
+    /**
+     * Check postgres dump integrity by launching a sidecar that runs
+     * `pg_restore --list` against the dumped archive.  Exit 0 means the
+     * archive is a valid Postgres custom-format archive.
+     *
+     * @return array{failed: true, reason: string} | array{failed: false}
+     */
+    private function checkPostgresDumpIntegrity(Server $server, int $backupId, string $dumpPath): array
+    {
+        $dumpFile = basename($dumpPath);
+        $safeContainerName = self::sanitizeName('stratum-integrity-'.uniqid());
+        $containerName = "stratum-integrity-{$safeContainerName}";
+        $pgImage = Config::get('backup.pg_image', 'postgres:16-alpine');
+        $volumeMount = '-v '.self::shellQuote(dirname($dumpPath)).':/dumps';
+        $dumpCmd = 'pg_restore --list /dumps/'.$dumpFile;
+
+        // Clean up any leftover container
+        $this->executor->execute($server, "docker rm -f {$containerName} 2>/dev/null || true");
+
+        // Launch the sidecar (no network flag needed — pg_restore --list
+        // reads archive metadata, no database connection required)
+        $launchResult = $this->executor->execute($server, "docker run -d --name {$containerName} {$volumeMount} {$pgImage} sh -c ".self::shellQuote($dumpCmd));
+
+        if ($launchResult->failed()) {
+            $this->executor->execute($server, "docker rm -f {$containerName} 2>/dev/null || true");
+
+            return ['failed' => true, 'reason' => 'Failed to launch pg_restore sidecar: '.$launchResult->stderr];
+        }
+
+        $containerId = trim($launchResult->stdout);
+
+        // Poll using the existing pollContainer method (handles heartbeat, parsing, timeouts)
+        $pollResult = $this->pollContainer($server, $containerId, $containerName, $backupId);
+
+        // Cleanup sidecar
+        $this->executor->execute($server, "docker rm -f {$containerName} 2>/dev/null || true");
+
+        if ($pollResult['timed_out']) {
+            return ['failed' => true, 'reason' => 'Dump integrity check timed out'];
+        }
+
+        if ($pollResult['exit_code'] !== 0) {
+            return ['failed' => true, 'reason' => 'pg_restore --list exited with non-zero'];
+        }
+
+        return ['failed' => false];
+    }
+
+    /**
+     * Check mysql/mariadb dump integrity by verifying the dump file is
+     * non-empty on the host.  `test -s` exits 0 if the file exists and
+     * has size > 0, exit 1 otherwise.
+     *
+     * @return array{failed: true, reason: string} | array{failed: false}
+     */
+    private function checkMysqlDumpIntegrity(Server $server, string $dumpPath): array
+    {
+        $verifyResult = $this->executor->execute($server, 'test -s '.self::shellQuote($dumpPath).' && echo OK');
+
+        if ($verifyResult->failed() || trim($verifyResult->stdout) !== 'OK') {
+            return ['failed' => true, 'reason' => 'dump file is empty'];
+        }
+
+        return ['failed' => false];
     }
 
     /**
