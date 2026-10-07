@@ -3,6 +3,7 @@
 use App\Enums\DataNature;
 use App\Enums\Policy;
 use App\Enums\ServerConnectionStatus;
+use App\Enums\SizeUnresolvedReason;
 use App\Enums\Tier;
 use App\Models\Application;
 use App\Models\BackupPlan;
@@ -488,4 +489,264 @@ test('no staleness banner when plan is newer than classifications', function ():
     Livewire::test('pages::plans.index')
         ->call('toggleServer', $server->id)
         ->assertDontSeeHtml('data-test="stale-plan-banner-'.$server->id.'"', false);
+});
+
+test('required card shows unmeasured paths count when included items have unresolved size', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'testapp',
+        'name' => 'TestApp',
+    ]);
+
+    // Measured item
+    $measuredItem = StorageItem::factory()->forApplication($app, 'measured', '/measured')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]); // 10 GB
+
+    // Unmeasured item with size_unresolved_reason
+    $unmeasuredItem = StorageItem::factory()->forApplication($app, 'unmeasured', '/unmeasured')
+        ->create([
+            'server_id' => $this->server->id,
+            'size_bytes' => null,
+            'size_unresolved_reason' => SizeUnresolvedReason::DU_NO_DATA,
+        ]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'total_size_bytes' => 10737418240,
+        'required_size_bytes' => 10737418240,
+        'finalized_at' => now(),
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $measuredItem->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 10737418240,
+        'reason' => 'TestApp /measured — PERSISTENT / CONFIDENT — test',
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $unmeasuredItem->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 0, // Builder coerces to 0
+        'reason' => 'TestApp /unmeasured — PERSISTENT / UNKNOWN — test',
+    ]);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
+        ->assertSeeHtml('data-test="required-unmeasured"', false)
+        ->assertSee('+ 1 unmeasured path')
+        ->assertDontSee('+ 1 unmeasured paths')
+        // Required badge should still show measured size only (10 GB)
+        ->assertSee(ByteSize::from(10737418240)->toNullableHuman());
+});
+
+test('required card shows plural unmeasured paths when multiple included items are unmeasured', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'testapp',
+        'name' => 'TestApp',
+    ]);
+
+    // Two unmeasured items
+    $unmeasuredItem1 = StorageItem::factory()->forApplication($app, 'unmeasured1', '/unmeasured1')
+        ->create([
+            'server_id' => $this->server->id,
+            'size_bytes' => null,
+            'size_unresolved_reason' => SizeUnresolvedReason::DU_NO_DATA,
+        ]);
+
+    $unmeasuredItem2 = StorageItem::factory()->forApplication($app, 'unmeasured2', '/unmeasured2')
+        ->create([
+            'server_id' => $this->server->id,
+            'size_bytes' => null,
+            'size_unresolved_reason' => SizeUnresolvedReason::DU_TIMED_OUT,
+        ]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'total_size_bytes' => 0,
+        'required_size_bytes' => 0,
+        'finalized_at' => now(),
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $unmeasuredItem1->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 0,
+        'reason' => 'TestApp /unmeasured1 — PERSISTENT / UNKNOWN — test',
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $unmeasuredItem2->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 0,
+        'reason' => 'TestApp /unmeasured2 — PERSISTENT / UNKNOWN — test',
+    ]);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
+        ->assertSeeHtml('data-test="required-unmeasured"', false)
+        ->assertSee('+ 2 unmeasured paths');
+});
+
+test('required card does not show unmeasured paths when all included items are measured', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'testapp',
+        'name' => 'TestApp',
+    ]);
+
+    $measuredItem1 = StorageItem::factory()->forApplication($app, 'measured1', '/measured1')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    $measuredItem2 = StorageItem::factory()->forApplication($app, 'measured2', '/measured2')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 5368709120]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'total_size_bytes' => 16106127360,
+        'required_size_bytes' => 16106127360,
+        'finalized_at' => now(),
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $measuredItem1->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 10737418240,
+        'reason' => 'TestApp /measured1 — PERSISTENT / CONFIDENT — test',
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $measuredItem2->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 5368709120,
+        'reason' => 'TestApp /measured2 — PERSISTENT / CONFIDENT — test',
+    ]);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
+        ->assertDontSeeHtml('data-test="required-unmeasured"', false)
+        ->assertSee(ByteSize::from(16106127360)->toNullableHuman());
+});
+
+test('per-item table size cell renders em dash for unmeasured items', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'testapp',
+        'name' => 'TestApp',
+    ]);
+
+    // Measured item (so required_size_bytes is non-zero)
+    $measuredItem = StorageItem::factory()->forApplication($app, 'measured', '/measured')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]); // 10 GB
+
+    // Unmeasured item with size_unresolved_reason
+    $unmeasuredItem = StorageItem::factory()->forApplication($app, 'unmeasured', '/unmeasured')
+        ->create([
+            'server_id' => $this->server->id,
+            'size_bytes' => null,
+            'size_unresolved_reason' => SizeUnresolvedReason::DU_NO_DATA,
+        ]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'total_size_bytes' => 10737418240,
+        'required_size_bytes' => 10737418240,
+        'finalized_at' => now(),
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $measuredItem->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 10737418240,
+        'reason' => 'TestApp /measured | PERSISTENT / CONFIDENT | test',
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $unmeasuredItem->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 0,
+        'reason' => 'TestApp /unmeasured | PERSISTENT / UNKNOWN | test',
+    ]);
+
+    $this->actingAs($this->user);
+
+    $html = Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
+        // The size cell for the unmeasured item should render em dash
+        ->assertSee('—', false)
+        ->html();
+
+    preg_match_all('/<tr[^>]*wire:key="table-\d+"[^>]*>.*?<\/tr>/s', $html, $rows);
+
+    $unmeasuredRow = collect($rows[0])->first(fn (string $row): bool => str_contains($row, '/unmeasured'));
+
+    expect($unmeasuredRow)->toBeString()
+        ->toContain('—')
+        ->and($unmeasuredRow)->not->toContain('0 B');
+});
+
+test('per-item table size cell renders human size for measured items', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'testapp',
+        'name' => 'TestApp',
+    ]);
+
+    $measuredItem = StorageItem::factory()->forApplication($app, 'measured', '/measured')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]); // 10 GB
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'total_size_bytes' => 10737418240,
+        'required_size_bytes' => 10737418240,
+        'excluded_size_bytes' => 0,
+        'review_size_bytes' => 0,
+        'unknown_size_bytes' => 0,
+        'finalized_at' => now(),
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $measuredItem->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 10737418240,
+        'reason' => 'TestApp /measured — PERSISTENT / CONFIDENT — test',
+    ]);
+
+    $this->actingAs($this->user);
+
+    $size = preg_quote(ByteSize::from(10737418240)->toNullableHuman(), '/');
+
+    $html = Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
+        // Both the Required badge and the table cell should show the human size
+        ->assertSee(ByteSize::from(10737418240)->toNullableHuman())
+        ->html();
+
+    expect(preg_match('/data-flux-badge[^>]*>\s*'.$size.'/', $html))->toBe(1)
+        ->and(preg_match('/<span class="font-mono text-sm">\s*'.$size.'/', $html))->toBe(1);
 });

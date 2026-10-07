@@ -748,6 +748,18 @@ new #[Title('Backup Plans')] class extends Component
                                 {{ \App\Support\ByteSize::from($plan->required_size_bytes)->toNullableHuman() }}
                             </flux:badge>
                         </div>
+                        @php
+                            $unmeasuredCount = $plan->items->filter(fn ($item) => $item->included && $item->storageItem?->size_unresolved_reason !== null)->count();
+                        @endphp
+                        @if ($unmeasuredCount > 0)
+                            <div class="mt-1 text-zinc-500 dark:text-zinc-400 text-xs" data-test="required-unmeasured">
+                                @if ($unmeasuredCount === 1)
+                                    {{ __('+ 1 unmeasured path') }}
+                                @else
+                                    {{ __('+ :count unmeasured paths', ['count' => $unmeasuredCount]) }}
+                                @endif
+                            </div>
+                        @endif
                     </div>
 
                     <div class="rounded-lg bg-zinc-50 p-4 dark:bg-zinc-800/50">
@@ -1073,9 +1085,13 @@ new #[Title('Backup Plans')] class extends Component
                                             </div>
                                         </flux:table.cell>
                                         <flux:table.cell align="end">
-                                            <span class="font-mono text-sm">
-                                                {{ \App\Support\ByteSize::from($item->size_bytes)->toNullableHuman() }}
-                                            </span>
+                                            @if ($item->storageItem?->size_unresolved_reason !== null)
+                                                —
+                                            @else
+                                                <span class="font-mono text-sm">
+                                                    {{ \App\Support\ByteSize::from($item->size_bytes)->toNullableHuman() }}
+                                                </span>
+                                            @endif
                                         </flux:table.cell>
                                         <flux:table.cell>
                                             <span class="font-mono text-xs text-zinc-500 dark:text-zinc-400">

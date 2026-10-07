@@ -72,6 +72,9 @@ docker-compose.override.yml
 # Serena MCP local project state (regenerated on access)
 /.serena/
 
+# Foreman per-run worker report (task-scoped, rewritten every run)
+/.foreman-report.md
+
 # graphify transient/runtime files
 # Commit only the shared artifacts (graph.json, GRAPH_REPORT.md, graph.html,
 # .graphify_labels.json). Everything below is non-portable (content-hash cache
