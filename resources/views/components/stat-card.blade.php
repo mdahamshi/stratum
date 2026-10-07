@@ -31,6 +31,7 @@ $rate ??= null;
 $color ??= null;
 $valueSize ??= '3xl';
 $variant ??= 'metric';
+$subValue ??= null;
 
 $rateColorClasses = $rate !== null
     ? match (true) {
