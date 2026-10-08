@@ -62,3 +62,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-08 task-007 Delete five redundant and starter-kit test files (1116c72)
 - 2026-10-08 task-008 Fold the five Curated*RulesTest files into a shipped-config dataset (ee73f40)
 - 2026-10-08 task-009 Phase 14a — spec-vs-code gap audit across frozen docs + C1-C7 decision pass (67ee743)
+- 2026-10-08 task-010 Phase 14b — architecture / deep-modules pass: shallow-module, seam, and duplication report (b7017ae)
