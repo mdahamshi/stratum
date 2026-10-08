@@ -173,11 +173,11 @@ Base confidence 50–75%, always surfaced for one-time confirmation.
 /data/foo
 Data nature: UNRESOLVED
 Tier: UNKNOWN
-Confidence: 42%
+Confidence: 0
 [Mark as persistent] [Mark as regeneratable] [Mark as derived]
 ```
 
-Confidence here is informational only (how close it came to tripping a heuristic) — it never gates behavior. UNKNOWN always asks, and a user resolving an UNKNOWN now picks a `data_nature`, not just a binary persistent/cache split — see §5 for how that answer gets logged.
+Confidence here is informational only (how close it came to tripping a heuristic) — it never gates behavior. A value of 0 is the honest "no signal" display value; any non-zero percentage would be fabricated. UNKNOWN always asks, and a user resolving an UNKNOWN now picks a `data_nature`, not just a binary persistent/cache split — see §5 for how that answer gets logged.
 
 ## 3. Corroborating and conflicting signals (adjustments within a tier)
 
@@ -197,7 +197,7 @@ UserClassificationCorrection
 ├── path_signature                        (app_slug + normalized relative path — not a raw
 │                                           absolute path, since those won't match across hosts)
 ├── data_nature
-├── source_classification_resolution_id   (FK → the ClassificationResolution that logged
+├── source_classification_resolution_id   (FK → the Classification model that logged
                                             the original UNKNOWN answer, per §5)
 ```
 

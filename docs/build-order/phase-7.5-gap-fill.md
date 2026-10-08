@@ -660,6 +660,8 @@ Deferred / parked (2026-09-12, recorded here so they don't resurface as drift):
 - **Parked: charts vehicle decision** (ui-foundations: Flux Pro vs standalone lib
   vs custom). Must be resolved before the Phase-8 Recovery Score trend and Phase-13
   dashboard. No code until then.
+- **C6** — the CACHE/lowercase-unknown split is fully implemented, no leftovers in code or docs. Resolved 2026-10-08.
+- **C7** — worked examples (94/100 and 41/100) match RecoveryScoreCalculator exactly (staleness cap min(total,50); unknown-data penalty min(15, floor(percent/5))). Resolved 2026-10-08.
 - **Parked: spec-doc reconciliations (C1–C7).** Known contradictions between spec
   prose and shipped behavior (UNKNOWN 0-vs-42% confidence example, §0.1 "always
   REVIEW"/§1 REGENERATABLE blanket wording vs the ASK-blocking matrix, "global
