@@ -337,7 +337,7 @@ class DatabaseDumpEngine
     {
         $dumpFile = basename($dumpPath);
         $safeContainerName = self::sanitizeName('stratum-integrity-'.uniqid());
-        $containerName = "stratum-integrity-{$safeContainerName}";
+        $containerName = $safeContainerName;
         $pgImage = Config::get('backup.pg_image', 'postgres:16-alpine');
         $volumeMount = '-v '.self::shellQuote(dirname($dumpPath)).':/dumps';
         $dumpCmd = 'pg_restore --list /dumps/'.$dumpFile;
