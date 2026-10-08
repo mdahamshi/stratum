@@ -63,3 +63,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-08 task-008 Fold the five Curated*RulesTest files into a shipped-config dataset (ee73f40)
 - 2026-10-08 task-009 Phase 14a — spec-vs-code gap audit across frozen docs + C1-C7 decision pass (67ee743)
 - 2026-10-08 task-010 Phase 14b — architecture / deep-modules pass: shallow-module, seam, and duplication report (b7017ae)
+- 2026-10-08 task-011 Phase 14c — security hot-spots audit: credentials, SSH keys, Horizon auth, sudoers, audit coverage (5243051)
