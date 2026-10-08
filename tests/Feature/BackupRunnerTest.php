@@ -68,7 +68,7 @@ function cannedBackupExecutor(
         // docker logs
         'docker_logs' => <<<'JSON'
 {"message_type":"starting","files_total":10}
-{"message_type":"summary","snapshot_id":"abc123","files_new":5,"bytes_added":1024,"total_files":15,"total_bytes":2048}
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
 JSON,
         // docker rm -f (cleanup restic container)
         'restic_cleanup' => new CommandResult(0, ''),
@@ -86,6 +86,9 @@ JSON,
         // still completes — but only if the heartbeat lands on that iteration too.
         'dump_poll_times_out_once' => false,
         'restic_poll_times_out_once' => false,
+        // integrity check (stratum-integrity-) — pg_restore --list sidecar
+        'integrity_poll_running' => '{"Running":true,"ExitCode":0}',
+        'integrity_poll_stopped' => '{"Running":false,"ExitCode":0}',
     ];
 
     $config = array_merge($defaults, $overrides);
@@ -143,6 +146,32 @@ JSON,
             // docker rm -f for dump containers
             if (str_starts_with($command, 'docker rm -f stratum-dump-')) {
                 return $config['docker_rm'];
+            }
+
+            // docker rm -f for integrity check containers (pre-launch cleanup)
+            if (str_starts_with($command, 'docker rm -f stratum-integrity-')) {
+                return $config['docker_rm'];
+            }
+
+            // docker run -d for integrity check containers (pg_restore --list sidecar)
+            if (str_starts_with($command, 'docker run -d --name stratum-integrity-')) {
+                return new CommandResult(0, 'integrity-container-id');
+            }
+
+            // docker inspect state for integrity check containers (polling) - must come before generic docker inspect
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-integrity-')) {
+                static $cannedIntegrityPoll = 0;
+                $cannedIntegrityPoll++;
+                if ($cannedIntegrityPoll === 1) {
+                    return new CommandResult(0, $config['integrity_poll_running']);
+                }
+
+                return new CommandResult(0, $config['integrity_poll_stopped']);
+            }
+
+            // docker logs for integrity check containers
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-integrity-')) {
+                return new CommandResult(0, '');
             }
 
             // docker kill — the poll-loop timeout cleanup
@@ -250,7 +279,7 @@ JSON,
 
             // staging dir cleanup
             if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
-                return $config['staging_cleanup'];
+                return new CommandResult(0, '');
             }
 
             throw new RuntimeException("Unexpected command: {$command}");
@@ -842,7 +871,7 @@ it('adopts the QUEUED row handed off by the dispatch site: RUNNING in flight, no
             }
             if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
                 return new CommandResult(0, <<<'JSON'
-{"message_type":"summary","snapshot_id":"abc123","files_new":5,"bytes_added":1024,"total_files":15,"total_bytes":2048}
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
 JSON
                 );
             }
@@ -1124,7 +1153,7 @@ it('RESTIC_PASSWORD via env never appears in argv', function (): void {
         'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
         'docker_inspect_state_stopped' => '{"Running":false,"ExitCode":0}',
         'docker_logs' => <<<'JSON'
-{"message_type":"summary","snapshot_id":"abc123","files_new":5,"bytes_added":1024,"total_files":15,"total_bytes":2048}
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
 JSON,
         'docker_snapshots_logs' => '[]',
     ];
@@ -1321,7 +1350,7 @@ JSON,
         'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
         'docker_inspect_state_stopped' => '{"Running":false,"ExitCode":0}',
         'docker_logs' => <<<'JSON'
-{"message_type":"summary","snapshot_id":"abc123","files_new":5,"bytes_added":1024,"total_files":15,"total_bytes":2048}
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
 JSON,
         'docker_snapshots_logs' => '[]',
     ];
@@ -1415,6 +1444,26 @@ JSON,
                 return new CommandResult(0, "OK\n");
             }
 
+            // integrity check containers (stratum-integrity-) — pg_restore --list sidecar
+            if (str_starts_with($command, 'docker rm -f stratum-integrity-')) {
+                return new CommandResult(0, '');
+            }
+            if (str_starts_with($command, 'docker run -d --name stratum-integrity-')) {
+                return new CommandResult(0, 'integrity-container-id');
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-integrity-')) {
+                static $integrityPoll1 = 0;
+                $integrityPoll1++;
+                if ($integrityPoll1 === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-integrity-')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -1450,7 +1499,7 @@ it('restic backup and forget commands include --host stratum-<serverId>', functi
         'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
         'docker_inspect_state_stopped' => '{"Running":false,"ExitCode":0}',
         'docker_logs' => <<<'JSON'
-{"message_type":"summary","snapshot_id":"abc123","files_new":5,"bytes_added":1024,"total_files":15,"total_bytes":2048}
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
 JSON,
         'docker_snapshots_logs' => '[]',
     ];
@@ -2613,7 +2662,7 @@ JSON,
             // docker logs for restic
             if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
                 return new CommandResult(0, <<<'JSON'
-{"message_type":"summary","snapshot_id":"abc123","files_new":5,"bytes_added":1024,"total_files":15,"total_bytes":2048}
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
 JSON
                 );
             }
@@ -2649,6 +2698,26 @@ JSON
             }
             // staging dir cleanup
             if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+
+            // integrity check containers (stratum-integrity-) — pg_restore --list sidecar
+            if (str_starts_with($command, 'docker rm -f stratum-integrity-')) {
+                return new CommandResult(0, '');
+            }
+            if (str_starts_with($command, 'docker run -d --name stratum-integrity-')) {
+                return new CommandResult(0, 'integrity-container-id');
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-integrity-')) {
+                static $integrityPoll3 = 0;
+                $integrityPoll3++;
+                if ($integrityPoll3 === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-integrity-')) {
                 return new CommandResult(0, '');
             }
 
@@ -2795,7 +2864,7 @@ JSON,
             // docker logs for restic
             if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
                 return new CommandResult(0, <<<'JSON'
-{"message_type":"summary","snapshot_id":"abc123","files_new":5,"bytes_added":1024,"total_files":15,"total_bytes":2048}
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
 JSON
                 );
             }
@@ -2805,6 +2874,26 @@ JSON
             }
             // staging dir cleanup
             if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+
+            // integrity check containers (stratum-integrity-) — pg_restore --list sidecar
+            if (str_starts_with($command, 'docker rm -f stratum-integrity-')) {
+                return new CommandResult(0, '');
+            }
+            if (str_starts_with($command, 'docker run -d --name stratum-integrity-')) {
+                return new CommandResult(0, 'integrity-container-id');
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-integrity-')) {
+                static $integrityPoll2 = 0;
+                $integrityPoll2++;
+                if ($integrityPoll2 === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-integrity-')) {
                 return new CommandResult(0, '');
             }
 

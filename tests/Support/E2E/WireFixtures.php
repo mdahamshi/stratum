@@ -179,11 +179,21 @@ final class WireFixtures
      * restic backup --json: a status line stream terminated by the summary
      * message ResticJsonParser::parseResticSummary() keys on.
      *
-     * The status messages carry `total_files`/`total_bytes`; the SUMMARY message
-     * does not — restic names them `total_files_processed`/`total_bytes_processed`
-     * there, and names the byte counters `bytes_added`/`bytes_processed`. Both
-     * shapes are emitted here verbatim, which is the only way a scenario can
-     * tell a parser that reads the summary from one that reads a status line.
+     * Verified against restic/restic (upstream internal/ui/backup/json.go, tag v0.17.0):
+     *   STATUS message (message_type: "status") carries:
+     *     - total_files, total_bytes, files_done, bytes_done, percent_done,
+     *       seconds_elapsed, seconds_remaining, error_count, current_files
+     *   VERBOSE_STATUS message (message_type: "verbose_status") carries:
+     *     - action, item, duration, data_size, data_size_in_repo, metadata_size,
+     *       metadata_size_in_repo, total_files
+     *   SUMMARY message (message_type: "summary") carries:
+     *     - data_added, total_files_processed, total_bytes_processed, snapshot_id,
+     *       files_new, files_changed, files_unmodified, dirs_new, dirs_changed,
+     *       dirs_unmodified, data_blobs, tree_blobs, data_added_packed,
+     *       total_duration, dry_run
+     *
+     * The parser ONLY reads the summary message. Status/verbose_status keys
+     * (bytes_done, files_done) are distinct from summary keys (data_added).
      */
     public static function resticBackupLog(
         string $snapshotId,
@@ -194,8 +204,8 @@ final class WireFixtures
     ): string {
         $lines = [
             self::json(['message_type' => 'status', 'seconds_elapsed' => 0, 'percent_done' => 0, 'total_files' => $totalFiles, 'total_bytes' => $totalBytes]),
-            self::json(['message_type' => 'status', 'seconds_elapsed' => 12, 'percent_done' => 0.42, 'total_files' => $totalFiles, 'total_bytes' => $totalBytes, 'files_new' => 1, 'files_changed' => 8, 'bytes_added' => 1048576, 'data_added' => 4194304, 'data_blobs' => 12]),
-            self::json(['message_type' => 'verbose_status', 'seconds_elapsed' => 18, 'percent_done' => 0.9, 'total_files' => $totalFiles, 'total_bytes' => $totalBytes]),
+            self::json(['message_type' => 'status', 'seconds_elapsed' => 12, 'percent_done' => 0.42, 'total_files' => $totalFiles, 'total_bytes' => $totalBytes, 'files_done' => 1, 'bytes_done' => 1048576]),
+            self::json(['message_type' => 'verbose_status', 'seconds_elapsed' => 18, 'percent_done' => 0.9, 'action' => 'scan_finished', 'data_size' => $totalBytes, 'total_files' => $totalFiles]),
             self::json([
                 'message_type' => 'summary',
                 'seconds_elapsed' => 19,
@@ -217,8 +227,7 @@ final class WireFixtures
                 'tree_blobs' => 9,
                 'data_added_packed' => $bytesAdded,
                 'data_added_unpacked' => $bytesAdded,
-                'bytes_added' => $bytesAdded,
-                'bytes_processed' => $totalBytes,
+                'data_added' => $bytesAdded,
                 'snapshot_id' => $snapshotId,
             ]),
         ];

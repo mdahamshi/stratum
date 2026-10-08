@@ -38,7 +38,14 @@ Container names are deterministic: `stratum-restic-<serverId>-<backupId>` / `str
 ## D5 — restic invocation + parsing (parse on Laravel side, never on host)
 
 - `docker run -d --name ... -e <env> -v <path>:/host/path:ro ... restic/restic backup --json /host/path ... <dump-path>` — every included mount path gets a matching `-v path:path:ro`; restic args are the same paths.
-- `restic backup --json` emits one JSON object per line (status/summary messages). AFTER `docker logs`, parse the FINAL `summary` message: `snapshot_id`, `files_new`, `bytes_added`, `total_files`, `total_bytes`. Put it in `Backup.manifest` (e.g. `manifest.snapshot`), and stderr tail (capped, e.g. last 4KB) into `manifest.error` on failure.
+- `restic backup --json` emits one JSON object per line (status/summary messages). AFTER `docker logs`, parse the FINAL `summary` message (message_type: "summary") for wire keys: `snapshot_id`, `files_new`, `data_added`, `total_files_processed`, `total_bytes_processed`. Put it in `Backup.manifest` (e.g. `manifest.snapshot`). Wire-to-manifest mapping:
+  - `data_added` (wire) → `manifest.snapshot.bytes_added`
+  - `total_files_processed` (wire) → `manifest.snapshot.total_files`
+  - `total_bytes_processed` (wire) → `manifest.snapshot.total_bytes`
+  - `snapshot_id` (wire) → `manifest.snapshot.snapshot_id`
+  - `files_new` (wire) → `manifest.snapshot.files_new`
+
+  Verified against restic/restic `internal/ui/backup/json.go` (summaryOutput struct, tag v0.17.0). STATUS lines (message_type: "status") carry `bytes_done`/`files_done` — distinct from summary's `data_added`/`total_files_processed`/`total_bytes_processed`. Stderr tail (capped, e.g. last 4KB) → `manifest.error` on failure.
 - Exit-code contract: container `State.ExitCode` 0 → `BackupStatus::COMPLETED` + `snapshot_id` + `completed_at`; non-zero or killed → `BackupStatus::FAILED` + `completed_at` + error.
 
 ## D6 — One-in-flight guard + row lifecycle (reconciled 2026-09-29, ADR 0001)

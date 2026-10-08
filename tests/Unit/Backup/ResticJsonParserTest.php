@@ -68,6 +68,38 @@ JSON;
         $this->assertEquals('valid', $summary['snapshot_id']);
     }
 
+    /**
+     * Pins the verified restic backup --json summary wire key names.
+     *
+     * Verified against restic/restic (upstream internal/ui/backup/json.go, tag v0.17.0):
+     *   File: internal/ui/backup/json.go (summaryOutput struct)
+     *   Tag: v0.17.0
+     *   SUMMARY wire keys → manifest fields:
+     *   - data_added → manifest.snapshot.bytes_added
+     *   - total_files_processed → manifest.snapshot.total_files
+     *   - total_bytes_processed → manifest.snapshot.total_bytes
+     *   - snapshot_id → manifest.snapshot.snapshot_id
+     *   - files_new → manifest.snapshot.files_new
+     *
+     * STATUS wire keys (bytes_done, files_done) are NOT in the summary;
+     * they appear on individual status lines only.
+     */
+    public function test_parse_restic_summary_pins_verified_wire_keys(): void
+    {
+        $rawOutput = <<<'JSON'
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
+JSON;
+
+        $summary = ResticJsonParser::parseResticSummary($rawOutput);
+
+        $this->assertNotNull($summary);
+        $this->assertEquals('abc123', $summary['snapshot_id']);
+        $this->assertEquals(5, $summary['files_new']);
+        $this->assertEquals(1024, $summary['bytes_added']);
+        $this->assertEquals(15, $summary['total_files']);
+        $this->assertEquals(2048, $summary['total_bytes']);
+    }
+
     public function test_parse_container_state_running(): void
     {
         $rawOutput = '{"Running":true,"ExitCode":0,"Status":"running"}';
