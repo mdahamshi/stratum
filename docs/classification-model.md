@@ -103,10 +103,12 @@ intent, not just pattern.
 
 Even though `hourly`/`daily`/`weekly` collapse to PERSISTENT for classification, the
 specific cadence value is schedule signal that costs nothing to keep and would matter if
-per-item scheduling is ever added (schedules are global in v1 — `backup-model.md` Phase 7).
-The EXPLICIT matcher should therefore preserve the raw label value **non-functionally**,
-e.g. folded into `BackupPlanItem.reason` as `EXPLICIT via docker label: hourly` — never
-quietly discarded, and never promoted to a functional input.
+per-item scheduling is ever added. Each `BackupPlan` carries its own schedule
+configuration (`backup-model.md` §3.1): `schedule_enabled`, `schedule_cron`, and
+`schedule_timezone` are per-plan, not global. The EXPLICIT matcher should therefore
+preserve the raw label value **non-functionally**, e.g. folded into
+`BackupPlanItem.reason` as `EXPLICIT via docker label: hourly` — never quietly
+discarded, and never promoted to a functional input.
 
 #### `.backup-policy` file → `data_nature`
 

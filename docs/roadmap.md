@@ -189,9 +189,23 @@ Plus `pg_dump`/`mysqldump` for detected databases before the volume snapshot.
 ## Phase 7 — Schedules & retention (Week 7)
 
 ```
-Every day, 02:00
-Retention: 7 daily / 4 weekly / 12 monthly
+schedule_enabled  →  true (default; each BackupPlan carries its own)
+schedule_cron     →  '0 2 * * *' (default, daily 02:00)
+schedule_timezone →  null (inherits config('app.timezone'); override per plan)
 ```
+
+Per-plan: new plans default to daily 02:00 in the app timezone unless overridden.
+Each `BackupPlan` carries its own schedule configuration (`backup-model.md` §3.1):
+- `schedule_enabled` (bool, default `true`) — master on/off. A plan rebuild
+  sets `schedule_enabled = false` on the superseded previous plan.
+- `schedule_cron` (string, default `'0 2 * * *'`)
+- `schedule_timezone` (string, nullable) — when null, inherits the app timezone.
+
+Per-destination retention: each `BackupDestination` configures its own Retention card:
+- `keep_daily` default `7`, integer min 0, max 366
+- `keep_weekly` default `4`, integer min 0, max 52
+- `keep_monthly` default `12`, integer min 0, max 12
+
 Standard job queue via Horizon: `CreateBackupJob`, `CleanupOldBackupsJob`.
 
 ## Phase 8 — Restore (Weeks 7–8)
