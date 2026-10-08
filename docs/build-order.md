@@ -66,3 +66,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-08 task-011 Phase 14c — security hot-spots audit: credentials, SSH keys, Horizon auth, sudoers, audit coverage (5243051)
 - 2026-10-09 task-012 Roadmap Phase 7 per-plan schedules + per-destination retention; fix global-schedule cross-ref (0287d34)
 - 2026-10-09 task-013 C-decision pass: C1 confidence-0, C4 Classification naming, C6+C7 resolved (9b03c2d)
+- 2026-10-09 task-014 RecoveryScoreCalculator: consolidate seven duplicated latest queries into two helpers (b259509)
