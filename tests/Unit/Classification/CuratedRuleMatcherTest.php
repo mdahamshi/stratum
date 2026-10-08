@@ -5,6 +5,9 @@ use App\Enums\Tier;
 use App\Models\Application;
 use App\Models\StorageItem;
 use App\Services\Classification\CuratedRuleMatcher;
+use Tests\TestCase;
+
+uses(TestCase::class);
 
 /*
  * Resolution step 3 of §3.1 — CONFIDENT via the curated rule table
@@ -25,6 +28,15 @@ use App\Services\Classification\CuratedRuleMatcher;
  *
  * The rules array is passed in directly (a slice of config/classification_rules.php)
  * so the matcher is a pure lookup with no app/container dependency.
+ *
+ * This file also carries the shipped-config datasets folded in from the five
+ * former Curated*RulesTest files (CuratedDatabaseRulesTest, CuratedPlexRulesTest,
+ * CuratedSelfhostRulesTest, CuratedSelfhostAppsRulesTest,
+ * CuratedMediaStackRulesTest). Those cases construct the matcher from the REAL
+ * shipped table — config('classification_rules') — resolved through the booted
+ * Tests\TestCase below, so they pin the actual shipped rule data (the value the
+ * deleted Feature ClassificationEngineResolutionOrderTest carried via its
+ * immich case) rather than a hand-built slice.
  */
 
 $rules = [
@@ -47,6 +59,76 @@ $matcher = new CuratedRuleMatcher($rules);
  * @param  array<string, mixed>  $appAttrs
  */
 function curatedRuleItem(array $itemAttrs, array $appAttrs = ['slug' => 'jellyfin']): StorageItem
+{
+    $item = new StorageItem($itemAttrs);
+    $item->setRelation('application', new Application($appAttrs));
+
+    return $item;
+}
+
+/**
+ * A StorageItem on the given app slug with the given mount_path.
+ *
+ * @param  array<string, mixed>  $itemAttrs
+ * @param  array<string, mixed>  $appAttrs
+ */
+function curatedDbRuleItem(array $itemAttrs, array $appAttrs = ['slug' => 'mysql']): StorageItem
+{
+    $item = new StorageItem($itemAttrs);
+    $item->setRelation('application', new Application($appAttrs));
+
+    return $item;
+}
+
+/**
+ * A StorageItem on the given app slug with the given mount_path.
+ *
+ * @param  array<string, mixed>  $itemAttrs
+ * @param  array<string, mixed>  $appAttrs
+ */
+function curatedMediaStackRuleItem(array $itemAttrs, array $appAttrs = ['slug' => 'sonarr']): StorageItem
+{
+    $item = new StorageItem($itemAttrs);
+    $item->setRelation('application', new Application($appAttrs));
+
+    return $item;
+}
+
+/**
+ * A StorageItem on the given app slug with the given mount_path.
+ *
+ * @param  array<string, mixed>  $itemAttrs
+ * @param  array<string, mixed>  $appAttrs
+ */
+function curatedPlexRuleItem(array $itemAttrs, array $appAttrs = ['slug' => 'plex']): StorageItem
+{
+    $item = new StorageItem($itemAttrs);
+    $item->setRelation('application', new Application($appAttrs));
+
+    return $item;
+}
+
+/**
+ * A StorageItem on the given app slug with the given mount_path.
+ *
+ * @param  array<string, mixed>  $itemAttrs
+ * @param  array<string, mixed>  $appAttrs
+ */
+function curatedSelfhostAppsRuleItem(array $itemAttrs, array $appAttrs = ['slug' => 'ghost']): StorageItem
+{
+    $item = new StorageItem($itemAttrs);
+    $item->setRelation('application', new Application($appAttrs));
+
+    return $item;
+}
+
+/**
+ * A StorageItem on the given app slug with the given mount_path.
+ *
+ * @param  array<string, mixed>  $itemAttrs
+ * @param  array<string, mixed>  $appAttrs
+ */
+function curatedSelfhostRuleItem(array $itemAttrs, array $appAttrs = ['slug' => 'nextcloud']): StorageItem
 {
     $item = new StorageItem($itemAttrs);
     $item->setRelation('application', new Application($appAttrs));
@@ -170,8 +252,7 @@ it('surfaces a curated rule with a missing data_nature as a loud config error', 
 // ---------------------------------------------------------------------------
 
 it('every curated rule in config/classification_rules.php is well-formed', function (): void {
-    // Read the real curated table directly (a __DIR__-relative path, since this
-    // DB-less unit test has no booted container for base_path()).
+    // Read the real curated table directly from the shipped config file.
     $config = require dirname(__DIR__, 3).'/config/classification_rules.php';
 
     expect($config)->toBeArray()->not->toBeEmpty();
@@ -201,3 +282,233 @@ it('every curated rule in config/classification_rules.php is well-formed', funct
         }
     }
 });
+
+// ---------------------------------------------------------------------------
+// Shipped-config datasets — the five former Curated*RulesTest files folded
+// into parameterized cases:
+//
+//   CuratedDatabaseRulesTest      (GF-1a: MySQL, MariaDB, MongoDB, Redis)
+//   CuratedPlexRulesTest          (GF-1b: Plex)
+//   CuratedSelfhostRulesTest      (GF-1c: Nextcloud, Vaultwarden)
+//   CuratedSelfhostAppsRulesTest  (GF-1d: Ghost, WordPress, n8n, Gitea)
+//   CuratedMediaStackRulesTest    (GF-1e: Sonarr, Radarr, Prowlarr, qBittorrent)
+//
+// Unlike the hand-built slice at the top of this file, every case below
+// constructs the matcher from the REAL shipped table —
+// config('classification_rules') — so the folded assertions keep pinning the
+// actual shipped rule data (the value the deleted Feature
+// ClassificationEngineResolutionOrderTest carried via its immich case).
+//
+// Each case preserves the original test's exact expectation: tier,
+// data_nature, confidence, and the full reason string. The original it()
+// description is reused verbatim as the dataset key, so every deleted
+// assertion maps 1:1 onto a case name here.
+//
+// Fixtures stay unsaved (new StorageItem/Application with setRelation) so no
+// DB is needed; app slugs are ContainerMountParser::imageSlug() output via
+// Application.slug.
+// ---------------------------------------------------------------------------
+
+/**
+ * The matcher as production wires it: built from the REAL shipped curated
+ * table (config('classification_rules')), never a hand-built slice. Called
+ * inside test bodies because Pest loads this file before any application
+ * container exists — the booted Tests\TestCase (uses() above) provides the
+ * config repository at test time.
+ */
+function shippedCuratedRuleMatcher(): CuratedRuleMatcher
+{
+    return new CuratedRuleMatcher(config('classification_rules'));
+}
+
+// --- GF-1a: database group (MySQL, MariaDB, MongoDB, Redis) ----------------
+// Each app slug matches ContainerMountParser::imageSlug() output:
+// mysql, mariadb, mongo, redis.
+
+$databaseGroupRuleCases = [
+    'resolves CONFIDENT PERSISTENT for MySQL exact datadir' => ['mysql', '/var/lib/mysql', Tier::CONFIDENT, DataNature::PERSISTENT, 99, 'CONFIDENT via curated rule: mysql:/var/lib/mysql'],
+    'resolves CONFIDENT PERSISTENT for MariaDB exact datadir' => ['mariadb', '/var/lib/mysql', Tier::CONFIDENT, DataNature::PERSISTENT, 99, 'CONFIDENT via curated rule: mariadb:/var/lib/mysql'],
+    'resolves CONFIDENT PERSISTENT for MongoDB primary data directory' => ['mongo', '/data/db', Tier::CONFIDENT, DataNature::PERSISTENT, 99, 'CONFIDENT via curated rule: mongo:/data/db'],
+    'resolves CONFIDENT PERSISTENT for MongoDB configdb directory' => ['mongo', '/data/configdb', Tier::CONFIDENT, DataNature::PERSISTENT, 99, 'CONFIDENT via curated rule: mongo:/data/configdb'],
+    'resolves CONFIDENT PERSISTENT for Redis bare persistence directory' => ['redis', '/data', Tier::CONFIDENT, DataNature::PERSISTENT, 99, 'CONFIDENT via curated rule: redis:/data*'],
+    'resolves CONFIDENT PERSISTENT for Redis descendant path under /data' => ['redis', '/data/appendonlydir', Tier::CONFIDENT, DataNature::PERSISTENT, 99, 'CONFIDENT via curated rule: redis:/data*'],
+];
+
+it('resolves the shipped GF-1a database-group rules to their pinned classification', function (
+    string $slug,
+    string $mountPath,
+    Tier $tier,
+    DataNature $dataNature,
+    int $confidence,
+    string $reason,
+): void {
+    $classification = shippedCuratedRuleMatcher()->resolve(
+        curatedDbRuleItem(['mount_path' => $mountPath], ['slug' => $slug]),
+    );
+
+    expect($classification)->not->toBeNull()
+        ->and($classification?->tier)->toBe($tier)
+        ->and($classification?->data_nature)->toBe($dataNature)
+        ->and($classification?->confidence)->toBe($confidence)
+        ->and($classification?->reason)->toBe($reason);
+})->with($databaseGroupRuleCases);
+
+// --- GF-1e: *arr stack + qBittorrent (Sonarr, Radarr, Prowlarr, qBittorrent)
+// App slug matches ContainerMountParser::imageSlug() output:
+// sonarr, radarr, prowlarr, qbittorrent.
+
+$mediaStackGroupRuleCases = [
+    'resolves CONFIDENT PERSISTENT for Sonarr exact config path' => ['sonarr', '/config', Tier::CONFIDENT, DataNature::PERSISTENT, 99, 'CONFIDENT via curated rule: sonarr:/config'],
+    'resolves CONFIDENT PERSISTENT for Radarr exact config path' => ['radarr', '/config', Tier::CONFIDENT, DataNature::PERSISTENT, 99, 'CONFIDENT via curated rule: radarr:/config'],
+    'resolves CONFIDENT PERSISTENT for Prowlarr exact config path' => ['prowlarr', '/config', Tier::CONFIDENT, DataNature::PERSISTENT, 99, 'CONFIDENT via curated rule: prowlarr:/config'],
+    'resolves CONFIDENT PERSISTENT for qBittorrent exact config path' => ['qbittorrent', '/config', Tier::CONFIDENT, DataNature::PERSISTENT, 99, 'CONFIDENT via curated rule: qbittorrent:/config'],
+];
+
+it('resolves the shipped GF-1e media-stack rules to their pinned classification', function (
+    string $slug,
+    string $mountPath,
+    Tier $tier,
+    DataNature $dataNature,
+    int $confidence,
+    string $reason,
+): void {
+    $classification = shippedCuratedRuleMatcher()->resolve(
+        curatedMediaStackRuleItem(['mount_path' => $mountPath], ['slug' => $slug]),
+    );
+
+    expect($classification)->not->toBeNull()
+        ->and($classification?->tier)->toBe($tier)
+        ->and($classification?->data_nature)->toBe($dataNature)
+        ->and($classification?->confidence)->toBe($confidence)
+        ->and($classification?->reason)->toBe($reason);
+})->with($mediaStackGroupRuleCases);
+
+// --- GF-1b: Plex ------------------------------------------------------------
+// App slug matches ContainerMountParser::imageSlug() output:
+// linuxserver/plex → `plex` (the dominant deployment; NOT `pms-docker`).
+// Do not curate /tv, /movies etc. — user-mapped media paths are not a fixed
+// curated signal in this group.
+
+$plexGroupRuleCases = [
+    'resolves CONFIDENT PERSISTENT for Plex exact config path' => ['plex', '/config', Tier::CONFIDENT, DataNature::PERSISTENT, 99, 'CONFIDENT via curated rule: plex:/config'],
+    'resolves CONFIDENT DERIVED for Plex bare transcode directory' => ['plex', '/transcode', Tier::CONFIDENT, DataNature::DERIVED, 98, 'CONFIDENT via curated rule: plex:/transcode*'],
+    'resolves CONFIDENT DERIVED for Plex transcode descendant path' => ['plex', '/transcode/sessions', Tier::CONFIDENT, DataNature::DERIVED, 98, 'CONFIDENT via curated rule: plex:/transcode*'],
+];
+
+it('resolves the shipped GF-1b Plex rules to their pinned classification', function (
+    string $slug,
+    string $mountPath,
+    Tier $tier,
+    DataNature $dataNature,
+    int $confidence,
+    string $reason,
+): void {
+    $classification = shippedCuratedRuleMatcher()->resolve(
+        curatedPlexRuleItem(['mount_path' => $mountPath], ['slug' => $slug]),
+    );
+
+    expect($classification)->not->toBeNull()
+        ->and($classification?->tier)->toBe($tier)
+        ->and($classification?->data_nature)->toBe($dataNature)
+        ->and($classification?->confidence)->toBe($confidence)
+        ->and($classification?->reason)->toBe($reason);
+})->with($plexGroupRuleCases);
+
+// --- GF-1d: self-hosted apps (Ghost, WordPress, n8n, Gitea) -----------------
+// App slug matches ContainerMountParser::imageSlug() output:
+// ghost, wordpress, n8n, gitea.
+
+$selfhostAppsGroupRuleCases = [
+    'resolves CONFIDENT PERSISTENT for Ghost exact content path' => ['ghost', '/var/lib/ghost/content', Tier::CONFIDENT, DataNature::PERSISTENT, 99, 'CONFIDENT via curated rule: ghost:/var/lib/ghost/content'],
+    'resolves CONFIDENT PERSISTENT for WordPress web root bare path' => ['wordpress', '/var/www/html', Tier::CONFIDENT, DataNature::PERSISTENT, 95, 'CONFIDENT via curated rule: wordpress:/var/www/html*'],
+    'resolves CONFIDENT PERSISTENT for WordPress web root descendant path' => ['wordpress', '/var/www/html/wp-content/uploads', Tier::CONFIDENT, DataNature::PERSISTENT, 95, 'CONFIDENT via curated rule: wordpress:/var/www/html*'],
+    'resolves CONFIDENT PERSISTENT for n8n bare config path' => ['n8n', '/home/node/.n8n', Tier::CONFIDENT, DataNature::PERSISTENT, 95, 'CONFIDENT via curated rule: n8n:/home/node/.n8n*'],
+    'resolves CONFIDENT PERSISTENT for n8n config descendant path' => ['n8n', '/home/node/.n8n/database.sqlite', Tier::CONFIDENT, DataNature::PERSISTENT, 95, 'CONFIDENT via curated rule: n8n:/home/node/.n8n*'],
+    'resolves CONFIDENT PERSISTENT for Gitea bare data path' => ['gitea', '/data', Tier::CONFIDENT, DataNature::PERSISTENT, 95, 'CONFIDENT via curated rule: gitea:/data*'],
+    'resolves CONFIDENT PERSISTENT for Gitea data descendant path' => ['gitea', '/data/git/repositories/user/repo.git', Tier::CONFIDENT, DataNature::PERSISTENT, 95, 'CONFIDENT via curated rule: gitea:/data*'],
+];
+
+it('resolves the shipped GF-1d self-hosted-app rules to their pinned classification', function (
+    string $slug,
+    string $mountPath,
+    Tier $tier,
+    DataNature $dataNature,
+    int $confidence,
+    string $reason,
+): void {
+    $classification = shippedCuratedRuleMatcher()->resolve(
+        curatedSelfhostAppsRuleItem(['mount_path' => $mountPath], ['slug' => $slug]),
+    );
+
+    expect($classification)->not->toBeNull()
+        ->and($classification?->tier)->toBe($tier)
+        ->and($classification?->data_nature)->toBe($dataNature)
+        ->and($classification?->confidence)->toBe($confidence)
+        ->and($classification?->reason)->toBe($reason);
+})->with($selfhostAppsGroupRuleCases);
+
+// --- GF-1c: self-hosted (Nextcloud, Vaultwarden) ----------------------------
+// App slug matches ContainerMountParser::imageSlug() output:
+// nextcloud, vaultwarden.
+
+$selfhostGroupRuleCases = [
+    'resolves CONFIDENT PERSISTENT for Nextcloud exact data path' => ['nextcloud', '/data', Tier::CONFIDENT, DataNature::PERSISTENT, 99, 'CONFIDENT via curated rule: nextcloud:/data'],
+    'resolves CONFIDENT PERSISTENT for Nextcloud default in-container data directory' => ['nextcloud', '/var/www/html/data', Tier::CONFIDENT, DataNature::PERSISTENT, 95, 'CONFIDENT via curated rule: nextcloud:/var/www/html/data*'],
+    'resolves CONFIDENT PERSISTENT for Nextcloud data descendant path' => ['nextcloud', '/var/www/html/data/files/user', Tier::CONFIDENT, DataNature::PERSISTENT, 95, 'CONFIDENT via curated rule: nextcloud:/var/www/html/data*'],
+    'resolves CONFIDENT PERSISTENT for Vaultwarden exact data path' => ['vaultwarden', '/data', Tier::CONFIDENT, DataNature::PERSISTENT, 99, 'CONFIDENT via curated rule: vaultwarden:/data'],
+];
+
+it('resolves the shipped GF-1c self-hosted rules to their pinned classification', function (
+    string $slug,
+    string $mountPath,
+    Tier $tier,
+    DataNature $dataNature,
+    int $confidence,
+    string $reason,
+): void {
+    $classification = shippedCuratedRuleMatcher()->resolve(
+        curatedSelfhostRuleItem(['mount_path' => $mountPath], ['slug' => $slug]),
+    );
+
+    expect($classification)->not->toBeNull()
+        ->and($classification?->tier)->toBe($tier)
+        ->and($classification?->data_nature)->toBe($dataNature)
+        ->and($classification?->confidence)->toBe($confidence)
+        ->and($classification?->reason)->toBe($reason);
+})->with($selfhostGroupRuleCases);
+
+// Fall-throughs carried over from the five deleted files: an app key in the
+// curated table never inherits a classification on its own — when the known
+// app's mount_path matches none of its rule entries, resolution must return
+// null (the engine continues to the next §3.1 step), on the real shipped
+// config, not a hand-built slice.
+
+$shippedFallThroughCases = [
+    'falls through to null when the database app is known but the path matches no rule' => ['mysql', '/unmapped/path'],
+    'falls through to null when the database app is known but the path matches no rule (mariadb)' => ['mariadb', '/unmapped/path'],
+    'falls through to null when the database app is known but the path matches no rule (mongo)' => ['mongo', '/unmapped/path'],
+    'falls through to null when the database app is known but the path matches no rule (redis)' => ['redis', '/unmapped/path'],
+    'falls through to null when the Sonarr app is known but the path matches no rule' => ['sonarr', '/unmapped/path'],
+    'falls through to null when the Radarr app is known but the path matches no rule' => ['radarr', '/unmapped/path'],
+    'falls through to null when the Prowlarr app is known but the path matches no rule' => ['prowlarr', '/unmapped/path'],
+    'falls through to null when the qBittorrent app is known but the path matches no rule' => ['qbittorrent', '/unmapped/path'],
+    'falls through to null when the Plex app is known but the path matches no rule' => ['plex', '/tv/library'],
+    'falls through to null when the Plex app is known but the path matches no rule (movies)' => ['plex', '/movies'],
+    'falls through to null when the Ghost app is known but the path matches no rule' => ['ghost', '/unmapped/path'],
+    'falls through to null when the WordPress app is known but the path matches no rule' => ['wordpress', '/unmapped/path'],
+    'falls through to null when the n8n app is known but the path matches no rule' => ['n8n', '/unmapped/path'],
+    'falls through to null when the Gitea app is known but the path matches no rule' => ['gitea', '/unmapped/path'],
+    'falls through to null when the Nextcloud app is known but the path matches no rule' => ['nextcloud', '/unmapped/path'],
+    'falls through to null when the Vaultwarden app is known but the path matches no rule' => ['vaultwarden', '/unmapped/path'],
+];
+
+it('falls through to null when a shipped-curated app is known but the path matches no rule', function (
+    string $slug,
+    string $mountPath,
+): void {
+    $classification = shippedCuratedRuleMatcher()->resolve(
+        curatedRuleItem(['mount_path' => $mountPath], ['slug' => $slug]),
+    );
+
+    expect($classification)->toBeNull();
+})->with($shippedFallThroughCases);
