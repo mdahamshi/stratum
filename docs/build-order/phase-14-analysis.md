@@ -9,6 +9,8 @@ tasks land as normal worker tasks under the umbrella.
 **Exit criteria / gate for phase 15:** all three findings lists triaged, and the
 **must-fix bucket is empty**. No phase-15 (CI/CD) worker launches while a
 must-fix finding is open. Should-fixes and ideas queue normally afterwards.
+**Gate met 2026-10-09:** the remaining must-fix (P14C-5) was abandoned by user
+decision — emptied by approved abandonment, not by a fix.
 
 - [x] **14a — Spec-vs-code gap audit** (7.5-style). Doc-vs-code audit across
       `docs/architecture.md`, `classification-model.md`, `backup-model.md`,
@@ -23,7 +25,9 @@ must-fix finding is open. Should-fixes and ideas queue normally afterwards.
       **Done 2026-10-08 (task-009, findings in `.scratch/phase-14a-findings.md`).**
       User decisions executed: P14A-5 global-vs-per-plan schedules (task-012),
       C1 confidence-0 + C4 Classification naming + C6/C7 resolved (task-013).
-      Still parked: C2 (§0.1 wording note), C5 (phase-numbering cross-ref).
+      Still parked→abandoned 2026-10-09: C2 (§0.1 wording note), C5
+      (phase-numbering cross-ref) — abandoned by user decision; spec prose stays
+      as-is.
 - [x] **14b — Architecture / deep-modules pass.** `codebase-design` vocabulary;
       hunt for shallow modules, awkward seams, duplicated logic (per
       `improve-codebase-architecture` direction). Output is a report with
@@ -40,6 +44,9 @@ must-fix finding is open. Should-fixes and ideas queue normally afterwards.
       dashboard auth, sudoers surface, audit-log coverage gaps.
       **Done 2026-10-08 (task-011, findings in `.scratch/phase-14c-findings.md`).**
       Credentials + SSH keys + sudoers verified clean with evidence.
-      **Open must-fix: P14C-5 audit-log gaps** (SERVER_DELETE, SSH_KEY_GENERATE/
-      REVOKE, DESTINATION_* have enum values but no call sites). Open should-fix:
-      P14C-3 Horizon gate empty whitelist. Phase-15 gate blocks on P14C-5.
+      **P14C-5 audit-log gaps (was must-fix): ABANDONED by user decision
+      2026-10-09** — SERVER_DELETE, SSH_KEY_GENERATE/REVOKE, DESTINATION_* keep
+      their enum values but gain no call sites; destructive-action actions stay
+      outside the audit trail (accepted trade-off). **P14C-3 Horizon gate empty
+      whitelist (should-fix): ABANDONED** — whitelist intentionally left empty.
+      Phase-15 gate satisfied by abandonment.
