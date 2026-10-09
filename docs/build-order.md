@@ -69,3 +69,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-09 task-014 RecoveryScoreCalculator: consolidate seven duplicated latest queries into two helpers (b259509)
 - 2026-10-09 task-015 Pin the (data_nature, tier) -> policy -> included contract for every combination (1fae956)
 - 2026-10-09 task-016 Extract DuePlanScheduler from CreateBackupJob; plan-tz notification day guard (87a1981)
+- 2026-10-09 task-017 VerificationRunLifecycle owns run state transitions; jobs delegate (ddce0f2)
