@@ -31,7 +31,7 @@ points you to for this task."* Then name the specific item below. Implement the 
 | 11 — Migration helper | `docs/build-order/phase-11-migration-helper.md` | done |
 | 12 — Security & hardening | `docs/build-order/phase-12-security-hardening.md` | done |
 | 13 — Beta prep | `docs/build-order/phase-13-beta-prep.md` | done |
-| 14 — Deep analysis & gap round | `docs/build-order/phase-14-analysis.md` | pending |
+| 14 — Deep analysis & gap round | `docs/build-order/phase-14-analysis.md` | in progress (audits 14a/14b/14c done + triaged; open must-fix P14C-5 gates phase 15) |
 | 15 — CI/CD & deployment | `docs/build-order/phase-15-cicd.md` | pending (blocked by 14) |
 | 16 — Post-audit improvements (2026-09-28 audit) | `docs/build-order/phase-16-post-audit-improvements.md` | done |
 | 17 — Engineering review remediation (2026-10-02 review) | `docs/build-order/phase-17-engineering-review-remediation.md` | done |

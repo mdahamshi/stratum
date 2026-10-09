@@ -10,7 +10,7 @@ tasks land as normal worker tasks under the umbrella.
 **must-fix bucket is empty**. No phase-15 (CI/CD) worker launches while a
 must-fix finding is open. Should-fixes and ideas queue normally afterwards.
 
-- [ ] **14a — Spec-vs-code gap audit** (7.5-style). Doc-vs-code audit across
+- [x] **14a — Spec-vs-code gap audit** (7.5-style). Doc-vs-code audit across
       `docs/architecture.md`, `classification-model.md`, `backup-model.md`,
       `verification-model.md`, `roadmap.md`, `ui-foundations.md`: spec promises
       that were never scheduled, half-done items, drift. Must include a decision
@@ -20,12 +20,26 @@ must-fix finding is open. Should-fixes and ideas queue normally afterwards.
       phase-numbering schemes, lowercase `unknown`/`CACHE` leftovers, §5 worked
       arithmetic) — one doc per item, frozen-model files touched only with
       explicit user approval per item.
-- [ ] **14b — Architecture / deep-modules pass.** `codebase-design` vocabulary;
+      **Done 2026-10-08 (task-009, findings in `.scratch/phase-14a-findings.md`).**
+      User decisions executed: P14A-5 global-vs-per-plan schedules (task-012),
+      C1 confidence-0 + C4 Classification naming + C6/C7 resolved (task-013).
+      Still parked: C2 (§0.1 wording note), C5 (phase-numbering cross-ref).
+- [x] **14b — Architecture / deep-modules pass.** `codebase-design` vocabulary;
       hunt for shallow modules, awkward seams, duplicated logic (per
       `improve-codebase-architecture` direction). Output is a report with
       concrete module candidates, not refactors.
-- [ ] **14c — Security hot-spots.** Beyond phase-12 scope. Heads the list:
+      **Done 2026-10-08 (task-010, findings in `.scratch/phase-14b-findings.md`).**
+      Executed candidates: staleness-query consolidation (task-014), policy↔included
+      contract test (task-015), DuePlanScheduler extraction (task-016),
+      VerificationRunLifecycle (task-017). Deferred: SshServerExecutor deepening (L),
+      verification-job user-resolution seam, BackupPlanBuilder classification source.
+- [x] **14c — Security hot-spots.** Beyond phase-12 scope. Heads the list:
       **backup-destination credentials stored plaintext** (flagged at phase 5,
       `StoreBackupDestinationRequest`/`UpdateBackupDestinationRequest`) — a
       prod deploy makes this live. Also: SSH key handling at rest, Horizon
       dashboard auth, sudoers surface, audit-log coverage gaps.
+      **Done 2026-10-08 (task-011, findings in `.scratch/phase-14c-findings.md`).**
+      Credentials + SSH keys + sudoers verified clean with evidence.
+      **Open must-fix: P14C-5 audit-log gaps** (SERVER_DELETE, SSH_KEY_GENERATE/
+      REVOKE, DESTINATION_* have enum values but no call sites). Open should-fix:
+      P14C-3 Horizon gate empty whitelist. Phase-15 gate blocks on P14C-5.
