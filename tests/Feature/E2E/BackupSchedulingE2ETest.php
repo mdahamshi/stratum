@@ -170,8 +170,20 @@ it('S11 lets exactly one of two racing dispatches create the in-flight row', fun
     // The second create hits the partial unique index, not an application check —
     // which is the point of the index: two requests can pass a check-then-act
     // guard at the same instant, and only the database can arbitrate that.
-    expect(fn () => $fixture->queueBackup())
-        ->toThrow(UniqueConstraintViolationException::class);
+    // On PostgreSQL, a unique constraint violation aborts the transaction.
+    // Use a savepoint to isolate the failing insert from the test's outer transaction.
+    $pdo = DB::connection()->getPdo();
+    $pdo->exec('SAVEPOINT uq_test_violation');
+    try {
+        $fixture->queueBackup();
+        throw new Exception('Expected UniqueConstraintViolationException was not thrown');
+    } catch (UniqueConstraintViolationException) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT uq_test_violation');
+    } catch (Throwable $e) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT uq_test_violation');
+        throw $e;
+    }
+    $pdo->exec('RELEASE SAVEPOINT uq_test_violation');
 
     expect(Backup::where('server_id', $fixture->server->id)
         ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])

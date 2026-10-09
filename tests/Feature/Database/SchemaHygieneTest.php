@@ -52,8 +52,21 @@ test('a constrained domain column accepts every enum case and rejects a value ou
         expect(DB::table($table)->where('id', $row->id)->value($column))->toBe($case->value);
     }
 
-    expect(fn () => DB::table($table)->where('id', $row->id)->update([$column => 'not_a_'.$enum]))
-        ->toThrow(QueryException::class);
+    // On PostgreSQL, a CHECK constraint violation aborts the transaction.
+    // Use a savepoint to isolate the failing query from the test's outer
+    // transaction (managed by Laravel's RefreshDatabase).
+    $pdo = DB::connection()->getPdo();
+    $pdo->exec('SAVEPOINT enum_test_violation');
+    try {
+        DB::table($table)->where('id', $row->id)->update([$column => 'not_a_'.$enum]);
+        throw new Exception('Expected QueryException was not thrown');
+    } catch (QueryException) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT enum_test_violation');
+    } catch (Throwable $e) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT enum_test_violation');
+        throw $e;
+    }
+    $pdo->exec('RELEASE SAVEPOINT enum_test_violation');
 
     expect(DB::table($table)->where('id', $row->id)->value($column))->not->toBe('not_a_'.$enum);
 })->with('constrained domain columns');
@@ -75,7 +88,20 @@ test('deleting a backup that has restores is refused rather than cascading the r
     $restore = Restore::factory()->create();
     $backup = Backup::findOrFail($restore->backup_id);
 
-    expect(fn () => $backup->delete())->toThrow(QueryException::class);
+    // On PostgreSQL, a foreign key violation aborts the transaction.
+    // Use a savepoint to isolate the failing delete from the test's outer transaction.
+    $pdo = DB::connection()->getPdo();
+    $pdo->exec('SAVEPOINT fk_test_violation');
+    try {
+        $backup->delete();
+        throw new Exception('Expected QueryException was not thrown');
+    } catch (QueryException) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT fk_test_violation');
+    } catch (Throwable $e) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT fk_test_violation');
+        throw $e;
+    }
+    $pdo->exec('RELEASE SAVEPOINT fk_test_violation');
 
     expect(Restore::find($restore->id))->not->toBeNull();
 });
@@ -84,7 +110,20 @@ test('deleting a storage item that has alerts is refused rather than cascading t
     $alert = Alert::factory()->withStorageItem()->create();
     $item = StorageItem::findOrFail($alert->storage_item_id);
 
-    expect(fn () => $item->delete())->toThrow(QueryException::class);
+    // On PostgreSQL, a foreign key violation aborts the transaction.
+    // Use a savepoint to isolate the failing delete from the test's outer transaction.
+    $pdo = DB::connection()->getPdo();
+    $pdo->exec('SAVEPOINT fk_test_violation');
+    try {
+        $item->delete();
+        throw new Exception('Expected QueryException was not thrown');
+    } catch (QueryException) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT fk_test_violation');
+    } catch (Throwable $e) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT fk_test_violation');
+        throw $e;
+    }
+    $pdo->exec('RELEASE SAVEPOINT fk_test_violation');
 
     expect(StorageItem::find($item->id))->not->toBeNull()
         ->and(Alert::find($alert->id))->not->toBeNull();

@@ -12,7 +12,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('backup_destinations', function (Blueprint $table) {
-            $table->string('repository_password')->nullable()->after('repository');
+            $table->text('repository_password')->nullable()->after('repository');
         });
     }
 

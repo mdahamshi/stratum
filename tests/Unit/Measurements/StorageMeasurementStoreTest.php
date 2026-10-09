@@ -218,6 +218,29 @@ it('itemGrowthByMount excludes items on sibling mounts with prefix overlap', fun
         ->and($growth[0]['growth_bytes'])->toBe(1_000_000_000);
 });
 
+it('itemGrowthByMount does not match a differently-cased mount prefix', function () use ($store): void {
+    // Linux paths are case-sensitive, so /mnt/DATA is a different directory from
+    // /mnt/data. Postgres LIKE is case-sensitive and honours that; SQLite's LIKE
+    // is case-insensitive and would wrongly over-match. The query deliberately
+    // uses `like`, not `ilike`, so the moved suite pins the Postgres semantics.
+    $upperItem = StorageItem::factory()->forApplication($this->application, 'upper-data', '/upper')->create([
+        'server_id' => $this->server->id,
+        'host_path' => '/mnt/DATA/media',
+    ]);
+
+    $base = Carbon::now();
+
+    Carbon::setTestNow($base->copy()->subHours(24));
+    $store->recordItemSize($upperItem, 1_000_000_000);
+    Carbon::setTestNow($base);
+    $store->recordItemSize($upperItem, 2_000_000_000);
+    Carbon::setTestNow();
+
+    $growth = $store->itemGrowthByMount($this->server, '/mnt/data', 24);
+
+    expect($growth)->toHaveCount(0);
+});
+
 it('pruning happens on record, keeping at most 30 days per subject', function () use ($store): void {
     // Record a snapshot at time T
     Carbon::setTestNow(now());

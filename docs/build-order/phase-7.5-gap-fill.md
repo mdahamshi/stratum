@@ -655,6 +655,9 @@ Deferred / parked (2026-09-12, recorded here so they don't resurface as drift):
 - **Deferred: PostgreSQL production switch.** Dev stays sqlite (Phase 0.1 decision,
   `config/database.php:20-21` TODO is load-bearing). roadmap topology assumes
   postgres; a real conversion is parked — revisit before Phase 13 Beta prep.
+  Retired 2026-10-09 by 15a: dev, tests and the config default are postgres now
+  and the sqlite connection entry is gone (ADR-0003); the old TODO above it no
+  longer carries a deferral.
 - **Deferred: time-to-first-backup metric** (roadmap beta metrics). Instrument
   first-BACKCOMPLETED timestamp when the beta metrics dashboard is built.
 - **Parked: charts vehicle decision** (ui-foundations: Flux Pro vs standalone lib

@@ -36,8 +36,9 @@ class AuditLoggerTest extends TestCase
             'resource_id' => 42,
             'resource_label' => 'test-server',
             'result' => AuditResult::SUCCESS->value,
-            'context' => json_encode(['initiated_by' => 'web-ui', 'server_id' => 42]),
+            // PostgreSQL JSON comparison requires casting; verify context via model instead
         ]);
+        $this->assertEquals(['initiated_by' => 'web-ui', 'server_id' => 42], $log->context);
         $this->assertNotNull($log->ip_address);
         $this->assertNotNull($log->created_at);
     }

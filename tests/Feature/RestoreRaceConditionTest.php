@@ -40,8 +40,20 @@ it('blocks a second null-target in-flight restore for the same source server', f
     $first = Restore::create($attributes);
 
     // The racing loser: rejected by ux_restores_source_server_in_flight.
-    expect(fn () => Restore::create($attributes))
-        ->toThrow(UniqueConstraintViolationException::class);
+    // On PostgreSQL, a unique constraint violation aborts the transaction.
+    // Use a savepoint to isolate the failing insert from the test's outer transaction.
+    $pdo = DB::connection()->getPdo();
+    $pdo->exec('SAVEPOINT uq_test_violation');
+    try {
+        Restore::create($attributes);
+        throw new Exception('Expected UniqueConstraintViolationException was not thrown');
+    } catch (UniqueConstraintViolationException) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT uq_test_violation');
+    } catch (Throwable $e) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT uq_test_violation');
+        throw $e;
+    }
+    $pdo->exec('RELEASE SAVEPOINT uq_test_violation');
 
     expect(Restore::where('server_id', $first->server_id)
         ->whereNull('target_server_id')
@@ -55,8 +67,20 @@ it('blocks a second set-target in-flight restore for the same target server', fu
     $first = Restore::create(array_merge($attributes, ['target_server_id' => $target->id]));
 
     // The racing loser: rejected by ux_restores_target_server_in_flight.
-    expect(fn () => Restore::create(array_merge($attributes, ['target_server_id' => $target->id])))
-        ->toThrow(UniqueConstraintViolationException::class);
+    // On PostgreSQL, a unique constraint violation aborts the transaction.
+    // Use a savepoint to isolate the failing insert from the test's outer transaction.
+    $pdo = DB::connection()->getPdo();
+    $pdo->exec('SAVEPOINT uq_test_violation');
+    try {
+        Restore::create(array_merge($attributes, ['target_server_id' => $target->id]));
+        throw new Exception('Expected UniqueConstraintViolationException was not thrown');
+    } catch (UniqueConstraintViolationException) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT uq_test_violation');
+    } catch (Throwable $e) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT uq_test_violation');
+        throw $e;
+    }
+    $pdo->exec('RELEASE SAVEPOINT uq_test_violation');
 
     expect(Restore::where('target_server_id', $target->id)
         ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])

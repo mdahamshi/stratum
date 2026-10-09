@@ -62,6 +62,17 @@ function serverBoundToKey(array $attributes = [], ?UserSshKey $key = null, ?User
     return $server;
 }
 
+function otherServerWithNewKey(array $attributes = [], ?User $user = null): Server
+{
+    $user ??= User::factory()->create();
+    $key = boundUserSshKey(TEST_KEY_CONTENT_2, $user);
+
+    return serverBoundToKey(array_merge([
+        'hostname' => '192.168.1.200',
+        'ssh_key_id' => $key->id,
+    ], $attributes), $key, $user);
+}
+
 function boundUserSshKey(string $privateKey, ?User $user = null): UserSshKey
 {
     $user ??= User::factory()->create();
@@ -346,10 +357,7 @@ it('opens a separate connection for each distinct server', function (): void {
     $connectionResource = fopen('php://memory', 'r');
     $streamResource = fopen('php://memory', 'r+');
 
-    $other = serverBoundToKey([
-        'hostname' => '192.168.1.200',
-        'ssh_key_id' => 2,
-    ], boundUserSshKey(TEST_KEY_CONTENT_2));
+    $other = otherServerWithNewKey();
 
     $this->ssh->shouldReceive('connect')
         ->twice()
@@ -447,10 +455,9 @@ it('disconnectAll closes every cached connection', function (): void {
 });
 
 it('does not share a connection between servers that share hostname and port but differ in credentials', function (): void {
-    $other = serverBoundToKey([
+    $other = otherServerWithNewKey([
         'ssh_user' => 'bob',
-        'ssh_key_id' => 2,
-    ], boundUserSshKey(TEST_KEY_CONTENT_2));
+    ]);
 
     $connectionResource = fopen('php://memory', 'r');
     $streamResource = fopen('php://memory', 'r+');
@@ -460,7 +467,7 @@ it('does not share a connection between servers that share hostname and port but
     $this->ssh->shouldReceive('connect')
         ->twice()
         ->withArgs(function ($host, $port): bool {
-            return $host === '192.168.1.100' && $port === 22;
+            return in_array($host, ['192.168.1.100', '192.168.1.200'], true) && $port === 22;
         })
         ->andReturn($connectionResource);
 

@@ -24,6 +24,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -325,6 +326,8 @@ new #[Title('Backup Plans')] class extends Component
         // Catch unique violation from the partial unique index — if a concurrent
         // request already created a QUEUED/RUNNING row, show the same error
         // the application-level guard shows.
+        $pdo = DB::connection()->getPdo();
+        $pdo->exec('SAVEPOINT backup_create_guard');
         try {
             $backup = Backup::create([
                 'server_id' => $plan->server_id,
@@ -337,7 +340,9 @@ new #[Title('Backup Plans')] class extends Component
                     'snapshot' => null,
                 ],
             ]);
+            $pdo->exec('RELEASE SAVEPOINT backup_create_guard');
         } catch (UniqueConstraintViolationException $e) {
+            $pdo->exec('ROLLBACK TO SAVEPOINT backup_create_guard');
             $this->dispatch('toast', text: 'A backup is already queued or running for this server and destination', variant: 'error');
 
             return;

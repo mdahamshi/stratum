@@ -12,7 +12,7 @@ return new class extends Migration
             $table->id();
             $table->string('name');
             $table->string('driver');
-            $table->string('endpoint')->nullable();
+            $table->text('endpoint')->nullable();
             $table->string('bucket')->nullable();
             $table->string('region')->nullable();
             $table->text('access_key')->nullable();

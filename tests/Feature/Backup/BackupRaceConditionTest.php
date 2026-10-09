@@ -47,8 +47,20 @@ it('blocks a second in-flight backup row for the same (server, destination) at t
     $first = Backup::create($attributes);
 
     // The racing loser: the index, not the (racy) application check, rejects it.
-    expect(fn () => Backup::create($attributes))
-        ->toThrow(UniqueConstraintViolationException::class);
+    // On PostgreSQL, a unique constraint violation aborts the transaction.
+    // Use a savepoint to isolate the failing insert from the test's outer transaction.
+    $pdo = DB::connection()->getPdo();
+    $pdo->exec('SAVEPOINT uq_test_violation');
+    try {
+        Backup::create($attributes);
+        throw new Exception('Expected UniqueConstraintViolationException was not thrown');
+    } catch (UniqueConstraintViolationException) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT uq_test_violation');
+    } catch (Throwable $e) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT uq_test_violation');
+        throw $e;
+    }
+    $pdo->exec('RELEASE SAVEPOINT uq_test_violation');
 
     // Exactly one in-flight row survives — the winner.
     $inFlight = Backup::where('server_id', $first->server_id)

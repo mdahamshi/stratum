@@ -12,11 +12,11 @@ Stack facts a deploy must serve: web (php-fpm), **Horizon** (`default`,
 `discovery`, `backup`, `restore`, `cleanup` queues), **scheduler**
 (`schedule:work`), **Redis** (queue connection), **PostgreSQL** (after 15a).
 
-- [ ] **15a — PostgreSQL full cutover.** Dev, tests, and prod all move to
+- [x] **15a — PostgreSQL full cutover.** Dev, tests, and prod all move to
       Postgres; sqlite config removed (`config/database.php` default, `.env`,
       `.env.example`); test suite runs against a Postgres service; any
       sqlite-isms in migrations/queries fixed; the Phase-0.1 deferral retired;
-      **ADR-0002 (postgres-for-write-model) written** — it was already planned
+      **ADR-0003 (postgres-for-write-model) written** — it was already planned
       (`docs/agents/domain.md`). This is the first task of the phase.
 - [ ] **15b — Docker image.** One image for all processes, **Chisel-based**
       (`laravel/chisel` already a dependency), php-fpm + nginx for the web
