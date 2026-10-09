@@ -331,6 +331,35 @@ it('sends notification again next day', function (): void {
     Carbon::setTestNow();
 });
 
+it('keys the skip notification on the plan-timezone day, not the app-timezone day', function (): void {
+    Queue::fake();
+    Notification::fake();
+
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    // No preferred backup destination set
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+        'schedule_cron' => '0 0 * * *',
+        'schedule_timezone' => 'Europe/Berlin',
+    ]);
+
+    // 2026-09-11 22:30 UTC == 2026-09-12 00:30 Europe/Berlin (plan day = Sep 12).
+    // Cron at 00:00 Berlin is already due.
+    Carbon::setTestNow(Carbon::create(2026, 9, 11, 22, 30, 0, 'UTC'));
+    (new CreateBackupJob($user->id))->handle();
+    Notification::assertSentTo($user, BackupPlanSkippedNotification::class, 1);
+
+    // 2026-09-12 10:00 UTC == 2026-09-12 12:00 Europe/Berlin — the SAME plan day,
+    // but the app-timezone (UTC) calendar day has advanced. The once-per-day cache
+    // key must track the plan-tz day, so no second notification is sent.
+    Carbon::setTestNow(Carbon::create(2026, 9, 12, 10, 0, 0, 'UTC'));
+    (new CreateBackupJob($user->id))->handle();
+    Notification::assertSentTo($user, BackupPlanSkippedNotification::class, 1);
+});
+
 it('sends notification when preferred destination points to deleted row', function (): void {
     Queue::fake();
     Notification::fake();

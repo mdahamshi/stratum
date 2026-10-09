@@ -40,6 +40,7 @@ use App\Policies\UserClassificationCorrectionPolicy;
 use App\Policies\UserSshKeyPolicy;
 use App\Policies\VerificationRunPolicy;
 use App\Services\Classification\CuratedRuleMatcher;
+use App\Services\DuePlanScheduler;
 use App\Services\SshConnection;
 use App\Services\SshKeyGenerator;
 use App\Services\SshServerExecutor;
@@ -70,6 +71,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // Singleton so the due-plan scheduler is shared per request/job.
+        $this->app->singleton(DuePlanScheduler::class);
+
         // Singleton so the executor shares one connection cache per request/job,
         // letting repeat execute() calls reuse an authenticated SSH session.
         $this->app->singleton(SshServerExecutor::class);
