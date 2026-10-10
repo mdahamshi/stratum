@@ -79,3 +79,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-10 task-029 Deflake SweepRestoreTreesJobTest: order-free sweep contract with side-effect-free matchers (661ca64f16981e8d1ed3226b7b2a5dff0ee3d667)
 - 2026-10-10 task-030 Sparkline: flat float series must render instead of dividing by zero (f2d80b8)
 - 2026-10-10 task-024 Phase 15f+15g — Deploy runbook: human-gate promote, migrate hook, operator secrets (docs-only) (9965fc7020714b019080ab607e0c9677feb68e63)
+- 2026-10-10 task-025 Relocate process-global Pest fixture helpers to tests/Pest.php (subset runs crash on undefined functions) (f4e7cdf)
