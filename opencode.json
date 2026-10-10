@@ -15,8 +15,16 @@
     "permission": {
         "bash": { "*": "allow" },
         "external_directory": { "*": "deny", "/home/mohammad/opencode/**": "allow" },
+        "read": {
+            ".env": "deny",
+            ".env.*": "deny",
+            ".env.example": "allow"
+        },
         "doom_loop": "deny",
         "webfetch": "deny",
         "websearch": "deny"
+    },
+    "experimental": {
+        "continue_loop_on_deny": true
     }
 }
