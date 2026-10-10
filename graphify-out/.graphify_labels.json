@@ -343,5 +343,6 @@
   "341": "DiskUsageSnapshot",
   "342": ".scopeExecutingOn",
   "343": "install.sh",
-  "344": "serverMatches"
+  "344": "serverMatches",
+  "345": "SparklineComponentTest.php"
 }
