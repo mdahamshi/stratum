@@ -110,6 +110,10 @@ Gitea issues at `https://git.l` (repo `mdahamshi/stratum`), via REST API token o
 
 Default five canonical `mattpocock/skills` labels, names unchanged. See `docs/agents/triage-labels.md`.
 
+### Agent skills pointer
+
+- **Deploy runbook**: `docs/agents/deploy-runbook.md` — human-gate promote, migrate, rollback, operator secrets, what-runs-where.
+
 ### Domain docs
 
 Single-context; `CONTEXT.md` + `docs/adr/` created lazily. Stratum's frozen spec lives in `docs/` (architecture, classification-model, backup-model, verification-model); read the relevant one before touching code. See `docs/agents/domain.md`.
