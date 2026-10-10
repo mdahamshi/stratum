@@ -47,13 +47,22 @@ expect()->extend('toBeOne', function () {
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Enums\BackupStatus;
+use App\Enums\MountType;
+use App\Enums\Policy;
+use App\Enums\RestoreStatus;
+use App\Enums\VerificationRunKind;
+use App\Enums\VerificationRunStatus;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupDestination;
+use App\Models\BackupPlan;
+use App\Models\BackupPlanItem;
+use App\Models\Restore;
 use App\Models\Server;
+use App\Models\StorageItem;
+use App\Models\VerificationRun;
 use App\Services\AuditLogger;
 use App\Services\Backup\DestinationCheckResult;
-use App\Services\Backup\DestinationConnectionTester;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreTreeRetention;
@@ -289,4 +298,121 @@ function makeCalculator(): RecoveryScoreCalculator
     return new RecoveryScoreCalculator(
         app(VerificationCadence::class),
     );
+}
+
+/**
+ * Create the standard test fixtures: server, destination, plan, app, storageItem, planItem
+ */
+function createBackupTestFixtures(): array
+{
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'repository' => 'test/repo',
+        'repository_password' => 'password123',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'test-app',
+    ]);
+    $storageItem = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $app->id,
+        'mount_path' => '/data',
+        'host_path' => '/mnt/data/test-app',
+        'mount_type' => MountType::BIND,
+        'is_tmpfs' => false,
+    ]);
+    $planItem = BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $storageItem->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 1024 * 1024 * 100, // 100MB
+    ]);
+
+    return [$server, $destination, $plan, $app, $storageItem, $planItem];
+}
+
+/**
+ * Create the standard fixtures: server, destination, COMPLETED backup with a
+ * snapshot, and a QUEUED restore row.
+ */
+function createRestorableFixtures(): array
+{
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'repository' => 'test/repo',
+        'repository_password' => 'password123',
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'abc123',
+        'manifest' => ['db_dumps' => [['status' => 'ok']]],
+    ]);
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'status' => RestoreStatus::QUEUED,
+        'restore_databases' => true,
+        'restore_persistent' => true,
+        'target_path' => null,
+    ]);
+
+    return [$server, $destination, $backup, $restore];
+}
+
+/**
+ * Create the standard fixtures: server, destination, COMPLETED backup with
+ * snapshot, application with image, and a QUEUED verification run.
+ */
+function createRestoreTestFixtures(): array
+{
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'repository' => 'test/repo',
+        'repository_password' => 'password123',
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'abc123',
+    ]);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/jellyfin:latest',
+    ]);
+    $run = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+        'rto_seconds' => null,
+    ]);
+
+    return [$server, $destination, $backup, $application, $run];
 }

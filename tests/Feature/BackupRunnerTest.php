@@ -292,49 +292,6 @@ JSON,
     return [$executor];
 }
 
-/**
- * Create the standard test fixtures: server, destination, plan, app, storageItem, planItem
- */
-function createBackupTestFixtures(): array
-{
-    $server = Server::factory()->create();
-    $destination = BackupDestination::factory()->create([
-        'driver' => 's3',
-        'endpoint' => null,
-        'bucket' => 'test-bucket',
-        'access_key' => 'AKIA...',
-        'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
-    ]);
-    $plan = BackupPlan::factory()->create([
-        'server_id' => $server->id,
-        'finalized_at' => now(),
-        'blocked_reason' => null,
-    ]);
-
-    $app = Application::factory()->create([
-        'server_id' => $server->id,
-        'container_name' => 'test-app',
-    ]);
-    $storageItem = StorageItem::factory()->create([
-        'server_id' => $server->id,
-        'application_id' => $app->id,
-        'mount_path' => '/data',
-        'host_path' => '/mnt/data/test-app',
-        'mount_type' => MountType::BIND,
-        'is_tmpfs' => false,
-    ]);
-    $planItem = BackupPlanItem::factory()->create([
-        'plan_id' => $plan->id,
-        'storage_item_id' => $storageItem->id,
-        'policy' => Policy::REQUIRED,
-        'included' => true,
-        'size_bytes' => 1024 * 1024 * 100, // 100MB
-    ]);
-
-    return [$server, $destination, $plan, $app, $storageItem, $planItem];
-}
 it('happy path: completes backup with manifest populated', function (): void {
     config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
     [$server, $destination, $plan] = createBackupTestFixtures();

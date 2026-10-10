@@ -138,37 +138,6 @@ function cannedRestoreExecutor(
  * Create the standard fixtures: server, destination, COMPLETED backup with a
  * snapshot, and a QUEUED restore row.
  */
-function createRestorableFixtures(): array
-{
-    $server = Server::factory()->create();
-    $destination = BackupDestination::factory()->create([
-        'driver' => 's3',
-        'endpoint' => null,
-        'bucket' => 'test-bucket',
-        'access_key' => 'AKIA...',
-        'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
-    ]);
-    $backup = Backup::factory()->create([
-        'server_id' => $server->id,
-        'destination_id' => $destination->id,
-        'status' => BackupStatus::COMPLETED,
-        'snapshot_id' => 'abc123',
-        'manifest' => ['db_dumps' => [['status' => 'ok']]],
-    ]);
-    $restore = Restore::factory()->create([
-        'server_id' => $server->id,
-        'backup_id' => $backup->id,
-        'status' => RestoreStatus::QUEUED,
-        'restore_databases' => true,
-        'restore_persistent' => true,
-        'target_path' => null,
-    ]);
-
-    return [$server, $destination, $backup, $restore];
-}
-
 function makeRestoreRunner(Server $server, array &$executed, array $snapshotPaths, array $overrides = [], ?Closure $before = null): array
 {
     [$executor] = cannedRestoreExecutor($server, $snapshotPaths, $executed, $overrides, $before);

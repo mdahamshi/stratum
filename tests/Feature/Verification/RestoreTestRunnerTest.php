@@ -11,7 +11,6 @@ use App\Enums\VerificationRunStatus;
 use App\Models\Application;
 use App\Models\AuditLog;
 use App\Models\Backup;
-use App\Models\BackupDestination;
 use App\Models\DiskLayoutAdvisory;
 use App\Models\Server;
 use App\Models\StorageItem;
@@ -203,40 +202,6 @@ function cannedRestoreTestExecutor(
  * Create the standard fixtures: server, destination, COMPLETED backup with
  * snapshot, application with image, and a QUEUED verification run.
  */
-function createRestoreTestFixtures(): array
-{
-    $server = Server::factory()->create();
-    $destination = BackupDestination::factory()->create([
-        'driver' => 's3',
-        'endpoint' => null,
-        'bucket' => 'test-bucket',
-        'access_key' => 'AKIA...',
-        'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
-    ]);
-    $backup = Backup::factory()->create([
-        'server_id' => $server->id,
-        'destination_id' => $destination->id,
-        'status' => BackupStatus::COMPLETED,
-        'snapshot_id' => 'abc123',
-    ]);
-    $application = Application::factory()->create([
-        'server_id' => $server->id,
-        'image' => 'lscr.io/linuxserver/jellyfin:latest',
-    ]);
-    $run = VerificationRun::factory()->create([
-        'server_id' => $server->id,
-        'kind' => VerificationRunKind::RESTORE_TEST,
-        'status' => VerificationRunStatus::QUEUED,
-        'started_at' => null,
-        'completed_at' => null,
-        'rto_seconds' => null,
-    ]);
-
-    return [$server, $destination, $backup, $application, $run];
-}
-
 function makeRestoreTestRunner(Server $server, array &$executed, array $overrides = []): RestoreTestRunner
 {
     $executor = cannedRestoreTestExecutor($server, $executed, $overrides);
