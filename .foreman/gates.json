@@ -1,5 +1,6 @@
 {
   "gate_timeout_seconds": 1800,
+  "worker_timeout_seconds": 3600,
   "setup": "cp .env.example .env && composer install --no-interaction --prefer-dist && npm ci && npm run build && /home/mohammad/.config/herd-lite/bin/php artisan key:generate --force --no-interaction",
   "pint": "/home/mohammad/.config/herd-lite/bin/php -d memory_limit=1G ./vendor/bin/pint --format agent",
   "phpstan": "/home/mohammad/.config/herd-lite/bin/php -d memory_limit=1G ./vendor/bin/phpstan analyse --memory-limit=1G",
