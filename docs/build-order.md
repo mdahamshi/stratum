@@ -74,3 +74,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-10 task-019 Phase 15b — Docker image: chisel probe, multi-stage Dockerfile, .dockerignore, non-root runtime (cb56e04)
 - 2026-10-10 task-020 Phase 15c — docker-compose.yml: app/horizon/scheduler/redis/postgres, healthchecks, ${VARS}-only config (fa557d9)
 - 2026-10-10 task-021 Phase 15d — Prod env matrix completed in .env.example (Coolify-managed vars documented) (b70d494)
+- 2026-10-10 task-022 Phase 15e1 — bin/ci scripts: lint, types, docker-build-push (Jenkins-delegable) (6071d64)
