@@ -18,8 +18,10 @@ Stack facts a deploy must serve: web (php-fpm), **Horizon** (`default`,
       sqlite-isms in migrations/queries fixed; the Phase-0.1 deferral retired;
       **ADR-0003 (postgres-for-write-model) written** — it was already planned
       (`docs/agents/domain.md`). This is the first task of the phase.
-- [ ] **15b — Docker image.** One image for all processes, **Chisel-based**
-      (`laravel/chisel` already a dependency), php-fpm + nginx for the web
+- [ ] **15b — Docker image.** One image for all processes, **base image is
+      `serversideup/php` (digest-pinned; user decision 2026-10-10)**.
+      `laravel/chisel` remains a dependency for its actual purpose (code-stripping
+      scripts), **not** for Docker scaffolding. php-fpm + nginx for the web
       service; `horizon` / `schedule:work` run as compose services overriding
       the container command. Multi-stage build: composer + `npm run build` in
       build stages, lean runtime. `.dockerignore` included.
