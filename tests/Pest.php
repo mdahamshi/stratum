@@ -63,6 +63,7 @@ use App\Models\StorageItem;
 use App\Models\VerificationRun;
 use App\Services\AuditLogger;
 use App\Services\Backup\DestinationCheckResult;
+use App\Services\Backup\DestinationConnectionTester;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreTreeRetention;
