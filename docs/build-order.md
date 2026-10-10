@@ -76,3 +76,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-10 task-021 Phase 15d — Prod env matrix completed in .env.example (Coolify-managed vars documented) (b70d494)
 - 2026-10-10 task-022 Phase 15e1 — bin/ci scripts: lint, types, docker-build-push (Jenkins-delegable) (6071d64)
 - 2026-10-10 task-023 Phase 15e2 — Jenkinsfile (thin, delegating to bin/ci) + remove the GitHub Actions workflow (d65c465)
+- 2026-10-10 task-029 Deflake SweepRestoreTreesJobTest: order-free sweep contract with side-effect-free matchers (661ca64f16981e8d1ed3226b7b2a5dff0ee3d667)
