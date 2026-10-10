@@ -71,3 +71,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-09 task-016 Extract DuePlanScheduler from CreateBackupJob; plan-tz notification day guard (87a1981)
 - 2026-10-09 task-017 VerificationRunLifecycle owns run state transitions; jobs delegate (ddce0f2)
 - 2026-10-09 task-018 Phase 15a — PostgreSQL full cutover: tests, config, sqlite-ism audit + ADR-0003 (08c10ab)
+- 2026-10-10 task-019 Phase 15b — Docker image: chisel probe, multi-stage Dockerfile, .dockerignore, non-root runtime (cb56e04)
