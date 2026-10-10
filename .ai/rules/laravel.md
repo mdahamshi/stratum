@@ -6,6 +6,7 @@ paths:
   - 'resources/**'
   - 'routes/**'
   - 'tests/**'
+  - 'tests/**/*.php'
 ---
 
 # Laravel / Livewire conventions
@@ -38,3 +39,6 @@ paths:
   column list and drops table-level CHECK clauses. The shipped migration keeps its own
   private copies (history is append-only) and the two are held byte-identical by
   `tests/Feature/Database/EnumCheckConstraintsTest.php` — change both or neither.
+
+## Run pest through bin/ci/test-postgres.sh, never direct
+Run pest only through bin/ci/test-postgres.sh — it boots the throwaway postgres container and exports DB_PASSWORD/DB_PORT itself; direct pest runs hit the host's postgres on 127.0.0.1:5432. phpunit.xml's empty DB_PASSWORD default is deliberate (fail-fast against the host DB), never "fix" it.
