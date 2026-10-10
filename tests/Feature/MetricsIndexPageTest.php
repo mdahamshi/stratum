@@ -150,6 +150,46 @@ test('unknown rate trend sparkline only renders when there are at least 2 snapsh
         ->assertSee('<polyline', false);
 });
 
+test('unknown rate trend sparkline with equal float values renders polyline', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Test Server']);
+
+    // Two snapshots with identical unknown-item ratios produce equal floats in unknownRateTrend
+    DailyMetricSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'recorded_at' => now()->subDays(2)->startOfDay(),
+        'classified_items' => 100,
+        'unknown_items' => 5,
+        'unknown_bytes' => 1024 * 1024 * 10,
+        'included_bytes' => 1024 * 1024 * 1024 * 5,
+        'excluded_bytes' => 1024 * 1024 * 1024,
+        'restores_total' => 2,
+        'restores_failed' => 0,
+        'verification_runs_total' => 3,
+        'verification_runs_failed' => 0,
+    ]);
+
+    DailyMetricSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'recorded_at' => now()->subDay()->startOfDay(),
+        'classified_items' => 100,
+        'unknown_items' => 5,
+        'unknown_bytes' => 1024 * 1024 * 10,
+        'included_bytes' => 1024 * 1024 * 1024 * 5,
+        'excluded_bytes' => 1024 * 1024 * 1024,
+        'restores_total' => 2,
+        'restores_failed' => 0,
+        'verification_runs_total' => 3,
+        'verification_runs_failed' => 0,
+    ]);
+
+    $this->actingAs($user);
+
+    $response = $this->get(route('metrics.index'));
+    $response->assertOk();
+    $response->assertSee('polyline');
+});
+
 test('unknown rate trend sparkline shows placeholder when 2 snapshots but one has classified_items = 0', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Test Server']);

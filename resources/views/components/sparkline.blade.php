@@ -27,7 +27,7 @@ $min = min($validData);
 $max = max($validData);
 $range = $max - $min;
 
-if ($range === 0) {
+if ($range <= 0) {
     $range = 1;
 }
 
