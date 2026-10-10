@@ -1,16 +1,16 @@
 # Graph Report - stratum  (2026-10-10)
 
 ## Corpus Check
-- 722 files · ~421,593 words
+- 723 files · ~421,827 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 3378 nodes · 7416 edges · 345 communities (172 shown, 82 thin omitted)
+- 3379 nodes · 7416 edges · 346 communities (172 shown, 82 thin omitted)
 - Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 205 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `e031d134`
+- Built from commit: `37105268`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -343,7 +343,7 @@
 - **Laravel best-practices rule index** — skills_laravel_best_practices_skill, skills_laravel_best_practices_rules_advanced_queries, skills_laravel_best_practices_rules_architecture, skills_laravel_best_practices_rules_blade_views, skills_laravel_best_practices_rules_caching, skills_laravel_best_practices_rules_collections, skills_laravel_best_practices_rules_config, skills_laravel_best_practices_rules_db_performance, skills_laravel_best_practices_rules_eloquent, skills_laravel_best_practices_rules_error_handling, skills_laravel_best_practices_rules_events_notifications, skills_laravel_best_practices_rules_http_client, skills_laravel_best_practices_rules_mail, skills_laravel_best_practices_rules_migrations, skills_laravel_best_practices_rules_queue_jobs, skills_laravel_best_practices_rules_routing [INFERRED 0.95]
 - **Testing Best Practices Rule Suite** — _agents_skills_testing_best_practices_skill_skill, _agents_skills_testing_best_practices_rules_finding_features_finding_features, _agents_skills_testing_best_practices_rules_naming_naming, _agents_skills_testing_best_practices_rules_assertions_assertions, _agents_skills_testing_best_practices_rules_endpoint_tests_endpoint_tests, _agents_skills_testing_best_practices_rules_isolation_isolation, _agents_skills_testing_best_practices_rules_performance_performance, _agents_skills_testing_best_practices_rules_review_review [INFERRED 0.95]
 
-## Communities (345 total, 82 thin omitted)
+## Communities (346 total, 82 thin omitted)
 
 ### Community 2 - "StorageItem"
 Cohesion: 0.10
@@ -1041,7 +1041,7 @@ Nodes (5): Error Handling Best Practices, Exception Context, Exception Report/Re
 
 ## Knowledge Gaps
 - **776 isolated node(s):** `$schema`, `Controller`, `docker-build-push.sh script`, `install.sh script`, `lint.sh script` (+771 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1334 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1335 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **82 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
@@ -1054,9 +1054,9 @@ _Questions this graph is uniquely positioned to answer:_
 - **Why does `Server` connect `Server` to `Illuminate\Database\Eloquent\Relations\HasMany`, `StorageItem`, `DestinationCheckResult`, `Illuminate\Contracts\Queue\ShouldQueue`, `HostFact`, `Backup`, `Alert`, `RecoveryScore`, `BackupPlanSkippedNotification`, `User`, `DataNature`, `AuditAction`, `AppServiceProvider.php`, `ResticWrapper`, `Illuminate\Foundation\Testing\RefreshDatabase`, `CommandResult`, `BackupPlanItem`, `BackupPlan`, `LiveStack`, `Illuminate\Support\Collection`, `VerificationRun`, `MetricsCollector.php`, `.count`, `Application`, `CredentialLeakRegressionTest.php`, `ConnectionCheckResult`, `RunBackupPlanJob`, `Illuminate\Database\Eloquent\Factories\Factory`, `Illuminate\Database\Seeder`, `StorageMeasurementCollector`, `MountType`, `RestoreTestRunner`, `RestoreTreeRetention`, `RestoreSafetyChecker`, `StorageDiscoveryService`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `RealisticWireExecutor`, `Restore`, `StorageItemFactory`, `WireHost`, `DestinationConnectionTesterTest.php`, `SshServerExecutor`, `BackupPolicyDeclarationParser`, `Classification`, `SweepRestoreTreesJob`, `AlertFactory.php`, `DailyMetricSnapshot`, `RestoreFactory`, `ServerExecutor`, `VerificationRunFactory`, `.scopeExecutingOn`, `serverMatches`, `DatabaseDumpEngine`, `BackupDestination`, `ProxmoxGuestType`, `MetricsCollector`, `Illuminate\Database\Eloquent\Factories\HasFactory`, `SchemaHygieneTest.php`, `BackupPlanBuilder`?**
   _High betweenness centrality (0.148) - this node is a cross-community bridge._
 - **Why does `User` connect `User` to `Illuminate\Database\Eloquent\Relations\HasMany`, `HostFact`, `StorageItem`, `Illuminate\Contracts\Queue\ShouldQueue`, `CronSchedule`, `Backup`, `Alert`, `RecoveryScore`, `BackupPlanSkippedNotification`, `DataNature`, `AuditAction`, `AppServiceProvider.php`, `Illuminate\Foundation\Testing\RefreshDatabase`, `BackupPlanItem`, `CleanupOldBackupsJob`, `CreateNewUser`, `BackupPlan`, `VerificationRun`, `StoreServerRequest`, `Application`, `CredentialLeakRegressionTest.php`, `RunBackupPlanJob`, `Illuminate\Database\Eloquent\Factories\Factory`, `Illuminate\Database\Seeder`, `AuditLog`, `StorageMeasurementCollector`, `Laravel\Fortify\Features`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `Server`, `User.php`, `Restore`, `DestinationConnectionTesterTest.php`, `Classification`, `SweepRestoreTreesJob`, `DailyMetricSnapshot`, `BackupDestination`, `ProxmoxGuestType`, `Illuminate\Database\Eloquent\Factories\HasFactory`, `BackupPlanBuilder`?**
-  _High betweenness centrality (0.069) - this node is a cross-community bridge._
+  _High betweenness centrality (0.072) - this node is a cross-community bridge._
 - **Why does `Laravel Fortify Development skill` connect `Laravel Fortify Development skill` to `Laravel\Fortify\Features`?**
-  _High betweenness centrality (0.066) - this node is a cross-community bridge._
+  _High betweenness centrality (0.071) - this node is a cross-community bridge._
 - **What connects `$schema`, `Controller`, `docker-build-push.sh script` to the rest of the system?**
   _776 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Illuminate\Database\Eloquent\Relations\HasMany` be split into smaller, more focused modules?**
