@@ -73,3 +73,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-09 task-018 Phase 15a — PostgreSQL full cutover: tests, config, sqlite-ism audit + ADR-0003 (08c10ab)
 - 2026-10-10 task-019 Phase 15b — Docker image: chisel probe, multi-stage Dockerfile, .dockerignore, non-root runtime (cb56e04)
 - 2026-10-10 task-020 Phase 15c — docker-compose.yml: app/horizon/scheduler/redis/postgres, healthchecks, ${VARS}-only config (fa557d9)
+- 2026-10-10 task-021 Phase 15d — Prod env matrix completed in .env.example (Coolify-managed vars documented) (b70d494)
