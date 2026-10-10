@@ -79,4 +79,5 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-10 task-029 Deflake SweepRestoreTreesJobTest: order-free sweep contract with side-effect-free matchers (661ca64f16981e8d1ed3226b7b2a5dff0ee3d667)
 - 2026-10-10 task-030 Sparkline: flat float series must render instead of dividing by zero (f2d80b8)
 - 2026-10-10 task-024 Phase 15f+15g — Deploy runbook: human-gate promote, migrate hook, operator secrets (docs-only) (9965fc7020714b019080ab607e0c9677feb68e63)
-- 2026-10-10 task-025 Relocate process-global Pest fixture helpers to tests/Pest.php (subset runs crash on undefined functions) (f4e7cdf)
+- 2026-10-10 task-025 Relocate process-global Pest fixture helpers to tests/Pest.php (subset runs crash on undefined functions) (f4e7cdf) — CORRECTED by task-032: this commit also deleted the DestinationConnectionTester import that the unrelated bindProbeTester helper in the same file still used, breaking 6 destination-probe tests (Mockery silently mocked the undefined global class; the real SSH tester ran instead)
+- 2026-10-10 task-032 Diagnose the 6 failing destination-probe tests — root cause f4e7cdf import removal in tests/Pest.php; Mockery undefined-class mock bound under wrong container key, real SSH probe ran (242s → 2s with import restored); fix lands as task-033 (no code change) (b4c1481)
