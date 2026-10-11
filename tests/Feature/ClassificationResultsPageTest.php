@@ -15,6 +15,106 @@ use App\Models\User;
 use App\Models\UserClassificationCorrection;
 use App\Services\ClassificationEngine;
 
+test('classification filter groups render with visible labels on load', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Web Host']);
+    $application = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin']);
+    $item = StorageItem::factory()->forApplication($application, 'jellyfin_cache', '/cache/transcodes')
+        ->create(['server_id' => $server->id]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 98,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/cache*',
+    ]);
+
+    $this->actingAs($user);
+
+    $html = Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        ->html();
+
+    // Slice between the data-nature-filters and tier-filters anchors to isolate
+    // the Data nature checkbox group from other occurrences of these strings
+    // (table headers, badges, modals).
+    $dataNatureStart = strpos($html, 'data-test="data-nature-filters"');
+    $tierStart = strpos($html, 'data-test="tier-filters"');
+
+    expect($dataNatureStart)->not->toBeFalse();
+    expect($tierStart)->not->toBeFalse();
+
+    $dataNatureSlice = substr($html, $dataNatureStart, $tierStart - $dataNatureStart);
+
+    expect($dataNatureSlice)->toContain('Data nature');
+    // Assert all DataNature enum labels appear in this slice
+    foreach (DataNature::cases() as $nature) {
+        expect($dataNatureSlice)->toContain($nature->label());
+    }
+
+    // Slice the Tier group from its anchor to the clear-filters button (or end of filters area)
+    $clearFiltersStart = strpos($html, 'data-test="clear-filters"');
+    if ($clearFiltersStart === false) {
+        $clearFiltersStart = strlen($html);
+    }
+    $tierSlice = substr($html, $tierStart, $clearFiltersStart - $tierStart);
+
+    expect($tierSlice)->toContain('Tier');
+    foreach (Tier::cases() as $tier) {
+        expect($tierSlice)->toContain($tier->label());
+    }
+});
+
+test('each data_nature and tier checkbox renders its label as visible text', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $cases = [
+        [DataNature::REGENERATABLE, Tier::CONFIDENT, 92, 'CONFIDENT via curated rule: immich:/data/thumbs*'],
+        [DataNature::UNRESOLVED, Tier::UNKNOWN, 0, 'UNKNOWN: no signal matched'],
+    ];
+
+    foreach ($cases as [$nature, $tier, $confidence, $reason]) {
+        $app = Application::factory()->create(['server_id' => $server->id]);
+        $item = StorageItem::factory()->forApplication($app, fake()->word().'_data', '/'.fake()->word())
+            ->create(['server_id' => $server->id]);
+        Classification::factory()->create([
+            'storage_item_id' => $item->id,
+            'data_nature' => $nature,
+            'tier' => $tier,
+            'confidence' => $confidence,
+            'reason' => $reason,
+        ]);
+    }
+
+    $this->actingAs($user);
+
+    $html = Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        ->html();
+
+    $dataNatureStart = strpos($html, 'data-test="data-nature-filters"');
+    $tierStart = strpos($html, 'data-test="tier-filters"');
+    $clearFiltersStart = strpos($html, 'data-test="clear-filters"');
+    if ($clearFiltersStart === false) {
+        $clearFiltersStart = strlen($html);
+    }
+
+    expect($dataNatureStart)->not->toBeFalse();
+    expect($tierStart)->not->toBeFalse();
+
+    $dataNatureSlice = substr($html, $dataNatureStart, $tierStart - $dataNatureStart);
+    $tierSlice = substr($html, $tierStart, $clearFiltersStart - $tierStart);
+
+    // These specific labels must appear in their respective group slices,
+    // not just anywhere on the page (table badges, headers, modals).
+    expect($dataNatureSlice)->toContain('Regeneratable');
+    expect($dataNatureSlice)->toContain('Unresolved');
+    expect($tierSlice)->toContain('Confident');
+    expect($tierSlice)->toContain('Unknown');
+});
+
 test('guests are redirected to login when visiting classification results', function (): void {
     $this->get(route('classifications.index'))->assertRedirect(route('login'));
 });
@@ -303,12 +403,12 @@ test('multi-select within one group: dataNatureFilters = [persistent, derived] m
         ->assertSee('Persistent')
         ->assertDontSee('Immich')
         ->assertDontSee('/cache')
-        ->assertDontSee('Derived')
+        ->assertDontSee('CONFIDENT via curated rule: immich:/cache*')
         // Filter to only derived - persistent should be hidden
         ->set('dataNatureFilters', ['derived'])
         ->assertDontSee('Postgres')
         ->assertDontSee('/var/lib/postgresql/data')
-        ->assertDontSee('Persistent')
+        ->assertDontSee('EXPLICIT via docker label: daily')
         ->assertSee('Immich')
         ->assertSee('/cache')
         ->assertSee('Derived');

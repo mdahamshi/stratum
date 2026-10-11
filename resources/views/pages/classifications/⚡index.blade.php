@@ -766,42 +766,37 @@ new #[Title('Classification Results')] class extends Component
         </div>
     </div>
 
-    <div class="mt-6 flex flex-wrap gap-3">
-        <div data-test="data-nature-filters" class="flex flex-wrap gap-2">
+    <div class="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <flux:checkbox.group :label="__('Data nature')" field:data-test="data-nature-filters">
             @foreach (DataNature::cases() as $nature)
                 <flux:checkbox
                     wire:model.live="dataNatureFilters"
                     value="{{ $nature->value }}"
-                    class="flex items-center gap-1"
-                >
-                    {{ $nature->label() }}
-                </flux:checkbox>
+                    :label="$nature->label()"
+                />
             @endforeach
-        </div>
+        </flux:checkbox.group>
 
-        <div data-test="tier-filters" class="flex flex-wrap gap-2">
+        <flux:checkbox.group :label="__('Tier')" field:data-test="tier-filters">
             @foreach (Tier::cases() as $tier)
                 <flux:checkbox
                     wire:model.live="tierFilters"
                     value="{{ $tier->value }}"
-                    class="flex items-center gap-1"
-                >
-                    {{ $tier->label() }}
-                </flux:checkbox>
+                    :label="$tier->label()"
+                />
             @endforeach
-        </div>
-
-        @if (count($this->dataNatureFilters) > 0 || count($this->tierFilters) > 0)
-            <flux:button
-                type="button"
-                data-test="clear-filters"
-                wire:click="clearFilters"
-                class="ml-2"
-            >
-                {{ __('Clear filters') }}
-            </flux:button>
-        @endif
+        </flux:checkbox.group>
     </div>
+
+    @if (count($this->dataNatureFilters) > 0 || count($this->tierFilters) > 0)
+        <flux:button
+            type="button"
+            data-test="clear-filters"
+            wire:click="clearFilters"
+        >
+            {{ __('Clear filters') }}
+        </flux:button>
+    @endif
 
     @forelse ($this->servers as $server)
         @php
