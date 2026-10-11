@@ -93,7 +93,7 @@ test('filtering by data_nature returns the expected subset', function (): void {
 
     Livewire::test('pages::classifications.index')
         ->call('toggleServer', $server->id)
-        ->set('dataNatureFilter', 'persistent')
+        ->set('dataNatureFilters', ['persistent'])
         ->assertSee('Jellyfin')
         ->assertSee('/config')
         ->assertDontSee('Immich')
@@ -129,7 +129,7 @@ test('filtering by tier returns the expected subset', function (): void {
 
     Livewire::test('pages::classifications.index')
         ->call('toggleServer', $server->id)
-        ->set('tierFilter', 'unknown')
+        ->set('tierFilters', ['unknown'])
         ->assertSee('Postgres')
         ->assertSee('/var/lib/postgresql/data')
         ->assertSee('Unresolved')
@@ -162,9 +162,10 @@ test('each data_nature and tier renders with its canonical label', function (): 
         ]);
     }
 
-    $response = $this->actingAs($user)->get(route('classifications.index'));
+    $this->actingAs($user);
 
-    $response->assertOk()
+    Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
         ->assertSee('Persistent')
         ->assertSee('Explicit')
         ->assertSee('Regeneratable')
@@ -204,8 +205,142 @@ test('the page shows per-filter empty state when filters match nothing', functio
 
     Livewire::test('pages::classifications.index')
         ->call('toggleServer', $server->id)
-        ->set('tierFilter', 'unknown')
+        ->set('tierFilters', ['unknown'])
         ->assertSee('No classifications match the current filters for this server.');
+});
+
+test('un-filter: clearing all filters shows all rows', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $app1 = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin']);
+    $app2 = Application::factory()->create(['server_id' => $server->id, 'name' => 'Immich']);
+
+    $persistentItem = StorageItem::factory()->forApplication($app1, 'jellyfin_config', '/config')
+        ->create(['server_id' => $server->id]);
+    $derivedItem = StorageItem::factory()->forApplication($app2, 'immich_cache', '/cache')
+        ->create(['server_id' => $server->id]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $persistentItem->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+    Classification::factory()->create([
+        'storage_item_id' => $derivedItem->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::CONFIDENT,
+        'reason' => 'CONFIDENT via curated rule: immich:/cache*',
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        ->set('dataNatureFilters', ['persistent'])
+        ->assertSee('/config')
+        ->assertSee('Jellyfin')
+        ->assertDontSee('/cache')
+        ->assertDontSee('Immich')
+        // Now clear both filter arrays on the SAME instance
+        ->set('dataNatureFilters', [])
+        ->set('tierFilters', [])
+        ->assertSee('/config')
+        ->assertSee('/cache')
+        ->assertSee('Immich')
+        ->assertSee('Jellyfin');
+});
+
+test('multi-select within one group: dataNatureFilters = [persistent, derived] matches both', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Multi Host']);
+    $app1 = Application::factory()->create(['server_id' => $server->id, 'name' => 'Postgres']);
+    $app2 = Application::factory()->create(['server_id' => $server->id, 'name' => 'Immich']);
+
+    $persistentItem = StorageItem::factory()->forApplication($app1, 'pg_data', '/var/lib/postgresql/data')
+        ->create(['server_id' => $server->id]);
+    $derivedItem = StorageItem::factory()->forApplication($app2, 'immich_cache', '/cache')
+        ->create(['server_id' => $server->id]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $persistentItem->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::EXPLICIT,
+        'confidence' => 100,
+        'reason' => 'EXPLICIT via docker label: daily',
+    ]);
+    Classification::factory()->create([
+        'storage_item_id' => $derivedItem->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+        'reason' => 'CONFIDENT via curated rule: immich:/cache*',
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        // With no filters, both should be visible
+        ->assertSee('Postgres')
+        ->assertSee('/var/lib/postgresql/data')
+        ->assertSee('Persistent')
+        ->assertSee('Immich')
+        ->assertSee('/cache')
+        ->assertSee('Derived')
+        // Filter to both persistent and derived - both should match (OR semantics)
+        ->set('dataNatureFilters', ['persistent', 'derived'])
+        ->assertSee('Postgres')
+        ->assertSee('/var/lib/postgresql/data')
+        ->assertSee('Persistent')
+        ->assertSee('Immich')
+        ->assertSee('/cache')
+        ->assertSee('Derived')
+        // Filter to only persistent - derived should be hidden
+        ->set('dataNatureFilters', ['persistent'])
+        ->assertSee('Postgres')
+        ->assertSee('/var/lib/postgresql/data')
+        ->assertSee('Persistent')
+        ->assertDontSee('Immich')
+        ->assertDontSee('/cache')
+        ->assertDontSee('Derived')
+        // Filter to only derived - persistent should be hidden
+        ->set('dataNatureFilters', ['derived'])
+        ->assertDontSee('Postgres')
+        ->assertDontSee('/var/lib/postgresql/data')
+        ->assertDontSee('Persistent')
+        ->assertSee('Immich')
+        ->assertSee('/cache')
+        ->assertSee('Derived');
+});
+
+test('CONFIDENT classifications render their review surface plus the designed Disagree override affordance', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Web Host']);
+    $application = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin']);
+    $item = StorageItem::factory()->forApplication($application, 'jellyfin_cache', '/cache/transcodes')
+        ->create(['server_id' => $server->id]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 98,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/cache*',
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        ->assertSee('Derived')
+        ->assertSee('Confident')
+        ->assertSee('98%')
+        ->assertSeeHtml('data-test="confident-disagree"')
+        ->assertSee('Disagree')
+        ->assertDontSee('Confirm as')
+        ->assertDontSeeHtml('data-test="mark-persistent"')
+        ->assertDontSeeHtml('data-test="confirm-likely"');
 });
 
 test('EXPLICIT classifications render their review surface with no action affordance', function (): void {
@@ -236,35 +371,6 @@ test('EXPLICIT classifications render their review surface with no action afford
         ->assertDontSeeHtml('data-test="confident-disagree"')
         ->assertDontSee('Disagree')
         ->assertDontSee('Mark as persistent')
-        ->assertDontSeeHtml('data-test="confirm-likely"');
-});
-
-test('CONFIDENT classifications render their review surface plus the designed Disagree override affordance', function (): void {
-    $user = User::factory()->create();
-    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Web Host']);
-    $application = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin']);
-    $item = StorageItem::factory()->forApplication($application, 'jellyfin_cache', '/cache/transcodes')
-        ->create(['server_id' => $server->id]);
-
-    Classification::factory()->create([
-        'storage_item_id' => $item->id,
-        'data_nature' => DataNature::DERIVED,
-        'tier' => Tier::CONFIDENT,
-        'confidence' => 98,
-        'reason' => 'CONFIDENT via curated rule: jellyfin:/cache*',
-    ]);
-
-    $this->actingAs($user);
-
-    Livewire::test('pages::classifications.index')
-        ->call('toggleServer', $server->id)
-        ->assertSee('Derived')
-        ->assertSee('Confident')
-        ->assertSee('98%')
-        ->assertSeeHtml('data-test="confident-disagree"')
-        ->assertSee('Disagree')
-        ->assertDontSee('Confirm as')
-        ->assertDontSeeHtml('data-test="mark-persistent"')
         ->assertDontSeeHtml('data-test="confirm-likely"');
 });
 
@@ -382,14 +488,14 @@ test('a resolved-derived path appears under dataNatureFilter=derived despite raw
 
     Livewire::test('pages::classifications.index')
         ->call('toggleServer', $server->id)
-        ->set('dataNatureFilter', 'derived')
+        ->set('dataNatureFilters', ['derived'])
         ->assertSee('/cache/transcodes')
         ->assertDontSee('/config');
 
     // Also test tierFilter=explicit shows the resolved item
     Livewire::test('pages::classifications.index')
         ->call('toggleServer', $server->id)
-        ->set('tierFilter', 'explicit')
+        ->set('tierFilters', ['explicit'])
         ->assertSee('/cache/transcodes')
         ->assertDontSee('/config');
 });
@@ -666,7 +772,7 @@ test('server accordion: filters apply only within expanded server section', func
     $this->actingAs($user);
 
     $component = Livewire::test('pages::classifications.index')
-        ->set('dataNatureFilter', 'derived');
+        ->set('dataNatureFilters', ['derived']);
 
     // Nothing expanded, so nothing renders regardless of the filter
     $component->assertDontSee('Immich', false)
@@ -1392,4 +1498,88 @@ test('resolving during an active scan updates existing correction with scan-fini
 
     // No new classification should be created
     expect(Classification::where('storage_item_id', $item->id)->count())->toBe(1);
+});
+
+test('AND across groups: dataNatureFilters = [persistent] with tierFilters = [unknown] matches nothing', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $app1 = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin']);
+
+    $persistentItem = StorageItem::factory()->forApplication($app1, 'jellyfin_config', '/config')
+        ->create(['server_id' => $server->id]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $persistentItem->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        ->set('dataNatureFilters', ['persistent'])
+        ->set('tierFilters', ['unknown'])
+        ->assertDontSee('/config')
+        ->assertSee('No classifications match the current filters for this server.');
+});
+
+test('clear-filters button: absent when both arrays empty, present when any checkbox is set, clears all rows on click', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $app1 = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin']);
+
+    $persistentItem = StorageItem::factory()->forApplication($app1, 'jellyfin_config', '/config')
+        ->create(['server_id' => $server->id]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $persistentItem->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        // Verify button is absent when no filters are set
+        ->assertDontSeeHtml('data-test="clear-filters"')
+        // Set a filter and verify button appears
+        ->set('dataNatureFilters', ['persistent'])
+        ->assertSeeHtml('data-test="clear-filters"')
+        // Clear filters via button
+        ->call('clearFilters')
+        ->assertDontSeeHtml('data-test="clear-filters"')
+        // All rows should be visible again
+        ->assertSee('/config')
+        ->assertSee('Jellyfin');
+});
+
+test('clearFilters Livewire action empties both filter arrays', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $app1 = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin']);
+
+    $persistentItem = StorageItem::factory()->forApplication($app1, 'jellyfin_config', '/config')
+        ->create(['server_id' => $server->id]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $persistentItem->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        ->set('dataNatureFilters', ['persistent'])
+        ->assertSeeHtml('data-test="clear-filters"')
+        ->call('clearFilters')
+        ->assertDontSeeHtml('data-test="clear-filters"')
+        ->assertSee('/config')
+        ->assertSee('Jellyfin');
 });

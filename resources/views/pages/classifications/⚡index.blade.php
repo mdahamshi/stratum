@@ -3,10 +3,12 @@
 use App\Enums\DataNature;
 use App\Enums\MountType;
 use App\Enums\Tier;
+use App\Jobs\ServerDiscoveryJob;
 use App\Models\Classification;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
+use App\Services\BackupPlanBuilder;
 use App\Services\Classification\CuratedRuleSnippetGenerator;
 use App\Services\Classification\WithinTierConfidenceAdjuster;
 use App\Services\ClassificationRunner;
@@ -14,27 +16,41 @@ use App\Services\PathSignatureBuilder;
 use Flux\Flux;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Number;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
-new #[Title('Classification Results')] class extends Component {
-    public ?string $dataNatureFilter = null;
-    public ?string $tierFilter = null;
+new #[Title('Classification Results')] class extends Component
+{
+    public array $dataNatureFilters = [];
+
+    public array $tierFilters = [];
+
     public array $expandedServerIds = [];
+
     public ?string $editingSignature = null;
+
     public array $promotingCorrectionIds = [];
 
     public bool $showBulkResolveModal = false;
+
     public ?int $bulkResolveServerId = null;
+
     public string $bulkResolveDataNature = DataNature::PERSISTENT->value;
+
     public array $bulkResolveClassificationIds = [];
 
     public function mount(): void
     {
         $this->promotingCorrectionIds = [];
+    }
+
+    public function clearFilters(): void
+    {
+        $this->dataNatureFilters = [];
+        $this->tierFilters = [];
     }
 
     /**
@@ -139,7 +155,7 @@ new #[Title('Classification Results')] class extends Component {
     #[Computed]
     public function promoteSnippet(): array
     {
-        $generator = new CuratedRuleSnippetGenerator();
+        $generator = new CuratedRuleSnippetGenerator;
         $snippets = [];
 
         foreach ($this->resolutionLog as $correction) {
@@ -438,6 +454,7 @@ new #[Title('Classification Results')] class extends Component {
 
         if ($classifications->isEmpty()) {
             $this->closeBulkResolveModal();
+
             return;
         }
 
@@ -532,14 +549,14 @@ new #[Title('Classification Results')] class extends Component {
      * overrideLikely, bulkResolveUnresolved, reclassify) all delegate here to avoid
      * duplicating the ~15-line sequence.
      *
-     * @return int|null  count of classified items, null if scan active, 0 if no items
+     * @return int|null count of classified items, null if scan active, 0 if no items
      */
     private function applyCorrectionsAndRebuild(Server $server): ?int
     {
         // Scan-in-flight guard: same logic as reclassify()
         $scanActive = $server->connection_status?->isActive()
             && $server->updated_at !== null
-            && $server->updated_at->gte(now()->subSeconds(\App\Jobs\ServerDiscoveryJob::MAX_SCAN_WINDOW_SECONDS));
+            && $server->updated_at->gte(now()->subSeconds(ServerDiscoveryJob::MAX_SCAN_WINDOW_SECONDS));
 
         if ($scanActive) {
             return null;
@@ -554,7 +571,7 @@ new #[Title('Classification Results')] class extends Component {
             return 0;
         }
 
-        app(\App\Services\BackupPlanBuilder::class)->build($server);
+        app(BackupPlanBuilder::class)->build($server);
 
         return $count;
     }
@@ -651,9 +668,8 @@ new #[Title('Classification Results')] class extends Component {
      * This method mirrors that effective state for display — the Classification row itself
      * is NEVER mutated (append-only history per ClassificationRunner).
      *
-     * @param  StorageItem      $item
-     * @param  Classification   $classification
-     * @return DataNature
+     * @param  StorageItem  $item
+     * @param  Classification  $classification
      */
     private function effectiveNatureFor($item, $classification): DataNature
     {
@@ -673,9 +689,8 @@ new #[Title('Classification Results')] class extends Component {
      * promotes the tier to EXPLICIT (classification-model.md §3.1, step 2). This
      * method mirrors that effective state for display and filtering.
      *
-     * @param  StorageItem      $item
-     * @param  Classification   $classification
-     * @return Tier
+     * @param  StorageItem  $item
+     * @param  Classification  $classification
      */
     private function effectiveTierFor($item, $classification): Tier
     {
@@ -713,7 +728,6 @@ new #[Title('Classification Results')] class extends Component {
      * Captures size, mount type, host OS, and application name at the moment
      * a resolution is written (classification-model.md §5).
      *
-     * @param  StorageItem  $item
      * @return array{size_bytes: int|null, mount_type: MountType|null, host_os: string|null, host_application: string|null}
      */
     private function correctionAuditContext(StorageItem $item): array
@@ -753,19 +767,40 @@ new #[Title('Classification Results')] class extends Component {
     </div>
 
     <div class="mt-6 flex flex-wrap gap-3">
-        <flux:select wire:model.live="dataNatureFilter" class="w-48">
-            <flux:select.option value="">{{ __('All data natures') }}</flux:select.option>
+        <div data-test="data-nature-filters" class="flex flex-wrap gap-2">
             @foreach (DataNature::cases() as $nature)
-                <flux:select.option value="{{ $nature->value }}">{{ $nature->label() }}</flux:select.option>
+                <flux:checkbox
+                    wire:model.live="dataNatureFilters"
+                    value="{{ $nature->value }}"
+                    class="flex items-center gap-1"
+                >
+                    {{ $nature->label() }}
+                </flux:checkbox>
             @endforeach
-        </flux:select>
+        </div>
 
-        <flux:select wire:model.live="tierFilter" class="w-48">
-            <flux:select.option value="">{{ __('All tiers') }}</flux:select.option>
+        <div data-test="tier-filters" class="flex flex-wrap gap-2">
             @foreach (Tier::cases() as $tier)
-                <flux:select.option value="{{ $tier->value }}">{{ $tier->label() }}</flux:select.option>
+                <flux:checkbox
+                    wire:model.live="tierFilters"
+                    value="{{ $tier->value }}"
+                    class="flex items-center gap-1"
+                >
+                    {{ $tier->label() }}
+                </flux:checkbox>
             @endforeach
-        </flux:select>
+        </div>
+
+        @if (count($this->dataNatureFilters) > 0 || count($this->tierFilters) > 0)
+            <flux:button
+                type="button"
+                data-test="clear-filters"
+                wire:click="clearFilters"
+                class="ml-2"
+            >
+                {{ __('Clear filters') }}
+            </flux:button>
+        @endif
     </div>
 
     @forelse ($this->servers as $server)
@@ -809,30 +844,30 @@ new #[Title('Classification Results')] class extends Component {
 
             <div data-test="server-section-{{ $server->id }}">
                 @if ($isExpanded)
-                    @php
+@php
                         $filteredItems = $server->storageItems->filter(function ($item) {
-                        $classification = $this->latestClassificationFor($item);
-                        if ($classification === null) {
-                            return false;
-                        }
+                            $classification = $this->latestClassificationFor($item);
+                            if ($classification === null) {
+                                return false;
+                            }
 
-                        $effectiveNature = $this->effectiveNatureFor($item, $classification);
-                        $effectiveTier = $this->effectiveTierFor($item, $classification);
+                            $effectiveNature = $this->effectiveNatureFor($item, $classification);
+                            $effectiveTier = $this->effectiveTierFor($item, $classification);
 
-                        if ($this->dataNatureFilter !== null && $effectiveNature->value !== $this->dataNatureFilter) {
-                            return false;
-                        }
-                        if ($this->tierFilter !== null && $effectiveTier->value !== $this->tierFilter) {
-                            return false;
-                        }
+                            if (! empty($this->dataNatureFilters) && ! in_array($effectiveNature->value, $this->dataNatureFilters, true)) {
+                                return false;
+                            }
+                            if (! empty($this->tierFilters) && ! in_array($effectiveTier->value, $this->tierFilters, true)) {
+                                return false;
+                            }
 
-                        return true;
-                    });
-                @endphp
+                            return true;
+                        });
+                    @endphp
 
                 @if ($filteredItems->isEmpty())
                     <flux:callout variant="info" icon="information-circle">
-                        {{ $this->tierFilter !== null || $this->dataNatureFilter !== null
+                        {{ count($this->dataNatureFilters) > 0 || count($this->tierFilters) > 0
                             ? __('No classifications match the current filters for this server.')
                             : __('This server has no classification results yet — run a classification scan to generate them.') }}
                     </flux:callout>
