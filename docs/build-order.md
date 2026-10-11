@@ -85,3 +85,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-11 task-027 Pin image runtime deps for healthchecks: image_runtime_deps gate, add procps to runtime stage if missing (c4203be)
 - 2026-10-11 task-028 docker-compose.yml: give horizon and scheduler their own build: . so any service can come up first (3fc528e)
 - 2026-10-11 task-031 Classification page: multi-select checkbox filters with clear-filters button (67147ed)
+- 2026-10-11 task-034 Classification page: render filter checkboxes as two labeled groups (Data nature / Tier) with visible labels (aad97b3)
