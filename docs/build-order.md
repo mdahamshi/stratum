@@ -88,3 +88,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-11 task-034 Classification page: render filter checkboxes as two labeled groups (Data nature / Tier) with visible labels (aad97b3)
 - 2026-10-11 task-035 Audit 01 — Dead code: domain and service layers (ed971cdeb76292f78790186a6ae8866dab32e691)
 - 2026-10-11 task-036 Audit 02 — Dead code: UI and framework layers (d22901712c18b26401100086136672f3873ba37a)
+- 2026-10-11 task-037 Audit 03 — Dead config and dependencies (a996032d3d7b626b0e5f6869eeafd4a3557f3980)
