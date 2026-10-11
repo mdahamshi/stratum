@@ -6,5 +6,6 @@
   "phpstan": "/home/mohammad/.config/herd-lite/bin/php -d memory_limit=1G ./vendor/bin/phpstan analyse --memory-limit=1G",
   "pest": "bin/ci/test-postgres.sh --compact {changed_tests}",
   "docker_build": "docker build -t stratum:latest .",
+  "image_runtime_deps": "docker build -q -t stratum:latest . && docker run --rm --entrypoint sh stratum:latest -c 'command -v pgrep >/dev/null && command -v curl >/dev/null'",
   "compose_config": "docker compose -f docker-compose.yml --env-file .env.example config --quiet"
 }
