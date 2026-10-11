@@ -60,6 +60,9 @@ services:
       start_period: 40s
 
   horizon:
+    build:
+      context: .
+      dockerfile: Dockerfile
     image: stratum:latest
     restart: unless-stopped
     entrypoint: []
@@ -78,6 +81,9 @@ services:
       start_period: 40s
 
   scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
     image: stratum:latest
     restart: unless-stopped
     entrypoint: []
