@@ -86,3 +86,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-11 task-028 docker-compose.yml: give horizon and scheduler their own build: . so any service can come up first (3fc528e)
 - 2026-10-11 task-031 Classification page: multi-select checkbox filters with clear-filters button (67147ed)
 - 2026-10-11 task-034 Classification page: render filter checkboxes as two labeled groups (Data nature / Tier) with visible labels (aad97b3)
+- 2026-10-11 task-035 Audit 01 — Dead code: domain and service layers (ed971cdeb76292f78790186a6ae8866dab32e691)
