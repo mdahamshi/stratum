@@ -91,3 +91,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-11 task-037 Audit 03 — Dead config and dependencies (a996032d3d7b626b0e5f6869eeafd4a3557f3980)
 - 2026-10-11 task-038 Audit 04 — Duplicated logic (b8a3b9f1e8fe6590d7648f8097a97cc3e644f2ce)
 - 2026-10-11 task-039 Audit 05 — Test quality A: vacuous, weak, duplicate, skipped, tautological tests (0ae5783ed9a2a7c591777dd032ed0f6b7232c854)
+- 2026-10-11 task-040 Audit 06 — Test quality B: fixtures vs real wire formats; tests mocking the unit under test (362b744f4883dade7e5c8810684fb4cc2fd26afe)
