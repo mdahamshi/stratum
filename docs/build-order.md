@@ -83,3 +83,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-10 task-032 Diagnose the 6 failing destination-probe tests — root cause f4e7cdf import removal in tests/Pest.php; Mockery undefined-class mock bound under wrong container key, real SSH probe ran (242s → 2s with import restored); fix lands as task-033 (no code change) (b4c1481)
 - 2026-10-11 task-026 Harden bin/ci/test-postgres.sh: bounded pg_isready wait + deterministic container name with orphan sweep (5237ea2)
 - 2026-10-11 task-027 Pin image runtime deps for healthchecks: image_runtime_deps gate, add procps to runtime stage if missing (c4203be)
+- 2026-10-11 task-028 docker-compose.yml: give horizon and scheduler their own build: . so any service can come up first (3fc528e)
