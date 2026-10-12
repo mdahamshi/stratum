@@ -17,16 +17,33 @@ use App\Models\VerificationRun;
 
 class RecoveryScoreCalculator
 {
+    protected const LATEST_COMPLETED_ORDERING = 'completed_at desc nulls last, id desc';
+
     public function __construct(
         protected VerificationCadence $cadence
     ) {}
 
-    protected function latestCompletedBackup(Server $server): ?Backup
+    public function latestCompletedBackup(Server $server, bool $restorableOnly = false): ?Backup
     {
-        return Backup::query()
+        $query = Backup::query()
             ->where('server_id', $server->id)
-            ->where('status', BackupStatus::COMPLETED)
-            ->orderByRaw('completed_at desc nulls last, id desc')
+            ->where('status', BackupStatus::COMPLETED);
+
+        if ($restorableOnly) {
+            $query->whereNotNull('snapshot_id');
+        }
+
+        return $query->orderByRaw(self::LATEST_COMPLETED_ORDERING)
+            ->first();
+    }
+
+    protected function latestCompletedVerificationRun(Server $server, VerificationRunKind $kind, VerificationRunStatus $status): ?VerificationRun
+    {
+        return VerificationRun::query()
+            ->where('server_id', $server->id)
+            ->where('kind', $kind)
+            ->where('status', $status)
+            ->orderByRaw(self::LATEST_COMPLETED_ORDERING)
             ->first();
     }
 
@@ -185,12 +202,11 @@ class RecoveryScoreCalculator
 
     protected function latestCompletedRestoreTest(Server $server): ?VerificationRun
     {
-        return VerificationRun::query()
-            ->where('server_id', $server->id)
-            ->where('kind', VerificationRunKind::RESTORE_TEST)
-            ->where('status', VerificationRunStatus::PASSED)
-            ->orderByRaw('completed_at desc nulls last, id desc')
-            ->first();
+        return $this->latestCompletedVerificationRun(
+            $server,
+            VerificationRunKind::RESTORE_TEST,
+            VerificationRunStatus::PASSED
+        );
     }
 
     /**

@@ -5,7 +5,6 @@ namespace App\Services\Verification;
 use App\Contracts\ServerExecutor;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
-use App\Enums\BackupStatus;
 use App\Enums\LxcMountOutcome;
 use App\Enums\RestoreSafetyResult;
 use App\Enums\RestoreTreeKind;
@@ -57,6 +56,7 @@ class RestoreTestRunner
         protected ScratchRetentionSweeper $scratchSweeper,
         protected RestoreTreeRetention $retention,
         protected AuditLogger $audit,
+        protected RecoveryScoreCalculator $scoreCalculator,
     ) {}
 
     /**
@@ -73,12 +73,7 @@ class RestoreTestRunner
             'started_at' => now(),
         ]);
 
-        $backup = $server->backups()
-            ->where('status', BackupStatus::COMPLETED)
-            ->whereNotNull('snapshot_id')
-            // nulls last: a RUNNING run's NULL completed_at would win on plain DESC (Postgres)
-            ->orderByRaw('completed_at desc nulls last, id desc')
-            ->first();
+        $backup = $this->scoreCalculator->latestCompletedBackup($server, true);
 
         if ($backup === null) {
             $this->fail($run, 'No completed restorable backup found');

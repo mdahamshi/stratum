@@ -288,6 +288,7 @@ function jobMakeRunner(Server $server, array &$executed, array $overrides = []):
         new ScratchRetentionSweeper($executor),
         new RestoreTreeRetention($executor),
         app(AuditLogger::class),
+        makeCalculator(),
     );
 }
 

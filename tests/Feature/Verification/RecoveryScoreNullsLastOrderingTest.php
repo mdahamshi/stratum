@@ -281,6 +281,52 @@ describe('RecoveryScoreCalculator nulls-last ordering', function (): void {
         expect($capturedSql)->toContain('id desc');
     });
 
+    it('restorableOnly flag picks only backups with snapshot_id', function (): void {
+        // Create a COMPLETED backup WITHOUT snapshot_id that is NEWER (should be picked when restorableOnly=false)
+        $completedWithoutSnapshot = Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now()->subMinutes(10),
+            'snapshot_id' => null,
+            'manifest' => ['snapshot' => null],
+        ]);
+
+        // Create a COMPLETED backup WITH snapshot_id that is OLDER (should be picked when restorableOnly=true)
+        $completedWithSnapshot = Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now()->subMinutes(55),
+            'snapshot_id' => 'snap-restorable',
+            'manifest' => ['snapshot' => ['snapshot_id' => 'snap-restorable']],
+        ]);
+
+        // Without restorableOnly flag, should pick the latest completed backup (without snapshot, newer)
+        $latestWithoutFlag = $this->calculator->latestCompletedBackup($this->server, false);
+        expect($latestWithoutFlag->id)->toBe($completedWithoutSnapshot->id);
+
+        // With restorableOnly flag, should pick the latest completed backup with snapshot_id (older, but only one with snapshot)
+        $latestWithFlag = $this->calculator->latestCompletedBackup($this->server, true);
+        expect($latestWithFlag->id)->toBe($completedWithSnapshot->id);
+
+        // Verify the SQL contains the whereNotNull condition when restorableOnly=true
+        DB::enableQueryLog();
+        $this->calculator->latestCompletedBackup($this->server, true);
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        $capturedSql = null;
+        foreach ($queries as $query) {
+            $sql = $query['query'];
+            if (str_contains($sql, '"backups"') && str_contains($sql, 'where')) {
+                $capturedSql = $sql;
+                break;
+            }
+        }
+
+        expect($capturedSql)->not->toBeNull();
+        expect($capturedSql)->toContain('"snapshot_id" is not null');
+    });
+
     it('generates SQL with nulls last ordering for checkStalenessCap (private method)', function (): void {
         // Create a PASSED verification run so the query executes
         VerificationRun::factory()->create([

@@ -20,9 +20,11 @@ use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreRunner;
 use App\Services\Restore\RestoreTreeRetention;
+use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\RestoreSafetyChecker;
 use App\Services\Verification\RestoreTestRunner;
 use App\Services\Verification\ScratchRetentionSweeper;
+use App\Services\Verification\VerificationCadence;
 use App\Support\CommandRedactor;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
@@ -290,6 +292,7 @@ it('keeps credentials out of VerificationRun.results when a verified restore tes
         new ScratchRetentionSweeper($executor),
         new RestoreTreeRetention($executor),
         app(AuditLogger::class),
+        new RecoveryScoreCalculator(app(VerificationCadence::class)),
     );
 
     $runner->run($run);

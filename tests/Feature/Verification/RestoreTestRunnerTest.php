@@ -19,9 +19,11 @@ use App\Services\AuditLogger;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreTreeRetention;
+use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\RestoreSafetyChecker;
 use App\Services\Verification\RestoreTestRunner;
 use App\Services\Verification\ScratchRetentionSweeper;
+use App\Services\Verification\VerificationCadence;
 
 /**
  * Feature tests for RestoreTestRunner.
@@ -214,6 +216,7 @@ function makeRestoreTestRunner(Server $server, array &$executed, array $override
         new ScratchRetentionSweeper($executor),
         new RestoreTreeRetention($executor),
         app(AuditLogger::class),
+        new RecoveryScoreCalculator(app(VerificationCadence::class)),
     );
 }
 
@@ -401,6 +404,7 @@ it('restic restore errors propagate as FAILED', function (): void {
         new ScratchRetentionSweeper($executor),
         new RestoreTreeRetention($executor),
         app(AuditLogger::class),
+        new RecoveryScoreCalculator(app(VerificationCadence::class)),
     );
 
     $runner->run($run);
