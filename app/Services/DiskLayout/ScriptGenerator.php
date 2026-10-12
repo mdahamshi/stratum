@@ -85,6 +85,8 @@ class ScriptGenerator
         $sizeBytesHuman = ByteSize::from($sizeBytes)->toHuman();
         $guestType = $hostFact->proxmox_guest_type?->value === 'lxc' ? 'LXC' : 'VM';
 
+        $poolEscaped = self::escapeShellSingleQuoted($storagePool);
+
         $inputDoc = sprintf(
             "# ── Inputs used to generate this script ──\n".
             "# Source: Stratum Disk Layout Advisor\n".
@@ -96,7 +98,7 @@ class ScriptGenerator
             $sizeBytes,
             self::HEADROOM_MULTIPLIER,
             $diskSizeBytes,
-            $storagePool,
+            $poolEscaped,
             $guestType,
             $item->name,
             $item->mount_path,
@@ -154,6 +156,7 @@ class ScriptGenerator
         string $inputDoc,
     ): string {
         $guestLabel = $guestType === 'LXC' ? 'LXC' : 'VM';
+        $poolEscaped = self::escapeShellSingleQuoted($storagePool);
 
         $tpl = <<<'BASH'
 #!/usr/bin/env bash
@@ -164,7 +167,7 @@ __INPUT_DOC__
 set -euo pipefail
 
 echo "This script will:"
-echo "  1. Create a new __DISK_SIZE__ disk on pool '__POOL__'"
+echo "  1. Create a new __DISK_SIZE__ disk on pool __POOL__"
 echo "  2. Attach it as a new scsi device on this __GUEST_TYPE__"
 echo "  3. Mark it with backup=0 (excluded from vzdump)"
 echo ""
@@ -172,7 +175,7 @@ read -p "Continue? [y/N] " confirm
 [[ "$confirm" == [yY] ]] || exit 0
 
 echo ""
-echo ">> Creating disk on pool '__POOL__' (size: __DISK_SIZE__)..."
+echo ">> Creating disk on pool __POOL__ (size: __DISK_SIZE__)..."
 
 # Allocate a new volume on the Proxmox storage pool.
 # The exact API call depends on the pool type (ZFS/LVM/Dir).
@@ -181,7 +184,7 @@ VOLID="__POOL__:$(date +%s)-stratum-cache"
 # NOTE: Adapt the command below to your Proxmox version and pool type.
 # For ZFS:  zfs create -V __DISK_SIZE_CLI__ __POOL__/$(date +%s)-stratum-cache
 # For LVM:  lvcreate -L __DISK_SIZE_CLI__ -n $(date +%s)-stratum-cache __POOL__
-echo "   Please create a __DISK_SIZE_CLI__ volume named '$VOLID' on pool '__POOL__'"
+echo "   Please create a __DISK_SIZE_CLI__ volume named '$VOLID' on pool __POOL__"
 echo "   Examples:"
 echo "     ZFS:  zfs create -V __DISK_SIZE_CLI__ $VOLID"
 echo "     LVM:  lvcreate -L __DISK_SIZE_CLI__ -n $(echo $VOLID | cut -d: -f2) __POOL__"
@@ -214,9 +217,20 @@ BASH;
 
         return str_replace(
             ['__INPUT_DOC__', '__DISK_SIZE__', '__DISK_SIZE_CLI__', '__POOL__', '__GUEST_TYPE__'],
-            [$inputDoc, $diskSizeHuman, $diskSizeCli, $storagePool, $guestLabel],
+            [$inputDoc, $diskSizeHuman, $diskSizeCli, $poolEscaped, $guestLabel],
             $tpl,
         );
+    }
+
+    /**
+     * Escape a string for safe use inside a single-quoted shell string.
+     *
+     * Replaces ' with '\'' and wraps the result in single quotes.
+     * This ensures the string is treated as a literal by the shell.
+     */
+    private static function escapeShellSingleQuoted(string $value): string
+    {
+        return "'".str_replace("'", "'\\''", $value)."'";
     }
 
     private static function guestScript(

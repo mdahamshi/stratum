@@ -126,6 +126,17 @@ new #[Title('Server')] class extends Component
     }
 
     /**
+     * Validate a Proxmox storage pool name against the allowed charset.
+     *
+     * Proxmox pool names must match: ^[a-zA-Z0-9_][a-zA-Z0-9._\/-]*$
+     * (start with alphanumeric or underscore, then alphanumeric, underscore, dot, dash, or slash)
+     */
+    private function isValidStoragePool(string $pool): bool
+    {
+        return (bool) preg_match('/^[a-zA-Z0-9_][a-zA-Z0-9._\/-]*$/', $pool);
+    }
+
+    /**
      * The server's most recent probe facts, if any.
      */
     #[Computed]
@@ -338,6 +349,12 @@ new #[Title('Server')] class extends Component
             return;
         }
 
+        if (! $this->isValidStoragePool($storagePool)) {
+            Flux::toast(variant: 'danger', text: __('Invalid storage pool name. Only alphanumeric characters, underscore, dot, dash, and slash are allowed.'));
+
+            return;
+        }
+
         $scripts = ScriptGenerator::generate($advisory, $item, $hostFact, $storagePool);
 
         $advisory->update([
@@ -386,6 +403,12 @@ new #[Title('Server')] class extends Component
 
         if ($storagePool === '') {
             Flux::toast(variant: 'danger', text: __('Please select or enter a storage pool before regenerating the script.'));
+
+            return;
+        }
+
+        if (! $this->isValidStoragePool($storagePool)) {
+            Flux::toast(variant: 'danger', text: __('Invalid storage pool name. Only alphanumeric characters, underscore, dot, dash, and slash are allowed.'));
 
             return;
         }
