@@ -33,7 +33,18 @@ class CollectStorageMeasurementsJob implements ShouldQueue
 
     public function __construct(
         public ?int $userId = null,
-    ) {}
+    ) {
+        // Route onto the redis-long connection (AUD-08-01): the default `redis`
+        // connection's retry_after is 90s, far below this job's 3600s timeout, so a
+        // still-running hourly fleet-wide measurement would be re-reserved and
+        // executed concurrently by a second worker. redis-long's retry_after (7500s)
+        // covers the run, mirroring ServerDiscoveryJob.
+        $this->onConnection('redis-long');
+        // The `cleanup` supervisor (config/horizon.php) consumes this maintenance
+        // queue on redis-long with a 7200s timeout, so the job is actually picked up
+        // and never killed mid-run.
+        $this->onQueue('cleanup');
+    }
 
     public function handle(
         StorageMeasurementCollector $collector,

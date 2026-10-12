@@ -291,8 +291,10 @@ it('respects explicit userId parameter', function (): void {
     expect(DailyMetricSnapshot::where('server_id', $otherServer->id)->count())->toBe(0);
 });
 
-it('job is queueable and uses default connection', function (): void {
+it('job is queueable and forced onto the redis-long connection', function (): void {
     $job = new RecordDailyMetricsJob;
 
-    expect($job)->toBeInstanceOf(ShouldQueue::class);
+    expect($job)->toBeInstanceOf(ShouldQueue::class)
+        ->and($job->connection)->toBe('redis-long')
+        ->and($job->queue)->toBe('cleanup');
 });
