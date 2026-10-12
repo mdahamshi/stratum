@@ -166,6 +166,62 @@ new #[Title('Classification Results')] class extends Component
     }
 
     /**
+     * The server for the bulk resolve modal, scoped to the authenticated user.
+     *
+     * Returns null if bulkResolveServerId is not set or the server doesn't belong
+     * to the current user. This replaces the blade-inline Server::find which had
+     * no ownership check (AUD-09-01).
+     *
+     * @return Server|null
+     */
+    #[Computed]
+    public function bulkResolveServer(): ?Server
+    {
+        if ($this->bulkResolveServerId === null) {
+            return null;
+        }
+
+        return Server::where('user_id', Auth::id())
+            ->with('storageItems.classifications')
+            ->find($this->bulkResolveServerId);
+    }
+
+    /**
+     * UNRESOLVED classifications for the bulk resolve server, scoped to the server.
+     *
+     * Derived from the authorized bulkResolveServer — never trusts client state.
+     *
+     * @return Collection<int, Classification>
+     */
+    #[Computed]
+    public function bulkResolveUnresolvedClassifications(): Collection
+    {
+        $server = $this->bulkResolveServer;
+
+        if ($server === null) {
+            return collect();
+        }
+
+        return $server->storageItems
+            ->flatMap(fn ($item) => $item->classifications)
+            ->filter(fn ($c) => $c->tier === Tier::UNKNOWN && $c->data_nature === DataNature::UNRESOLVED)
+            ->values();
+    }
+
+    /**
+     * Total size of unresolved classifications for the bulk resolve modal.
+     *
+     * @return int
+     */
+    #[Computed]
+    public function bulkResolveTotalSize(): int
+    {
+        return $this->bulkResolveUnresolvedClassifications
+            ->flatMap(fn ($c) => $c->storageItem)
+            ->sum('size_bytes');
+    }
+
+    /**
      * Resolve an UNKNOWN classification via one of the three data-nature
      * buttons (classification-model.md §2.4 / §5).
      *
@@ -446,10 +502,15 @@ new #[Title('Classification Results')] class extends Component
             ]);
         }
 
+        // Scope classifications to the authorized server's storage items — never trust
+        // the client-settable bulkResolveClassificationIds alone (AUD-09-01).
         $classifications = Classification::with(['storageItem.application', 'storageItem.server'])
             ->whereIn('id', $this->bulkResolveClassificationIds)
             ->where('tier', Tier::UNKNOWN)
             ->where('data_nature', DataNature::UNRESOLVED)
+            ->whereHas('storageItem', function ($query) use ($server): void {
+                $query->where('server_id', $server->id);
+            })
             ->get();
 
         if ($classifications->isEmpty()) {
@@ -460,6 +521,8 @@ new #[Title('Classification Results')] class extends Component
 
         $count = 0;
         foreach ($classifications as $classification) {
+            // Per-row authorization parity with single-resolve paths (resolveUnknown, etc.)
+            $this->authorize('view', $classification);
             $this->writeCorrection($classification, $nature);
             $count++;
         }
@@ -1312,22 +1375,16 @@ new #[Title('Classification Results')] class extends Component
 
     {{-- Bulk Resolve Modal --}}
     <flux:modal name="bulk-resolve" wire:model="showBulkResolveModal" @close="closeBulkResolveModal" class="max-w-2xl">
-        @if ($this->bulkResolveServerId !== null)
+        @if ($this->bulkResolveServer !== null)
             @php
-                $server = \App\Models\Server::with('storageItems.classifications')->find($this->bulkResolveServerId);
-                $unresolvedClassifications = $server?->storageItems
-                    ->flatMap(fn ($item) => $item->classifications)
-                    ->filter(fn ($c) => $c->tier === \App\Enums\Tier::UNKNOWN && $c->data_nature === \App\Enums\DataNature::UNRESOLVED)
-                    ->values() ?? collect();
-                $totalSize = $unresolvedClassifications
-                    ->flatMap(fn ($c) => $c->storageItem)
-                    ->sum('size_bytes');
+                $unresolvedClassifications = $this->bulkResolveUnresolvedClassifications;
+                $totalSize = $this->bulkResolveTotalSize;
             @endphp
             <form wire:submit="bulkResolveUnresolved" class="space-y-6">
                 <div>
-                    <flux:heading size="lg">{{ __('Resolve :count unresolved path(s)?', ['count' => count($unresolvedClassifications)]) }}</flux:heading>
+                    <flux:heading size="lg">{{ __('Resolve :count unresolved path(s)?', ['count' => $unresolvedClassifications->count()]) }}</flux:heading>
                     <flux:subheading class="mt-2">
-                        {{ __('This will mark all unresolved paths on') }} <strong>{{ $server?->name ?? 'this server' }}</strong> {{ __('as the chosen data nature. The correction applies on the next classification run — no engine re-run happens now.') }}
+                        {{ __('This will mark all unresolved paths on') }} <strong>{{ $this->bulkResolveServer->name }}</strong> {{ __('as the chosen data nature. The correction applies on the next classification run — no engine re-run happens now.') }}
                     </flux:subheading>
                 </div>
 

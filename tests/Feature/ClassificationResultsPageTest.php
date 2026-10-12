@@ -1683,3 +1683,49 @@ test('clearFilters Livewire action empties both filter arrays', function (): voi
         ->assertSee('/config')
         ->assertSee('Jellyfin');
 });
+
+test('bulk resolve does not allow cross-user access via foreign server ID or classification IDs', function (): void {
+    $owner = User::factory()->create();
+    $other = User::factory()->create();
+
+    // Owner's server with UNRESOLVED classifications
+    $ownerServer = Server::factory()->create(['user_id' => $owner->id, 'name' => 'Owner Server']);
+    $ownerApp = Application::factory()->create(['server_id' => $ownerServer->id, 'slug' => 'ownerapp', 'name' => 'OwnerApp']);
+    $ownerItem1 = StorageItem::factory()->forApplication($ownerApp, 'ownerapp_data1', '/owner/data1')
+        ->create(['server_id' => $ownerServer->id, 'size_bytes' => 1_000_000_000]);
+    $ownerClassification1 = Classification::factory()->unresolved()->create(['storage_item_id' => $ownerItem1->id]);
+
+    $ownerItem2 = StorageItem::factory()->forApplication($ownerApp, 'ownerapp_data2', '/owner/data2')
+        ->create(['server_id' => $ownerServer->id, 'size_bytes' => 2_000_000_000]);
+    $ownerClassification2 = Classification::factory()->unresolved()->create(['storage_item_id' => $ownerItem2->id]);
+
+    // Other user's own server with UNRESOLVED classifications
+    $otherServer = Server::factory()->create(['user_id' => $other->id, 'name' => 'Other Server']);
+    $otherApp = Application::factory()->create(['server_id' => $otherServer->id, 'slug' => 'otherapp', 'name' => 'OtherApp']);
+    $otherItem1 = StorageItem::factory()->forApplication($otherApp, 'otherapp_data1', '/other/data1')
+        ->create(['server_id' => $otherServer->id, 'size_bytes' => 1_000_000_000]);
+    $otherClassification1 = Classification::factory()->unresolved()->create(['storage_item_id' => $otherItem1->id]);
+
+    $this->actingAs($other);
+
+    // VULNERABILITY: Other user authorizes their OWN server (otherServer)
+    // but provides classification IDs from OWNER's server (ownerClassification1, ownerClassification2)
+    $component = Livewire::test('pages::classifications.index')
+        ->set('bulkResolveServerId', $otherServer->id)  // Their own server - authorization passes
+        ->set('bulkResolveClassificationIds', [$ownerClassification1->id, $ownerClassification2->id])  // But owner's classification IDs!
+        ->set('bulkResolveDataNature', 'persistent')
+        ->call('bulkResolveUnresolved');
+
+    // Should NOT create any corrections for owner's classifications
+    expect(UserClassificationCorrection::where('user_id', $other->id)->count())->toBe(0);
+    expect(UserClassificationCorrection::where('user_id', $owner->id)->count())->toBe(0);
+
+    // Also verify the modal doesn't render foreign server data when opening with owner's server ID
+    $component = Livewire::test('pages::classifications.index')
+        ->call('openBulkResolveModal', $ownerServer->id);
+
+    // The modal should not open (authorization fails on foreign server)
+    $component->assertDontSee('Owner Server');
+    $component->assertDontSee('/owner/data1');
+    $component->assertDontSee('/owner/data2');
+});
