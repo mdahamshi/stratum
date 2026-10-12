@@ -176,17 +176,33 @@ class ResticJsonParser
     }
 
     /**
-     * Parse docker inspect --format '{{json .State}}' output.
+     * Parse docker inspect --format '{{json .State}}' output (basic version).
      *
      * @param  string  $rawOutput  Raw stdout from docker inspect
      * @return array{running: bool, exit_code: int|null}
      */
     public static function parseContainerState(string $rawOutput): array
     {
+        $extended = self::parseContainerStateExtended($rawOutput);
+
+        return [
+            'running' => $extended['running'],
+            'exit_code' => $extended['exit_code'],
+        ];
+    }
+
+    /**
+     * Parse docker inspect --format '{{json .State}}' output (extended with health).
+     *
+     * @param  string  $rawOutput  Raw stdout from docker inspect
+     * @return array{running: bool, exit_code: int|null, health: array{status: string, failing_streak: int|null, log: array<array{start: string, end: string, exit_code: int, output: string}>}|null}
+     */
+    public static function parseContainerStateExtended(string $rawOutput): array
+    {
         $data = json_decode(trim($rawOutput), true);
 
         if (! is_array($data)) {
-            return ['running' => false, 'exit_code' => null];
+            return ['running' => false, 'exit_code' => null, 'health' => null];
         }
 
         $running = (bool) ($data['Running'] ?? false);
@@ -196,7 +212,16 @@ class ResticJsonParser
             $exitCode = (int) $exitCode;
         }
 
-        return ['running' => $running, 'exit_code' => $exitCode];
+        $health = null;
+        if (isset($data['Health']) && is_array($data['Health'])) {
+            $health = [
+                'status' => (string) ($data['Health']['Status'] ?? 'unknown'),
+                'failing_streak' => isset($data['Health']['FailingStreak']) ? (int) $data['Health']['FailingStreak'] : null,
+                'log' => $data['Health']['Log'] ?? [],
+            ];
+        }
+
+        return ['running' => $running, 'exit_code' => $exitCode, 'health' => $health];
     }
 
     /**

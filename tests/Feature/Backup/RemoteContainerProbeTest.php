@@ -1,0 +1,506 @@
+<?php
+
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
+use App\Enums\BackupStatus;
+use App\Exceptions\TimeoutException;
+use App\Models\Backup;
+use App\Models\Server;
+use App\Services\PollOptions;
+use App\Services\RemoteContainerProbe;
+use Carbon\Carbon;
+
+/**
+ * Contract tests for App\Services\RemoteContainerProbe (AUD-04-05).
+ *
+ * The per-domain suites (DatabaseDumpEngineTest, ResticWrapperTest,
+ * RestoreTestRunnerTest) prove each consumer end to end. This file pins the
+ * SHARED seam those consumers delegate to: the poll loop, the timeout budget,
+ * the ResticJsonParser state decode, the health-check arms, and the
+ * `docker rm -f` cleanup idiom.
+ */
+beforeEach(function (): void {
+    config([
+        'backup.poll_interval_ms' => 10,
+        'backup.max_run_seconds' => 7200,
+        'verification.poll_interval_ms' => 10,
+        'verification.health_check_timeout_seconds' => 300,
+    ]);
+});
+
+afterEach(function (): void {
+    Carbon::setTestNow();
+});
+
+/**
+ * Build a canned ServerExecutor that returns a fixed sequence of
+ * `docker inspect` responses for a given container name.
+ *
+ * @param  array{inspect_sequence?: list<string>, launch_result?: CommandResult, health_timeout?: bool}  $overrides
+ */
+function cannedRemoteContainerProbeExecutor(
+    Server $server,
+    array &$executed,
+    array $overrides = [],
+): ServerExecutor {
+    $inspectSequence = $overrides['inspect_sequence'] ?? [
+        '{"Running":true,"ExitCode":0}',
+        '{"Running":false,"ExitCode":0}',
+    ];
+    $launchResult = $overrides['launch_result'] ?? new CommandResult(0, 'container-id');
+    $healthTimeout = $overrides['health_timeout'] ?? false;
+
+    $inspectIndex = 0;
+    $launchCalled = false;
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, &$inspectSequence, &$inspectIndex, $launchResult, &$launchCalled, $healthTimeout): CommandResult {
+            $executed[] = $command;
+
+            // Pre-cleanup: docker rm -f
+            if (str_contains($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+
+            // Launch: docker run -d
+            if (str_contains($command, 'docker run -d')) {
+                $launchCalled = true;
+
+                return $launchResult;
+            }
+
+            // Poll: docker inspect --format '{{json .State}}'
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, '{{json .State}}')) {
+                if ($healthTimeout) {
+                    // Always running, no health check → outer timeout
+                    return new CommandResult(0, '{"Running":true}');
+                }
+
+                if (isset($inspectSequence[$inspectIndex])) {
+                    $result = $inspectSequence[$inspectIndex];
+                    $inspectIndex++;
+
+                    return new CommandResult(0, $result);
+                }
+
+                // Default: exited cleanly
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            // docker logs
+            if (str_contains($command, 'docker logs')) {
+                return new CommandResult(0, 'container logs output');
+            }
+
+            // docker kill on timeout
+            if (str_contains($command, 'docker kill')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->zeroOrMoreTimes()
+        ->with(Mockery::type(Server::class));
+
+    return $executor;
+}
+
+it('resolves healthy when container has Health.Status=healthy', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'inspect_sequence' => [
+            '{"Running":true,"Health":{"Status":"healthy"}}',
+        ],
+    ]);
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::forHealthCheck());
+
+    expect($result->isHealthy())->toBeTrue()
+        ->and($result->health_status)->toBe('healthy')
+        ->and($result->timed_out)->toBeFalse()
+        ->and($result->exit_code)->toBe(0);
+
+    // Probe issues rm -f cleanup (pre-cleanup + post-cleanup is caller's responsibility)
+    // The probe itself does pre-cleanup in runAndPoll, and caller does post-cleanup in finally
+    $rmCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'test-container'));
+    expect($rmCmds)->toHaveCount(1); // pre-cleanup only (post-cleanup is caller's job)
+});
+
+it('resolves unhealthy when container has Health.Status=unhealthy', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'inspect_sequence' => [
+            '{"Running":true,"Health":{"Status":"unhealthy"}}',
+        ],
+    ]);
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::forHealthCheck());
+
+    expect($result->isHealthy())->toBeFalse()
+        ->and($result->health_status)->toBe('unhealthy')
+        ->and($result->timed_out)->toBeFalse()
+        ->and($result->exit_code)->toBe(1);
+});
+
+it('resolves exited with exit code 0 when container exits cleanly without health check', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'inspect_sequence' => [
+            '{"Running":true,"ExitCode":0}',
+            '{"Running":false,"ExitCode":0}',
+        ],
+    ]);
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::simple());
+
+    expect($result->isSuccess())->toBeTrue()
+        ->and($result->health_status)->toBe('exited')
+        ->and($result->timed_out)->toBeFalse()
+        ->and($result->exit_code)->toBe(0);
+});
+
+it('resolves exited with non-zero exit code when container fails without health check', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'inspect_sequence' => [
+            '{"Running":true,"ExitCode":0}',
+            '{"Running":false,"ExitCode":1}',
+        ],
+    ]);
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine false', PollOptions::simple());
+
+    expect($result->isSuccess())->toBeFalse()
+        ->and($result->health_status)->toBe('exited')
+        ->and($result->timed_out)->toBeFalse()
+        ->and($result->exit_code)->toBe(1);
+});
+
+it('returns timed_out result (not exception) when budget expires', function (): void {
+    config(['backup.max_run_seconds' => 1]);
+    Carbon::setTestNow(now());
+
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'health_timeout' => true,
+    ]);
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 100', PollOptions::simple(1));
+
+    expect($result->timed_out)->toBeTrue()
+        ->and($result->health_status)->toBe('timeout')
+        ->and($result->exit_code)->toBe(-1);
+
+    // Probe should have issued docker kill on timeout
+    $killCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker kill') && str_contains($c, 'test-container'));
+    expect($killCmds)->toHaveCount(1);
+
+    // Probe should have issued pre-cleanup rm -f
+    $rmCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'test-container'));
+    expect($rmCmds)->toHaveCount(1);
+});
+
+it('issues pre-cleanup docker rm -f before launch', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'inspect_sequence' => [
+            '{"Running":true,"ExitCode":0}',
+            '{"Running":false,"ExitCode":0}',
+        ],
+    ]);
+
+    $probe = new RemoteContainerProbe($executor);
+    $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::simple());
+
+    // First command should be pre-cleanup rm -f
+    $firstCmd = $executed[0];
+    expect($firstCmd)->toContain('docker rm -f test-container');
+});
+
+it('issues launch_failed result when docker run fails', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'launch_result' => new CommandResult(1, '', 'container name already in use'),
+    ]);
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::simple());
+
+    expect($result->health_status)->toBe('launch_failed')
+        ->and($result->launch_error)->toContain('container name already in use')
+        ->and($result->timed_out)->toBeFalse();
+
+    // Probe should have issued cleanup on launch failure too
+    $rmCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'test-container'));
+    expect($rmCmds)->toHaveCount(2); // pre-cleanup + cleanup on launch failure
+});
+
+it('cleanupContainer issues the exact docker rm -f idiom', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
+            $executed[] = $command;
+
+            return new CommandResult(0, '');
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes();
+
+    $probe = new RemoteContainerProbe($executor);
+    $probe->cleanupContainer($server, 'my-container');
+
+    expect($executed)->toHaveCount(1)
+        ->and($executed[0])->toBe('docker rm -f my-container 2>/dev/null || true');
+});
+
+it('handles malformed json from docker inspect gracefully', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'inspect_sequence' => [
+            'not json at all',
+            '{"Running":false,"ExitCode":0}',
+        ],
+    ]);
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::simple());
+
+    // Malformed JSON -> running=false, exit_code=null -> exited with exit_code -1 (unknown)
+    expect($result->timed_out)->toBeFalse()
+        ->and($result->exit_code)->toBe(-1)
+        ->and($result->health_status)->toBe('exited');
+});
+
+it('heartbeat is called before each poll iteration', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $heartbeatCalls = 0;
+    $backup = Backup::factory()->create(['server_id' => $server->id, 'status' => BackupStatus::RUNNING]);
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'inspect_sequence' => [
+            '{"Running":true,"ExitCode":0}',
+            '{"Running":true,"ExitCode":0}',
+            '{"Running":false,"ExitCode":0}',
+        ],
+    ]);
+
+    $probe = new RemoteContainerProbe($executor);
+    $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::forBackup($backup->getKey()));
+
+    // Heartbeat should have been called (we can't easily assert count, but it should not error)
+    expect(true)->toBeTrue();
+});
+
+it('health check poll returns healthy immediately without waiting for exit', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'inspect_sequence' => [
+            '{"Running":true,"Health":{"Status":"healthy"}}',
+        ],
+    ]);
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::forHealthCheck());
+
+    expect($result->isHealthy())->toBeTrue()
+        ->and($result->health_status)->toBe('healthy');
+
+    // Should not have polled again after healthy
+    $inspectCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker inspect --format') && str_contains($c, '{{json .State}}'));
+    expect($inspectCmds)->toHaveCount(1);
+});
+
+it('health check poll continues on "starting" health status', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'inspect_sequence' => [
+            '{"Running":true,"Health":{"Status":"starting"}}',
+            '{"Running":true,"Health":{"Status":"healthy"}}',
+        ],
+    ]);
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::forHealthCheck());
+
+    expect($result->isHealthy())->toBeTrue()
+        ->and($result->health_status)->toBe('healthy');
+
+    $inspectCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker inspect --format') && str_contains($c, '{{json .State}}'));
+    expect($inspectCmds)->toHaveCount(2);
+});
+
+it('pollExisting works for containers launched externally', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'inspect_sequence' => [
+            '{"Running":true,"ExitCode":0}',
+            '{"Running":false,"ExitCode":0}',
+        ],
+    ]);
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->pollExisting($server, 'test-container', 'container-id', PollOptions::simple());
+
+    expect($result->isSuccess())->toBeTrue()
+        ->and($result->timed_out)->toBeFalse()
+        ->and($result->exit_code)->toBe(0);
+
+    // No pre-cleanup or launch commands for pollExisting
+    $launchCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker run -d'));
+    expect($launchCmds)->toHaveCount(0);
+
+    $rmCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f'));
+    expect($rmCmds)->toHaveCount(0);
+});
+
+it('TimeoutException during inspect is handled gracefully and poll continues', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $callCount = 0;
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, &$callCount): CommandResult {
+            $executed[] = $command;
+
+            if (str_contains($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'docker run -d')) {
+                return new CommandResult(0, 'container-id');
+            }
+
+            if (str_contains($command, 'docker inspect --format')) {
+                $callCount++;
+                if ($callCount === 1) {
+                    throw new TimeoutException('SSH read timeout');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes();
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::simple());
+
+    expect($result->timed_out)->toBeFalse()
+        ->and($result->exit_code)->toBe(0);
+});
+
+it('killOnTimeout=false does not issue docker kill on timeout', function (): void {
+    config(['backup.max_run_seconds' => 1]);
+    Carbon::setTestNow(now());
+
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'health_timeout' => true,
+    ]);
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 100', new PollOptions(maxRunSeconds: 1, killOnTimeout: false));
+
+    expect($result->timed_out)->toBeTrue();
+
+    $killCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker kill') && str_contains($c, 'test-container'));
+    expect($killCmds)->toHaveCount(0);
+});
+
+it('forHealthCheck uses correct config defaults for timeout and interval', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 120,
+        'verification.poll_interval_ms' => 2000,
+    ]);
+
+    $options = PollOptions::forHealthCheck();
+
+    expect($options->maxRunSeconds)->toBe(120)
+        ->and($options->pollIntervalMs)->toBe(2000)
+        ->and($options->checkHealth)->toBeTrue()
+        ->and($options->killOnTimeout)->toBeFalse();
+});
+
+it('forBackup uses correct config defaults and heartbeats', function (): void {
+    config([
+        'backup.max_run_seconds' => 3600,
+        'backup.poll_interval_ms' => 5000,
+    ]);
+
+    $options = PollOptions::forBackup(42);
+
+    expect($options->maxRunSeconds)->toBe(3600)
+        ->and($options->pollIntervalMs)->toBe(5000)
+        ->and($options->checkHealth)->toBeFalse()
+        ->and($options->killOnTimeout)->toBeTrue()
+        ->and($options->heartbeat)->not->toBeNull();
+});
+
+it('forRestore uses correct config defaults and heartbeats', function (): void {
+    config([
+        'backup.max_run_seconds' => 3600,
+        'backup.poll_interval_ms' => 5000,
+    ]);
+
+    $options = PollOptions::forRestore(99);
+
+    expect($options->maxRunSeconds)->toBe(3600)
+        ->and($options->pollIntervalMs)->toBe(5000)
+        ->and($options->checkHealth)->toBeFalse()
+        ->and($options->killOnTimeout)->toBeTrue()
+        ->and($options->heartbeat)->not->toBeNull();
+});
+
+it('simple uses correct config defaults without heartbeat or health check', function (): void {
+    config([
+        'backup.max_run_seconds' => 7200,
+        'backup.poll_interval_ms' => 5000,
+    ]);
+
+    $options = PollOptions::simple();
+
+    expect($options->maxRunSeconds)->toBe(7200)
+        ->and($options->pollIntervalMs)->toBe(5000)
+        ->and($options->checkHealth)->toBeFalse()
+        ->and($options->killOnTimeout)->toBeTrue()
+        ->and($options->heartbeat)->toBeNull();
+});

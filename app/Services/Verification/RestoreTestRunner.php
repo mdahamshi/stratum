@@ -17,6 +17,8 @@ use App\Models\VerificationRun;
 use App\Services\AuditLogger;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
+use App\Services\PollOptions;
+use App\Services\RemoteContainerProbe;
 use App\Services\Restore\RestoreTreeRetention;
 use App\Support\ByteSize;
 use App\Support\ShellQuote;
@@ -57,7 +59,10 @@ class RestoreTestRunner
         protected RestoreTreeRetention $retention,
         protected AuditLogger $audit,
         protected RecoveryScoreCalculator $scoreCalculator,
-    ) {}
+        protected ?RemoteContainerProbe $probe = null,
+    ) {
+        $this->probe = $probe ?? new RemoteContainerProbe($executor);
+    }
 
     /**
      * Run the verified restore test on an existing QUEUED or RUNNING row.
@@ -124,30 +129,21 @@ class RestoreTestRunner
             $snapshotPaths = $this->resticWrapper->snapshotPaths($server, $backup->snapshot_id, $env);
             $this->resticWrapper->restore($server, $backup->snapshot_id, $target, $env);
 
-            // Step 2: spin up scratch container from application image
-            $this->executor->execute($server, "docker rm -f {$scratchContainer} 2>/dev/null || true");
-
+            // Step 2: spin up scratch container from application image and poll health
             $cmd = "docker run -d --name {$scratchContainer}"
                 .$this->scratchIsolationFlags()
                 .' -v '.ShellQuote::quote($target).':'.ShellQuote::quote($target)
                 .' '.$application->image;
 
-            $launchResult = $this->executor->execute($server, $cmd);
+            // Run and poll via the shared probe (handles pre-cleanup, launch, poll, post-cleanup)
+            $pollResult = $this->probe->runAndPoll($server, $scratchContainer, $cmd, PollOptions::forHealthCheck());
 
-            if ($launchResult->failed()) {
-                throw new \RuntimeException("Failed to launch scratch container: {$launchResult->stderr}");
-            }
-
-            // Step 3: wait for health check
-            $healthResult = $this->pollHealth($server, $scratchContainer);
             $rtoSeconds = (int) round(microtime(true) - $startedAt);
 
-            // Step 4: tear down (in finally)
-
             // Step 5: record result
-            $healthStatus = $healthResult['status'];
+            $healthStatus = $pollResult->health_status;
             $passed = $healthStatus === 'healthy'
-                || ($healthResult['exit_code'] === 0 && in_array($healthStatus, ['exited', 'no_healthcheck'], true));
+                || ($pollResult->exit_code === 0 && in_array($healthStatus, ['exited', 'no_healthcheck'], true));
 
             $run->update([
                 'status' => $passed ? VerificationRunStatus::PASSED : VerificationRunStatus::FAILED,
@@ -203,7 +199,7 @@ class RestoreTestRunner
                 $server->user_id,
             );
         } finally {
-            $this->executor->execute($server, "docker rm -f {$scratchContainer} 2>/dev/null || true");
+            $this->probe->cleanupContainer($server, $scratchContainer);
             $this->cleanupScratchTarget($server, $run, $target);
             $this->executor->disconnect($server);
         }
@@ -352,67 +348,6 @@ class RestoreTestRunner
         }
 
         return $value;
-    }
-
-    /**
-     * Poll docker inspect for container health status.
-     *
-     * Spec: healthy = pass, unhealthy = fail now, no HEALTHCHECK = pass when
-     * the container exits 0, timeout = fail.
-     *
-     * @return array{status: string, exit_code: int|null}
-     */
-    private function pollHealth(Server $server, string $containerName): array
-    {
-        $timeoutSeconds = Config::get('verification.health_check_timeout_seconds', 300);
-        $pollIntervalMs = Config::get('verification.poll_interval_ms', 1000);
-        $startTime = time();
-
-        while (true) {
-            if (time() - $startTime >= $timeoutSeconds) {
-                return ['status' => 'timeout', 'exit_code' => null];
-            }
-
-            usleep($pollIntervalMs * 1000);
-
-            $result = $this->executor->execute(
-                $server,
-                "docker inspect --format '{{json .State}}' {$containerName}"
-            );
-
-            $state = json_decode(trim($result->stdout), true);
-
-            if (! is_array($state)) {
-                return ['status' => 'error', 'exit_code' => null];
-            }
-
-            // Container stopped
-            if (($state['Running'] ?? false) === false) {
-                return ['status' => 'exited', 'exit_code' => $state['ExitCode'] ?? null];
-            }
-
-            // Container still running — check for HEALTHCHECK
-            $health = $state['Health'] ?? null;
-
-            if ($health !== null) {
-                // HEALTHCHECK defined — poll health status
-                $healthStatus = $health['Status'] ?? 'unknown';
-
-                if ($healthStatus === 'healthy') {
-                    return ['status' => 'healthy', 'exit_code' => null];
-                }
-
-                if ($healthStatus === 'unhealthy') {
-                    return ['status' => 'unhealthy', 'exit_code' => null];
-                }
-
-                // Still starting or running — keep polling
-                continue;
-            }
-
-            // No HEALTHCHECK defined — wait for the container to exit
-            // The outer timeout handles the case where it never exits
-        }
     }
 
     /**
