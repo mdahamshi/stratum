@@ -122,3 +122,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-12 task-124 test-postgres.sh: keep-warm Postgres gate container (reuse instead of per-run create/destroy) (3b90105)
 - 2026-10-12 task-068 Fix #22: extract a ClassificationResolution service (effective nature/tier + latest) (32ffdaa)
 - 2026-10-12 task-069 Fix #23: one parameterized InFlightReaper for backup/restore/verification (dd1cc48)
+- 2026-10-13 task-070 Fix #24: one RemoteContainerProbe owning the poll/inspect/rm lifecycle (a28199f)
