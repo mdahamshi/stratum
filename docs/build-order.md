@@ -115,3 +115,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-12 task-061 Fix #15: remove the eleven dead imports (ff38e8e)
 - 2026-10-12 task-062 Fix #16: remove dead config key, env var, and chokidar dependency (63a6b12)
 - 2026-10-12 task-063 Fix #17: sweep residual scaffold comments (database TODO, Horizon routes, config examples) (cf4d35a)
+- 2026-10-12 task-064 Fix #18: delete the unused HTTP Controller base class (69b8c1d)
