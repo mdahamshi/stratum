@@ -78,12 +78,6 @@ class StorageItem extends Model
         return $this->hasMany(Classification::class);
     }
 
-    /** @return HasMany<BackupPlanItem, $this> */
-    public function backupPlanItems(): HasMany
-    {
-        return $this->hasMany(BackupPlanItem::class);
-    }
-
     /** @return HasMany<DiskLayoutAdvisory, $this> */
     public function diskLayoutAdvisories(): HasMany
     {

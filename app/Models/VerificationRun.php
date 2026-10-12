@@ -50,12 +50,6 @@ class VerificationRun extends Model
         return $this->hasMany(RecoveryScore::class);
     }
 
-    /** @return HasMany<DiskLayoutAdvisory, $this> */
-    public function restoreSafetyResults(): HasMany
-    {
-        return $this->hasMany(DiskLayoutAdvisory::class, 'last_restore_safety_result_id');
-    }
-
     /**
      * Get the attributes that should be cast.
      *

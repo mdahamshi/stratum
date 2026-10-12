@@ -68,12 +68,6 @@ class BackupPlan extends Model
         return $this->belongsTo(self::class, 'previous_plan_id');
     }
 
-    /** @return HasMany<BackupPlan, $this> */
-    public function nextPlans(): HasMany
-    {
-        return $this->hasMany(self::class, 'previous_plan_id');
-    }
-
     /** @return HasMany<BackupPlanItem, $this> */
     public function items(): HasMany
     {
