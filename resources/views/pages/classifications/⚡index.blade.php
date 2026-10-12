@@ -9,6 +9,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
 use App\Services\BackupPlanBuilder;
+use App\Services\Classification\ClassificationResolution;
 use App\Services\Classification\CuratedRuleSnippetGenerator;
 use App\Services\Classification\WithinTierConfidenceAdjuster;
 use App\Services\ClassificationRunner;
@@ -87,10 +88,11 @@ new #[Title('Classification Results')] class extends Component
     #[Computed]
     public function unresolvedCountPerServer(): array
     {
+        $resolution = $this->classificationResolution;
         $counts = [];
         foreach ($this->servers as $server) {
             $count = $server->storageItems
-                ->map(fn ($item) => $this->latestClassificationFor($item))
+                ->map(fn ($item) => $resolution->latestFor($item))
                 ->filter(fn ($c) => $c !== null && $c->tier === Tier::UNKNOWN && $c->data_nature === DataNature::UNRESOLVED)
                 ->filter(fn ($c) => ! $this->correctedNatures->has(PathSignatureBuilder::forItem($c->storageItem)))
                 ->count();
@@ -141,6 +143,15 @@ new #[Title('Classification Results')] class extends Component
             ->with('sourceClassificationResolution.storageItem.application')
             ->latest('id')
             ->get();
+    }
+
+    /**
+     * ClassificationResolution service instance using the current user's corrections.
+     */
+    #[Computed]
+    public function classificationResolution(): ClassificationResolution
+    {
+        return new ClassificationResolution($this->correctedNatures);
     }
 
     /**
@@ -723,66 +734,17 @@ new #[Title('Classification Results')] class extends Component
     }
 
     /**
-     * Get the effective data nature for a storage item, accounting for user corrections.
+     * Get the display confidence for a classification, applying the within-tier
+     * corroboration nudge for LIKELY items with disposable-path corroboration.
      *
-     * If the user has a personal correction (UserClassificationCorrection) for this
-     * item's path_signature, the engine's step-2 matcher settles the path at EXPLICIT
-     * with the correction's data_nature and 100% confidence (classification-model.md §3.1).
-     * This method mirrors that effective state for display — the Classification row itself
-     * is NEVER mutated (append-only history per ClassificationRunner).
-     *
-     * @param  StorageItem  $item
-     * @param  Classification  $classification
+     * This is a display-only adjustment — the underlying Classification.confidence
+     * column is never modified.
      */
-    private function effectiveNatureFor($item, $classification): DataNature
+    private function displayConfidence(StorageItem $item, Classification $classification): int
     {
-        $signature = PathSignatureBuilder::forItem($item);
+        $adjuster = new WithinTierConfidenceAdjuster;
 
-        if ($this->correctedNatures->has($signature)) {
-            return $this->correctedNatures[$signature];
-        }
-
-        return $classification->data_nature;
-    }
-
-    /**
-     * Get the effective tier for a storage item, accounting for user corrections.
-     *
-     * When a user correction exists for the item's path_signature, the engine
-     * promotes the tier to EXPLICIT (classification-model.md §3.1, step 2). This
-     * method mirrors that effective state for display and filtering.
-     *
-     * @param  StorageItem  $item
-     * @param  Classification  $classification
-     */
-    private function effectiveTierFor($item, $classification): Tier
-    {
-        $signature = PathSignatureBuilder::forItem($item);
-
-        if ($this->correctedNatures->has($signature)) {
-            return Tier::EXPLICIT;
-        }
-
-        return $classification->tier;
-    }
-
-    /**
-     * Get the current (latest) classification for a storage item.
-     *
-     * Classification rows are append-only run history (build-order §2, manual
-     * re-classification trigger): every re-classify appends a fresh row per
-     * item. This page is a per-volume view, so it always shows the latest row —
-     * never every historical run side by side (the duplicates bug). Mirrors
-     * BackupPlanBuilder's `classifications()->latest('id')->first()`.
-     *
-     * Filters are NOT applied here — they are applied in PHP against the effective
-     * values (effectiveNatureFor / effectiveTierFor) so that a resolved-derived
-     * path appears under dataNatureFilter='derived' even though its raw row is
-     * UNRESOLVED/UNKNOWN.
-     */
-    public function latestClassificationFor($storageItem): ?Classification
-    {
-        return $storageItem->classifications()->latest('id')->first();
+        return $adjuster->adjust($item, $classification->tier, $classification->confidence ?? 0);
     }
 
     /**
@@ -803,20 +765,6 @@ new #[Title('Classification Results')] class extends Component
             'host_os' => $hostOs,
             'host_application' => $item->application?->name,
         ];
-    }
-
-    /**
-     * Get the display confidence for a classification, applying the within-tier
-     * corroboration nudge for LIKELY items with disposable-path corroboration.
-     *
-     * This is a display-only adjustment — the underlying Classification.confidence
-     * column is never modified.
-     */
-    private function displayConfidence(StorageItem $item, Classification $classification): int
-    {
-        $adjuster = new WithinTierConfidenceAdjuster;
-
-        return $adjuster->adjust($item, $classification->tier, $classification->confidence ?? 0);
     }
 };
 ?>
@@ -903,14 +851,15 @@ new #[Title('Classification Results')] class extends Component
             <div data-test="server-section-{{ $server->id }}">
                 @if ($isExpanded)
 @php
-                        $filteredItems = $server->storageItems->filter(function ($item) {
-                            $classification = $this->latestClassificationFor($item);
+                        $resolution = $this->classificationResolution;
+                        $filteredItems = $server->storageItems->filter(function ($item) use ($resolution) {
+                            $classification = $resolution->latestFor($item);
                             if ($classification === null) {
                                 return false;
                             }
 
-                            $effectiveNature = $this->effectiveNatureFor($item, $classification);
-                            $effectiveTier = $this->effectiveTierFor($item, $classification);
+                            $effectiveNature = $resolution->effectiveNatureFor($item);
+                            $effectiveTier = $resolution->effectiveTierFor($item);
 
                             if (! empty($this->dataNatureFilters) && ! in_array($effectiveNature->value, $this->dataNatureFilters, true)) {
                                 return false;
@@ -945,12 +894,13 @@ new #[Title('Classification Results')] class extends Component
                             <flux:table.rows>
                                 @foreach ($filteredItems as $item)
                                     @php
-                                        $classification = $this->latestClassificationFor($item);
+                                        $resolution = $this->classificationResolution;
+                                        $classification = $resolution->latestFor($item);
                                         $signature = \App\Services\PathSignatureBuilder::forItem($item);
                                         $isResolved = $this->correctedNatures->has($signature);
                                         $isEditing = $this->editingSignature === $signature;
-                                        $effectiveNature = $this->effectiveNatureFor($item, $classification);
-                                        $effectiveTier = $this->effectiveTierFor($item, $classification);
+                                        $effectiveNature = $resolution->effectiveNatureFor($item);
+                                        $effectiveTier = $resolution->effectiveTierFor($item);
                                         $displayConfidence = $this->displayConfidence($item, $classification);
                                     @endphp
                                     <flux:table.row :key="$classification->id">

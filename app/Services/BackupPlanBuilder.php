@@ -10,6 +10,7 @@ use App\Models\Classification;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Services\Classification\ClassificationResolution;
 use App\Services\StorageDiscovery\MountSourceResolver;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -84,8 +85,9 @@ class BackupPlanBuilder
             /** @var array<int, array{item: StorageItem, classification: Classification, policy: Policy, included: bool, originallyIncluded: bool, size: int, sharedReason: string|null, identity: string|null, coveredBy: string|null, coveredByItem: int|null, representative: bool, orphaned: bool}> $resolved */
             $resolved = [];
             $unclassified = [];
+            $resolution = new ClassificationResolution(collect());
             foreach ($items as $item) {
-                $classification = $item->classifications()->latest('id')->first();
+                $classification = $resolution->latestFor($item);
 
                 if ($classification === null) {
                     $unclassified[] = $item->mount_path;

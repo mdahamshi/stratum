@@ -6,8 +6,7 @@ use App\Enums\DataNature;
 use App\Models\DiskLayoutAdvisory;
 use App\Models\HostFact;
 use App\Models\StorageItem;
-use App\Models\UserClassificationCorrection;
-use App\Services\PathSignatureBuilder;
+use App\Services\Classification\ClassificationResolution;
 use App\Support\DiskLayoutDiskMapper;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
@@ -70,10 +69,11 @@ class EscalationResolver
             return [];
         }
 
+        $resolution = new ClassificationResolution($correctedNatures);
         $flagged = [];
 
         foreach ($storageItems as $item) {
-            $effectiveNature = self::effectiveNatureFor($item, $correctedNatures);
+            $effectiveNature = $resolution->effectiveNatureFor($item);
 
             if (! isset(self::ESCALABLE_NATURES[$effectiveNature->value])) {
                 continue;
@@ -93,29 +93,5 @@ class EscalationResolver
         }
 
         return $flagged;
-    }
-
-    /**
-     * Compute the effective data nature for a StorageItem, accounting for
-     * user corrections. Mirrors the classification page's effectiveNatureFor.
-     *
-     * @param  Collection<string, DataNature>  $correctedNatures  Keyed by path_signature
-     */
-    private static function effectiveNatureFor(
-        StorageItem $item,
-        Collection $correctedNatures,
-    ): DataNature {
-        $signature = PathSignatureBuilder::forItem($item);
-
-        if ($correctedNatures->has($signature)) {
-            return $correctedNatures[$signature];
-        }
-
-        // Use loaded relation when available; fall back to DB query.
-        $latestClassification = $item->relationLoaded('classifications')
-            ? $item->getRelation('classifications')->sortByDesc('id')->first()
-            : $item->classifications()->latest('id')->first();
-
-        return $latestClassification !== null ? $latestClassification->data_nature : DataNature::UNRESOLVED;
     }
 }
