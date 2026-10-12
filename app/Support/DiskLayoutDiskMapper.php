@@ -16,8 +16,6 @@ namespace App\Support;
  */
 class DiskLayoutDiskMapper
 {
-    public const SYSTEM_DISK_METHOD = 'largest_non_dm';
-
     /**
      * Determine the block device (e.g. `/dev/sda1`) backing the given host
      * path, by walking the findmnt mount table to the deepest mount that
