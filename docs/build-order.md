@@ -118,3 +118,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-12 task-064 Fix #18: delete the unused HTTP Controller base class (69b8c1d)
 - 2026-10-12 task-065 Fix #19: add App\Support\ShellQuote and delete the ten private copies (3f554a6)
 - 2026-10-12 task-066 Fix #20: one BackupPlan::latestFinalizedFor(Server) query for the four 'latest plan' sites (ced8c45)
+- 2026-10-12 task-067 Fix #21: route all latest-completed-backup reads through the task-014 helper (c745383)
