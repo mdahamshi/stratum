@@ -97,3 +97,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-12 task-043 Audit 09 — Authorization and input handling (fc435d3ae8b4b4ab2d9c920edcbe89e916f780f5)
 - 2026-10-12 task-044 Audit 10 — Docs and rules drift (ba5425a13023f97dc258f297ab8a56c7d533720c)
 - 2026-10-12 task-045 Audit 11 — Quick-scan sweep: TODOs, debug leftovers, N+1, missing indexes, naming (691bbcbdb05d8550fd5d9e32d34c2667d7144d1a)
+- 2026-10-12 task-046 Audit 12 — Consolidation: merge, dedupe, triage lists, proposed fix tasks, verification baseline (f0c497ac6f9e0db31ae2e599565cb749311af5b7)
