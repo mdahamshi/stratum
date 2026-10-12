@@ -20,6 +20,7 @@ use App\Services\StorageDiscovery\FileTypeProbeParser;
 use App\Services\StorageDiscovery\MountSourceResolver;
 use App\Services\StorageDiscovery\MountTypeDetector;
 use App\Services\StorageDiscovery\StorageSignalParser;
+use App\Support\ShellQuote;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 
@@ -527,7 +528,7 @@ class StorageDiscoveryService
         try {
             $result = $this->executor->execute(
                 $server,
-                str_replace('{paths}', self::shellQuotedPaths($paths), self::BATCHED_DU_COMMAND),
+                str_replace('{paths}', ShellQuote::paths($paths), self::BATCHED_DU_COMMAND),
                 self::DU_TIMEOUT_SECONDS,
             );
         } catch (TimeoutException) {
@@ -555,7 +556,7 @@ class StorageDiscoveryService
         try {
             $result = $this->executor->execute(
                 $server,
-                'du -sb '.self::shellQuote($item->host_path),
+                'du -sb '.ShellQuote::quote($item->host_path),
                 self::DU_FALLBACK_TIMEOUT_SECONDS,
             );
         } catch (TimeoutException) {
@@ -661,7 +662,7 @@ class StorageDiscoveryService
 
         /** @var list<string> $paths */
         $paths = $signalItems->pluck('host_path')->all();
-        $quotedPaths = self::shellQuotedPaths($paths);
+        $quotedPaths = ShellQuote::paths($paths);
 
         try {
             $cacheDirs = $this->executor->execute(
@@ -725,7 +726,7 @@ class StorageDiscoveryService
         try {
             $result = $this->executor->execute(
                 $server,
-                str_replace('{paths}', self::shellQuotedPaths($paths), self::BATCHED_POLICY_FILE_COMMAND),
+                str_replace('{paths}', ShellQuote::paths($paths), self::BATCHED_POLICY_FILE_COMMAND),
             );
         } catch (TimeoutException) {
             foreach ($policyItems as $item) {
@@ -838,7 +839,7 @@ class StorageDiscoveryService
         try {
             $cacheDirs = $this->executor->execute(
                 $server,
-                str_replace('{path}', self::shellQuote($item->host_path), self::CACHE_DIR_FIND_COMMAND),
+                str_replace('{path}', ShellQuote::quote($item->host_path), self::CACHE_DIR_FIND_COMMAND),
             );
         } catch (TimeoutException) {
             return;
@@ -847,7 +848,7 @@ class StorageDiscoveryService
         try {
             $counts = $this->executor->execute(
                 $server,
-                str_replace('{path}', self::shellQuote($item->host_path), self::SIGNAL_COUNTS_COMMAND),
+                str_replace('{path}', ShellQuote::quote($item->host_path), self::SIGNAL_COUNTS_COMMAND),
             );
         } catch (TimeoutException) {
             return;
@@ -867,7 +868,7 @@ class StorageDiscoveryService
         try {
             $result = $this->executor->execute(
                 $server,
-                str_replace('{path}', self::shellQuote($item->host_path), self::BACKUP_POLICY_FILE_COMMAND),
+                str_replace('{path}', ShellQuote::quote($item->host_path), self::BACKUP_POLICY_FILE_COMMAND),
             );
         } catch (TimeoutException) {
             return;
@@ -907,7 +908,7 @@ class StorageDiscoveryService
         try {
             $result = $this->executor->execute(
                 $server,
-                str_replace('{paths}', self::shellQuotedPaths($paths), self::BATCHED_FILE_TYPE_COMMAND),
+                str_replace('{paths}', ShellQuote::paths($paths), self::BATCHED_FILE_TYPE_COMMAND),
             );
         } catch (TimeoutException) {
             foreach ($probeItems as $item) {
@@ -937,7 +938,7 @@ class StorageDiscoveryService
         try {
             $result = $this->executor->execute(
                 $server,
-                str_replace('{path}', self::shellQuote($item->host_path), self::FILE_TYPE_COMMAND),
+                str_replace('{path}', ShellQuote::quote($item->host_path), self::FILE_TYPE_COMMAND),
             );
         } catch (TimeoutException) {
             return;
@@ -978,24 +979,5 @@ class StorageDiscoveryService
     private static function humanize(string $slug): string
     {
         return ucfirst(str_replace('-', ' ', $slug));
-    }
-
-    /**
-     * Single-quote a path for embedding in a remote shell command.
-     */
-    private static function shellQuote(string $path): string
-    {
-        return "'".str_replace("'", "'\\''", $path)."'";
-    }
-
-    /**
-     * Space-joined, individually single-quoted host paths — safe to inline into
-     * a remote shell command (one batch argument list).
-     *
-     * @param  list<string>  $paths
-     */
-    private static function shellQuotedPaths(array $paths): string
-    {
-        return implode(' ', array_map([self::class, 'shellQuote'], $paths));
     }
 }

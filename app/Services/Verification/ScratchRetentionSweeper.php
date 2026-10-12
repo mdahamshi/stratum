@@ -4,6 +4,7 @@ namespace App\Services\Verification;
 
 use App\Contracts\ServerExecutor;
 use App\Models\Server;
+use App\Support\ShellQuote;
 use Illuminate\Support\Facades\Config;
 
 /**
@@ -51,7 +52,7 @@ class ScratchRetentionSweeper
 
         $expired = $this->executor->execute(
             $server,
-            'find '.self::shellQuote($normalized)." -mindepth 1 -maxdepth 1 -type d -mtime +{$days} 2>/dev/null || true"
+            'find '.ShellQuote::quote($normalized)." -mindepth 1 -maxdepth 1 -type d -mtime +{$days} 2>/dev/null || true"
         );
 
         $removed = [];
@@ -64,7 +65,7 @@ class ScratchRetentionSweeper
                 continue;
             }
 
-            $this->executor->execute($server, 'rm -rf '.self::shellQuote($path).' 2>/dev/null || true');
+            $this->executor->execute($server, 'rm -rf '.ShellQuote::quote($path).' 2>/dev/null || true');
             $removed[] = $path;
         }
 
@@ -85,13 +86,5 @@ class ScratchRetentionSweeper
         }
 
         return array_values(array_filter(array_map('trim', $lines), fn (string $line): bool => $line !== ''));
-    }
-
-    /**
-     * Single-quote a path for embedding in a remote shell command.
-     */
-    private static function shellQuote(string $value): string
-    {
-        return "'".str_replace("'", "'\\''", $value)."'";
     }
 }

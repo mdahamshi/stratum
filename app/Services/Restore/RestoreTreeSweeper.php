@@ -6,6 +6,7 @@ use App\Contracts\ServerExecutor;
 use App\Enums\RestoreStatus;
 use App\Models\Restore;
 use App\Models\Server;
+use App\Support\ShellQuote;
 use Illuminate\Support\Facades\Config;
 
 /**
@@ -70,7 +71,7 @@ class RestoreTreeSweeper
         // Find candidate directories older than the retention window
         $candidates = $this->executor->execute(
             $server,
-            'find '.self::shellQuote($serverRoot)." -mindepth 1 -maxdepth 1 -type d -mtime +{$retentionDays} 2>/dev/null || true"
+            'find '.ShellQuote::quote($serverRoot)." -mindepth 1 -maxdepth 1 -type d -mtime +{$retentionDays} 2>/dev/null || true"
         );
 
         $removed = [];
@@ -88,7 +89,7 @@ class RestoreTreeSweeper
                 continue;
             }
 
-            $this->executor->execute($server, 'rm -rf '.self::shellQuote($normalizedPath).' 2>/dev/null || true');
+            $this->executor->execute($server, 'rm -rf '.ShellQuote::quote($normalizedPath).' 2>/dev/null || true');
             $removed[] = $normalizedPath;
         }
 
@@ -109,13 +110,5 @@ class RestoreTreeSweeper
         }
 
         return array_values(array_filter(array_map('trim', $lines), fn (string $line): bool => $line !== ''));
-    }
-
-    /**
-     * Single-quote a path for embedding in a remote shell command.
-     */
-    private static function shellQuote(string $value): string
-    {
-        return "'".str_replace("'", "'\\''", $value)."'";
     }
 }

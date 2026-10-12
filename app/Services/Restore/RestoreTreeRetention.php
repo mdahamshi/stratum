@@ -5,6 +5,7 @@ namespace App\Services\Restore;
 use App\Contracts\ServerExecutor;
 use App\Enums\RestoreTreeKind;
 use App\Models\Server;
+use App\Support\ShellQuote;
 use Illuminate\Support\Facades\Config;
 
 /**
@@ -48,7 +49,7 @@ final class RestoreTreeRetention
         }
 
         try {
-            $this->executor->execute($server, 'rm -rf '.self::shellQuote($path).' 2>/dev/null || true');
+            $this->executor->execute($server, 'rm -rf '.ShellQuote::quote($path).' 2>/dev/null || true');
         } catch (\Throwable) {
             // The session is usually the reason the removal fails, and the
             // run's result row is already written — a teardown problem must
@@ -88,13 +89,5 @@ final class RestoreTreeRetention
     public function retentionDays(): int
     {
         return (int) Config::get('restore.scratch_failed_retention_days', 7);
-    }
-
-    /**
-     * Single-quote a path for embedding in a remote shell command.
-     */
-    private static function shellQuote(string $value): string
-    {
-        return "'".str_replace("'", "'\\''", $value)."'";
     }
 }

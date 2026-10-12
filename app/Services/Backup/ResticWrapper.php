@@ -7,6 +7,7 @@ use App\Exceptions\TimeoutException;
 use App\Models\Backup;
 use App\Models\Restore;
 use App\Models\Server;
+use App\Support\ShellQuote;
 use Illuminate\Support\Facades\Config;
 
 /**
@@ -126,13 +127,13 @@ class ResticWrapper
         // Build volume mounts for each path
         $volumeMounts = [];
         foreach ($paths as $path) {
-            $volumeMounts[] = '-v '.self::shellQuote($path).':'.self::shellQuote($path).':ro';
+            $volumeMounts[] = '-v '.ShellQuote::quote($path).':'.ShellQuote::quote($path).':ro';
         }
         $volumeString = implode(' ', $volumeMounts);
 
         // Build restic backup command with --json
-        $pathArgs = implode(' ', array_map(fn ($p) => self::shellQuote($p), $paths));
-        $resticCmd = 'backup --json --host '.self::shellQuote("stratum-{$server->getKey()}")." {$pathArgs}";
+        $pathArgs = implode(' ', array_map(fn ($p) => ShellQuote::quote($p), $paths));
+        $resticCmd = 'backup --json --host '.ShellQuote::quote("stratum-{$server->getKey()}")." {$pathArgs}";
 
         $cmd = $this->buildResticCommand($containerName, $env, $resticCmd, $resticImage, $volumeString);
 
@@ -260,11 +261,11 @@ class ResticWrapper
 
         $this->executor->execute($server, "docker rm -f {$containerName} 2>/dev/null || true");
 
-        $targetMount = '-v '.self::shellQuote($target).':'.self::shellQuote($target);
+        $targetMount = '-v '.ShellQuote::quote($target).':'.ShellQuote::quote($target);
 
-        $restoreArgs = "restore {$snapshotId} --target ".self::shellQuote($target);
+        $restoreArgs = "restore {$snapshotId} --target ".ShellQuote::quote($target);
         foreach ($includes as $include) {
-            $restoreArgs .= ' --include '.self::shellQuote($include);
+            $restoreArgs .= ' --include '.ShellQuote::quote($include);
         }
 
         $cmd = $this->buildResticCommand($containerName, $env, $restoreArgs, $resticImage, $targetMount);
@@ -316,7 +317,7 @@ class ResticWrapper
         $this->executor->execute($server, "docker rm -f {$containerName} 2>/dev/null || true");
 
         // Build restic forget command
-        $resticCmd = "forget --keep-daily {$keepDaily} --keep-weekly {$keepWeekly} --keep-monthly {$keepMonthly} --prune --json --host ".self::shellQuote("stratum-{$server->getKey()}");
+        $resticCmd = "forget --keep-daily {$keepDaily} --keep-weekly {$keepWeekly} --keep-monthly {$keepMonthly} --prune --json --host ".ShellQuote::quote("stratum-{$server->getKey()}");
 
         $cmd = $this->buildResticCommand($containerName, $env, $resticCmd, $resticImage);
 
@@ -367,7 +368,7 @@ class ResticWrapper
         string $extraVolumeMounts = '',
     ): string {
         $envString = implode(' ', array_map(
-            fn ($k, $v) => "-e {$k}=".self::shellQuote($v),
+            fn ($k, $v) => "-e {$k}=".ShellQuote::quote($v),
             array_keys($env),
             array_values($env),
         ));
@@ -429,13 +430,5 @@ class ResticWrapper
                 return ['exit_code' => $state['exit_code'] ?? -1, 'timed_out' => false];
             }
         }
-    }
-
-    /**
-     * Single-quote a string for embedding in a remote shell command.
-     */
-    private static function shellQuote(string $value): string
-    {
-        return "'".str_replace("'", "'\\''", $value)."'";
     }
 }

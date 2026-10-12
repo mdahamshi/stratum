@@ -12,6 +12,7 @@ use App\Models\BackupPlan;
 use App\Models\Server;
 use App\Notifications\BackupCompletedWithSkipsNotification;
 use App\Services\AuditLogger;
+use App\Support\ShellQuote;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Config;
 
@@ -419,15 +420,7 @@ class BackupRunner
         $baseDir = Config::get('backup.staging_dir', '/var/tmp/stratum');
         // Only clean up our specific run directory, not the base
         if (str_starts_with($stagingDir, $baseDir.'/')) {
-            $this->executor->execute($server, 'rm -rf '.self::shellQuote($stagingDir).' 2>/dev/null || true');
+            $this->executor->execute($server, 'rm -rf '.ShellQuote::quote($stagingDir).' 2>/dev/null || true');
         }
-    }
-
-    /**
-     * Single-quote a string for embedding in a remote shell command.
-     */
-    private static function shellQuote(string $value): string
-    {
-        return "'".str_replace("'", "'\\''", $value)."'";
     }
 }

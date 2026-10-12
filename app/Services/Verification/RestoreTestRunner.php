@@ -20,6 +20,7 @@ use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreTreeRetention;
 use App\Support\ByteSize;
+use App\Support\ShellQuote;
 use Illuminate\Support\Facades\Config;
 
 /**
@@ -133,7 +134,7 @@ class RestoreTestRunner
 
             $cmd = "docker run -d --name {$scratchContainer}"
                 .$this->scratchIsolationFlags()
-                .' -v '.self::shellQuote($target).':'.self::shellQuote($target)
+                .' -v '.ShellQuote::quote($target).':'.ShellQuote::quote($target)
                 .' '.$application->image;
 
             $launchResult = $this->executor->execute($server, $cmd);
@@ -266,7 +267,7 @@ class RestoreTestRunner
     private function checkScratchSpace(Server $server, Backup $backup): array
     {
         $base = rtrim((string) Config::get('restore.base_dir', '/var/tmp/stratum/restores'), '/');
-        $result = $this->executor->execute($server, 'df -Pk '.self::shellQuote($base).' 2>/dev/null || df -Pk /');
+        $result = $this->executor->execute($server, 'df -Pk '.ShellQuote::quote($base).' 2>/dev/null || df -Pk /');
 
         $free = $this->parseAvailableBytes($result->stdout);
         $snapshotBytes = (int) ($backup->manifest['snapshot']['total_bytes'] ?? 0);
@@ -561,10 +562,5 @@ class RestoreTestRunner
         }
 
         return array_values(array_unique($paths));
-    }
-
-    private static function shellQuote(string $value): string
-    {
-        return "'".str_replace("'", "'\\''", $value)."'";
     }
 }

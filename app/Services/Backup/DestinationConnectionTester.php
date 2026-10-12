@@ -10,6 +10,7 @@ use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\TimeoutException;
 use App\Models\BackupDestination;
 use App\Models\Server;
+use App\Support\ShellQuote;
 use Illuminate\Support\Facades\Config;
 use InvalidArgumentException;
 use RuntimeException;
@@ -269,7 +270,7 @@ class DestinationConnectionTester
         $image = Config::get('backup.restic_image', 'restic/restic:latest');
 
         $envString = implode(' ', array_map(
-            fn (string $key, string $value): string => "-e {$key}=".self::shellQuote($value),
+            fn (string $key, string $value): string => "-e {$key}=".ShellQuote::quote($value),
             array_keys($env),
             array_values($env),
         ));
@@ -298,13 +299,5 @@ class DestinationConnectionTester
         } catch (Throwable) {
             // Best effort only — see above.
         }
-    }
-
-    /**
-     * Single-quote a value for embedding in a remote shell command.
-     */
-    private static function shellQuote(string $value): string
-    {
-        return "'".str_replace("'", "'\\''", $value)."'";
     }
 }

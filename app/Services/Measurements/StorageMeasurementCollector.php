@@ -9,6 +9,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Services\StorageDiscovery\DockerVolumeSizeParser;
 use App\Services\StorageDiscovery\DuSizeParser;
+use App\Support\ShellQuote;
 use Illuminate\Support\Collection;
 
 /**
@@ -95,7 +96,7 @@ class StorageMeasurementCollector
         try {
             $result = $this->executor->execute(
                 $server,
-                str_replace('{paths}', self::shellQuotedPaths($paths), self::BATCHED_DU_COMMAND),
+                str_replace('{paths}', ShellQuote::paths($paths), self::BATCHED_DU_COMMAND),
                 self::DU_TIMEOUT_SECONDS,
             );
         } catch (TimeoutException) {
@@ -238,23 +239,5 @@ class StorageMeasurementCollector
         }
 
         return $rows;
-    }
-
-    /**
-     * Single-quote a path for embedding in a remote shell command.
-     */
-    private static function shellQuote(string $path): string
-    {
-        return "'".str_replace("'", "'\\''", $path)."'";
-    }
-
-    /**
-     * Space-joined, individually single-quoted host paths.
-     *
-     * @param  list<string>  $paths
-     */
-    private static function shellQuotedPaths(array $paths): string
-    {
-        return implode(' ', array_map([self::class, 'shellQuote'], $paths));
     }
 }

@@ -6,6 +6,7 @@ use App\Contracts\ServerExecutor;
 use App\Exceptions\TimeoutException;
 use App\Models\Backup;
 use App\Models\Server;
+use App\Support\ShellQuote;
 use Illuminate\Support\Facades\Config;
 
 /**
@@ -147,7 +148,7 @@ class DatabaseDumpEngine
             }
 
             // Verify dump file was created
-            $verifyResult = $this->executor->execute($server, 'test -f '.self::shellQuote($dumpPath).' && echo OK');
+            $verifyResult = $this->executor->execute($server, 'test -f '.ShellQuote::quote($dumpPath).' && echo OK');
 
             if ($verifyResult->failed() || trim($verifyResult->stdout) !== 'OK') {
                 return [
@@ -213,11 +214,11 @@ class DatabaseDumpEngine
         $pgImage = Config::get('backup.pg_image', 'postgres:16-alpine');
 
         // Mount staging dir into container at /dumps
-        $volumeMount = '-v '.self::shellQuote($stagingDir).':/dumps';
+        $volumeMount = '-v '.ShellQuote::quote($stagingDir).':/dumps';
 
         // Environment variables (shell-quoted to prevent injection)
         $envVars = [
-            'PGPASSWORD='.self::shellQuote($credentials['password']),
+            'PGPASSWORD='.ShellQuote::quote($credentials['password']),
         ];
 
         $envString = implode(' ', array_map(fn ($e) => "-e {$e}", $envVars));
@@ -227,9 +228,9 @@ class DatabaseDumpEngine
         $networkFlag = "--network container:{$db['container_id']}";
 
         // pg_dump command - all interpolated values shell-quoted
-        $dumpCmd = 'pg_dump -h 127.0.0.1 -U '.self::shellQuote($credentials['user']).' -d '.self::shellQuote($credentials['database'])." -Fc -f /dumps/{$dumpFile}";
+        $dumpCmd = 'pg_dump -h 127.0.0.1 -U '.ShellQuote::quote($credentials['user']).' -d '.ShellQuote::quote($credentials['database'])." -Fc -f /dumps/{$dumpFile}";
 
-        return "docker run -d --name {$containerName} {$networkFlag} {$volumeMount} {$envString} {$pgImage} sh -c ".self::shellQuote($dumpCmd);
+        return "docker run -d --name {$containerName} {$networkFlag} {$volumeMount} {$envString} {$pgImage} sh -c ".ShellQuote::quote($dumpCmd);
     }
 
     /**
@@ -247,10 +248,10 @@ class DatabaseDumpEngine
     ): string {
         $mysqlImage = Config::get('backup.mysql_image', 'mysql:8.0');
 
-        $volumeMount = '-v '.self::shellQuote($stagingDir).':/dumps';
+        $volumeMount = '-v '.ShellQuote::quote($stagingDir).':/dumps';
 
         $envVars = [
-            'MYSQL_PWD='.self::shellQuote($credentials['password']),
+            'MYSQL_PWD='.ShellQuote::quote($credentials['password']),
         ];
 
         $envString = implode(' ', array_map(fn ($e) => "-e {$e}", $envVars));
@@ -260,9 +261,9 @@ class DatabaseDumpEngine
         $networkFlag = "--network container:{$db['container_id']}";
 
         // mysqldump command - all interpolated values shell-quoted
-        $dumpCmd = 'mysqldump -h 127.0.0.1 -u '.self::shellQuote($credentials['user']).' '.self::shellQuote($credentials['database'])." --single-transaction --routines --triggers > /dumps/{$dumpFile}";
+        $dumpCmd = 'mysqldump -h 127.0.0.1 -u '.ShellQuote::quote($credentials['user']).' '.ShellQuote::quote($credentials['database'])." --single-transaction --routines --triggers > /dumps/{$dumpFile}";
 
-        return "docker run -d --name {$containerName} {$networkFlag} {$volumeMount} {$envString} {$mysqlImage} sh -c ".self::shellQuote($dumpCmd);
+        return "docker run -d --name {$containerName} {$networkFlag} {$volumeMount} {$envString} {$mysqlImage} sh -c ".ShellQuote::quote($dumpCmd);
     }
 
     /**
@@ -339,7 +340,7 @@ class DatabaseDumpEngine
         $safeContainerName = self::sanitizeName('stratum-integrity-'.uniqid());
         $containerName = $safeContainerName;
         $pgImage = Config::get('backup.pg_image', 'postgres:16-alpine');
-        $volumeMount = '-v '.self::shellQuote(dirname($dumpPath)).':/dumps';
+        $volumeMount = '-v '.ShellQuote::quote(dirname($dumpPath)).':/dumps';
         $dumpCmd = 'pg_restore --list /dumps/'.$dumpFile;
 
         // Clean up any leftover container
@@ -347,7 +348,7 @@ class DatabaseDumpEngine
 
         // Launch the sidecar (no network flag needed — pg_restore --list
         // reads archive metadata, no database connection required)
-        $launchResult = $this->executor->execute($server, "docker run -d --name {$containerName} {$volumeMount} {$pgImage} sh -c ".self::shellQuote($dumpCmd));
+        $launchResult = $this->executor->execute($server, "docker run -d --name {$containerName} {$volumeMount} {$pgImage} sh -c ".ShellQuote::quote($dumpCmd));
 
         if ($launchResult->failed()) {
             $this->executor->execute($server, "docker rm -f {$containerName} 2>/dev/null || true");
@@ -383,20 +384,12 @@ class DatabaseDumpEngine
      */
     private function checkMysqlDumpIntegrity(Server $server, string $dumpPath): array
     {
-        $verifyResult = $this->executor->execute($server, 'test -s '.self::shellQuote($dumpPath).' && echo OK');
+        $verifyResult = $this->executor->execute($server, 'test -s '.ShellQuote::quote($dumpPath).' && echo OK');
 
         if ($verifyResult->failed() || trim($verifyResult->stdout) !== 'OK') {
             return ['failed' => true, 'reason' => 'dump file is empty'];
         }
 
         return ['failed' => false];
-    }
-
-    /**
-     * Single-quote a string for embedding in a remote shell command.
-     */
-    private static function shellQuote(string $value): string
-    {
-        return "'".str_replace("'", "'\\''", $value)."'";
     }
 }
