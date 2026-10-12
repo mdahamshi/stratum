@@ -1,5 +1,6 @@
 {
     "$schema": "https://www.schemastore.org/package.json",
+    "name": "stratum",
     "private": true,
     "type": "module",
     "scripts": {
@@ -22,7 +23,6 @@
         "lightningcss-linux-x64-gnu": "^1.29.1"
     },
     "devDependencies": {
-        "chokidar": "^5.0.0",
         "react": "^19.2.8",
         "react-dom": "^19.2.8"
     }

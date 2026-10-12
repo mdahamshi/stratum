@@ -62,11 +62,6 @@ return [
          */
         'used_pct_threshold' => 85,
 
-        /*
-         * Minimum number of top contributors to include in the named-cause
-         * breakdown. Contributors are ranked by growth over the window.
-         */
-        'min_contributors' => 1,
         'max_contributors' => 5,
 
         /*
