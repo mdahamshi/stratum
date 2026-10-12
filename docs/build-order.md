@@ -93,3 +93,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-11 task-039 Audit 05 — Test quality A: vacuous, weak, duplicate, skipped, tautological tests (0ae5783ed9a2a7c591777dd032ed0f6b7232c854)
 - 2026-10-11 task-040 Audit 06 — Test quality B: fixtures vs real wire formats; tests mocking the unit under test (362b744f4883dade7e5c8810684fb4cc2fd26afe)
 - 2026-10-11 task-041 Audit 07 — Test quality C: behavior masked by the test database (826e34ba0b75aff7410b2b57c35284943df01c6d)
+- 2026-10-12 task-042 Audit 08 — Execution seams: external commands, error swallowing, timeouts, secrets (f9434fc9b21c6d1a1dd40eb22a8632a4ac96b8ad)
