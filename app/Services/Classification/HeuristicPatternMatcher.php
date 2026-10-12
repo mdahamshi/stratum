@@ -52,23 +52,6 @@ use App\Models\StorageItem;
 class HeuristicPatternMatcher
 {
     /**
-     * The known disposable-data patterns from classification-model.md §2.3.
-     * Each is matched as a strict full path segment against the mount_path;
-     * the entry containing '/', '.next/cache', is a two-segment sequence.
-     *
-     * @var list<string>
-     */
-    private const DISPOSABLE_PATTERNS = [
-        'cache',
-        'tmp',
-        '.cache',
-        'node_modules',
-        '__pycache__',
-        'build',
-        '.next/cache',
-    ];
-
-    /**
      * LIKELY confidence band (classification-model.md §2.3: "Base confidence
      * 50–75%"). These are authored constants — the LIKELY analogue of
      * CuratedRuleMatcher's per-rule curated values — assigned per signal set
@@ -82,6 +65,10 @@ class HeuristicPatternMatcher
 
     private const PATTERN_AND_TMPFS_CONFIDENCE = 75;
 
+    public function __construct(
+        private readonly DisposablePatternMatcher $disposablePatterns = new DisposablePatternMatcher,
+    ) {}
+
     /**
      * Attempt to resolve a StorageItem via the generic heuristic patterns.
      *
@@ -92,12 +79,14 @@ class HeuristicPatternMatcher
      */
     public function resolve(StorageItem $item): ?Classification
     {
-        $patternHits = $this->matchedPathPatterns($item->mount_path);
+        $matchedPatterns = $this->disposablePatterns->matchedPatterns($item->mount_path);
         $isTmpfs = $item->is_tmpfs === true;
 
-        if ($patternHits === null && ! $isTmpfs) {
+        if ($matchedPatterns === [] && ! $isTmpfs) {
             return null;
         }
+
+        $patternHits = $matchedPatterns === [] ? null : implode(', ', $matchedPatterns);
 
         return new Classification([
             'data_nature' => DataNature::DERIVED,
@@ -107,60 +96,6 @@ class HeuristicPatternMatcher
                 : ($isTmpfs ? self::TMPFS_ONLY_CONFIDENCE : self::PATTERN_ONLY_CONFIDENCE),
             'reason' => $this->reasonFor($patternHits, $isTmpfs),
         ]);
-    }
-
-    /**
-     * The §2.3 patterns that fire for a mount_path, as a comma-joined list
-     * (the raw signal embedded in the reason), or null when none match.
-     *
-     * @see class docblock for the strict full-segment matching rule.
-     */
-    private function matchedPathPatterns(string $mountPath): ?string
-    {
-        $segments = array_values(array_filter(
-            explode('/', $mountPath),
-            static fn (string $segment): bool => $segment !== '',
-        ));
-
-        $matched = [];
-
-        foreach (self::DISPOSABLE_PATTERNS as $pattern) {
-            $patternSegments = explode('/', $pattern);
-
-            if (count($patternSegments) === 1) {
-                if (in_array($pattern, $segments, true)) {
-                    $matched[] = $pattern;
-                }
-
-                continue;
-            }
-
-            if ($this->containsSegmentSequence($segments, $patternSegments)) {
-                $matched[] = $pattern;
-            }
-        }
-
-        return $matched === [] ? null : implode(', ', $matched);
-    }
-
-    /**
-     * Whether the path's segments contain the pattern's segments consecutively.
-     *
-     * @param  list<string>  $segments
-     * @param  list<string>  $patternSegments
-     */
-    private function containsSegmentSequence(array $segments, array $patternSegments): bool
-    {
-        $segmentCount = count($segments);
-        $patternCount = count($patternSegments);
-
-        for ($start = 0; $start <= $segmentCount - $patternCount; $start++) {
-            if (array_slice($segments, $start, $patternCount) === $patternSegments) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**

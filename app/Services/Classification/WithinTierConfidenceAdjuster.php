@@ -25,21 +25,9 @@ use App\Models\StorageItem;
  */
 class WithinTierConfidenceAdjuster
 {
-    /**
-     * The disposable path segment patterns from HeuristicPatternMatcher::DISPOSABLE_PATTERNS.
-     * Mirrors the strict full-segment matching semantics without duplicating logic.
-     *
-     * @var list<string>
-     */
-    private const DISPOSABLE_PATTERNS = [
-        'cache',
-        'tmp',
-        '.cache',
-        'node_modules',
-        '__pycache__',
-        'build',
-        '.next/cache',
-    ];
+    public function __construct(
+        private readonly DisposablePatternMatcher $disposablePatterns = new DisposablePatternMatcher,
+    ) {}
 
     /**
      * Adjust the displayed confidence for a LIKELY classification based on
@@ -54,7 +42,7 @@ class WithinTierConfidenceAdjuster
             return $confidence;
         }
 
-        if (! $this->mountPathMatchesDisposablePattern($item->mount_path)) {
+        if (! $this->disposablePatterns->matches($item->mount_path)) {
             return $confidence;
         }
 
@@ -74,56 +62,6 @@ class WithinTierConfidenceAdjuster
         }
 
         return min(75, $confidence + $nudge);
-    }
-
-    /**
-     * Check if the mount_path matches any of the disposable patterns.
-     * Uses the same strict full-segment matching as HeuristicPatternMatcher.
-     */
-    private function mountPathMatchesDisposablePattern(string $mountPath): bool
-    {
-        $segments = array_values(array_filter(
-            explode('/', $mountPath),
-            static fn (string $segment): bool => $segment !== '',
-        ));
-
-        foreach (self::DISPOSABLE_PATTERNS as $pattern) {
-            $patternSegments = explode('/', $pattern);
-
-            if (count($patternSegments) === 1) {
-                if (in_array($pattern, $segments, true)) {
-                    return true;
-                }
-
-                continue;
-            }
-
-            if ($this->containsSegmentSequence($segments, $patternSegments)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Whether the path's segments contain the pattern's segments consecutively.
-     *
-     * @param  list<string>  $segments
-     * @param  list<string>  $patternSegments
-     */
-    private function containsSegmentSequence(array $segments, array $patternSegments): bool
-    {
-        $segmentCount = count($segments);
-        $patternCount = count($patternSegments);
-
-        for ($start = 0; $start <= $segmentCount - $patternCount; $start++) {
-            if (array_slice($segments, $start, $patternCount) === $patternSegments) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**
