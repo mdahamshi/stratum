@@ -120,3 +120,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-12 task-066 Fix #20: one BackupPlan::latestFinalizedFor(Server) query for the four 'latest plan' sites (ced8c45)
 - 2026-10-12 task-067 Fix #21: route all latest-completed-backup reads through the task-014 helper (c745383)
 - 2026-10-12 task-124 test-postgres.sh: keep-warm Postgres gate container (reuse instead of per-run create/destroy) (3b90105)
+- 2026-10-12 task-068 Fix #22: extract a ClassificationResolution service (effective nature/tier + latest) (32ffdaa)
