@@ -105,3 +105,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-12 task-051 Fix #5: scrub persisted error tails (dump-engine stderr + restore-job fallback) (f9de4bc)
 - 2026-10-12 task-052 Fix #6: write the failure reason onto FAILED verification runs (aeb2fb7)
 - 2026-10-12 task-053 Fix #7: resolve VerificationRunLifecycle in handle(), not a serialized property (8257f71)
+- 2026-10-12 task-054 Fix #8: rename restore.max_run_seconds to reap_threshold_seconds and document the real budget (2690293)
