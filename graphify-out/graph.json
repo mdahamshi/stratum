@@ -15097,7 +15097,7 @@
       "file_type": "code",
       "norm_label": ".gate()",
       "source_file": "app/Providers/HorizonServiceProvider.php",
-      "source_location": "L28"
+      "source_location": "L24"
     },
     {
       "id": "tests_testcase_testcase_registerauthorizationprobe",
@@ -111631,7 +111631,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Providers/HorizonServiceProvider.php",
-      "source_location": "L28",
+      "source_location": "L24",
       "weight": 1.0
     },
     {
@@ -133949,5 +133949,5 @@
       "source_file": ".agents/skills/testing-best-practices/SKILL.md"
     }
   ],
-  "built_at_commit": "05c77b4a420205605d64a2c3a751b0784732d4f7"
+  "built_at_commit": "e23037dd0c0ed824f9ce24c9c4ea0f516f9f7e1b"
 }
