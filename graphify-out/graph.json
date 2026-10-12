@@ -869,7 +869,7 @@
       "file_type": "code",
       "norm_label": "staleinflightrestorereaper",
       "source_file": "app/Services/Restore/StaleInFlightRestoreReaper.php",
-      "source_location": "L36"
+      "source_location": "L37"
     },
     {
       "id": "database_factories_classificationfactory_classificationfactory",
@@ -4981,7 +4981,7 @@
       "file_type": "code",
       "norm_label": ".reap()",
       "source_file": "app/Services/Restore/StaleInFlightRestoreReaper.php",
-      "source_location": "L46"
+      "source_location": "L47"
     },
     {
       "id": "tests_feature_backup_backupraceconditiontest_backupraceattributes",
@@ -48965,7 +48965,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/Restore/StaleInFlightRestoreReaper.php",
-      "source_location": "L64",
+      "source_location": "L67",
       "weight": 1.0
     },
     {
@@ -92153,7 +92153,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/Restore/StaleInFlightRestoreReaper.php",
-      "source_location": "L46",
+      "source_location": "L47",
       "weight": 1.0
     },
     {
@@ -98796,7 +98796,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/Restore/StaleInFlightRestoreReaper.php",
-      "source_location": "L36",
+      "source_location": "L37",
       "weight": 1.0
     },
     {
@@ -114174,7 +114174,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/Restore/StaleInFlightRestoreReaper.php",
-      "source_location": "L46",
+      "source_location": "L47",
       "weight": 1.0
     },
     {
@@ -134281,5 +134281,5 @@
       "source_file": ".agents/skills/testing-best-practices/SKILL.md"
     }
   ],
-  "built_at_commit": "f45da9dca97bd50243d24907929de874b85fb030"
+  "built_at_commit": "47ab0485ebd174da2bf6107f868b8b4ae38d00b8"
 }

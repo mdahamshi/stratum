@@ -1,7 +1,7 @@
 # Graph Report - stratum  (2026-10-12)
 
 ## Corpus Check
-- 743 files · ~453,853 words
+- 743 files · ~453,931 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -10,7 +10,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `f45da9dc`
+- Built from commit: `47ab0485`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1097,11 +1097,11 @@ _Questions this graph is uniquely positioned to answer:_
 - **What is the exact relationship between `Livewire 4` and `Tailwind CSS v4`?**
   _Edge tagged AMBIGUOUS (relation: conceptually_related_to) - confidence is low._
 - **Why does `Server` connect `Server` to `Illuminate\Database\Eloquent\Relations\HasMany`, `DuSizeParser`, `Illuminate\Contracts\Queue\ShouldQueue`, `RecoveryScore`, `ServerExecutor`, `MetricsCollector`, `Backup`, `StorageItem`, `ServerConnectionStatus`, `ResticJsonParser`, `BackupPolicyDeclarationParser`, `HostFact`, `RealisticWireExecutor`, `BackupPlan`, `VerificationRun`, `ProxmoxGuestType`, `Illuminate\Support\Collection`, `AlertEvaluator`, `CredentialLeakRegressionTest.php`, `AppServiceProvider.php`, `RecoveryScoreCalculator`, `AuditLogger`, `Illuminate\Database\Seeder`, `ServerPolicy`, `DockerVolumeSizeParser`, `ResticWrapper`, `StorageDiscoveryService`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `UserSshKey`, `FileTypeProbeParser`, `WireHost`, `RestoreTestRunner`, `VerificationCadence`, `Classification`, `MountTypeDetector`, `Illuminate\Database\Eloquent\Factories\Factory`, `Illuminate\Support\Facades\Gate`, `BackupDestination`, `Illuminate\Bus\Queueable`, `Policy`?**
-  _High betweenness centrality (0.114) - this node is a cross-community bridge._
+  _High betweenness centrality (0.116) - this node is a cross-community bridge._
 - **Why does `User` connect `User` to `Illuminate\Database\Eloquent\Relations\HasMany`, `TestCase`, `Illuminate\Contracts\Queue\ShouldQueue`, `CronSchedule`, `RecoveryScore`, `ServerExecutor`, `MetricsCollector`, `Backup`, `StorageItem`, `ServerConnectionStatus`, `HostFact`, `RealisticWireExecutor`, `ApplicationPolicy`, `SshKeyGenerator`, `BackupPlan`, `VerificationRun`, `ClassificationPolicy`, `ProxmoxGuestType`, `Illuminate\Support\Collection`, `AlertEvaluator`, `AppServiceProvider.php`, `StorageItemPolicy`, `RecoveryScoreCalculator`, `AuditLogger`, `Illuminate\Database\Seeder`, `AuditLog`, `Alert`, `ServerPolicy`, `Laravel\Fortify\Features`, `CreateBackupJob`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `VerificationRunPolicy`, `UserSshKey`, `VerificationCadence`, `Classification`, `Illuminate\Database\Eloquent\Factories\Factory`, `UserSshKeyPolicy`, `BackupPlanItemPolicy`, `BackupPlanPolicy`, `AuditAction`, `HostFactPolicy`, `RestorePolicy`, `Illuminate\Http\Request`, `Illuminate\Support\Facades\Gate`, `BackupDestination`, `ServerFactory`, `Illuminate\Bus\Queueable`, `Policy`?**
-  _High betweenness centrality (0.070) - this node is a cross-community bridge._
+  _High betweenness centrality (0.072) - this node is a cross-community bridge._
 - **Why does `Laravel Fortify Development skill` connect `Laravel Fortify Development skill` to `Laravel\Fortify\Features`?**
-  _High betweenness centrality (0.048) - this node is a cross-community bridge._
+  _High betweenness centrality (0.049) - this node is a cross-community bridge._
 - **What connects `$schema`, `Controller`, `docker-build-push.sh script` to the rest of the system?**
   _891 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Illuminate\Database\Eloquent\Relations\HasMany` be split into smaller, more focused modules?**
