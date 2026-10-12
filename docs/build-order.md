@@ -113,3 +113,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-12 task-059 Fix #13: delete the five dead starter-kit views/components (d72b0f7)
 - 2026-10-12 task-060 Fix #14: delete the dead driverUpdated() method (6d1256a)
 - 2026-10-12 task-061 Fix #15: remove the eleven dead imports (ff38e8e)
+- 2026-10-12 task-062 Fix #16: remove dead config key, env var, and chokidar dependency (63a6b12)
