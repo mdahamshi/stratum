@@ -19,7 +19,7 @@ class DuePlanScheduler
 {
     public function dispatchDuePlansForUser(int $userId, CarbonImmutable $now): void
     {
-        $plans = BackupPlan::query()
+        $plansByServer = BackupPlan::query()
             ->whereHas('server', fn ($q) => $q->where('user_id', $userId))
             ->where('schedule_enabled', true)
             ->whereNotNull('finalized_at')
@@ -27,24 +27,36 @@ class DuePlanScheduler
             ->whereNotNull('schedule_cron')
             ->where('schedule_cron', '!=', '')
             ->with(['server', 'server.preferredBackupDestination'])
-            ->get();
+            ->get()
+            ->groupBy('server_id');
 
-        // Newest finalized plan per server (P1-8). A superseded plan can still
-        // carry schedule_enabled=true (built before the builder started disabling
-        // the plan it supersedes) — dispatching it would run nightly restic jobs
-        // against a staler plan set alongside the current one.
-        // Tie-break on id desc: rebuilds inside one second share a generated_at.
-        $plans = $plans
-            ->groupBy('server_id')
-            ->map(fn ($serverPlans) => $serverPlans
-                ->sort(function (BackupPlan $a, BackupPlan $b): int {
-                    $byGenerated = $b->generated_at <=> $a->generated_at;
+        // Newest finalized plan per server (P1-8), then apply the schedule gates
+        // to the winner. Selecting the newest first — rather than filtering
+        // schedule_enabled in SQL and grouping after — is what stops a paused
+        // newest plan from losing to a superseded enabled one (B2E-4). A
+        // superseded plan can still carry schedule_enabled=true (built before the
+        // builder started disabling the plan it supersedes); dispatching it would
+        // run nightly restic jobs against a staler plan set alongside the current
+        // one.
+        foreach ($plansByServer as $serverPlans) {
+            $server = $serverPlans->first()?->server;
 
-                    return $byGenerated !== 0 ? $byGenerated : ($b->id <=> $a->id);
-                })
-                ->first());
+            if ($server === null) {
+                continue;
+            }
 
-        foreach ($plans as $plan) {
+            $plan = BackupPlan::latestFinalizedFor($server);
+
+            if ($plan === null
+                || ! $plan->schedule_enabled
+                || $plan->schedule_cron === '') {
+                continue;
+            }
+
+            // Reuse the server (and its destination) already loaded with the
+            // candidate plans instead of letting processPlan lazily re-query it.
+            $plan->setRelation('server', $server);
+
             $this->processPlan($plan, $userId, $now);
         }
     }

@@ -85,17 +85,37 @@ class VerificationCadence
     {
         $now = $now ?? now();
 
-        // Get the latest finalized, unblocked plan per server (regardless of verification_enabled;
-        // isDue() below handles that check). Eager-load server to avoid N+1 in jobs.
-        $latestPlans = BackupPlan::query()
+        // Get the latest finalized, unblocked plan per server (regardless of
+        // verification_enabled; isDue() below handles that check). The shared
+        // helper owns the ordering (finalized_at desc, id desc); the server is
+        // reused from the eager-loaded candidate set to keep the job's
+        // `$plan->server->user_id` check off the lazy-load path.
+        $plansByServer = BackupPlan::query()
             ->whereNotNull('finalized_at')
             ->whereNull('blocked_reason')
             ->with('server')
-            ->orderBy('finalized_at', 'desc')
             ->get()
-            ->groupBy('server_id')
-            ->map(fn ($plans) => $plans->first())
-            ->values();
+            ->groupBy('server_id');
+
+        $latestPlans = new Collection;
+
+        foreach ($plansByServer as $serverPlans) {
+            $server = $serverPlans->first()?->server;
+
+            if ($server === null) {
+                continue;
+            }
+
+            $plan = BackupPlan::latestFinalizedFor($server);
+
+            if ($plan === null) {
+                continue;
+            }
+
+            $plan->setRelation('server', $server);
+
+            $latestPlans->push($plan);
+        }
 
         return $latestPlans->filter(fn (BackupPlan $plan) => $this->isDue($plan, $kind, $now));
     }

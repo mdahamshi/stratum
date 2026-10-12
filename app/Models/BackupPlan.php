@@ -56,6 +56,25 @@ class BackupPlan extends Model
     /** @use HasFactory<BackupPlanFactory> */
     use HasFactory;
 
+    /**
+     * The newest finalized, unblocked plan for a server.
+     *
+     * "Newest" is `finalized_at desc` with `id desc` as tie-break — the single
+     * ordering contract every latest-plan consumer shares. The ordering is
+     * spelled out rather than left to `latest('finalized_at')` because Postgres
+     * orders NULLs FIRST on a plain DESC; the tie-break keeps a same-second
+     * rebuild deterministic.
+     */
+    public static function latestFinalizedFor(Server $server): ?self
+    {
+        return static::query()
+            ->where('server_id', $server->id)
+            ->whereNotNull('finalized_at')
+            ->whereNull('blocked_reason')
+            ->orderByRaw('finalized_at desc nulls last, id desc')
+            ->first();
+    }
+
     /** @return BelongsTo<Server, $this> */
     public function server(): BelongsTo
     {

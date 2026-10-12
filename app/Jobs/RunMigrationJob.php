@@ -70,10 +70,11 @@ class RunMigrationJob implements ShouldQueue
             );
         }
 
-        // Guard 4: Source's latest plan has finalized_at set and blocked_reason null
-        /** @var BackupPlan|null $latestPlan */
-        $latestPlan = $source->backupPlans()->latest('id')->first();
-        if ($latestPlan === null || $latestPlan->finalized_at === null || $latestPlan->blocked_reason !== null) {
+        // Guard 4: Source's newest finalized, unblocked plan. Deliberately the
+        // shared newest-by-finalized_at contract — not newest-by-id + predicate,
+        // which could name a later-generated but earlier-finalized plan.
+        $latestPlan = BackupPlan::latestFinalizedFor($source);
+        if ($latestPlan === null) {
             throw new \InvalidArgumentException(
                 "Source server {$source->getKey()} has no finalized backup plan"
             );

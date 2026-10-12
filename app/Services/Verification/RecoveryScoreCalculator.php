@@ -326,12 +326,7 @@ class RecoveryScoreCalculator
 
     protected function getLatestFinalizedPlan(Server $server): ?BackupPlan
     {
-        return BackupPlan::query()
-            ->where('server_id', $server->id)
-            ->whereNotNull('finalized_at')
-            ->whereNull('blocked_reason')
-            ->latest('finalized_at')
-            ->first();
+        return BackupPlan::latestFinalizedFor($server);
     }
 
     protected function calculateFoldedWeight(Server $server, BackupPlan $plan): int
