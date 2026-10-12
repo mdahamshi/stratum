@@ -424,11 +424,6 @@ new #[Title('Backup Destinations')] class extends Component
         ]);
     }
 
-    public function driverUpdated(string $value): void
-    {
-        $this->driver = $value;
-    }
-
     /**
      * Probe the destination currently described by this form, synchronously.
      *
