@@ -43,14 +43,11 @@ class RunVerificationJob implements ShouldQueue
     /** Wall-clock ceiling; matches the `verification` Horizon supervisor. */
     public int $timeout = 7200;
 
-    protected VerificationRunLifecycle $lifecycle;
-
     public function __construct(
         public int $verificationRunId,
     ) {
         $this->onConnection('redis-long');
         $this->onQueue('verification');
-        $this->lifecycle = app(VerificationRunLifecycle::class);
     }
 
     public function handle(
@@ -58,6 +55,7 @@ class RunVerificationJob implements ShouldQueue
         RecoveryScoreCalculator $calculator,
         StaleInFlightVerificationReaper $reaper,
         AuditLogger $audit,
+        VerificationRunLifecycle $lifecycle,
     ): void {
         $verificationRun = VerificationRun::findOrFail($this->verificationRunId);
         $server = $verificationRun->server;
@@ -71,7 +69,7 @@ class RunVerificationJob implements ShouldQueue
         // labelled integrity. Terminalize it instead, so `isDue()` is not
         // self-blocked by a row nothing can ever execute.
         if ($kind !== VerificationRunKind::RESTORE_TEST) {
-            $this->lifecycle->terminalizeUnsupportedKind($verificationRun);
+            $lifecycle->terminalizeUnsupportedKind($verificationRun);
 
             return;
         }
@@ -84,7 +82,7 @@ class RunVerificationJob implements ShouldQueue
         // Adopt the QUEUED row: flip to RUNNING with started_at.
         // Fails closed on a row that isn't actually a QUEUED row; the lifecycle
         // adopt() enforces the QUEUED guard and race-guards the unique index.
-        $adopted = $this->lifecycle->adopt($verificationRun);
+        $adopted = $lifecycle->adopt($verificationRun);
 
         if (! $adopted) {
             return;
@@ -107,7 +105,7 @@ class RunVerificationJob implements ShouldQueue
             //   mark the run FAILED because the overall verification job failed.
             // Single failure-handling path — delegate all status-transition logic
             // to the lifecycle module so jobs don't duplicate the runner's semantics.
-            $this->lifecycle->handleFailure($verificationRun, $e, $server, $audit);
+            $lifecycle->handleFailure($verificationRun, $e, $server, $audit);
 
             throw $e;
         }

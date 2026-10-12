@@ -14,6 +14,7 @@ use App\Services\AuditLogger;
 use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\RestoreTestRunner;
 use App\Services\Verification\StaleInFlightVerificationReaper;
+use App\Services\Verification\VerificationRunLifecycle;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Queue;
 
@@ -217,7 +218,7 @@ it('a throwable after the runner records the run outcome still writes a FAILURE 
     $verificationJob = Queue::pushed(RunVerificationJob::class)[0];
 
     // Now run the verification job which will throw during calculate()
-    expect(fn () => $verificationJob->handle($runner, $calculator, app(StaleInFlightVerificationReaper::class), app(AuditLogger::class)))
+    expect(fn () => $verificationJob->handle($runner, $calculator, app(StaleInFlightVerificationReaper::class), app(AuditLogger::class), app(VerificationRunLifecycle::class)))
         ->toThrow(RuntimeException::class, 'score calculation exploded');
 
     $run->refresh();

@@ -13,6 +13,7 @@ use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\RestoreTestRunner;
 use App\Services\Verification\StaleInFlightVerificationReaper;
 use App\Services\Verification\VerificationCadence;
+use App\Services\Verification\VerificationRunLifecycle;
 use Carbon\Carbon;
 
 /**
@@ -128,6 +129,7 @@ it('refuses to adopt a row that is not QUEUED', function (): void {
         app(RecoveryScoreCalculator::class),
         app(StaleInFlightVerificationReaper::class),
         app(AuditLogger::class),
+        app(VerificationRunLifecycle::class),
     ))->toThrow(InvalidArgumentException::class);
 });
 
@@ -152,6 +154,7 @@ it('terminalizes an INTEGRITY run instead of driving the restore-test path for i
         app(RecoveryScoreCalculator::class),
         app(StaleInFlightVerificationReaper::class),
         app(AuditLogger::class),
+        app(VerificationRunLifecycle::class),
     );
 
     $run->refresh();
