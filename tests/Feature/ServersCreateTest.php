@@ -272,6 +272,65 @@ test('an authenticated user is blocked from saving when no ssh key is selected',
     expect(Server::count())->toBe(0);
 });
 
+test('ssh_user root is rejected at validation with non-root posture message', function (): void {
+    [$user, $key] = createUserWithKey();
+    $this->actingAs($user);
+
+    bindServingExecutor();
+
+    Livewire::test('pages::servers.create')
+        ->set('name', 'Web Host')
+        ->set('hostname', 'web.example.com')
+        ->set('ssh_port', 22)
+        ->set('ssh_user', 'root')
+        ->set('ssh_key_id', $key->id)
+        ->call('save')
+        ->assertHasErrors(['ssh_user']);
+
+    expect(Server::count())->toBe(0);
+});
+
+test('ssh_user root case variations are all rejected', function (): void {
+    [$user, $key] = createUserWithKey();
+    $this->actingAs($user);
+
+    bindServingExecutor();
+
+    foreach (['ROOT', 'Root', 'rOOt'] as $rootVariant) {
+        Livewire::test('pages::servers.create')
+            ->set('name', 'Web Host')
+            ->set('hostname', 'web.example.com')
+            ->set('ssh_port', 22)
+            ->set('ssh_user', $rootVariant)
+            ->set('ssh_key_id', $key->id)
+            ->call('save')
+            ->assertHasErrors(['ssh_user']);
+
+        expect(Server::count())->toBe(0);
+    }
+});
+
+test('ssh_user deploy and other non-root users pass validation', function (): void {
+    [$user, $key] = createUserWithKey();
+    $this->actingAs($user);
+
+    bindServingExecutor();
+
+    foreach (['deploy', 'admin', 'ubuntu', 'ec2-user', 'backup-user'] as $validUser) {
+        $component = Livewire::test('pages::servers.create')
+            ->set('name', 'Web Host')
+            ->set('hostname', 'web.example.com')
+            ->set('ssh_port', 22)
+            ->set('ssh_user', $validUser)
+            ->set('ssh_key_id', $key->id)
+            ->call('save')
+            ->assertHasNoErrors(['ssh_user']);
+
+        // Clean up for next iteration
+        Server::query()->where('name', 'Web Host')->delete();
+    }
+});
+
 test('create page with one active key auto-selects it and renders view public key affordance', function (): void {
     [$user, $key] = createUserWithKey();
     $this->actingAs($user);

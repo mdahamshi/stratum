@@ -43,6 +43,7 @@ class StoreServerRequest extends FormRequest
     {
         return [
             'ssh_key_id.exists' => __('The selected SSH key is invalid or inactive.'),
+            'ssh_user.regex' => __('The SSH user must not be root. Stratum connects as a non-root user with docker group membership per the non-root posture (AGENTS.md rule 3).'),
         ];
     }
 
@@ -63,7 +64,12 @@ class StoreServerRequest extends FormRequest
             'name' => ['required', 'string', 'max:255'],
             'hostname' => ['required', 'string', 'max:255'],
             'ssh_port' => ['required', 'integer', 'between:1,65535'],
-            'ssh_user' => ['required', 'string', 'max:255'],
+            'ssh_user' => [
+                'required',
+                'string',
+                'max:255',
+                'regex:/^(?!root$)/i',
+            ],
             'ssh_key_id' => [
                 'required',
                 'integer',
