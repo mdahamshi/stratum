@@ -132,11 +132,9 @@ return [
     */
 
     'silenced' => [
-        // App\Jobs\ExampleJob::class,
     ],
 
     'silenced_tags' => [
-        // 'notifications',
     ],
 
     /*

@@ -17,7 +17,6 @@ return [
     |
     */
 
-    // TODO: PostgreSQL is the target production stack per architecture.md.
     'default' => env('DB_CONNECTION', 'pgsql'),
 
     /*
