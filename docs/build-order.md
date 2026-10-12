@@ -96,3 +96,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-12 task-042 Audit 08 — Execution seams: external commands, error swallowing, timeouts, secrets (f9434fc9b21c6d1a1dd40eb22a8632a4ac96b8ad)
 - 2026-10-12 task-043 Audit 09 — Authorization and input handling (fc435d3ae8b4b4ab2d9c920edcbe89e916f780f5)
 - 2026-10-12 task-044 Audit 10 — Docs and rules drift (ba5425a13023f97dc258f297ab8a56c7d533720c)
+- 2026-10-12 task-045 Audit 11 — Quick-scan sweep: TODOs, debug leftovers, N+1, missing indexes, naming (691bbcbdb05d8550fd5d9e32d34c2667d7144d1a)
