@@ -4,7 +4,7 @@ namespace App\Services\Verification;
 
 use App\Contracts\ServerExecutor;
 use App\Models\Server;
-use App\Support\ShellQuote;
+use App\Services\Shared\RemoteTreeSweeper;
 use Illuminate\Support\Facades\Config;
 
 /**
@@ -35,56 +35,15 @@ class ScratchRetentionSweeper
      */
     public function sweep(Server $server, string $root, ?int $retentionDays = null): array
     {
-        $days = $retentionDays ?? (int) Config::get('restore.scratch_failed_retention_days', 7);
-
-        // A misconfigured root must never become a mass deletion: after
-        // trailing-slash trim, an empty root (including `/` itself) is refused —
-        // the only legitimate roots look like `<base>/scratch-test/<server>`.
-        $normalized = rtrim($root, '/');
-
-        if ($normalized === '') {
-            return [];
-        }
-
-        if ($days <= 0) {
-            return [];
-        }
-
-        $expired = $this->executor->execute(
-            $server,
-            'find '.ShellQuote::quote($normalized)." -mindepth 1 -maxdepth 1 -type d -mtime +{$days} 2>/dev/null || true"
+        $shared = new RemoteTreeSweeper(
+            executor: $this->executor,
+            // Root is provided per-call; the resolver is a no-op since we override
+            rootResolver: fn (Server $s) => '',
+            retentionDaysResolver: fn () => (int) Config::get('restore.scratch_failed_retention_days', 7),
+            // Scratch trees have no in-flight keep-predicate
+            keepPredicate: fn (Server $s) => [],
         );
 
-        $removed = [];
-
-        foreach ($this->parsePaths($expired->stdout) as $path) {
-            // `find` output is a path list, not a trusted one: only a direct
-            // child of this server's scratch root may be removed, so a stray
-            // or hostile line can never walk out of the scratch tree.
-            if (dirname($path) !== $normalized) {
-                continue;
-            }
-
-            $this->executor->execute($server, 'rm -rf '.ShellQuote::quote($path).' 2>/dev/null || true');
-            $removed[] = $path;
-        }
-
-        return $removed;
-    }
-
-    /**
-     * Split `find` stdout into non-empty lines.
-     *
-     * @return list<string>
-     */
-    private function parsePaths(string $stdout): array
-    {
-        $lines = preg_split('/\R/', $stdout);
-
-        if ($lines === false) {
-            return [];
-        }
-
-        return array_values(array_filter(array_map('trim', $lines), fn (string $line): bool => $line !== ''));
+        return $shared->sweep($server, $root, $retentionDays);
     }
 }

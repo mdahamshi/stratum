@@ -6,8 +6,7 @@ use App\Contracts\ServerExecutor;
 use App\Enums\RestoreStatus;
 use App\Models\Restore;
 use App\Models\Server;
-use App\Support\ShellQuote;
-use Illuminate\Support\Facades\Config;
+use App\Services\Shared\RemoteTreeSweeper;
 
 /**
  * Reaps restore target trees that have outlived their retention window and are
@@ -46,69 +45,21 @@ class RestoreTreeSweeper
      */
     public function sweep(Server $server): array
     {
-        $baseDir = Config::get('restore.base_dir', '/var/tmp/stratum/restores');
-        $serverRoot = rtrim("{$baseDir}/{$server->getKey()}", '/');
-
-        if ($serverRoot === '' || $serverRoot === '/') {
-            return [];
-        }
-
-        $retentionDays = $this->retention->retentionDays();
-
-        if ($retentionDays <= 0) {
-            return [];
-        }
-
-        // Get all in-flight restore target paths for this server (both
-        // target_server_id and null-target cases via executingOn scope)
-        $inFlightPaths = Restore::executingOn($server)
-            ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
-            ->whereNotNull('target_path')
-            ->pluck('target_path')
-            ->map(fn (string $path) => rtrim($path, '/'))
-            ->all();
-
-        // Find candidate directories older than the retention window
-        $candidates = $this->executor->execute(
-            $server,
-            'find '.ShellQuote::quote($serverRoot)." -mindepth 1 -maxdepth 1 -type d -mtime +{$retentionDays} 2>/dev/null || true"
+        $shared = new RemoteTreeSweeper(
+            executor: $this->executor,
+            rootResolver: fn (Server $s) => rtrim(
+                (config('restore.base_dir', '/var/tmp/stratum/restores'))."/{$s->getKey()}",
+                '/'
+            ),
+            retentionDaysResolver: fn () => $this->retention->retentionDays(),
+            keepPredicate: fn (Server $s) => array_values(Restore::executingOn($s)
+                ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
+                ->whereNotNull('target_path')
+                ->pluck('target_path')
+                ->map(fn (string $path) => rtrim($path, '/'))
+                ->all()),
         );
 
-        $removed = [];
-
-        foreach ($this->parsePaths($candidates->stdout) as $path) {
-            $normalizedPath = rtrim($path, '/');
-
-            // Only direct children of the server root
-            if (dirname($normalizedPath) !== $serverRoot) {
-                continue;
-            }
-
-            // Skip if this path is owned by an in-flight restore
-            if (in_array($normalizedPath, $inFlightPaths, true)) {
-                continue;
-            }
-
-            $this->executor->execute($server, 'rm -rf '.ShellQuote::quote($normalizedPath).' 2>/dev/null || true');
-            $removed[] = $normalizedPath;
-        }
-
-        return $removed;
-    }
-
-    /**
-     * Split `find` stdout into non-empty lines.
-     *
-     * @return list<string>
-     */
-    private function parsePaths(string $stdout): array
-    {
-        $lines = preg_split('/\R/', $stdout);
-
-        if ($lines === false) {
-            return [];
-        }
-
-        return array_values(array_filter(array_map('trim', $lines), fn (string $line): bool => $line !== ''));
+        return $shared->sweep($server);
     }
 }
