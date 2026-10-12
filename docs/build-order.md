@@ -101,3 +101,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-12 task-047 Fix #1 (MUST-FIX): extract shared DisposablePatternMatcher for the classification core (700b222)
 - 2026-10-12 task-048 Fix #2 (MUST-FIX): route measurement and metrics jobs onto redis-long (912967c)
 - 2026-10-12 task-049 Fix #3 (MUST-FIX): scope classifications bulk-resolve to the authorized server (af547f7)
+- 2026-10-12 task-050 Fix #4: validate the Proxmox storage pool and quote script interpolations (df1438c)
