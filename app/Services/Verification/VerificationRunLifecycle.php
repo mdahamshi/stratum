@@ -108,22 +108,28 @@ class VerificationRunLifecycle
 
         if ($freshRun !== null) {
             if ($freshRun->status !== VerificationRunStatus::FAILED) {
+                $errorMessage = $e->getMessage();
+                $results = array_merge($freshRun->results ?? [], ['error' => $errorMessage]);
+
                 if ($freshRun->status === VerificationRunStatus::RUNNING) {
                     $freshRun->update([
                         'status' => VerificationRunStatus::FAILED,
                         'completed_at' => now(),
+                        'results' => $results,
                     ]);
                     $this->recordFailureAudit($audit, $freshRun, $server, $e);
                 } elseif ($freshRun->status === VerificationRunStatus::QUEUED && $freshRun->started_at !== null) {
                     $freshRun->update([
                         'status' => VerificationRunStatus::FAILED,
                         'completed_at' => now(),
+                        'results' => $results,
                     ]);
                     $this->recordFailureAudit($audit, $freshRun, $server, $e);
                 } elseif ($freshRun->status === VerificationRunStatus::PASSED) {
                     $freshRun->update([
                         'status' => VerificationRunStatus::FAILED,
                         'completed_at' => now(),
+                        'results' => $results,
                     ]);
                     $this->recordFailureAudit($audit, $freshRun, $server, $e);
                 }
