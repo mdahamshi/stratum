@@ -103,3 +103,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-12 task-049 Fix #3 (MUST-FIX): scope classifications bulk-resolve to the authorized server (af547f7)
 - 2026-10-12 task-050 Fix #4: validate the Proxmox storage pool and quote script interpolations (df1438c)
 - 2026-10-12 task-051 Fix #5: scrub persisted error tails (dump-engine stderr + restore-job fallback) (f9de4bc)
+- 2026-10-12 task-052 Fix #6: write the failure reason onto FAILED verification runs (aeb2fb7)
