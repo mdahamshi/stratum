@@ -95,3 +95,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-11 task-041 Audit 07 — Test quality C: behavior masked by the test database (826e34ba0b75aff7410b2b57c35284943df01c6d)
 - 2026-10-12 task-042 Audit 08 — Execution seams: external commands, error swallowing, timeouts, secrets (f9434fc9b21c6d1a1dd40eb22a8632a4ac96b8ad)
 - 2026-10-12 task-043 Audit 09 — Authorization and input handling (fc435d3ae8b4b4ab2d9c920edcbe89e916f780f5)
+- 2026-10-12 task-044 Audit 10 — Docs and rules drift (ba5425a13023f97dc258f297ab8a56c7d533720c)
