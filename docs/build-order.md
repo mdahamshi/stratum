@@ -109,3 +109,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-12 task-055 Fix #9: refuse root as ssh_user at the validation boundary (349bbb3)
 - 2026-10-12 task-056 Fix #10: delete the three dead inverse Eloquent relations (42c4990)
 - 2026-10-12 task-057 Fix #11: delete BackupDestinationPolicy::viewAny() (b227a61)
+- 2026-10-12 task-058 Fix #12: remove the dead SYSTEM_DISK_METHOD constant (a4b0a0a)
