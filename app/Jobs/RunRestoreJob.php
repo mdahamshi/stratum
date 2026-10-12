@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Enums\RestoreStatus;
 use App\Models\Restore;
+use App\Services\Backup\ResticJsonParser;
 use App\Services\Restore\RestoreRunner;
 use App\Services\Restore\StaleInFlightRestoreReaper;
 use Illuminate\Bus\Queueable;
@@ -86,7 +87,7 @@ class RunRestoreJob implements ShouldQueue
             $restore->fresh()->update([
                 'status' => RestoreStatus::FAILED,
                 'completed_at' => now(),
-                'error' => $restore->fresh()->error ?? $e->getMessage(),
+                'error' => $restore->fresh()->error ?? ResticJsonParser::tailErrorOutput($e->getMessage()),
             ]);
 
             Log::error('Restore run failed', [

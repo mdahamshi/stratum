@@ -114,7 +114,7 @@ class DatabaseDumpEngine
                     'slug' => $db['slug'],
                     'engine' => $db['engine'],
                     'status' => 'failed',
-                    'reason' => "Failed to launch dump container: {$launchResult->stderr}",
+                    'reason' => 'Failed to launch dump container: '.ResticJsonParser::tailErrorOutput($launchResult->stderr),
                 ];
             }
 
@@ -352,7 +352,7 @@ class DatabaseDumpEngine
         if ($launchResult->failed()) {
             $this->executor->execute($server, "docker rm -f {$containerName} 2>/dev/null || true");
 
-            return ['failed' => true, 'reason' => 'Failed to launch pg_restore sidecar: '.$launchResult->stderr];
+            return ['failed' => true, 'reason' => 'Failed to launch pg_restore sidecar: '.ResticJsonParser::tailErrorOutput($launchResult->stderr)];
         }
 
         $containerId = trim($launchResult->stdout);
