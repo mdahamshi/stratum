@@ -32,9 +32,10 @@ return [
     'health_check_timeout_seconds' => env('VERIFICATION_HEALTH_CHECK_TIMEOUT_SECONDS', 300),
 
     /**
-     * Age in seconds after which an in-flight verification run (QUEUED with no
-     * started_at, or RUNNING) is treated as orphaned by
-     * StaleInFlightVerificationReaper and force-failed.
+     * Age in seconds after which an in-flight verification run is treated as
+     * orphaned by StaleInFlightVerificationReaper and force-failed: a RUNNING
+     * row whose `updated_at` heartbeat is older than this, or a QUEUED row
+     * (never adopted, so it has no heartbeat) whose `created_at` is older.
      *
      * Named after the backup domain's equivalent knob
      * (`backup.max_run_seconds`, itself the fallback for

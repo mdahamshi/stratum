@@ -1,0 +1,133 @@
+<?php
+
+namespace App\Services\Reaping;
+
+use BackedEnum;
+use Closure;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+
+/**
+ * The one orphan-row sweep shared by every in-flight pipeline.
+ *
+ * Backup, restore and verification each own a row that must be force-failed when
+ * its worker disappears: a RUNNING row whose heartbeat went stale (the process
+ * died mid-run) or a QUEUED row whose job was never picked up (Horizon restart,
+ * queue flush). The three sweeps were once three near-identical classes, and the
+ * copies had already drifted — the verification RUNNING arm keyed staleness on
+ * `started_at` while backup/restore keyed on the `updated_at` heartbeat, so a
+ * live multi-hour verification could be force-failed mid-run while the other two
+ * pipelines reaped on the same "absence of heartbeat" rule (AUD-04-04).
+ *
+ * The domain supplies only what genuinely differs:
+ *
+ *   - the model class and a scope closure (backup/restore: server, or
+ *     server+destination; verification: server+kind) — the per-domain scope keys
+ *     are preserved, never widened;
+ *   - the status enum pair (`RUNNING`/`QUEUED` -> `FAILED`) — the enums are read
+ *     as pure casts, no domain logic in this class;
+ *   - the HEARTBEAT column the RUNNING arm keys on. Every caller passes
+ *     `updated_at`: the column a live runner refreshes on each poll iteration, so
+ *     a live run keeps its age fresh and a stale heartbeat means nothing is
+ *     refreshing it;
+ *   - the error field that carries the note (`manifest`, `results` — JSON merged
+ *     under an `error` key — or a plain `error` string column);
+ *   - the reap-threshold config key and its fallback key/default.
+ *
+ * Both arms share one threshold, resolved at read time. The `??` fallback (never
+ * a two-argument `config(key, default)`) is load-bearing: the reap key EXISTS in
+ * config with a null value when its env var is unset, and Laravel's Arr::get only
+ * falls back to a default for an ABSENT key — so the two-argument form reads
+ * `null`, which Carbon coerces to 0, collapsing the threshold to `now()` and
+ * reaping every in-flight row, a live run's own included.
+ *
+ * The QUEUED arm always keys on `created_at`: a queued row is never adopted, so
+ * it has no heartbeat at all, and `created_at` is how long its job has been
+ * missing.
+ *
+ * Reaped rows are NOT audited: this is a maintenance pass over OTHER runs, not
+ * this run's outcome.
+ */
+class InFlightReaper
+{
+    private const DEFAULT_RUNNING_NOTE = 'orphaned run — process died mid-run; auto-reaped';
+
+    private const DEFAULT_QUEUED_NOTE = 'queued run never picked up — reaped';
+
+    /**
+     * @template TModel of Model
+     *
+     * @param  Closure(): Builder<TModel>  $scope  Builds the domain-scoped base query (server, or server+destination, or server+kind)
+     * @param  string  $heartbeatColumn  Column the RUNNING arm keys staleness on (the runner's heartbeat)
+     * @param  string  $errorField  Column the note is written to
+     * @param  bool  $errorFieldHoldsJson  Whether $errorField is a JSON array merged under an `error` key
+     * @param  string  $runningNote  The domain's note for a reaped RUNNING row
+     * @param  string  $queuedNote  The domain's note for a reaped QUEUED row
+     * @return int The number of rows flipped to FAILED
+     */
+    public function reap(
+        Closure $scope,
+        BackedEnum $runningStatus,
+        BackedEnum $queuedStatus,
+        BackedEnum $failedStatus,
+        string $heartbeatColumn,
+        string $errorField,
+        bool $errorFieldHoldsJson,
+        string $thresholdKey,
+        string $fallbackKey,
+        int $fallbackDefault = 7200,
+        string $runningNote = self::DEFAULT_RUNNING_NOTE,
+        string $queuedNote = self::DEFAULT_QUEUED_NOTE,
+    ): int {
+        $orphanedThreshold = now()->subSeconds(
+            config($thresholdKey) ?? config($fallbackKey, $fallbackDefault)
+        );
+
+        $orphanedRunning = $scope()
+            ->where('status', $runningStatus)
+            ->where($heartbeatColumn, '<', $orphanedThreshold)
+            ->get();
+
+        foreach ($orphanedRunning as $row) {
+            $this->forceFail($row, $failedStatus, $errorField, $errorFieldHoldsJson, $runningNote);
+        }
+
+        $staleQueued = $scope()
+            ->where('status', $queuedStatus)
+            ->where('created_at', '<', $orphanedThreshold)
+            ->get();
+
+        foreach ($staleQueued as $row) {
+            $this->forceFail($row, $failedStatus, $errorField, $errorFieldHoldsJson, $queuedNote);
+        }
+
+        return $orphanedRunning->count() + $staleQueued->count();
+    }
+
+    /**
+     * Flip a stranded row to FAILED with the domain's error note.
+     */
+    private function forceFail(
+        Model $row,
+        BackedEnum $failedStatus,
+        string $errorField,
+        bool $errorFieldHoldsJson,
+        string $note,
+    ): void {
+        $attributes = [
+            'status' => $failedStatus,
+            'completed_at' => now(),
+        ];
+
+        if ($errorFieldHoldsJson) {
+            $attributes[$errorField] = array_merge(
+                (array) ($row->getAttribute($errorField) ?? []),
+                ['error' => $note],
+            );
+        } else {
+            $attributes[$errorField] = $note;
+        }
+
+        $row->update($attributes);
+    }
+}

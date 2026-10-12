@@ -1,0 +1,267 @@
+<?php
+
+use App\Enums\BackupStatus;
+use App\Enums\RestoreStatus;
+use App\Enums\VerificationRunKind;
+use App\Enums\VerificationRunStatus;
+use App\Models\Backup;
+use App\Models\BackupDestination;
+use App\Models\Restore;
+use App\Models\Server;
+use App\Models\VerificationRun;
+use App\Services\Reaping\InFlightReaper;
+use Carbon\Carbon;
+
+/**
+ * Contract tests for the shared App\Services\Reaping\InFlightReaper (AUD-04-04).
+ *
+ * The per-domain suites (BackupRunnerTest, StaleInFlightRestoreReaperTest,
+ * StaleInFlightVerificationReaperTest) prove each wrapper end to end. This file
+ * pins the SHARED seam those wrappers delegate to: the parameterization itself —
+ * JSON-merged vs plain-string error fields, per-domain scope isolation, the
+ * heartbeat column, the QUEUED/created_at arm, and the reap-threshold fallback —
+ * so a future fourth pipeline cannot silently diverge from the contract.
+ */
+beforeEach(function (): void {
+    config([
+        'backup.reap_threshold_seconds' => 2,
+        'backup.max_run_seconds' => 10,
+        'restore.reap_threshold_seconds' => 2,
+        'verification.reap_threshold_seconds' => 2,
+        'verification.max_run_seconds' => 10,
+    ]);
+});
+
+afterEach(function (): void {
+    Carbon::setTestNow();
+});
+
+it('flips a stale RUNNING row to FAILED and writes the note into the domain error field', function (): void {
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create();
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'updated_at' => now()->subSeconds(5), // stale heartbeat
+        'manifest' => ['existing' => 'kept'],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'status' => RestoreStatus::RUNNING,
+        'updated_at' => now()->subSeconds(5),
+    ]);
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::RUNNING,
+        'updated_at' => now()->subSeconds(5),
+        'results' => ['existing' => 'kept'],
+    ]);
+
+    $reaper = app(InFlightReaper::class);
+
+    $reapedBackups = $reaper->reap(
+        scope: fn () => Backup::query()
+            ->where('server_id', $server->getKey())
+            ->where('destination_id', $destination->getKey()),
+        runningStatus: BackupStatus::RUNNING,
+        queuedStatus: BackupStatus::QUEUED,
+        failedStatus: BackupStatus::FAILED,
+        heartbeatColumn: 'updated_at',
+        errorField: 'manifest',
+        errorFieldHoldsJson: true,
+        thresholdKey: 'backup.reap_threshold_seconds',
+        fallbackKey: 'backup.max_run_seconds',
+    );
+
+    $reapedRestores = $reaper->reap(
+        scope: fn () => Restore::query()->executingOn($server),
+        runningStatus: RestoreStatus::RUNNING,
+        queuedStatus: RestoreStatus::QUEUED,
+        failedStatus: RestoreStatus::FAILED,
+        heartbeatColumn: 'updated_at',
+        errorField: 'error',
+        errorFieldHoldsJson: false,
+        thresholdKey: 'restore.reap_threshold_seconds',
+        fallbackKey: 'backup.max_run_seconds',
+    );
+
+    $reapedRuns = $reaper->reap(
+        scope: fn () => VerificationRun::query()
+            ->where('server_id', $server->getKey())
+            ->where('kind', VerificationRunKind::RESTORE_TEST),
+        runningStatus: VerificationRunStatus::RUNNING,
+        queuedStatus: VerificationRunStatus::QUEUED,
+        failedStatus: VerificationRunStatus::FAILED,
+        heartbeatColumn: 'updated_at',
+        errorField: 'results',
+        errorFieldHoldsJson: true,
+        thresholdKey: 'verification.reap_threshold_seconds',
+        fallbackKey: 'verification.max_run_seconds',
+    );
+
+    expect($reapedBackups)->toBe(1)
+        ->and($reapedRestores)->toBe(1)
+        ->and($reapedRuns)->toBe(1);
+
+    // JSON error field: pre-existing keys are preserved, the note is merged in.
+    $backup->refresh();
+    expect($backup->status)->toBe(BackupStatus::FAILED)
+        ->and($backup->completed_at)->not->toBeNull()
+        ->and($backup->manifest)->toBe([
+            'existing' => 'kept',
+            'error' => 'orphaned run — process died mid-run; auto-reaped',
+        ]);
+
+    // Plain string error field.
+    $restore->refresh();
+    expect($restore->status)->toBe(RestoreStatus::FAILED)
+        ->and($restore->completed_at)->not->toBeNull()
+        ->and($restore->error)->toBe('orphaned run — process died mid-run; auto-reaped');
+
+    $run->refresh();
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->completed_at)->not->toBeNull()
+        ->and($run->results)->toBe([
+            'existing' => 'kept',
+            'error' => 'orphaned run — process died mid-run; auto-reaped',
+        ]);
+});
+
+it('leaves a young RUNNING row and a terminal row alone, and returns the running count', function (): void {
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create();
+
+    $young = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'updated_at' => now(), // fresh heartbeat
+    ]);
+
+    $terminal = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'updated_at' => now()->subSeconds(5),
+    ]);
+
+    $reaped = app(InFlightReaper::class)->reap(
+        scope: fn () => Backup::query()
+            ->where('server_id', $server->getKey())
+            ->where('destination_id', $destination->getKey()),
+        runningStatus: BackupStatus::RUNNING,
+        queuedStatus: BackupStatus::QUEUED,
+        failedStatus: BackupStatus::FAILED,
+        heartbeatColumn: 'updated_at',
+        errorField: 'manifest',
+        errorFieldHoldsJson: true,
+        thresholdKey: 'backup.reap_threshold_seconds',
+        fallbackKey: 'backup.max_run_seconds',
+    );
+
+    expect($reaped)->toBe(0)
+        ->and($young->fresh()->status)->toBe(BackupStatus::RUNNING)
+        ->and($terminal->fresh()->status)->toBe(BackupStatus::COMPLETED);
+});
+
+it('reaps a stale QUEUED row on created_at even when its heartbeat is fresh', function (): void {
+    $server = Server::factory()->create();
+
+    $staleQueued = Restore::factory()->create([
+        'server_id' => $server->id,
+        'status' => RestoreStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+        'updated_at' => now(), // fresh, but IGNORED for the QUEUED arm
+    ]);
+    $staleQueued->forceFill(['created_at' => now()->subSeconds(5)])->saveQuietly();
+
+    $reaped = app(InFlightReaper::class)->reap(
+        scope: fn () => Restore::query()->executingOn($server),
+        runningStatus: RestoreStatus::RUNNING,
+        queuedStatus: RestoreStatus::QUEUED,
+        failedStatus: RestoreStatus::FAILED,
+        heartbeatColumn: 'updated_at',
+        errorField: 'error',
+        errorFieldHoldsJson: false,
+        thresholdKey: 'restore.reap_threshold_seconds',
+        fallbackKey: 'backup.max_run_seconds',
+    );
+
+    expect($reaped)->toBe(1)
+        ->and($staleQueued->fresh()->status)->toBe(RestoreStatus::FAILED)
+        ->and($staleQueued->fresh()->error)->toBe('queued run never picked up — reaped');
+});
+
+it('keys staleness on the supplied heartbeat column, not started_at', function (): void {
+    $server = Server::factory()->create();
+
+    // Old wall-clock age, fresh heartbeat: keying on started_at would reap it.
+    $live = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::INTEGRITY,
+        'status' => VerificationRunStatus::RUNNING,
+        'started_at' => now()->subSeconds(60),
+        'updated_at' => now()->subSeconds(1),
+        'completed_at' => null,
+    ]);
+
+    $reaped = app(InFlightReaper::class)->reap(
+        scope: fn () => VerificationRun::query()
+            ->where('server_id', $server->getKey())
+            ->where('kind', VerificationRunKind::INTEGRITY),
+        runningStatus: VerificationRunStatus::RUNNING,
+        queuedStatus: VerificationRunStatus::QUEUED,
+        failedStatus: VerificationRunStatus::FAILED,
+        heartbeatColumn: 'updated_at',
+        errorField: 'results',
+        errorFieldHoldsJson: true,
+        thresholdKey: 'verification.reap_threshold_seconds',
+        fallbackKey: 'verification.max_run_seconds',
+    );
+
+    expect($reaped)->toBe(0)
+        ->and($live->fresh()->status)->toBe(VerificationRunStatus::RUNNING);
+});
+
+it('follows the fallback budget only when the reap threshold key is unset', function (): void {
+    config(['verification.reap_threshold_seconds' => null]);
+
+    $server = Server::factory()->create();
+
+    $live = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::RUNNING,
+        'updated_at' => now()->subSeconds(5),
+        'completed_at' => null,
+    ]);
+
+    $reap = fn (): int => app(InFlightReaper::class)->reap(
+        scope: fn () => VerificationRun::query()
+            ->where('server_id', $server->getKey())
+            ->where('kind', VerificationRunKind::RESTORE_TEST),
+        runningStatus: VerificationRunStatus::RUNNING,
+        queuedStatus: VerificationRunStatus::QUEUED,
+        failedStatus: VerificationRunStatus::FAILED,
+        heartbeatColumn: 'updated_at',
+        errorField: 'results',
+        errorFieldHoldsJson: true,
+        thresholdKey: 'verification.reap_threshold_seconds',
+        fallbackKey: 'verification.max_run_seconds',
+    );
+
+    // 5s old, 10s fallback budget → not stale yet.
+    expect($reap())->toBe(0)
+        ->and($live->fresh()->status)->toBe(VerificationRunStatus::RUNNING);
+
+    Carbon::setTestNow(now()->addSeconds(6));
+
+    expect($reap())->toBe(1)
+        ->and($live->fresh()->status)->toBe(VerificationRunStatus::FAILED);
+});
