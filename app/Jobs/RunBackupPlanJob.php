@@ -6,7 +6,6 @@ use App\Enums\BackupStatus;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
-use App\Models\Server;
 use App\Notifications\BackupFailedNotification;
 use App\Services\Backup\BackupRunner;
 use App\Services\Backup\ResticJsonParser;

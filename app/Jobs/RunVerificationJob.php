@@ -3,7 +3,6 @@
 namespace App\Jobs;
 
 use App\Enums\VerificationRunKind;
-use App\Models\Server;
 use App\Models\VerificationRun;
 use App\Services\AuditLogger;
 use App\Services\Verification\RecoveryScoreCalculator;

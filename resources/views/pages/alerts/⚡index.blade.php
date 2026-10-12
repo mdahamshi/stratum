@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\AlertType;
 use App\Models\Alert;
 use App\Models\Server;
 use Illuminate\Support\Collection;

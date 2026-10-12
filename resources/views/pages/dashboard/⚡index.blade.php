@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\BackupStatus;
 use App\Enums\Tier;
 use App\Models\Backup;
 use App\Models\BackupPlan;
@@ -10,7 +9,6 @@ use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
-use Illuminate\Support\Collection;
 
 new #[Title('Dashboard')] class extends Component
 {
