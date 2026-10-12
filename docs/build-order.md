@@ -102,3 +102,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-12 task-048 Fix #2 (MUST-FIX): route measurement and metrics jobs onto redis-long (912967c)
 - 2026-10-12 task-049 Fix #3 (MUST-FIX): scope classifications bulk-resolve to the authorized server (af547f7)
 - 2026-10-12 task-050 Fix #4: validate the Proxmox storage pool and quote script interpolations (df1438c)
+- 2026-10-12 task-051 Fix #5: scrub persisted error tails (dump-engine stderr + restore-job fallback) (f9de4bc)
