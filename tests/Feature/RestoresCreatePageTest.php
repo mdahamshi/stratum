@@ -291,7 +291,7 @@ test('openConfirm reaps a stale RUNNING restore so re-dispatch is admitted', fun
 
     config([
         'restore.reap_threshold_seconds' => 2,
-        'restore.max_run_seconds' => 10,
+        'backup.max_run_seconds' => 10,
     ]);
     Carbon::setTestNow(Carbon::now());
 
@@ -343,7 +343,7 @@ test('confirmRestore reaps a stale QUEUED restore staged after the modal opened'
 
     config([
         'restore.reap_threshold_seconds' => 2,
-        'restore.max_run_seconds' => 10,
+        'backup.max_run_seconds' => 10,
     ]);
     Carbon::setTestNow(Carbon::now());
 

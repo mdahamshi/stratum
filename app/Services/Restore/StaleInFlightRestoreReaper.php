@@ -10,10 +10,11 @@ use App\Models\Server;
  * Force-fails in-flight restore rows that outlived the reap threshold.
  *
  * Two arms, both scoped to one server (via executingOn) and both keyed on
- * `restore.reap_threshold_seconds` — its OWN knob, separate from the runner's
- * job timeout, so reaping can be tuned without re-tuning the live run's
- * wall-clock ceiling. Unset, the threshold FOLLOWS `restore.max_run_seconds`
- * at read time, which is exactly the pre-split behavior:
+ * `restore.reap_threshold_seconds` — its OWN knob, separate from a live run's
+ * wall-clock ceiling, so reaping can be tuned without re-tuning it. Unset, the
+ * threshold FOLLOWS `backup.max_run_seconds` at read time — a restore polls
+ * through the backup engine, so that key (not a restore-domain one) is the
+ * real budget a live run answers to:
  *
  *   - RUNNING rows older than the threshold on `updated_at` (heartbeat age):
  *     the process died mid-run, so nothing will ever close them. A live restore
@@ -46,14 +47,16 @@ class StaleInFlightRestoreReaper
     public function reap(Server $server): int
     {
         // The reap threshold is deliberately NOT the job timeout, but it tracks
-        // it when unset. `??` (rather than a config() default argument) is load-bearing:
-        // the key EXISTS in config/restore.php with a null value when the env var is
-        // unset, and Laravel's Arr::get only falls back to a default when the key is
-        // ABSENT — so the 2-arg form reads null here, which Carbon coerces to 0,
-        // turning the threshold into `now()` and reaping every in-flight row,
-        // including a live run's own.
+        // the operational budget (`backup.max_run_seconds` — a restore polls
+        // through the backup engine, so that is the ceiling a live run answers
+        // to) when its own knob is unset. `??` (rather than a config() default
+        // argument) is load-bearing: the key EXISTS in config/restore.php with a
+        // null value when the env var is unset, and Laravel's Arr::get only
+        // falls back to a default when the key is ABSENT — so the 2-arg form
+        // reads null here, which Carbon coerces to 0, turning the threshold into
+        // `now()` and reaping every in-flight row, including a live run's own.
         $reapThresholdSeconds = config('restore.reap_threshold_seconds')
-            ?? config('restore.max_run_seconds', 7200);
+            ?? config('backup.max_run_seconds', 7200);
         $orphanedThreshold = now()->subSeconds($reapThresholdSeconds);
 
         // Clean up orphaned RUNNING restores whose heartbeat went stale
@@ -79,8 +82,9 @@ class StaleInFlightRestoreReaper
         // otherwise block the server forever: the one-in-flight guard (partial
         // unique index + application checks) refuses while any QUEUED/RUNNING
         // row exists. The threshold is the same knob as the RUNNING arm above —
-        // `reap_threshold_seconds`, falling back to the job timeout — so both
-        // arms always agree on what counts as stranded.
+        // `reap_threshold_seconds`, falling back to the operational budget
+        // (`backup.max_run_seconds`) — so both arms always agree on what counts
+        // as stranded.
         $staleQueuedRestores = Restore::executingOn($server)
             ->where('status', RestoreStatus::QUEUED)
             ->where('created_at', '<', $orphanedThreshold)

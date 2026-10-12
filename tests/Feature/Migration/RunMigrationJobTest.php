@@ -408,7 +408,7 @@ it('reaps a stale in-flight restore on the target before the guard, unblocking t
 
     config([
         'restore.reap_threshold_seconds' => 2,
-        'restore.max_run_seconds' => 10,
+        'backup.max_run_seconds' => 10,
     ]);
     Carbon::setTestNow(Carbon::now());
 

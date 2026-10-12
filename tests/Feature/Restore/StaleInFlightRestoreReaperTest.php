@@ -12,7 +12,7 @@ uses(RefreshDatabase::class);
 beforeEach(function (): void {
     config([
         'restore.reap_threshold_seconds' => 2,
-        'restore.max_run_seconds' => 10,
+        'backup.max_run_seconds' => 10,
     ]);
 });
 
@@ -105,7 +105,7 @@ it('never touches another server or a terminal row', function (): void {
         ->and($alreadyTerminal->fresh()->status)->toBe(RestoreStatus::COMPLETED);
 });
 
-it('follows max_run_seconds only when reap_threshold_seconds is unset', function (): void {
+it('follows backup.max_run_seconds only when reap_threshold_seconds is unset', function (): void {
     $server = Server::factory()->create();
 
     // The key EXISTS with a null value when the env var is absent, so the read

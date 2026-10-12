@@ -69,17 +69,16 @@ return [
     'scratch_min_free_bytes' => env('RESTORE_SCRATCH_MIN_FREE_BYTES', 2 * 1024 * 1024 * 1024),
 
     /**
-     * Maximum wall-clock time in seconds for a restore run.
-     * Defaults to 2 hours (7200 seconds). This is the POLL BUDGET: the ceiling
-     * RestoreRunner gives a live run before the job is killed by Horizon.
-     */
-    'max_run_seconds' => env('RESTORE_MAX_RUN_SECONDS', 7200),
-
-    /**
      * Age in seconds after which StaleInFlightRestoreReaper force-fails a
      * stranded QUEUED or RUNNING restore row. Its OWN knob, so reaping can be
-     * tuned without re-tuning the live run's timeout. When unset it FOLLOWS
-     * `max_run_seconds` at read time (see the reaper's `??` logic).
+     * tuned without re-tuning a live run's wall-clock ceiling.
+     *
+     * There is NO restore-domain run budget: a restore drives its restic and
+     * dump poll loops through the backup engine, so the operational restore
+     * budget — the ceiling a live run actually answers to — is
+     * `backup.max_run_seconds`. When this key is unset it FOLLOWS that budget
+     * at read time (see the reaper's `??` logic). The budget arithmetic that
+     * makes a separate restore ceiling dangerous is tracked by B2E-2.
      *
      * @see StaleInFlightRestoreReaper
      */
