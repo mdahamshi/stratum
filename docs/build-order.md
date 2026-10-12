@@ -107,3 +107,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-12 task-053 Fix #7: resolve VerificationRunLifecycle in handle(), not a serialized property (8257f71)
 - 2026-10-12 task-054 Fix #8: rename restore.max_run_seconds to reap_threshold_seconds and document the real budget (2690293)
 - 2026-10-12 task-055 Fix #9: refuse root as ssh_user at the validation boundary (349bbb3)
+- 2026-10-12 task-056 Fix #10: delete the three dead inverse Eloquent relations (42c4990)
