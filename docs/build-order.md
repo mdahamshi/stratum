@@ -158,3 +158,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-13 task-108 Fix #62: index verification_runs for the PASSED lookups (098f039)
 - 2026-10-13 task-110 Fix #63: index classifications.storage_item_id (ideally (storage_item_id, id)) (6675066)
 - 2026-10-13 task-111 Fix #64: replace the size-snapshot single-column index with (storage_item_id, recorded_at) (255bc17)
+- 2026-10-13 task-112 Fix #65: index backup_plans.finalized_at (da134aa)
