@@ -16,6 +16,7 @@ use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreRunner;
 use App\Services\Restore\RestoreTreeRetention;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Feature tests for RestoreRunner.
@@ -765,22 +766,37 @@ describe('Cross-host restore (target_server_id set)', function (): void {
             'target_path' => null,
         ]);
 
-        // Now delete the target server - this should set target_server_id to NULL on the restore
-        // But we need to test the case where target_server_id is set but the relation resolves to null
-        // Actually, with nullOnDelete(), the restore's target_server_id becomes NULL when server is deleted
-        // So we need to manually set it back to test the deleted-target guard
+        // Deleting the target server nulls target_server_id on the restore via the FK's
+        // nullOnDelete() rule, and a model update() cannot undo that: the in-memory value
+        // already holds the stale id, so Eloquent's dirty check issues no UPDATE. The FK
+        // likewise makes a live dangling row impossible, so suspend FK enforcement after the
+        // delete and write the stale id straight to the DB. After the refresh the guard faces
+        // a REAL dangling row, as a defensive runner reload would see — not merely a stale
+        // in-memory model.
         $targetServer->delete();
-        $restore->update(['target_server_id' => $targetServer->id]); // Manually set to deleted server's ID
 
-        $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$sourceServer->id}/{$backup->id}/dumps"];
-        $executed = [];
-        [$runner, $executor] = makeRestoreRunner($sourceServer, $executed, $snapshotPaths);
+        DB::statement('SET session_replication_role = replica');
 
         try {
-            $runner->run($restore);
-            $this->fail('Expected InvalidArgumentException');
-        } catch (InvalidArgumentException $e) {
-            expect($e->getMessage())->toBe('target server no longer exists');
+            DB::table('restores')->where('id', $restore->id)->update(['target_server_id' => $targetServer->id]);
+            $restore->refresh();
+
+            expect(DB::table('restores')->where('id', $restore->id)->value('target_server_id'))->toBe($targetServer->id)
+                ->and($restore->target_server_id)->toBe($targetServer->id)
+                ->and($restore->targetServer)->toBeNull();
+
+            $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$sourceServer->id}/{$backup->id}/dumps"];
+            $executed = [];
+            [$runner, $executor] = makeRestoreRunner($sourceServer, $executed, $snapshotPaths);
+
+            try {
+                $runner->run($restore);
+                $this->fail('Expected InvalidArgumentException');
+            } catch (InvalidArgumentException $e) {
+                expect($e->getMessage())->toBe('target server no longer exists');
+            }
+        } finally {
+            DB::statement('SET session_replication_role = DEFAULT');
         }
 
         $restore->refresh();
