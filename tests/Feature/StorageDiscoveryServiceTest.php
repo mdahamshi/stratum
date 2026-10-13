@@ -596,7 +596,7 @@ it('surfaces a failed docker ps as a scan failure instead of an empty host, and 
         ->toThrow(DiscoveryFailedException::class, 'Cannot connect to the Docker daemon');
 
     expect($executed)->toBe(['docker ps -q'])
-        ->and(StorageItem::where('server_id', $this->server->id)->pluck('id')->all())->toBe($discoveredIds)
+        ->and(collect(StorageItem::where('server_id', $this->server->id)->pluck('id')->all())->sort()->values()->all())->toBe(collect($discoveredIds)->sort()->values()->all())
         ->and(StorageItem::where('server_id', $this->server->id)->where('is_stale', true)->count())->toBe(0)
         ->and(Application::where('server_id', $this->server->id)->count())->toBe(3)
         ->and($executor->shouldHaveReceived('disconnect')->twice());
@@ -638,7 +638,7 @@ it('aborts the run on a failed docker inspect without mass-staling the fleet', f
         'docker ps -q',
         "docker inspect --format '{{json .}}' e5b2f9c0a1d4 9d81b4a2c7e0 3c44a6e1b92f",
     ])
-        ->and(StorageItem::where('server_id', $this->server->id)->pluck('id')->all())->toBe($discoveredIds)
+        ->and(collect(StorageItem::where('server_id', $this->server->id)->pluck('id')->all())->sort()->values()->all())->toBe(collect($discoveredIds)->sort()->values()->all())
         ->and(StorageItem::where('server_id', $this->server->id)->where('is_stale', true)->count())->toBe(0)
         ->and(StorageItem::where('server_id', $this->server->id)->whereNotNull('stale_since')->count())->toBe(0)
         ->and($executor->shouldHaveReceived('disconnect')->twice());
@@ -682,7 +682,7 @@ TXT;
     $items = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/data')->get();
 
     expect($items)->toHaveCount(2)
-        ->and($items->pluck('application_id')->all())->toBe([$alpha->id, $beta->id])
+        ->and(collect($items->pluck('application_id')->all())->sort()->values()->all())->toBe(collect([$alpha->id, $beta->id])->sort()->values()->all())
         ->and($items->pluck('is_stale'))->each->toBeFalse();
 
     $alphaItem = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/data')->where('application_id', $alpha->id)->firstOrFail();
