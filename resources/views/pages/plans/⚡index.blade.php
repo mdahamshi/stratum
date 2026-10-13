@@ -84,6 +84,7 @@ new #[Title('Backup Plans')] class extends Component
                 'backupPlans' => fn ($q) => $q->latest('id')->limit(1),
                 'backupPlans.items.storageItem.application',
                 'backupPlans.previousPlan.items.storageItem.application',
+                'backupPlans.server.preferredBackupDestination',
             ])
             ->orderBy('name')
             ->get()

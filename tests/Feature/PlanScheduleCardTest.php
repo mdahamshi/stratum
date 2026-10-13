@@ -2,10 +2,12 @@
 
 use App\Enums\BackupStatus;
 use App\Models\Backup;
+use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\Server;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -350,4 +352,64 @@ it('still finalizes a plan when server has no resolvable destination', function 
 
     // After finalization, the plan should be finalized (finalized_at set)
     expect($this->plan->fresh()->finalized_at)->not()->toBeNull();
+});
+
+it('does not lazily re-query backup_destinations per plan when rendering the plans page', function (): void {
+    // AUD-11-05: the servers() loader must eager-load preferredBackupDestination
+    // so that resolvablePreferredDestination() on each plan's server reuses
+    // the loaded relation instead of issuing a fresh query per plan.
+    $this->actingAs($this->user);
+
+    // Create multiple servers and plans to expose N+1
+    $servers = Server::factory()->count(3)->create(['user_id' => $this->user->id]);
+    $plans = [];
+    foreach ($servers as $server) {
+        $plans[] = BackupPlan::factory()->create([
+            'server_id' => $server->id,
+            'finalized_at' => now()->subDay(),
+            'blocked_reason' => null,
+            'schedule_enabled' => true,
+            'schedule_cron' => '0 2 * * *',
+            'schedule_timezone' => null,
+        ]);
+    }
+
+    // Create a backup destination and set it as preferred for all servers
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Test Destination',
+        'driver' => 'local',
+    ]);
+    foreach ($servers as $server) {
+        $server->update(['preferred_backup_destination_id' => $destination->id]);
+    }
+
+    DB::enableQueryLog();
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $servers[0]->id)
+        ->assertSee('Schedule')
+        ->assertSee('Scheduled backups are active');
+
+    $queries = DB::getQueryLog();
+    DB::disableQueryLog();
+
+    // Filter for queries against backup_destinations that look up by id (singleton pattern)
+    $singletonDestinationQueries = array_values(array_filter(
+        $queries,
+        fn (array $query): bool => str_contains($query['query'], 'from "backup_destinations"')
+            && str_contains($query['query'], '"backup_destinations"."id" = '),
+    ));
+
+    // Filter for batched IN queries
+    $batchedDestinationQueries = array_values(array_filter(
+        $queries,
+        fn (array $query): bool => str_contains($query['query'], 'from "backup_destinations"')
+            && str_contains($query['query'], '"backup_destinations"."id" in '),
+    ));
+
+    // The eager load should issue batched IN queries, NOT singleton queries
+    // Singleton queries indicate N+1 lazy loading
+    expect(count($singletonDestinationQueries))->toBe(0)
+        ->and(count($batchedDestinationQueries))->toBeGreaterThan(0);
 });
