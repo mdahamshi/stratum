@@ -208,27 +208,21 @@ final class WireFixtures
             self::json(['message_type' => 'verbose_status', 'seconds_elapsed' => 18, 'percent_done' => 0.9, 'action' => 'scan_finished', 'data_size' => $totalBytes, 'total_files' => $totalFiles]),
             self::json([
                 'message_type' => 'summary',
-                'seconds_elapsed' => 19,
-                'total_files_processed' => $totalFiles,
-                'total_bytes_processed' => $totalBytes,
-                'total_bytes_written' => $totalBytes,
-                'total_uncompressed_bytes' => $totalBytes,
-                'total_duplicates' => 1048576,
-                'total_pack_size' => 2097152,
                 'files_new' => $filesNew,
                 'files_changed' => 0,
                 'files_unmodified' => 0,
                 'dirs_new' => 7,
                 'dirs_changed' => 1,
                 'dirs_unmodified' => 210,
-                'adds' => 0,
-                'deletes' => 0,
                 'data_blobs' => 41,
                 'tree_blobs' => 9,
-                'data_added_packed' => $bytesAdded,
-                'data_added_unpacked' => $bytesAdded,
                 'data_added' => $bytesAdded,
+                'data_added_packed' => $bytesAdded,
+                'total_files_processed' => $totalFiles,
+                'total_bytes_processed' => $totalBytes,
+                'total_duration' => 19.412345678,
                 'snapshot_id' => $snapshotId,
+                'dry_run' => false,
             ]),
         ];
 
@@ -239,6 +233,10 @@ final class WireFixtures
      * restic snapshots <id> --json: a single JSON array, which is what
      * ResticJsonParser::parseSnapshotPaths() json_decodes whole (any trailing
      * text would make it return [] and silently empty snapshot_paths).
+     *
+     * The excluded-paths field carries restic's real Snapshot json tag
+     * `excludes` (restic v0.17.0 internal/restic/snapshot.go:24), never
+     * `exclude_paths`.
      *
      * @param  list<string>  $paths
      */
@@ -258,7 +256,7 @@ final class WireFixtures
             'gid' => 0,
             'id' => str_pad($snapshotId, 64, '0'),
             'short_id' => $snapshotId,
-            'exclude_paths' => [],
+            'excludes' => [],
             'tags' => [],
             'parent' => substr(hash('sha256', 'parent-'.$snapshotId), 0, 64),
             'original' => null,
@@ -270,13 +268,16 @@ final class WireFixtures
      * shape under --prune: one ForgetGroup array first, then free-form prune
      * progress the parser must not try to read as JSON.
      *
+     * ForgetGroup.Host is a single string, emitted as `"host"` (restic v0.17.0
+     * cmd/restic/cmd_forget.go), not a `hosts` array.
+     *
      * @param  list<string>  $removedSnapshotIds
      */
     public static function resticForgetLog(string $host, array $removedSnapshotIds = [], array $keptSnapshotIds = []): string
     {
         $group = self::json([[
             'tags' => null,
-            'hosts' => [$host],
+            'host' => $host,
             'paths' => null,
             'keep' => array_map(fn (string $id): array => ['id' => str_pad($id, 64, '0'), 'short_id' => $id], $keptSnapshotIds),
             'remove' => array_map(fn (string $id): array => ['id' => str_pad($id, 64, '0'), 'short_id' => $id], $removedSnapshotIds),
