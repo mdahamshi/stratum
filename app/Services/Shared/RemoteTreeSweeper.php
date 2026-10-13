@@ -4,6 +4,7 @@ namespace App\Services\Shared;
 
 use App\Contracts\ServerExecutor;
 use App\Models\Server;
+use App\Support\OutputLines;
 use App\Support\ShellQuote;
 
 /**
@@ -68,7 +69,7 @@ final class RemoteTreeSweeper
 
         $removed = [];
 
-        foreach ($this->parsePaths($candidates->stdout) as $path) {
+        foreach (OutputLines::nonEmpty($candidates->stdout) as $path) {
             // `find` output is a path list, not a trusted one: only a direct
             // child of this root may be removed, so a stray or hostile line
             // can never walk out of the known tree. This is the AGENTS.md rule 9
@@ -88,21 +89,5 @@ final class RemoteTreeSweeper
         }
 
         return $removed;
-    }
-
-    /**
-     * Split `find` stdout into non-empty lines.
-     *
-     * @return list<string>
-     */
-    private function parsePaths(string $stdout): array
-    {
-        $lines = preg_split('/\R/', $stdout);
-
-        if ($lines === false) {
-            return [];
-        }
-
-        return array_values(array_filter(array_map('trim', $lines), fn (string $line): bool => $line !== ''));
     }
 }

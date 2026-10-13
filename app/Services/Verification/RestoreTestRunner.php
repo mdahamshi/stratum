@@ -21,6 +21,7 @@ use App\Services\PollOptions;
 use App\Services\RemoteContainerProbe;
 use App\Services\Restore\RestoreTreeRetention;
 use App\Support\ByteSize;
+use App\Support\OutputLines;
 use App\Support\ShellQuote;
 use Illuminate\Support\Facades\Config;
 
@@ -279,13 +280,7 @@ class RestoreTestRunner
      */
     private function parseAvailableBytes(string $stdout): ?int
     {
-        $lines = preg_split('/\R/', $stdout);
-
-        if ($lines === false) {
-            return null;
-        }
-
-        $lines = array_values(array_filter(array_map('trim', $lines), fn (string $line): bool => $line !== ''));
+        $lines = OutputLines::nonEmpty($stdout);
         $line = end($lines);
 
         if ($line === false) {
