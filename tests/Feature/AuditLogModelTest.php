@@ -7,6 +7,7 @@ use App\Enums\AuditResult;
 use App\Models\AuditLog;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class AuditLogModelTest extends TestCase
@@ -27,20 +28,10 @@ class AuditLogModelTest extends TestCase
             'resource_label' => $auditLog->resource_label,
             'ip_address' => $auditLog->ip_address,
             'result' => $auditLog->result->value,
-            // PostgreSQL JSON comparison requires casting; use whereJsonContains or skip direct comparison
         ]);
 
-        // Verify columns exist by checking schema (PostgreSQL compatible)
-        $connection = \DB::connection()->getDriverName();
-        if ($connection === 'pgsql') {
-            $columns = collect(\DB::select("
-                SELECT column_name
-                FROM information_schema.columns
-                WHERE table_name = 'audit_logs'
-            "))->pluck('column_name')->toArray();
-        } else {
-            $columns = collect(\DB::select('PRAGMA table_info(audit_logs)'))->pluck('name')->toArray();
-        }
+        // Verify columns exist using Laravel's Schema facade (PostgreSQL compatible)
+        $columns = Schema::getColumnListing('audit_logs');
         $this->assertContains('user_id', $columns);
         $this->assertContains('action', $columns);
         $this->assertContains('resource_type', $columns);
@@ -51,6 +42,17 @@ class AuditLogModelTest extends TestCase
         $this->assertContains('context', $columns);
         $this->assertContains('created_at', $columns);
         $this->assertNotContains('updated_at', $columns);
+
+        // Verify indexes exist by querying pg_indexes (PostgreSQL)
+        $indexes = collect(\DB::select("
+            SELECT indexname
+            FROM pg_indexes
+            WHERE tablename = 'audit_logs'
+        "))->pluck('indexname')->toArray();
+
+        $this->assertContains('audit_logs_user_id_created_at_index', $indexes);
+        $this->assertContains('audit_logs_action_index', $indexes);
+        $this->assertContains('audit_logs_created_at_index', $indexes);
     }
 
     public function test_enum_casts_work_for_action_and_result(): void
