@@ -113,45 +113,38 @@ it('picks the COMPLETED run (with skipped dumps) over a QUEUED run', function ()
 it('picks the higher-ID QUEUED run when all runs are QUEUED (tiebreaker)', function (): void {
     $this->actingAs($this->user);
 
-    // Create multiple QUEUED backups with different IDs
-    $queued1 = Backup::factory()->create([
+    // Both QUEUED runs share started_at = NULL, so only the id desc tiebreaker
+    // can decide the winner. Give each run a distinct skipped-dump slug so the
+    // selected run is observable in the rendered latest-backup callout.
+    $lowerId = Backup::factory()->create([
         'plan_id' => $this->plan->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'completed_at' => null,
-        'manifest' => ['db_dumps' => [], 'snapshot' => null],
+        'manifest' => [
+            'snapshot' => null,
+            'db_dumps' => [['slug' => 'lower-id-queued', 'status' => 'skipped', 'reason' => 'loser']],
+        ],
     ]);
 
-    $queued2 = Backup::factory()->create([
+    $higherId = Backup::factory()->create([
         'plan_id' => $this->plan->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'completed_at' => null,
-        'manifest' => ['db_dumps' => [], 'snapshot' => null],
+        'manifest' => [
+            'snapshot' => null,
+            'db_dumps' => [['slug' => 'higher-id-queued', 'status' => 'skipped', 'reason' => 'winner']],
+        ],
     ]);
 
-    // When all runs are QUEUED (NULL started_at), the tiebreaker is id desc
-    // so the higher ID should win. We verify this by capturing the SQL ordering.
-    DB::enableQueryLog();
+    expect($higherId->id)->toBeGreaterThan($lowerId->id);
 
+    // The higher-ID run must win, observable as its skipped dump on the page.
     Livewire::test('pages::plans.index')
         ->call('toggleServer', $this->server->id)
-        ->assertOk();
-
-    $queries = DB::getQueryLog();
-    DB::disableQueryLog();
-
-    $capturedSql = null;
-    foreach ($queries as $query) {
-        $sql = $query['query'];
-        if (str_contains($sql, '"backups"') && str_contains($sql, 'order by')) {
-            $capturedSql = $sql;
-            break;
-        }
-    }
-
-    expect($capturedSql)->not->toBeNull();
-    expect($capturedSql)->toContain('id desc');
+        ->assertSee('higher-id-queued')
+        ->assertDontSee('lower-id-queued');
 });
 
 it('picks the most recent COMPLETED run (with skipped dumps) over older COMPLETED and QUEUED', function (): void {

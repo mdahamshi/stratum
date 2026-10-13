@@ -138,9 +138,11 @@ describe('RecoveryScoreCalculator nulls-last ordering', function (): void {
         expect($capturedSql)->toContain('id desc');
     });
 
-    it('picks the higher-ID RUNNING run when all runs are RUNNING (tiebreaker)', function (): void {
-        // Create multiple RUNNING backups with different IDs
-        $running1 = Backup::factory()->create([
+    it('ignores RUNNING backups: backupCompletedScore stays 0 when every run is RUNNING (COMPLETED filter)', function (): void {
+        // Two RUNNING rows share NULL completed_at, so an id desc tiebreaker would
+        // decide between them — but the method under test filters status = COMPLETED,
+        // so no RUNNING row can ever be selected and the score stays 0.
+        Backup::factory()->create([
             'server_id' => $this->server->id,
             'status' => BackupStatus::RUNNING,
             'started_at' => now()->subHour(),
@@ -148,7 +150,7 @@ describe('RecoveryScoreCalculator nulls-last ordering', function (): void {
             'manifest' => ['snapshot' => null],
         ]);
 
-        $running2 = Backup::factory()->create([
+        Backup::factory()->create([
             'server_id' => $this->server->id,
             'status' => BackupStatus::RUNNING,
             'started_at' => now()->subMinutes(30),
@@ -156,28 +158,34 @@ describe('RecoveryScoreCalculator nulls-last ordering', function (): void {
             'manifest' => ['snapshot' => null],
         ]);
 
-        // When all runs are RUNNING (NULL completed_at), the tiebreaker is id desc
-        // but since we filter by status = COMPLETED, neither should be picked
-        $score = $this->calculator->backupCompletedScore($this->server);
-        expect($score)->toBe(0);
+        expect($this->calculator->backupCompletedScore($this->server))->toBe(0)
+            ->and($this->calculator->latestCompletedBackup($this->server))->toBeNull();
+    });
 
-        // Verify SQL ordering has id desc as tiebreaker
-        DB::enableQueryLog();
-        $this->calculator->backupCompletedScore($this->server);
-        $queries = DB::getQueryLog();
-        DB::disableQueryLog();
+    it('picks the higher-ID COMPLETED backup when completed_at ties at NULL (tiebreaker)', function (): void {
+        // Both rows are COMPLETED with completed_at = NULL, so the first sort key
+        // ties and only id desc can decide which backup the calculator chooses.
+        $lowerId = Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => null,
+            'manifest' => ['snapshot' => ['snapshot_id' => 'lower-id-completed']],
+        ]);
 
-        $capturedSql = null;
-        foreach ($queries as $query) {
-            $sql = $query['query'];
-            if (str_contains($sql, '"backups"') && str_contains($sql, 'order by')) {
-                $capturedSql = $sql;
-                break;
-            }
-        }
+        $higherId = Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => null,
+            'manifest' => ['snapshot' => ['snapshot_id' => 'higher-id-completed']],
+        ]);
 
-        expect($capturedSql)->not->toBeNull();
-        expect($capturedSql)->toContain('id desc');
+        expect($higherId->id)->toBeGreaterThan($lowerId->id);
+
+        $chosen = $this->calculator->latestCompletedBackup($this->server);
+
+        expect($chosen)->not->toBeNull()
+            ->and($chosen->id)->toBe($higherId->id)
+            ->and($this->calculator->backupCompletedScore($this->server))->toBe(20);
     });
 
     it('restorableOnly flag picks only backups with snapshot_id', function (): void {
