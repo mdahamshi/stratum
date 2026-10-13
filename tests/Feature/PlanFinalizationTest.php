@@ -36,8 +36,8 @@ test('finalize succeeds when the plan is REQUIRED-only', function (): void {
 
     $finalization = app(PlanFinalization::class);
 
-    expect($finalization->canFinalize($plan))->toBeTrue()
-        ->and($finalization->blockingItems($plan))->toHaveCount(0);
+    expect($finalization->blockingItems($plan))->toHaveCount(0)
+        ->and($plan->blocked_reason)->toBeNull();
 
     $result = $finalization->finalize($plan);
 
@@ -74,8 +74,8 @@ test('finalize succeeds when REVIEW (REGENERATABLE) items exist — REGENERATABL
 
     $finalization = app(PlanFinalization::class);
 
-    expect($finalization->canFinalize($plan))->toBeTrue()
-        ->and($finalization->blockingItems($plan))->toHaveCount(0);
+    expect($finalization->blockingItems($plan))->toHaveCount(0)
+        ->and($plan->blocked_reason)->toBeNull();
 
     $result = $finalization->finalize($plan);
 
@@ -102,8 +102,8 @@ test('finalize sets blocked_reason + throws PlanBlockedException when a single A
 
     $finalization = app(PlanFinalization::class);
 
-    expect($finalization->canFinalize($plan))->toBeFalse()
-        ->and($finalization->blockingItems($plan))->toHaveCount(1);
+    expect($finalization->blockingItems($plan))->toHaveCount(1)
+        ->and($plan->blocked_reason)->toBeNull();
 
     $blockingItems = $finalization->blockingItems($plan);
     expect($blockingItems->first()->mount_path)->toBe('/data/custom')
@@ -161,8 +161,8 @@ test('finalize sets blocked_reason + throws PlanBlockedException when multiple A
 
     $finalization = app(PlanFinalization::class);
 
-    expect($finalization->canFinalize($plan))->toBeFalse()
-        ->and($finalization->blockingItems($plan))->toHaveCount(3);
+    expect($finalization->blockingItems($plan))->toHaveCount(3)
+        ->and($plan->blocked_reason)->toBeNull();
 
     $blockingItems = $finalization->blockingItems($plan);
     $mountPaths = $blockingItems->pluck('mount_path')->all();
@@ -217,7 +217,7 @@ test('blocked_reason caps at 5 mount paths with +N more suffix', function (): vo
     expect($plan->blocked_reason)->toBe('Blocked by 7 path(s): /data/path1, /data/path2, /data/path3, /data/path4, /data/path5 … +2 more');
 });
 
-test('canFinalize() false/true mirrors the blocking logic', function (): void {
+test('blockingItems() false/true mirrors the finalization logic', function (): void {
     $jellyfin = Application::factory()->create([
         'server_id' => $this->server->id,
         'slug' => 'jellyfin',
@@ -234,7 +234,8 @@ test('canFinalize() false/true mirrors the blocking logic', function (): void {
 
     $plan1 = app(BackupPlanBuilder::class)->build($this->server);
 
-    expect(app(PlanFinalization::class)->canFinalize($plan1))->toBeTrue();
+    expect(app(PlanFinalization::class)->blockingItems($plan1))->toHaveCount(0)
+        ->and($plan1->blocked_reason)->toBeNull();
 
     // Plan with ASK items
     $unknownItem = StorageItem::factory()->forApplication($jellyfin, 'unknown', '/unknown')
@@ -246,7 +247,8 @@ test('canFinalize() false/true mirrors the blocking logic', function (): void {
 
     $plan2 = app(BackupPlanBuilder::class)->build($this->server);
 
-    expect(app(PlanFinalization::class)->canFinalize($plan2))->toBeFalse();
+    expect(app(PlanFinalization::class)->blockingItems($plan2))->toHaveCount(1)
+        ->and($plan2->blocked_reason)->toBeNull();
 });
 
 test('exception carries the right blocking items and count', function (): void {
@@ -409,8 +411,8 @@ test('REVIEW and EXCLUDE items never block finalization', function (): void {
 
     $finalization = app(PlanFinalization::class);
 
-    expect($finalization->canFinalize($plan))->toBeTrue()
-        ->and($finalization->blockingItems($plan))->toHaveCount(0);
+    expect($finalization->blockingItems($plan))->toHaveCount(0)
+        ->and($plan->blocked_reason)->toBeNull();
 
     $result = $finalization->finalize($plan);
 
@@ -455,7 +457,8 @@ test('plan with mixed REQUIRED + REVIEW + EXCLUDE (no ASK) finalizes successfull
 
     expect($plan->items)->toHaveCount(3)
         ->and($plan->items->where('policy', Policy::ASK))->toHaveCount(0)
-        ->and($finalization->canFinalize($plan))->toBeTrue();
+        ->and($finalization->blockingItems($plan))->toHaveCount(0)
+        ->and($plan->blocked_reason)->toBeNull();
 
     $result = $finalization->finalize($plan);
 

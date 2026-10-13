@@ -98,11 +98,4 @@ class CronScheduleTest extends TestCase
         $this->assertTrue(CronSchedule::isValid('0 2 * * *'));
         $this->assertTrue(CronSchedule::isValid('*/5 * * * *'));
     }
-
-    public function test_describe_common_patterns(): void
-    {
-        $this->assertEquals('Daily at 02:00', CronSchedule::describe('0 2 * * *'));
-        $this->assertEquals('Every 15 minutes', CronSchedule::describe('*/15 * * * *'));
-        $this->assertEquals('Invalid cron expression', CronSchedule::describe('bogus'));
-    }
 }

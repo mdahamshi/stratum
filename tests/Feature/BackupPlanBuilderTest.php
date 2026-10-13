@@ -347,7 +347,8 @@ test('non-stale StorageItem with no Classification row blocks the plan', functio
 
     // Verify the plan cannot be finalized
     $finalization = app(PlanFinalization::class);
-    expect($finalization->canFinalize($plan))->toBeFalse();
+    expect($finalization->blockingItems($plan))->toHaveCount(0)
+        ->and($plan->blocked_reason)->not->toBeNull();
     expect($plan->finalized_at)->toBeNull();
     expect(fn () => $finalization->finalize($plan))->toThrow(PlanBlockedException::class);
 });

@@ -124,7 +124,7 @@ it('reports INITIALIZED when restic cat config exits 0', function (): void {
         ->test(probeTesterServer(), probeTesterDestination());
 
     expect($result->status)->toBe(DestinationCheckStatus::INITIALIZED)
-        ->and($result->succeeded())->toBeTrue()
+        ->and($result->status !== DestinationCheckStatus::FAILED)->toBeTrue()
         ->and($result->errorMessage)->toBeNull();
 });
 
@@ -138,7 +138,7 @@ it('reports UNINITIALIZED when restic cannot open the config file', function ():
         ->test(probeTesterServer(), probeTesterDestination());
 
     expect($result->status)->toBe(DestinationCheckStatus::UNINITIALIZED)
-        ->and($result->succeeded())->toBeTrue()
+        ->and($result->status !== DestinationCheckStatus::FAILED)->toBeTrue()
         ->and($result->errorMessage)->toBeNull();
 });
 
@@ -152,7 +152,7 @@ it('reports FAILED, not UNINITIALIZED, when restic fails for any other reason', 
         ->test(probeTesterServer(), probeTesterDestination());
 
     expect($result->status)->toBe(DestinationCheckStatus::FAILED)
-        ->and($result->succeeded())->toBeFalse()
+        ->and($result->status !== DestinationCheckStatus::FAILED)->toBeFalse()
         ->and($result->message())->toContain('wrong password or no key found');
 });
 
@@ -361,7 +361,7 @@ it('reads a config-not-found fatal that also names a backend error as FAILED, no
         ->test(probeTesterServer(), probeTesterDestination());
 
     expect($result->status)->toBe(DestinationCheckStatus::FAILED)
-        ->and($result->succeeded())->toBeFalse()
+        ->and($result->status !== DestinationCheckStatus::FAILED)->toBeFalse()
         ->and($result->message())->toContain($expectedReason);
 })->with([
     'S3 denied the request' => [
@@ -395,7 +395,7 @@ it('reads a backend not-found reason as a brand-new destination', function (stri
         ->test(probeTesterServer(), probeTesterDestination());
 
     expect($result->status)->toBe(DestinationCheckStatus::UNINITIALIZED)
-        ->and($result->succeeded())->toBeTrue()
+        ->and($result->status !== DestinationCheckStatus::FAILED)->toBeTrue()
         ->and($result->errorMessage)->toBeNull();
 })->with([
     // minio-go's NoSuchKey text, which every S3-compatible backend restic
@@ -440,7 +440,7 @@ it('does not read an auth error out of the repository URL', function (): void {
     expect($url)->toContain('forbidden')
         ->and($url)->toContain('unauthorized')
         ->and($result->status)->toBe(DestinationCheckStatus::UNINITIALIZED)
-        ->and($result->succeeded())->toBeTrue();
+        ->and($result->status !== DestinationCheckStatus::FAILED)->toBeTrue();
 });
 
 it('fails closed on a config-not-found fatal that carries no known not-found reason', function (string $stderr, string $expectedReason): void {
@@ -456,7 +456,7 @@ it('fails closed on a config-not-found fatal that carries no known not-found rea
         ->test(probeTesterServer(), probeTesterDestination());
 
     expect($result->status)->toBe(DestinationCheckStatus::FAILED)
-        ->and($result->succeeded())->toBeFalse()
+        ->and($result->status !== DestinationCheckStatus::FAILED)->toBeFalse()
         ->and($result->message())->toContain($expectedReason);
 })->with([
     'a TLS failure no list has ever named' => [

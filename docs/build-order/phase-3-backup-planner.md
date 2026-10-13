@@ -18,7 +18,7 @@ conventions section covers.
       tests listed in `tests/Feature/BackupPlanBuilderTest.php`; finalization gating and
       diffing are the next rounds)
 - [x] Plan finalization gating — UNKNOWN blocks, REGENERATABLE doesn't — **done 2026-09-08**
-      (`app/Services/PlanFinalization.php` — `canFinalize()`, `blockingItems()`, `finalize()`;
+      (`app/Services/PlanFinalization.php` — `blockingItems()`, `finalize()`;
        `app/Exceptions/PlanBlockedException.php` — carries blocking `Collection` + count;
        only ASK (policy = ASK) items block; REQUIRED/REVIEW/EXCLUDE never block;
        `blocked_reason` format: `"Blocked by N path(s): <mount>A, <mount>B"` capped at 5;

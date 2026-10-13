@@ -35,15 +35,6 @@ final class DestinationCheckResult
     }
 
     /**
-     * The probe answered the question — including "there is no repository here
-     * yet", which is a perfectly usable answer for a new destination.
-     */
-    public function succeeded(): bool
-    {
-        return $this->status !== DestinationCheckStatus::FAILED;
-    }
-
-    /**
      * The reason a FAILED probe failed; empty otherwise.
      */
     public function message(): string

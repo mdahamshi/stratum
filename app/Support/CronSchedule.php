@@ -83,29 +83,4 @@ class CronSchedule
             return false;
         }
     }
-
-    /**
-     * Get a human-readable description of the cron schedule.
-     */
-    public static function describe(string $cron): string
-    {
-        if (! self::isValid($cron)) {
-            return 'Invalid cron expression';
-        }
-
-        // Simple descriptions for common patterns
-        $common = [
-            '0 2 * * *' => 'Daily at 02:00',
-            '0 3 * * *' => 'Daily at 03:00',
-            '0 0 * * *' => 'Daily at midnight',
-            '0 * * * *' => 'Hourly',
-            '*/15 * * * *' => 'Every 15 minutes',
-            '*/30 * * * *' => 'Every 30 minutes',
-            '0 2 * * 0' => 'Weekly on Sunday at 02:00',
-            '0 2 * * 1' => 'Weekly on Monday at 02:00',
-            '0 2 1 * *' => 'Monthly on the 1st at 02:00',
-        ];
-
-        return $common[$cron] ?? 'Custom schedule';
-    }
 }

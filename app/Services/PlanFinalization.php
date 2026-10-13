@@ -23,14 +23,6 @@ use Illuminate\Support\Collection;
 class PlanFinalization
 {
     /**
-     * Check if a plan can be finalized (has no ASK items and no blocked_reason).
-     */
-    public function canFinalize(BackupPlan $plan): bool
-    {
-        return $this->blockingItems($plan)->isEmpty() && $plan->blocked_reason === null;
-    }
-
-    /**
      * Get the items blocking finalization (policy = ASK), ordered by storage_item_id asc.
      *
      * @return Collection<int, BackupPlanItem>

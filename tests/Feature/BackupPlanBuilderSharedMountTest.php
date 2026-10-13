@@ -112,7 +112,8 @@ it('does not block finalization when the shared mount is owned by a Stratum serv
 
     $plan = app(BackupPlanBuilder::class)->build($this->server);
 
-    expect(app(PlanFinalization::class)->canFinalize($plan))->toBeTrue();
+    expect(app(PlanFinalization::class)->blockingItems($plan))->toHaveCount(0)
+        ->and($plan->blocked_reason)->toBeNull();
 });
 
 it('ASKs and blocks finalization for a shared mount exported by a host that is not a Stratum server', function (): void {
@@ -145,7 +146,8 @@ it('ASKs and blocks finalization for a shared mount exported by a host that is n
             .' — shared from nas.example.net, source is not a Stratum server'
         );
 
-    expect(app(PlanFinalization::class)->canFinalize($plan))->toBeFalse();
+    expect(app(PlanFinalization::class)->blockingItems($plan))->toHaveCount(1)
+        ->and($plan->blocked_reason)->toBeNull();
 
     app(PlanFinalization::class)->finalize($plan);
 })->throws(PlanBlockedException::class);
@@ -175,7 +177,8 @@ it('ASKs and blocks finalization when the shared mount source cannot be resolved
             'Immich /photos — UNRESOLVED / UNKNOWN — UNKNOWN: no signal matched'
             .' — shared mount, source host unresolved — review pending'
         )
-        ->and(app(PlanFinalization::class)->canFinalize($plan))->toBeFalse();
+        ->and(app(PlanFinalization::class)->blockingItems($plan))->toHaveCount(1)
+        ->and($plan->blocked_reason)->toBeNull();
 });
 
 it('leaves a local mount on the normal matrix path with no shared reason', function (): void {

@@ -50,22 +50,6 @@ final class ByteSize
     }
 
     /**
-     * True when the underlying value is null (never measured / sizing failed).
-     */
-    public function isNull(): bool
-    {
-        return $this->bytes === null;
-    }
-
-    /**
-     * The raw byte count, or null when unknown.
-     */
-    public function raw(): ?int
-    {
-        return $this->bytes;
-    }
-
-    /**
      * Returns the formatted string, or '—' when the value is null.
      *
      * Convenience for Blade and other UI contexts where '—' is the standard

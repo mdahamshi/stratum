@@ -14,16 +14,11 @@ test('non-null toNullableHuman returns same as toHuman', function (): void {
         ->and(ByteSize::from(0)->toNullableHuman())->toBe('0 B');
 });
 
-test('null isNull returns true', function (): void {
-    expect(ByteSize::from(null)->isNull())->toBeTrue();
-});
-
 test('zero renders as 0 B, distinct from null', function (): void {
     $zero = ByteSize::from(0);
     $null = ByteSize::from(null);
 
     expect($zero->toHuman())->toBe('0 B')
-        ->and($zero->isNull())->toBeFalse()
         ->and($null->toHuman())->not->toBe($zero->toHuman())
         ->and($null->toNullableHuman())->not->toBe($zero->toNullableHuman());
 });
@@ -92,11 +87,6 @@ test('tiny real value renders in KB, not 0.00 GB', function (): void {
 
 test('negative byte count is clamped to zero', function (): void {
     expect(ByteSize::from(-100)->toHuman())->toBe('0 B');
-});
-
-test('raw returns the underlying byte count', function (): void {
-    expect(ByteSize::from(4096)->raw())->toBe(4096)
-        ->and(ByteSize::from(null)->raw())->toBeNull();
 });
 
 test('from factory method returns ByteSize instance', function (): void {
