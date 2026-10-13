@@ -99,8 +99,8 @@ class RemoteContainerProbe
      */
     private function pollContainer(Server $server, string $containerName, string $containerId, PollOptions $options): ContainerPollResult
     {
-        $pollIntervalMs = $options->pollIntervalMs ?? Config::get('backup.poll_interval_ms', 5000);
-        $maxRunSeconds = $options->maxRunSeconds ?? Config::get('backup.max_run_seconds', 7200);
+        $pollIntervalMs = $options->pollIntervalMs ?? Config::get('backup.poll_interval_ms');
+        $maxRunSeconds = $options->maxRunSeconds ?? Config::get('backup.max_run_seconds');
         $startTime = time();
 
         $lastState = null;
@@ -188,8 +188,8 @@ class PollOptions
     public static function forBackup(int $backupId): self
     {
         return new self(
-            maxRunSeconds: Config::get('backup.max_run_seconds', 7200),
-            pollIntervalMs: Config::get('backup.poll_interval_ms', 5000),
+            maxRunSeconds: Config::get('backup.max_run_seconds'),
+            pollIntervalMs: Config::get('backup.poll_interval_ms'),
             heartbeat: fn () => Backup::whereKey($backupId)->update(['updated_at' => now()]),
         );
     }
@@ -198,8 +198,8 @@ class PollOptions
     public static function forRestore(int $restoreId): self
     {
         return new self(
-            maxRunSeconds: Config::get('backup.max_run_seconds', 7200),
-            pollIntervalMs: Config::get('backup.poll_interval_ms', 5000),
+            maxRunSeconds: Config::get('backup.max_run_seconds'),
+            pollIntervalMs: Config::get('backup.poll_interval_ms'),
             heartbeat: fn () => Restore::whereKey($restoreId)->update(['updated_at' => now()]),
         );
     }
@@ -208,8 +208,8 @@ class PollOptions
     public static function forHealthCheck(?int $timeoutSeconds = null, ?int $pollIntervalMs = null): self
     {
         return new self(
-            maxRunSeconds: $timeoutSeconds ?? Config::get('verification.health_check_timeout_seconds', 300),
-            pollIntervalMs: $pollIntervalMs ?? Config::get('verification.poll_interval_ms', 1000),
+            maxRunSeconds: $timeoutSeconds ?? Config::get('verification.health_check_timeout_seconds'),
+            pollIntervalMs: $pollIntervalMs ?? Config::get('verification.poll_interval_ms'),
             checkHealth: true,
             killOnTimeout: false, // RestoreTestRunner doesn't kill on timeout, just returns timeout status
         );
@@ -219,8 +219,8 @@ class PollOptions
     public static function simple(?int $timeoutSeconds = null, ?int $pollIntervalMs = null): self
     {
         return new self(
-            maxRunSeconds: $timeoutSeconds ?? Config::get('backup.max_run_seconds', 7200),
-            pollIntervalMs: $pollIntervalMs ?? Config::get('backup.poll_interval_ms', 5000),
+            maxRunSeconds: $timeoutSeconds ?? Config::get('backup.max_run_seconds'),
+            pollIntervalMs: $pollIntervalMs ?? Config::get('backup.poll_interval_ms'),
         );
     }
 }

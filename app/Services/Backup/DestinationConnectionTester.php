@@ -267,7 +267,7 @@ class DestinationConnectionTester
      */
     private function probeCommand(string $container, array $env): string
     {
-        $image = Config::get('backup.restic_image', 'restic/restic:latest');
+        $image = Config::get('backup.restic_image');
 
         $envString = implode(' ', array_map(
             fn (string $key, string $value): string => "-e {$key}=".ShellQuote::quote($value),

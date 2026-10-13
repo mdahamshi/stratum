@@ -121,7 +121,7 @@ class DatabaseDumpEngine
             }
 
             if ($pollResult->timed_out) {
-                $maxRunSeconds = Config::get('backup.max_run_seconds', 7200);
+                $maxRunSeconds = Config::get('backup.max_run_seconds');
                 $logs = $this->executor->execute($server, "docker logs {$containerName} 2>&1");
 
                 return [
@@ -195,7 +195,7 @@ class DatabaseDumpEngine
         array $credentials,
         array $db,
     ): string {
-        $pgImage = Config::get('backup.pg_image', 'postgres:16-alpine');
+        $pgImage = Config::get('backup.pg_image');
 
         // Mount staging dir into container at /dumps
         $volumeMount = '-v '.ShellQuote::quote($stagingDir).':/dumps';
@@ -230,7 +230,7 @@ class DatabaseDumpEngine
         array $credentials,
         array $db,
     ): string {
-        $mysqlImage = Config::get('backup.mysql_image', 'mysql:8.0');
+        $mysqlImage = Config::get('backup.mysql_image');
 
         $volumeMount = '-v '.ShellQuote::quote($stagingDir).':/dumps';
 
@@ -276,7 +276,7 @@ class DatabaseDumpEngine
         $dumpFile = basename($dumpPath);
         $safeContainerName = self::sanitizeName('stratum-integrity-'.uniqid());
         $containerName = $safeContainerName;
-        $pgImage = Config::get('backup.pg_image', 'postgres:16-alpine');
+        $pgImage = Config::get('backup.pg_image');
         $volumeMount = '-v '.ShellQuote::quote(dirname($dumpPath)).':/dumps';
         $dumpCmd = 'pg_restore --list /dumps/'.$dumpFile;
 

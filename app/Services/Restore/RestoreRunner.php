@@ -225,7 +225,7 @@ class RestoreRunner
      */
     private function buildDumpDirPath(Server $server, Backup $backup): string
     {
-        $stagingDir = Config::get('backup.staging_dir', '/var/tmp/stratum');
+        $stagingDir = Config::get('backup.staging_dir');
 
         return "{$stagingDir}/{$server->getKey()}/{$backup->getKey()}/dumps";
     }

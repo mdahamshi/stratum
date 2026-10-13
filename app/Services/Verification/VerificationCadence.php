@@ -14,19 +14,19 @@ class VerificationCadence
     public function integrityIntervalMinutes(BackupPlan $plan): int
     {
         return $plan->verification_integrity_interval_minutes
-            ?? config('verification.integrity_interval_minutes', 360);
+            ?? config('verification.integrity_interval_minutes');
     }
 
     public function restoreTestIntervalMinutes(BackupPlan $plan): int
     {
         return $plan->verification_restore_interval_minutes
-            ?? config('verification.restore_test_interval_minutes', 10080);
+            ?? config('verification.restore_test_interval_minutes');
     }
 
     public function stalenessWindowMinutes(BackupPlan $plan): int
     {
         return $this->restoreTestIntervalMinutes($plan)
-            * config('verification.staleness_multiplier', 2);
+            * config('verification.staleness_multiplier');
     }
 
     public function isDue(BackupPlan $plan, VerificationRunKind $kind, ?CarbonInterface $now = null): bool

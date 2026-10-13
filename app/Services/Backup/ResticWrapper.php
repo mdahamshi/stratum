@@ -53,7 +53,7 @@ class ResticWrapper
      */
     public function initIfNeeded(Server $server, array $env, ?int $backupId = null): void
     {
-        $resticImage = Config::get('backup.restic_image', 'restic/restic:latest');
+        $resticImage = Config::get('backup.restic_image');
         $options = $backupId !== null ? PollOptions::forBackup($backupId) : PollOptions::simple();
 
         // --- Probe: `restic cat config` ---
@@ -115,7 +115,7 @@ class ResticWrapper
         array $paths,
         ?int $backupId = null,
     ): array {
-        $resticImage = Config::get('backup.restic_image', 'restic/restic:latest');
+        $resticImage = Config::get('backup.restic_image');
 
         // Build volume mounts for each path
         $volumeMounts = [];
@@ -188,7 +188,7 @@ class ResticWrapper
      */
     public function snapshotPaths(Server $server, string $snapshotId, array $env, ?int $backupId = null): array
     {
-        $resticImage = Config::get('backup.restic_image', 'restic/restic:latest');
+        $resticImage = Config::get('backup.restic_image');
         $containerName = 'stratum-restic-snap-'.uniqid();
 
         $cmd = $this->buildResticCommand($containerName, $env, "snapshots {$snapshotId} --json", $resticImage);
@@ -242,7 +242,7 @@ class ResticWrapper
         array $includes = [],
         ?int $restoreId = null,
     ): void {
-        $resticImage = Config::get('backup.restic_image', 'restic/restic:latest');
+        $resticImage = Config::get('backup.restic_image');
         $containerName = 'stratum-restic-restore-'.uniqid();
 
         $targetMount = '-v '.ShellQuote::quote($target).':'.ShellQuote::quote($target);
@@ -294,7 +294,7 @@ class ResticWrapper
         int $keepWeekly,
         int $keepMonthly,
     ): array {
-        $resticImage = Config::get('backup.restic_image', 'restic/restic:latest');
+        $resticImage = Config::get('backup.restic_image');
         $containerName = 'stratum-restic-forget-'.uniqid();
 
         // Build restic forget command

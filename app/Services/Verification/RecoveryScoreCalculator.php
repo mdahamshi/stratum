@@ -99,7 +99,7 @@ class RecoveryScoreCalculator
      */
     protected function getStagingDir(Server $server, Backup $backup): string
     {
-        $baseDir = config('backup.staging_dir', '/var/tmp/stratum');
+        $baseDir = config('backup.staging_dir');
 
         return "{$baseDir}/{$server->getKey()}/{$backup->getKey()}/dumps";
     }
@@ -314,7 +314,7 @@ class RecoveryScoreCalculator
 
         $windowMinutes = $plan !== null
             ? $this->cadence->stalenessWindowMinutes($plan)
-            : config('verification.restore_test_interval_minutes', 10080) * config('verification.staleness_multiplier', 2);
+            : config('verification.restore_test_interval_minutes') * config('verification.staleness_multiplier');
 
         $windowStart = now()->subMinutes($windowMinutes);
 

@@ -407,7 +407,7 @@ class BackupRunner
      */
     private function buildStagingDir(int $serverId, int $backupId): string
     {
-        $baseDir = Config::get('backup.staging_dir', '/var/tmp/stratum');
+        $baseDir = Config::get('backup.staging_dir');
 
         return "{$baseDir}/{$serverId}/{$backupId}/dumps";
     }
@@ -417,7 +417,7 @@ class BackupRunner
      */
     private function cleanupStagingDir(Server $server, string $stagingDir): void
     {
-        $baseDir = Config::get('backup.staging_dir', '/var/tmp/stratum');
+        $baseDir = Config::get('backup.staging_dir');
         // Only clean up our specific run directory, not the base
         if (str_starts_with($stagingDir, $baseDir.'/')) {
             $this->executor->execute($server, 'rm -rf '.ShellQuote::quote($stagingDir).' 2>/dev/null || true');
