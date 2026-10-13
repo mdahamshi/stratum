@@ -1558,7 +1558,7 @@
       "file_type": "code",
       "norm_label": "auditlog",
       "source_file": "app/Models/AuditLog.php",
-      "source_location": "L26"
+      "source_location": "L31"
     },
     {
       "id": "app_services_auditlogger_auditlogger",
@@ -7907,7 +7907,7 @@
       "file_type": "code",
       "norm_label": ".casts()",
       "source_file": "app/Models/AuditLog.php",
-      "source_location": "L54"
+      "source_location": "L59"
     },
     {
       "id": "app_models_auditlog_auditlog_user",
@@ -7919,7 +7919,7 @@
       "file_type": "code",
       "norm_label": ".user()",
       "source_file": "app/Models/AuditLog.php",
-      "source_location": "L44"
+      "source_location": "L49"
     },
     {
       "id": "app_services_auditlogger_auditlogger_record",
@@ -7931,7 +7931,7 @@
       "file_type": "code",
       "norm_label": ".record()",
       "source_file": "app/Services/AuditLogger.php",
-      "source_location": "L20"
+      "source_location": "L27"
     },
     {
       "id": "app_services_verification_verificationrunlifecycle_verificationrunlifecycle_handlefailure",
@@ -47190,7 +47190,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/AuditLogger.php",
-      "source_location": "L31",
+      "source_location": "L38",
       "weight": 1.0
     },
     {
@@ -92070,7 +92070,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/AuditLogger.php",
-      "source_location": "L20",
+      "source_location": "L27",
       "weight": 1.0
     },
     {
@@ -92082,7 +92082,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/AuditLogger.php",
-      "source_location": "L20",
+      "source_location": "L27",
       "weight": 1.0
     },
     {
@@ -96690,7 +96690,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "app/Models/AuditLog.php",
-      "source_location": "L44",
+      "source_location": "L49",
       "weight": 1.0
     },
     {
@@ -100238,7 +100238,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Models/AuditLog.php",
-      "source_location": "L26",
+      "source_location": "L31",
       "weight": 1.0
     },
     {
@@ -110666,7 +110666,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Models/AuditLog.php",
-      "source_location": "L36",
+      "source_location": "L41",
       "weight": 1.0
     },
     {
@@ -112800,7 +112800,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Models/AuditLog.php",
-      "source_location": "L44",
+      "source_location": "L49",
       "weight": 1.0
     },
     {
@@ -112811,7 +112811,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Models/AuditLog.php",
-      "source_location": "L54",
+      "source_location": "L59",
       "weight": 1.0
     },
     {
@@ -114406,7 +114406,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/AuditLogger.php",
-      "source_location": "L20",
+      "source_location": "L27",
       "weight": 1.0
     },
     {
@@ -121919,7 +121919,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Models/AuditLog.php",
-      "source_location": "L39",
+      "source_location": "L44",
       "weight": 1.0
     },
     {
@@ -137088,5 +137088,5 @@
       "source_file": ".agents/skills/testing-best-practices/SKILL.md"
     }
   ],
-  "built_at_commit": "ebabf75f62d63bde1a68d575a21f753aace5dc9b"
+  "built_at_commit": "83fe3135b88b82851af6f929d1d347c021571cc6"
 }
