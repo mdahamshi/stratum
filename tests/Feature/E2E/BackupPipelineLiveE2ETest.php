@@ -169,11 +169,11 @@ it('T-B1 backs up a real path and a real database to a real S3 repository', func
 
     expect($fresh->status)->toBe(BackupStatus::COMPLETED)
         ->and($fresh->snapshot_id)->not->toBeNull()
-        ->and($fresh->manifest['snapshot']['total_files_processed'])->toBeGreaterThan(0)
+        ->and($fresh->manifest['snapshot']['total_files'])->toBeGreaterThan(0)
         ->and($fresh->manifest['snapshot']['bytes_added'])->toBeGreaterThan(0)
         // Falsifiability: a run that archived nothing but still flipped to
         // COMPLETED would pass every assertion above except this one.
-        ->and($fresh->manifest['snapshot']['total_files_processed'])->toBeGreaterThanOrEqual(3)
+        ->and($fresh->manifest['snapshot']['total_files'])->toBeGreaterThanOrEqual(3)
         // The real pg_dump ran against the real container: one dump, reported ok.
         ->and($fresh->manifest['db_dumps'])->toHaveCount(1)
         ->and($fresh->manifest['db_dumps'][0]['status'])->toBe('ok')
