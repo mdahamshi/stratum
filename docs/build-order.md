@@ -136,3 +136,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-13 task-081 Fix #35: build the dangling target_server_id state explicitly in RestoreRunnerTest (dc37906)
 - 2026-10-13 task-082 Fix #36: make the nulls-last ordering test drive RestoreTestRunner::run() (266bc04)
 - 2026-10-13 task-083 Fix #37: de-order the StorageDiscoveryServiceTest two-container assertion (ab3fd01)
+- 2026-10-13 task-084 Fix #38: make the tiebreaker tests observe the winner, rename the mis-named one (a8e7a58)
