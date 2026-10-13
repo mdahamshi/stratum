@@ -4,26 +4,21 @@ namespace App\Policies;
 
 use App\Models\BackupDestination;
 use App\Models\User;
+use App\Policies\Concerns\OwnsViaServer;
+use Illuminate\Database\Eloquent\Model;
 
 class BackupDestinationPolicy
 {
-    public function view(User $user, BackupDestination $backupDestination): bool
-    {
-        return $user->id === $backupDestination->user_id;
-    }
+    use OwnsViaServer;
 
     public function create(User $user): bool
     {
         return true;
     }
 
-    public function update(User $user, BackupDestination $backupDestination): bool
+    protected function ownerIdOf(Model $model): ?int
     {
-        return $user->id === $backupDestination->user_id;
-    }
-
-    public function delete(User $user, BackupDestination $backupDestination): bool
-    {
-        return $user->id === $backupDestination->user_id;
+        /** @var BackupDestination $model */
+        return $model->user_id;
     }
 }

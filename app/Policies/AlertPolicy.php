@@ -3,27 +3,17 @@
 namespace App\Policies;
 
 use App\Models\Alert;
-use App\Models\User;
+use App\Models\Server;
+use App\Policies\Concerns\OwnsViaServer;
+use Illuminate\Database\Eloquent\Model;
 
 class AlertPolicy
 {
-    public function view(User $user, Alert $alert): bool
-    {
-        return $this->ownsServer($user, $alert);
-    }
+    use OwnsViaServer;
 
-    public function update(User $user, Alert $alert): bool
+    protected function serverOf(Model $model): ?Server
     {
-        return $this->ownsServer($user, $alert);
-    }
-
-    public function delete(User $user, Alert $alert): bool
-    {
-        return $this->ownsServer($user, $alert);
-    }
-
-    private function ownsServer(User $user, Alert $alert): bool
-    {
-        return $user->id === $alert->server?->user_id;
+        /** @var Alert $model */
+        return $model->server;
     }
 }

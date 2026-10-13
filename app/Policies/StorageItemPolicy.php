@@ -2,28 +2,18 @@
 
 namespace App\Policies;
 
+use App\Models\Server;
 use App\Models\StorageItem;
-use App\Models\User;
+use App\Policies\Concerns\OwnsViaServer;
+use Illuminate\Database\Eloquent\Model;
 
 class StorageItemPolicy
 {
-    public function view(User $user, StorageItem $storageItem): bool
-    {
-        return $this->ownsServer($user, $storageItem);
-    }
+    use OwnsViaServer;
 
-    public function update(User $user, StorageItem $storageItem): bool
+    protected function serverOf(Model $model): ?Server
     {
-        return $this->ownsServer($user, $storageItem);
-    }
-
-    public function delete(User $user, StorageItem $storageItem): bool
-    {
-        return $this->ownsServer($user, $storageItem);
-    }
-
-    private function ownsServer(User $user, StorageItem $storageItem): bool
-    {
-        return $user->id === $storageItem->server?->user_id;
+        /** @var StorageItem $model */
+        return $model->server;
     }
 }

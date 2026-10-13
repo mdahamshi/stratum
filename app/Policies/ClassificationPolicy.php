@@ -3,27 +3,17 @@
 namespace App\Policies;
 
 use App\Models\Classification;
-use App\Models\User;
+use App\Models\Server;
+use App\Policies\Concerns\OwnsViaServer;
+use Illuminate\Database\Eloquent\Model;
 
 class ClassificationPolicy
 {
-    public function view(User $user, Classification $classification): bool
-    {
-        return $this->ownsServer($user, $classification);
-    }
+    use OwnsViaServer;
 
-    public function update(User $user, Classification $classification): bool
+    protected function serverOf(Model $model): ?Server
     {
-        return $this->ownsServer($user, $classification);
-    }
-
-    public function delete(User $user, Classification $classification): bool
-    {
-        return $this->ownsServer($user, $classification);
-    }
-
-    private function ownsServer(User $user, Classification $classification): bool
-    {
-        return $user->id === $classification->storageItem?->server?->user_id;
+        /** @var Classification $model */
+        return $model->storageItem?->server;
     }
 }

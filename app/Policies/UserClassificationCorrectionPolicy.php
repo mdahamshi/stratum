@@ -2,28 +2,17 @@
 
 namespace App\Policies;
 
-use App\Models\User;
 use App\Models\UserClassificationCorrection;
+use App\Policies\Concerns\OwnsViaServer;
+use Illuminate\Database\Eloquent\Model;
 
 class UserClassificationCorrectionPolicy
 {
-    public function view(User $user, UserClassificationCorrection $correction): bool
-    {
-        return $this->owns($user, $correction);
-    }
+    use OwnsViaServer;
 
-    public function update(User $user, UserClassificationCorrection $correction): bool
+    protected function ownerIdOf(Model $model): ?int
     {
-        return $this->owns($user, $correction);
-    }
-
-    public function delete(User $user, UserClassificationCorrection $correction): bool
-    {
-        return $this->owns($user, $correction);
-    }
-
-    private function owns(User $user, UserClassificationCorrection $correction): bool
-    {
-        return $user->id === $correction->user_id;
+        /** @var UserClassificationCorrection $model */
+        return $model->user_id;
     }
 }

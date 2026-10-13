@@ -4,31 +4,21 @@ namespace App\Policies;
 
 use App\Models\User;
 use App\Models\UserSshKey;
+use App\Policies\Concerns\OwnsViaServer;
+use Illuminate\Database\Eloquent\Model;
 
 class UserSshKeyPolicy
 {
+    use OwnsViaServer;
+
     public function create(User $user): bool
     {
         return true;
     }
 
-    public function view(User $user, UserSshKey $key): bool
+    protected function ownerIdOf(Model $model): ?int
     {
-        return $this->owns($user, $key);
-    }
-
-    public function update(User $user, UserSshKey $key): bool
-    {
-        return $this->owns($user, $key);
-    }
-
-    public function delete(User $user, UserSshKey $key): bool
-    {
-        return $this->owns($user, $key);
-    }
-
-    private function owns(User $user, UserSshKey $key): bool
-    {
-        return $user->id === $key->user_id;
+        /** @var UserSshKey $model */
+        return $model->user_id;
     }
 }

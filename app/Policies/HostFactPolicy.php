@@ -3,27 +3,17 @@
 namespace App\Policies;
 
 use App\Models\HostFact;
-use App\Models\User;
+use App\Models\Server;
+use App\Policies\Concerns\OwnsViaServer;
+use Illuminate\Database\Eloquent\Model;
 
 class HostFactPolicy
 {
-    public function view(User $user, HostFact $hostFact): bool
-    {
-        return $this->ownsServer($user, $hostFact);
-    }
+    use OwnsViaServer;
 
-    public function update(User $user, HostFact $hostFact): bool
+    protected function serverOf(Model $model): ?Server
     {
-        return $this->ownsServer($user, $hostFact);
-    }
-
-    public function delete(User $user, HostFact $hostFact): bool
-    {
-        return $this->ownsServer($user, $hostFact);
-    }
-
-    private function ownsServer(User $user, HostFact $hostFact): bool
-    {
-        return $user->id === $hostFact->server?->user_id;
+        /** @var HostFact $model */
+        return $model->server;
     }
 }

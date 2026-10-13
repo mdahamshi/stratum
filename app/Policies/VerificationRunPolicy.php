@@ -2,28 +2,18 @@
 
 namespace App\Policies;
 
-use App\Models\User;
+use App\Models\Server;
 use App\Models\VerificationRun;
+use App\Policies\Concerns\OwnsViaServer;
+use Illuminate\Database\Eloquent\Model;
 
 class VerificationRunPolicy
 {
-    public function view(User $user, VerificationRun $verificationRun): bool
-    {
-        return $this->ownsServer($user, $verificationRun);
-    }
+    use OwnsViaServer;
 
-    public function update(User $user, VerificationRun $verificationRun): bool
+    protected function serverOf(Model $model): ?Server
     {
-        return $this->ownsServer($user, $verificationRun);
-    }
-
-    public function delete(User $user, VerificationRun $verificationRun): bool
-    {
-        return $this->ownsServer($user, $verificationRun);
-    }
-
-    private function ownsServer(User $user, VerificationRun $verificationRun): bool
-    {
-        return $user->id === $verificationRun->server?->user_id;
+        /** @var VerificationRun $model */
+        return $model->server;
     }
 }

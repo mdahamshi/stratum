@@ -3,27 +3,17 @@
 namespace App\Policies;
 
 use App\Models\Backup;
-use App\Models\User;
+use App\Models\Server;
+use App\Policies\Concerns\OwnsViaServer;
+use Illuminate\Database\Eloquent\Model;
 
 class BackupPolicy
 {
-    public function view(User $user, Backup $backup): bool
-    {
-        return $this->ownsServer($user, $backup);
-    }
+    use OwnsViaServer;
 
-    public function update(User $user, Backup $backup): bool
+    protected function serverOf(Model $model): ?Server
     {
-        return $this->ownsServer($user, $backup);
-    }
-
-    public function delete(User $user, Backup $backup): bool
-    {
-        return $this->ownsServer($user, $backup);
-    }
-
-    private function ownsServer(User $user, Backup $backup): bool
-    {
-        return $user->id === $backup->server?->user_id;
+        /** @var Backup $model */
+        return $model->server;
     }
 }

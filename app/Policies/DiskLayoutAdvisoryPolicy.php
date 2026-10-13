@@ -3,27 +3,17 @@
 namespace App\Policies;
 
 use App\Models\DiskLayoutAdvisory;
-use App\Models\User;
+use App\Models\Server;
+use App\Policies\Concerns\OwnsViaServer;
+use Illuminate\Database\Eloquent\Model;
 
 class DiskLayoutAdvisoryPolicy
 {
-    public function view(User $user, DiskLayoutAdvisory $advisory): bool
-    {
-        return $this->ownsServer($user, $advisory);
-    }
+    use OwnsViaServer;
 
-    public function update(User $user, DiskLayoutAdvisory $advisory): bool
+    protected function serverOf(Model $model): ?Server
     {
-        return $this->ownsServer($user, $advisory);
-    }
-
-    public function delete(User $user, DiskLayoutAdvisory $advisory): bool
-    {
-        return $this->ownsServer($user, $advisory);
-    }
-
-    private function ownsServer(User $user, DiskLayoutAdvisory $advisory): bool
-    {
-        return $user->id === $advisory->storageItem?->server?->user_id;
+        /** @var DiskLayoutAdvisory $model */
+        return $model->storageItem?->server;
     }
 }

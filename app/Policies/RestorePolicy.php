@@ -4,32 +4,22 @@ namespace App\Policies;
 
 use App\Models\Restore;
 use App\Models\User;
+use App\Policies\Concerns\OwnsViaServer;
+use Illuminate\Database\Eloquent\Model;
 
 class RestorePolicy
 {
-    public function view(User $user, Restore $restore): bool
-    {
-        return $this->ownsServer($user, $restore);
-    }
+    use OwnsViaServer;
 
-    public function update(User $user, Restore $restore): bool
+    protected function owns(User $user, Model $model): bool
     {
-        return $this->ownsServer($user, $restore);
-    }
-
-    public function delete(User $user, Restore $restore): bool
-    {
-        return $this->ownsServer($user, $restore);
-    }
-
-    private function ownsServer(User $user, Restore $restore): bool
-    {
-        if ($user->id !== $restore->server?->user_id) {
+        /** @var Restore $model */
+        if ($user->id !== $model->server?->user_id) {
             return false;
         }
 
-        if ($restore->target_server_id !== null) {
-            return $user->id === $restore->targetServer?->user_id;
+        if ($model->target_server_id !== null) {
+            return $user->id === $model->targetServer?->user_id;
         }
 
         return true;
