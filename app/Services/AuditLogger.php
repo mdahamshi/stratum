@@ -15,6 +15,13 @@ class AuditLogger
     /**
      * Record an audit log entry.
      *
+     * `resource_type` and `resource_id` are deliberately persisted on every
+     * entry as machine-readable provenance for future per-resource filtering
+     * and linking ("every action on this server"). Nothing consumes them yet
+     * by design — the audit-log page surfaces `resource_label` and filters by
+     * action/result/user/date — so they are intentionally write-only until
+     * that filter is built. Do not stop writing them.
+     *
      * @param  array<string, mixed>|null  $context
      */
     public function record(

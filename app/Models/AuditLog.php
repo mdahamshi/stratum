@@ -12,6 +12,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
+ * `resource_type` and `resource_id` are deliberate machine-readable provenance,
+ * written on every entry for future per-resource filtering/linking. They are
+ * unconsumed by design today (the viewer renders `resource_label` and filters
+ * by action/result/user/date) and must not be dropped or unwritten.
+ *
  * @property int $id
  * @property int|null $user_id
  * @property AuditAction $action
