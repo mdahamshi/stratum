@@ -130,3 +130,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-13 task-075 Fix #29: OwnsViaServer trait replacing the fifteen-policy ownership triad (2f0f569)
 - 2026-10-13 task-076 Fix #30: merge the duplicate PlanDiffServiceTest into one file (2347557)
 - 2026-10-13 task-077 Fix #31: delete the weaker duplicate alerts-tenancy test (27577f7)
+- 2026-10-13 task-078 Fix #32: correct WireFixtures to restic's real summary/snapshot/forget shapes (b6b52bc)
