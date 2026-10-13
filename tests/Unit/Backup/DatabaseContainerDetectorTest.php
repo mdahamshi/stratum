@@ -15,22 +15,12 @@ use Tests\TestCase;
  */
 class DatabaseContainerDetectorTest extends TestCase
 {
-    /** @var string Real docker ps output */
-    private string $dockerPs;
-
     /** @var string Real docker inspect output with postgres, mysql, mariadb, and jellyfin */
     private string $dockerInspect;
 
     protected function setUp(): void
     {
         parent::setUp();
-
-        $this->dockerPs = <<<'TXT'
-e5b2f9c0a1d4
-9d81b4a2c7e0
-3c44a6e1b92f
-a1b2c3d4e5f6
-TXT;
 
         $this->dockerInspect = <<<'JSON'
 {"Id":"e5b2f9c0a1d4","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16-alpine","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=myapp","POSTGRES_PASSWORD=secret123","PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin","PGDATA=/var/lib/postgresql/data"]},"HostConfig":{"NetworkMode":"bridge"}}
