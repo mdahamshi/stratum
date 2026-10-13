@@ -78,5 +78,31 @@ accepted legacy — do not rename them, as that is pure churn with no behavioral
 
 Future migrations: use `idx_` for any new index you add explicitly.
 
+## Unconsulted policies tracking rule
+
+Eleven policies are registered in `AppServiceProvider::boot()` (HostFactPolicy,
+ApplicationPolicy, StorageItemPolicy, BackupPlanItemPolicy, BackupPolicy,
+RestorePolicy, AlertPolicy, VerificationRunPolicy, RecoveryScorePolicy,
+DiskLayoutAdvisoryPolicy, UserClassificationCorrectionPolicy) and exercised only by the
+authz probe test — no production route gates on them today; ownership is enforced
+transitively or not at all.
+
+**Rule:** Before shipping any route/page that returns one of these models, add the
+explicit `authorize()` call for the corresponding policy. The eleven models:
+
+- `HostFact`
+- `Application`
+- `StorageItem`
+- `BackupPlanItem`
+- `Backup`
+- `Restore`
+- `Alert`
+- `VerificationRun`
+- `RecoveryScore`
+- `DiskLayoutAdvisory`
+- `UserClassificationCorrection`
+
+Do not delete policies; do not add gates to nonexistent routes.
+
 ## Run pest through bin/ci/test-postgres.sh, never direct
 Run pest only through bin/ci/test-postgres.sh — it boots the throwaway postgres container and exports DB_PASSWORD/DB_PORT itself; direct pest runs hit the host's postgres on 127.0.0.1:5432. phpunit.xml's empty DB_PASSWORD default is deliberate (fail-fast against the host DB), never "fix" it.
