@@ -24,7 +24,6 @@ class DiskLayoutAdvisoryFactory extends Factory
             'storage_item_id' => StorageItem::factory(),
             'proxmox_guest_type' => ProxmoxGuestType::VM,
             'status' => DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
-            'script_path' => null,
             'script_content' => "#!/usr/bin/env bash\n# Move cache off the vzdump-included disk (review before running)\n",
             'generated_at' => now(),
             'confirmed_run_at' => null,
@@ -39,7 +38,6 @@ class DiskLayoutAdvisoryFactory extends Factory
     {
         return $this->state(fn (array $attributes) => [
             'status' => DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN,
-            'script_path' => '/var/lib/stratum/scripts/scsi1-migrate-cache.sh',
             'confirmed_run_at' => now()->subWeek(),
         ]);
     }

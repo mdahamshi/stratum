@@ -16,7 +16,6 @@ use Illuminate\Support\Carbon;
  * @property int $storage_item_id
  * @property ProxmoxGuestType|null $proxmox_guest_type
  * @property DiskLayoutAdvisoryStatus $status
- * @property string|null $script_path
  * @property string|null $script_content
  * @property string|null $host_script_content
  * @property string|null $guest_script_content
@@ -31,7 +30,6 @@ use Illuminate\Support\Carbon;
     'storage_item_id',
     'proxmox_guest_type',
     'status',
-    'script_path',
     'script_content',
     'host_script_content',
     'guest_script_content',
