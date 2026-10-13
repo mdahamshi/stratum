@@ -156,3 +156,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-13 task-106 Fix #60: eager-load backupPlans.server.preferredBackupDestination on the plans page (4a0f8ef)
 - 2026-10-13 task-107 Fix #61: index backups (plan_id, started_at) for the per-plan/scheduler lookups (416197a)
 - 2026-10-13 task-108 Fix #62: index verification_runs for the PASSED lookups (098f039)
+- 2026-10-13 task-110 Fix #63: index classifications.storage_item_id (ideally (storage_item_id, id)) (6675066)
