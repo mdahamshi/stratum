@@ -14,6 +14,7 @@ use App\Models\StorageItem;
 use App\Models\User;
 use App\Models\UserClassificationCorrection;
 use App\Services\ClassificationEngine;
+use Illuminate\Support\Facades\DB;
 
 test('classification filter groups render with visible labels on load', function (): void {
     $user = User::factory()->create();
@@ -1728,4 +1729,51 @@ test('bulk resolve does not allow cross-user access via foreign server ID or cla
     $component->assertDontSee('Owner Server');
     $component->assertDontSee('/owner/data1');
     $component->assertDontSee('/owner/data2');
+});
+
+test('latest classification is read from the eager-loaded collection, never re-queried per item', function (): void {
+    // AUD-11-04: the servers() loader eager-loads storageItems.classifications, so
+    // resolving the latest classification per item must reuse those rows instead of
+    // issuing a fresh `latest('id')` query inside each nested loop.
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $application = Application::factory()->create(['server_id' => $server->id]);
+
+    for ($i = 0; $i < 5; $i++) {
+        $item = StorageItem::factory()
+            ->forApplication($application, 'vol_'.$i, '/data/'.$i)
+            ->create(['server_id' => $server->id]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $item->id,
+            'data_nature' => DataNature::DERIVED,
+            'tier' => Tier::CONFIDENT,
+            'reason' => 'CONFIDENT via curated rule: test',
+        ]);
+    }
+
+    $this->actingAs($user);
+
+    DB::enableQueryLog();
+
+    Livewire::test('pages::classifications.index')
+        ->call('toggleServer', $server->id)
+        ->assertSee('/data/0')
+        ->assertSee('/data/4');
+
+    $queries = DB::getQueryLog();
+    DB::disableQueryLog();
+
+    $classificationQueries = array_values(array_filter(
+        $queries,
+        fn (array $query): bool => str_contains($query['query'], 'from "classifications"'),
+    ));
+
+    // The loader's single batched eager-load query (WHERE ... IN (...)) is present...
+    expect($classificationQueries)->not->toBeEmpty();
+
+    // ...and no loop fell back to a per-item lookup (the old latestClassificationFor() shape).
+    foreach ($classificationQueries as $query) {
+        expect($query['query'])->not->toContain('"classifications"."storage_item_id" = ');
+    }
 });
