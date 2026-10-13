@@ -42,7 +42,7 @@ In both cases, the concrete `:<short-sha>` tag pushed by `docker-build-push.sh` 
 | Component | Role | Queues / Schedules |
 |---|---|---|
 | **app** | php-fpm + nginx | — |
-| **horizon** | Queue worker | `default`, `discovery`, `backup`, `restore`, `cleanup` |
+| **horizon** | Queue worker | `default`, `discovery`, `backup`, `restore`, `cleanup`, `verification` |
 | **scheduler** | Scheduled tasks | `schedule:work` |
 | **postgres** | Primary data store | — |
 | **redis** | Queue broker + cache | — |

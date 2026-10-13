@@ -9,7 +9,7 @@ Blocked by phase 14: no task here starts until phase 14's must-fix bucket is
 empty.
 
 Stack facts a deploy must serve: web (php-fpm), **Horizon** (`default`,
-`discovery`, `backup`, `restore`, `cleanup` queues), **scheduler**
+`discovery`, `backup`, `restore`, `cleanup`, `verification` queues), **scheduler**
 (`schedule:work`), **Redis** (queue connection), **PostgreSQL** (after 15a).
 
 - [x] **15a — PostgreSQL full cutover.** Dev, tests, and prod all move to
