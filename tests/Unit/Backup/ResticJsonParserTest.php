@@ -15,8 +15,8 @@ class ResticJsonParserTest extends TestCase
     public function test_parse_restic_summary_from_json_lines(): void
     {
         $rawOutput = <<<'JSON'
-{"message_type":"starting","files_total":100,"bytes_total":1024}
-{"message_type":"status","files_done":50,"bytes_done":512}
+{"message_type":"status","total_files":100,"total_bytes":1024,"files_done":50,"bytes_done":512}
+{"message_type":"status","total_files":100,"total_bytes":1024,"files_done":75,"bytes_done":768}
 {"message_type":"summary","snapshot_id":"abc123def456","files_new":10,"data_added":2048,"total_files_processed":110,"total_bytes_processed":3072}
 JSON;
 
@@ -57,7 +57,7 @@ JSON;
     public function test_parse_restic_summary_handles_malformed_lines(): void
     {
         $rawOutput = <<<'JSON'
-{"message_type":"starting"}
+{"message_type":"status","total_files":100,"total_bytes":1024,"files_done":50,"bytes_done":512}
 not valid json
 {"message_type":"summary","snapshot_id":"valid","files_new":5,"bytes_added":1000,"total_files":50,"total_bytes":5000}
 JSON;
@@ -250,7 +250,7 @@ RAW;
     {
         $this->assertSame([], ResticJsonParser::parseForgetOutput(''));
         $this->assertSame([], ResticJsonParser::parseForgetOutput('not json'));
-        $this->assertSame([], ResticJsonParser::parseForgetOutput('{"message_type":"forget_summary"}'));
+        $this->assertSame([], ResticJsonParser::parseForgetOutput('[{"tags":[],"host":"web01","paths":["/data"],"keep":[{"id":"5555555555555555555555555555555555555555555555555555555555555555"}],"remove":[]}]'));
     }
 
     public function test_parse_forget_output_falls_back_to_short_id(): void

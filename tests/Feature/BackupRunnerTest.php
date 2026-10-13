@@ -67,7 +67,7 @@ function cannedBackupExecutor(
         'docker_inspect_init_state_stopped' => '{"Running":false,"ExitCode":0}',
         // docker logs
         'docker_logs' => <<<'JSON'
-{"message_type":"starting","files_total":10}
+{"message_type":"status","total_files":10,"total_bytes":1024,"files_done":5,"bytes_done":512}
 {"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
 JSON,
         // docker rm -f (cleanup restic container)
@@ -1549,7 +1549,7 @@ JSON,
 
             // docker logs for forget
             if (! $backupPhase && str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-forget-')) {
-                return new CommandResult(0, '{"message_type":"forget_summary","pruned":["snap1"]}');
+                return new CommandResult(0, '[{"tags":[],"host":"web01","paths":["/data"],"keep":[],"remove":[{"id":"snap1"}]}]');
             }
 
             // docker rm -f snapshots container - must come before generic restic-
