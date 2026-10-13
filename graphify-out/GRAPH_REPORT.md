@@ -1,7 +1,7 @@
 # Graph Report - stratum  (2026-10-13)
 
 ## Corpus Check
-- 757 files · ~459,350 words
+- 757 files · ~459,399 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -10,7 +10,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `0865b570`
+- Built from commit: `2a84916b`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1084,9 +1084,9 @@ _Questions this graph is uniquely positioned to answer:_
 - **Why does `Server` connect `Server` to `StorageItem`, `Backup`, `DestinationCheckResult`, `E2EFixture`, `Illuminate\Database\Eloquent\Factories\Factory`, `BackupDestination`, `VerificationRunFactory`, `BackupPlanSkippedNotification`, `User`, `Tier`, `ServerExecutor`, `CleanupOldBackupsJob`, `MountType`, `StorageMeasurementCollector`, `RecordDailyMetricsJob.php`, `BackupRunner`, `RemoteContainerProbe`, `.batchFileTypes`, `Illuminate\Support\Collection`, `MetricsCollector`, `RecoveryScoreCalculator`, `ProxmoxGuestType`, `ResticWrapper`, `AlertEvaluator`, `RemoteTreeSweeper`, `VerificationRunLifecycle`, `AuditLogger`, `Illuminate\Database\Seeder`, `SshServerExecutor`, `Illuminate\Database\Eloquent\Model`, `Classification`, `VerificationRun`, `SweepRestoreTreesJob`, `StorageDiscoveryService`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `BackupPolicyDeclarationParser`, `DockerVolumeSizeParser`, `WireHost`, `AppServiceProvider.php`, `BackupPlan`, `RestoreRunner`, `TestCase`, `TimeoutException`, `HostFact`, `CommandResult`, `AuditAction`, `ConnectionCheckResult`, `Feature/StorageDiscoveryServiceTest.php`, `.count`, `Illuminate\Contracts\Queue\ShouldQueue`, `RealisticWireExecutor`, `ShellQuote`?**
   _High betweenness centrality (0.144) - this node is a cross-community bridge._
 - **Why does `User` connect `User` to `CreateBackupJob`, `StorageItem`, `Backup`, `SshKeyGenerator`, `LogoutListener.php`, `Illuminate\Database\Eloquent\Factories\Factory`, `BackupDestination`, `E2EFixture`, `BackupPlanSkippedNotification`, `Tier`, `CleanupOldBackupsJob`, `Server`, `RecordDailyMetricsJob.php`, `Illuminate\Support\Collection`, `ProxmoxGuestType`, `AlertEvaluator`, `Illuminate\Support\Str`, `Illuminate\Database\Seeder`, `Illuminate\Database\Eloquent\Model`, `VerificationRun`, `SweepRestoreTreesJob`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `AppServiceProvider.php`, `BackupPlan`, `TimeoutException`, `HostFact`, `AuditAction`, `UserSshKeyPolicy.php`, `BackupDestinationPolicy`, `Illuminate\Contracts\Queue\ShouldQueue`, `LoginListener.php`, `RunBackupPlanJob`?**
-  _High betweenness centrality (0.055) - this node is a cross-community bridge._
+  _High betweenness centrality (0.056) - this node is a cross-community bridge._
 - **Why does `Laravel Fortify Development skill` connect `Laravel Fortify Development skill` to `User`?**
-  _High betweenness centrality (0.048) - this node is a cross-community bridge._
+  _High betweenness centrality (0.054) - this node is a cross-community bridge._
 - **What connects `$schema`, `docker-build-push.sh script`, `install.sh script` to the rest of the system?**
   _887 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `StorageItem` be split into smaller, more focused modules?**

@@ -21695,7 +21695,7 @@
       "node_kind": "heading",
       "norm_label": "run pest through bin/ci/test-postgres.sh, never direct",
       "source_file": ".ai/rules/laravel.md",
-      "source_location": "L43"
+      "source_location": "L46"
     },
     {
       "id": "docs_audits_2026_10_11_cleanup_01_dead_code_domain_service",
@@ -98983,7 +98983,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": ".ai/rules/laravel.md",
-      "source_location": "L43",
+      "source_location": "L46",
       "weight": 1.0
     },
     {
@@ -136328,5 +136328,5 @@
       "source_file": ".agents/skills/testing-best-practices/SKILL.md"
     }
   ],
-  "built_at_commit": "0865b570e53368044ed149e5694d6fe76ae7be25"
+  "built_at_commit": "2a84916b65fdc69b34223fd3a01921cf2d603485"
 }
