@@ -147,3 +147,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-13 task-092 Fix #46: delete the dead $dockerPs fixture property (c4a1db0)
 - 2026-10-13 task-093 Fix #47: remove the duplicated roadmap row from docs/README.md (6cbed6a)
 - 2026-10-13 task-097 Fix #51: correct the stale servers.ssh_key legacy-fallback claim in ui-foundations.md (ff6739c)
+- 2026-10-13 task-098 Fix #52: drop the forbidden local-lvm fallback sentence from pages-servers.md (d3c35e6)
