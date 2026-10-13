@@ -127,3 +127,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-13 task-072 Fix #26: fold the line trim/filter idiom into the shared sweeper/probe (b395b53)
 - 2026-10-13 task-073 Fix #27: one generic longest-prefix grouper in StorageDiscoveryService (ba47d5b)
 - 2026-10-13 task-074 Fix #28: move scattered config-default literals into config/*.php (f0c42ab)
+- 2026-10-13 task-075 Fix #29: OwnsViaServer trait replacing the fifteen-policy ownership triad (2f0f569)
