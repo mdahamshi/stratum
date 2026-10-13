@@ -137,3 +137,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-13 task-082 Fix #36: make the nulls-last ordering test drive RestoreTestRunner::run() (266bc04)
 - 2026-10-13 task-083 Fix #37: de-order the StorageDiscoveryServiceTest two-container assertion (ab3fd01)
 - 2026-10-13 task-084 Fix #38: make the tiebreaker tests observe the winner, rename the mis-named one (a8e7a58)
+- 2026-10-13 task-085 Fix #39: assert the real nullOnDelete FK rule in RestoreTargetServerTest (d7cd003)
