@@ -169,3 +169,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-14 task-120 Fix #73: delete the five production-unused public methods (2694871)
 - 2026-10-14 task-121 Fix #74: have the harden migration call EnumCheckConstraints (drop the private copy) (ff19c8e)
 - 2026-10-14 task-122 Fix #75: delete the test-only UpdateBackupDestinationRequest (44ae757)
+- 2026-10-14 task-123 Fix #76: record the unconsulted-policies tracking rule in .ai/rules (0a6d494)
