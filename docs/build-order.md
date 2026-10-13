@@ -140,3 +140,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-13 task-085 Fix #39: assert the real nullOnDelete FK rule in RestoreTargetServerTest (d7cd003)
 - 2026-10-13 task-086 Fix #40: collapse the dead SQLite branch in AuditLogModelTest, fix the over-promising name (322d06d)
 - 2026-10-13 task-087 Fix #41: strengthen the Sparkline placeholder assertion to the component contract (c8a3f7b)
+- 2026-10-13 task-088 Fix #42: replace the six placeholder tautologies with real assertions (0c6fb35)
