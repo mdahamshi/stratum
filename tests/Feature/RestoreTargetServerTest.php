@@ -5,7 +5,6 @@ use App\Models\Backup;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 beforeEach(function (): void {
@@ -17,20 +16,17 @@ beforeEach(function (): void {
     $this->backup = Backup::factory()->create(['server_id' => $this->sourceServer->id]);
 });
 
-it('adds target_server_id as nullable FK with nullOnDelete', function (): void {
-    $restore = Restore::factory()->create([
+it('nulls target_server_id when target server is deleted (nullOnDelete FK)', function (): void {
+    $restore = Restore::factory()->withTargetServer($this->targetServer)->create([
         'server_id' => $this->sourceServer->id,
         'backup_id' => $this->backup->id,
     ]);
 
-    $column = DB::getSchemaBuilder()->getColumnListing('restores');
-    expect($column)->toContain('target_server_id');
+    expect($restore->target_server_id)->toBe($this->targetServer->id);
 
-    // SQLite doesn't expose FK delete_rule via information_schema; verify nullability instead
-    $columns = DB::getSchemaBuilder()->getColumns('restores');
-    $targetServerCol = collect($columns)->firstWhere('name', 'target_server_id');
-    expect($targetServerCol)->not->toBeNull()
-        ->and($targetServerCol['nullable'])->toBeTrue();
+    $this->targetServer->delete();
+
+    expect($restore->fresh()->target_server_id)->toBeNull();
 });
 
 it('resolves targetServer relation when target_server_id is set', function (): void {
