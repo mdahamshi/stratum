@@ -17525,17 +17525,6 @@
       "source_location": "L10"
     },
     {
-      "id": "package_dependencies_concurrently",
-      "label": "concurrently",
-      "_origin": "ast",
-      "community": 10,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "concurrently",
-      "source_file": "package.json",
-      "source_location": "L13"
-    },
-    {
       "id": "package_dependencies_laravel_passkeys",
       "label": "@laravel/passkeys",
       "_origin": "ast",
@@ -17555,7 +17544,7 @@
       "file_type": "code",
       "norm_label": "laravel-vite-plugin",
       "source_file": "package.json",
-      "source_location": "L14"
+      "source_location": "L13"
     },
     {
       "id": "package_dependencies_tailwindcss",
@@ -17566,7 +17555,7 @@
       "file_type": "code",
       "norm_label": "tailwindcss",
       "source_file": "package.json",
-      "source_location": "L15"
+      "source_location": "L14"
     },
     {
       "id": "package_dependencies_tailwindcss_vite",
@@ -17588,7 +17577,7 @@
       "file_type": "code",
       "norm_label": "vite",
       "source_file": "package.json",
-      "source_location": "L16"
+      "source_location": "L15"
     },
     {
       "id": "package_dependencies_vite_plus",
@@ -17599,7 +17588,7 @@
       "file_type": "code",
       "norm_label": "vite-plus",
       "source_file": "package.json",
-      "source_location": "L17"
+      "source_location": "L16"
     },
     {
       "id": "package_devdependencies",
@@ -17609,6 +17598,17 @@
       "community_name": "package.json",
       "file_type": "code",
       "norm_label": "devdependencies",
+      "source_file": "package.json",
+      "source_location": "L24"
+    },
+    {
+      "id": "package_devdependencies_concurrently",
+      "label": "concurrently",
+      "_origin": "ast",
+      "community": 10,
+      "community_name": "package.json",
+      "file_type": "code",
+      "norm_label": "concurrently",
       "source_file": "package.json",
       "source_location": "L25"
     },
@@ -17654,7 +17654,7 @@
       "file_type": "code",
       "norm_label": "optionaldependencies",
       "source_file": "package.json",
-      "source_location": "L19"
+      "source_location": "L18"
     },
     {
       "id": "package_optionaldependencies_laravel_multiplex",
@@ -17665,7 +17665,7 @@
       "file_type": "code",
       "norm_label": "@laravel/multiplex",
       "source_file": "package.json",
-      "source_location": "L20"
+      "source_location": "L19"
     },
     {
       "id": "package_optionaldependencies_lightningcss_linux_x64_gnu",
@@ -17676,7 +17676,7 @@
       "file_type": "code",
       "norm_label": "lightningcss-linux-x64-gnu",
       "source_file": "package.json",
-      "source_location": "L23"
+      "source_location": "L22"
     },
     {
       "id": "package_optionaldependencies_rollup_rollup_linux_x64_gnu",
@@ -17687,7 +17687,7 @@
       "file_type": "code",
       "norm_label": "@rollup/rollup-linux-x64-gnu",
       "source_file": "package.json",
-      "source_location": "L21"
+      "source_location": "L20"
     },
     {
       "id": "package_optionaldependencies_tailwindcss_oxide_linux_x64_gnu",
@@ -17698,7 +17698,7 @@
       "file_type": "code",
       "norm_label": "@tailwindcss/oxide-linux-x64-gnu",
       "source_file": "package.json",
-      "source_location": "L22"
+      "source_location": "L21"
     },
     {
       "id": "package_private",
@@ -17797,7 +17797,7 @@
       "file_type": "concept",
       "norm_label": "concurrently",
       "source_file": "package.json",
-      "source_location": "L13"
+      "source_location": "L25"
     },
     {
       "id": "ref_laravel_multiplex",
@@ -17808,7 +17808,7 @@
       "file_type": "concept",
       "norm_label": "@laravel/multiplex",
       "source_file": "package.json",
-      "source_location": "L20"
+      "source_location": "L19"
     },
     {
       "id": "ref_laravel_passkeys",
@@ -17830,7 +17830,7 @@
       "file_type": "concept",
       "norm_label": "laravel-vite-plugin",
       "source_file": "package.json",
-      "source_location": "L14"
+      "source_location": "L13"
     },
     {
       "id": "ref_lightningcss_linux_x64_gnu",
@@ -17841,7 +17841,7 @@
       "file_type": "concept",
       "norm_label": "lightningcss-linux-x64-gnu",
       "source_file": "package.json",
-      "source_location": "L23"
+      "source_location": "L22"
     },
     {
       "id": "ref_react",
@@ -17874,7 +17874,7 @@
       "file_type": "concept",
       "norm_label": "@rollup/rollup-linux-x64-gnu",
       "source_file": "package.json",
-      "source_location": "L21"
+      "source_location": "L20"
     },
     {
       "id": "ref_tailwindcss",
@@ -17885,7 +17885,7 @@
       "file_type": "concept",
       "norm_label": "tailwindcss",
       "source_file": "package.json",
-      "source_location": "L15"
+      "source_location": "L14"
     },
     {
       "id": "ref_tailwindcss_oxide_linux_x64_gnu",
@@ -17896,7 +17896,7 @@
       "file_type": "concept",
       "norm_label": "@tailwindcss/oxide-linux-x64-gnu",
       "source_file": "package.json",
-      "source_location": "L22"
+      "source_location": "L21"
     },
     {
       "id": "ref_tailwindcss_vite",
@@ -17918,7 +17918,7 @@
       "file_type": "concept",
       "norm_label": "vite",
       "source_file": "package.json",
-      "source_location": "L16"
+      "source_location": "L15"
     },
     {
       "id": "ref_vite_plus",
@@ -17929,7 +17929,7 @@
       "file_type": "concept",
       "norm_label": "vite-plus",
       "source_file": "package.json",
-      "source_location": "L17"
+      "source_location": "L16"
     },
     {
       "id": "docs_build_order_phase_16_post_audit_improvements",
@@ -72611,7 +72611,7 @@
     },
     {
       "source": "package",
-      "target": "ref_concurrently",
+      "target": "ref_laravel_vite_plugin",
       "relation": "imports",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -72623,7 +72623,7 @@
     },
     {
       "source": "package",
-      "target": "ref_laravel_vite_plugin",
+      "target": "ref_tailwindcss",
       "relation": "imports",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -72635,7 +72635,7 @@
     },
     {
       "source": "package",
-      "target": "ref_tailwindcss",
+      "target": "ref_vite",
       "relation": "imports",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -72647,7 +72647,7 @@
     },
     {
       "source": "package",
-      "target": "ref_vite",
+      "target": "ref_vite_plus",
       "relation": "imports",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -72659,18 +72659,6 @@
     },
     {
       "source": "package",
-      "target": "ref_vite_plus",
-      "relation": "imports",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "import",
-      "source_file": "package.json",
-      "source_location": "L17",
-      "weight": 1.0
-    },
-    {
-      "source": "package",
       "target": "ref_laravel_multiplex",
       "relation": "imports",
       "_origin": "ast",
@@ -72678,7 +72666,7 @@
       "confidence_score": 1.0,
       "context": "import",
       "source_file": "package.json",
-      "source_location": "L20",
+      "source_location": "L19",
       "weight": 1.0
     },
     {
@@ -72690,7 +72678,7 @@
       "confidence_score": 1.0,
       "context": "import",
       "source_file": "package.json",
-      "source_location": "L21",
+      "source_location": "L20",
       "weight": 1.0
     },
     {
@@ -72702,7 +72690,7 @@
       "confidence_score": 1.0,
       "context": "import",
       "source_file": "package.json",
-      "source_location": "L22",
+      "source_location": "L21",
       "weight": 1.0
     },
     {
@@ -72714,7 +72702,19 @@
       "confidence_score": 1.0,
       "context": "import",
       "source_file": "package.json",
-      "source_location": "L23",
+      "source_location": "L22",
+      "weight": 1.0
+    },
+    {
+      "source": "package",
+      "target": "ref_concurrently",
+      "relation": "imports",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "package.json",
+      "source_location": "L25",
       "weight": 1.0
     },
     {
@@ -107883,7 +107883,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "package.json",
-      "source_location": "L19",
+      "source_location": "L18",
       "weight": 1.0
     },
     {
@@ -107905,7 +107905,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "package.json",
-      "source_location": "L25",
+      "source_location": "L24",
       "weight": 1.0
     },
     {
@@ -107976,7 +107976,7 @@
     },
     {
       "source": "package_dependencies",
-      "target": "package_dependencies_concurrently",
+      "target": "package_dependencies_laravel_vite_plugin",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -107987,7 +107987,7 @@
     },
     {
       "source": "package_dependencies",
-      "target": "package_dependencies_laravel_vite_plugin",
+      "target": "package_dependencies_tailwindcss",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -107998,7 +107998,7 @@
     },
     {
       "source": "package_dependencies",
-      "target": "package_dependencies_tailwindcss",
+      "target": "package_dependencies_vite",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -108009,7 +108009,7 @@
     },
     {
       "source": "package_dependencies",
-      "target": "package_dependencies_vite",
+      "target": "package_dependencies_vite_plus",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -108019,14 +108019,14 @@
       "weight": 1.0
     },
     {
-      "source": "package_dependencies",
-      "target": "package_dependencies_vite_plus",
+      "source": "package_devdependencies",
+      "target": "package_devdependencies_concurrently",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "package.json",
-      "source_location": "L17",
+      "source_location": "L25",
       "weight": 1.0
     },
     {
@@ -108059,7 +108059,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "package.json",
-      "source_location": "L20",
+      "source_location": "L19",
       "weight": 1.0
     },
     {
@@ -108070,7 +108070,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "package.json",
-      "source_location": "L21",
+      "source_location": "L20",
       "weight": 1.0
     },
     {
@@ -108081,7 +108081,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "package.json",
-      "source_location": "L22",
+      "source_location": "L21",
       "weight": 1.0
     },
     {
@@ -108092,7 +108092,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "package.json",
-      "source_location": "L23",
+      "source_location": "L22",
       "weight": 1.0
     },
     {
@@ -137088,5 +137088,5 @@
       "source_file": ".agents/skills/testing-best-practices/SKILL.md"
     }
   ],
-  "built_at_commit": "20cf7491f91b6966e6bb3ca1c5694d9918681419"
+  "built_at_commit": "ebabf75f62d63bde1a68d575a21f753aace5dc9b"
 }

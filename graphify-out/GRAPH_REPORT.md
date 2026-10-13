@@ -1,7 +1,7 @@
 # Graph Report - stratum  (2026-10-13)
 
 ## Corpus Check
-- 762 files · ~463,256 words
+- 762 files · ~463,266 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -10,7 +10,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `20cf7491`
+- Built from commit: `ebabf75f`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -393,7 +393,7 @@ Nodes (17): DiskLayoutAdvisoryStatus, ProxmoxGuestType, SizeUnresolvedReason, Di
 
 ### Community 10 - "package.json"
 Cohesion: 0.05
-Nodes (36): dependencies, concurrently, @laravel/passkeys, laravel-vite-plugin, tailwindcss, @tailwindcss/vite, vite, vite-plus (+28 more)
+Nodes (36): dependencies, @laravel/passkeys, laravel-vite-plugin, tailwindcss, @tailwindcss/vite, vite, vite-plus, devDependencies (+28 more)
 
 ### Community 11 - "PollOptions"
 Cohesion: 0.14
@@ -1150,11 +1150,11 @@ _Questions this graph is uniquely positioned to answer:_
 - **What is the exact relationship between `Livewire 4` and `Tailwind CSS v4`?**
   _Edge tagged AMBIGUOUS (relation: conceptually_related_to) - confidence is low._
 - **Why does `Server` connect `Server` to `ClassificationEngine`, `DestinationCheckResult`, `RestoreTestRunner`, `Classification`, `StorageMeasurementCollector`, `RestoreRunner`, `BackupPlan`, `HostFact`, `PollOptions`, `RestoreSafetyChecker`, `StaleInFlightVerificationReaper`, `Illuminate\Database\Eloquent\Relations\HasMany`, `BackupPlanSkippedNotification`, `AuditAction`, `E2EFixture`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `LiveStack`, `RecordDailyMetricsJob`, `Illuminate\Support\Collection`, `InFlightReaper`, `ConnectionProbe`, `SshConnection`, `AlertEvaluator`, `BackupPlanItem`, `SweepRestoreTreesJob`, `AppServiceProvider.php`, `Illuminate\Database\Seeder`, `Illuminate\Database\Eloquent\Model`, `ServersCreateTest.php`, `StorageDiscoveryService`, `ServerExecutor`, `ShellQuote`, `CommandResult`, `DockerVolumeSizeParser`, `Backup`, `CommandRedactor`, `CredentialLeakRegressionTest.php`, `BackupDestination`, `StorageItem`, `User`, `UserSshKey`, `.batchFileTypes`, `Illuminate\Database\Eloquent\Factories\Factory`, `ServerDiscoveryJob`, `DiskLayoutAdvisoryPolicy.php`, `.count`, `Illuminate\Contracts\Queue\ShouldQueue`, `RealisticWireExecutor`, `BackupPolicyDeclarationParser`?**
-  _High betweenness centrality (0.139) - this node is a cross-community bridge._
+  _High betweenness centrality (0.140) - this node is a cross-community bridge._
 - **Why does `Laravel Fortify Development skill` connect `Laravel Fortify Development skill` to `Detection Checklist (dimensions A-J)`, `Laravel\Fortify\Features`?**
-  _High betweenness centrality (0.058) - this node is a cross-community bridge._
+  _High betweenness centrality (0.059) - this node is a cross-community bridge._
 - **Why does `search-docs` connect `Detection Checklist (dimensions A-J)` to `Infer Conventions skill`, `Laravel Best Practices skill`, `Laravel Fortify Development skill`?**
-  _High betweenness centrality (0.057) - this node is a cross-community bridge._
+  _High betweenness centrality (0.052) - this node is a cross-community bridge._
 - **What connects `$schema`, `docker-build-push.sh script`, `install.sh script` to the rest of the system?**
   _888 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `ClassificationEngine` be split into smaller, more focused modules?**
