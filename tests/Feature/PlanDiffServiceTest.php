@@ -415,3 +415,79 @@ test('unknownPileOverTime on single no-previous plan -> exactly 1 entry (itself)
         ->and($result[0]['unknown_size_bytes'])->toBe(5000)
         ->and($result[0]['generated_at'])->toEqual($plan->generated_at);
 });
+
+test('unknownPileOverTime respects 100 plan cap', function (): void {
+    // Build a chain of 101 plans
+    $plans = [];
+    $previous = null;
+    for ($i = 0; $i < 101; $i++) {
+        $plan = BackupPlan::factory()->for($this->server)->create([
+            'previous_plan_id' => $previous?->id,
+            'generated_at' => now()->subDays(100 - $i),
+        ]);
+        $plans[] = $plan;
+        $previous = $plan;
+    }
+
+    // Add one ASK item to each plan - create items directly to avoid unique name constraint
+    foreach ($plans as $index => $plan) {
+        $item = StorageItem::create([
+            'server_id' => $this->server->id,
+            'name' => 'item_'.$index,
+            'mount_path' => '/data',
+            'size_bytes' => 1000,
+            'mount_type' => 'bind',
+        ]);
+        BackupPlanItem::factory()->for($plan, 'plan')->for($item, 'storageItem')->ask()->create(['size_bytes' => 1000]);
+    }
+
+    $result = $this->service->unknownPileOverTime($plans[100]);
+
+    // Should cap at 100 entries
+    expect($result)->toHaveCount(100);
+
+    // Should be newest first
+    expect($result[0]['plan_id'])->toBe($plans[100]->id);
+    expect($result[99]['plan_id'])->toBe($plans[1]->id); // plan[0] is the 101st, should be dropped
+});
+
+test('unknownPileOverTime treats null size_bytes as 0', function (): void {
+    $plan = BackupPlan::factory()->for($this->server)->create();
+
+    $itemWithSize = StorageItem::factory()->create(['server_id' => $this->server->id, 'size_bytes' => 5000]);
+    $itemNullSize = StorageItem::factory()->create(['server_id' => $this->server->id, 'size_bytes' => null]);
+
+    BackupPlanItem::factory()->for($plan, 'plan')->for($itemWithSize, 'storageItem')->ask()->create(['size_bytes' => 5000]);
+    BackupPlanItem::factory()->for($plan, 'plan')->for($itemNullSize, 'storageItem')->ask()->create(['size_bytes' => null]);
+
+    $result = $this->service->unknownPileOverTime($plan);
+
+    expect($result)->toHaveCount(1)
+        ->and($result[0]['unknown_item_count'])->toBe(2)
+        ->and($result[0]['unknown_size_bytes'])->toBe(5000); // null treated as 0
+});
+
+test('diff only counts policy/included/reason changes, not size_bytes', function (): void {
+    $previousPlan = BackupPlan::factory()->for($this->server)->create();
+    $currentPlan = BackupPlan::factory()->for($this->server)->create(['previous_plan_id' => $previousPlan->id]);
+
+    $item = StorageItem::factory()->create(['server_id' => $this->server->id, 'size_bytes' => 1000]);
+
+    BackupPlanItem::factory()->for($previousPlan, 'plan')->for($item, 'storageItem')->create([
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'reason' => 'same reason',
+        'size_bytes' => 1000,
+    ]);
+    BackupPlanItem::factory()->for($currentPlan, 'plan')->for($item, 'storageItem')->create([
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'reason' => 'same reason',
+        'size_bytes' => 2000, // size changed but policy/included/reason same
+    ]);
+
+    $diff = $this->service->diff($currentPlan, $previousPlan);
+
+    // No change should be reported since only size_bytes differs
+    expect($diff)->toBeEmpty();
+});
