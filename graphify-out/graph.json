@@ -4067,7 +4067,7 @@
       "file_type": "code",
       "norm_label": ".setup()",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L24"
+      "source_location": "L21"
     },
     {
       "id": "tests_unit_backup_databasecontainerdetectortest_databasecontainerdetectortest_test_derive_credentials_fallback_postgres_user_db",
@@ -4079,7 +4079,7 @@
       "file_type": "code",
       "norm_label": ".test_derive_credentials_fallback_postgres_user_db()",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L171"
+      "source_location": "L161"
     },
     {
       "id": "tests_unit_backup_databasecontainerdetectortest_databasecontainerdetectortest_test_derive_credentials_mariadb_with_root",
@@ -4091,7 +4091,7 @@
       "file_type": "code",
       "norm_label": ".test_derive_credentials_mariadb_with_root()",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L125"
+      "source_location": "L115"
     },
     {
       "id": "tests_unit_backup_databasecontainerdetectortest_databasecontainerdetectortest_test_derive_credentials_mysql",
@@ -4103,7 +4103,7 @@
       "file_type": "code",
       "norm_label": ".test_derive_credentials_mysql()",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L111"
+      "source_location": "L101"
     },
     {
       "id": "tests_unit_backup_databasecontainerdetectortest_databasecontainerdetectortest_test_derive_credentials_postgres",
@@ -4115,7 +4115,7 @@
       "file_type": "code",
       "norm_label": ".test_derive_credentials_postgres()",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L97"
+      "source_location": "L87"
     },
     {
       "id": "tests_unit_backup_databasecontainerdetectortest_databasecontainerdetectortest_test_derive_credentials_returns_null_for_missing_password",
@@ -4127,7 +4127,7 @@
       "file_type": "code",
       "norm_label": ".test_derive_credentials_returns_null_for_missing_password()",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L139"
+      "source_location": "L129"
     },
     {
       "id": "tests_unit_backup_databasecontainerdetectortest_databasecontainerdetectortest_test_derive_credentials_works_for_custom_network",
@@ -4139,7 +4139,7 @@
       "file_type": "code",
       "norm_label": ".test_derive_credentials_works_for_custom_network()",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L153"
+      "source_location": "L143"
     },
     {
       "id": "tests_unit_backup_databasecontainerdetectortest_databasecontainerdetectortest_test_detect_handles_image_with_tag_and_digest",
@@ -4151,7 +4151,7 @@
       "file_type": "code",
       "norm_label": ".test_detect_handles_image_with_tag_and_digest()",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L188"
+      "source_location": "L178"
     },
     {
       "id": "tests_unit_backup_databasecontainerdetectortest_databasecontainerdetectortest_test_detects_mariadb_container",
@@ -4163,7 +4163,7 @@
       "file_type": "code",
       "norm_label": ".test_detects_mariadb_container()",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L66"
+      "source_location": "L56"
     },
     {
       "id": "tests_unit_backup_databasecontainerdetectortest_databasecontainerdetectortest_test_detects_mysql_container",
@@ -4175,7 +4175,7 @@
       "file_type": "code",
       "norm_label": ".test_detects_mysql_container()",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L55"
+      "source_location": "L45"
     },
     {
       "id": "tests_unit_backup_databasecontainerdetectortest_databasecontainerdetectortest_test_detects_postgres_container",
@@ -4187,7 +4187,7 @@
       "file_type": "code",
       "norm_label": ".test_detects_postgres_container()",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L43"
+      "source_location": "L33"
     },
     {
       "id": "tests_unit_backup_databasecontainerdetectortest_databasecontainerdetectortest_test_ignores_non_database_containers",
@@ -4199,7 +4199,7 @@
       "file_type": "code",
       "norm_label": ".test_ignores_non_database_containers()",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L77"
+      "source_location": "L67"
     },
     {
       "id": "tests_unit_backup_databasecontainerdetectortest_databasecontainerdetectortest_test_returns_empty_for_empty_ps",
@@ -4211,7 +4211,7 @@
       "file_type": "code",
       "norm_label": ".test_returns_empty_for_empty_ps()",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L85"
+      "source_location": "L75"
     },
     {
       "id": "tests_unit_backup_databasecontainerdetectortest_databasecontainerdetectortest_test_returns_empty_for_no_containers",
@@ -4223,7 +4223,7 @@
       "file_type": "code",
       "norm_label": ".test_returns_empty_for_no_containers()",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L91"
+      "source_location": "L81"
     },
     {
       "id": "app_services_backup_resticjsonparser_resticjsonparser_extractfirstjsonarray",
@@ -54228,7 +54228,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L177",
+      "source_location": "L167",
       "weight": 1.0
     },
     {
@@ -54240,7 +54240,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L127",
+      "source_location": "L117",
       "weight": 1.0
     },
     {
@@ -54252,7 +54252,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L113",
+      "source_location": "L103",
       "weight": 1.0
     },
     {
@@ -54264,7 +54264,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L99",
+      "source_location": "L89",
       "weight": 1.0
     },
     {
@@ -54276,7 +54276,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L145",
+      "source_location": "L135",
       "weight": 1.0
     },
     {
@@ -54288,7 +54288,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L159",
+      "source_location": "L149",
       "weight": 1.0
     },
     {
@@ -54300,7 +54300,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L195",
+      "source_location": "L185",
       "weight": 1.0
     },
     {
@@ -54312,7 +54312,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L68",
+      "source_location": "L58",
       "weight": 1.0
     },
     {
@@ -54324,7 +54324,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L57",
+      "source_location": "L47",
       "weight": 1.0
     },
     {
@@ -54336,7 +54336,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L45",
+      "source_location": "L35",
       "weight": 1.0
     },
     {
@@ -54348,7 +54348,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L79",
+      "source_location": "L69",
       "weight": 1.0
     },
     {
@@ -54360,7 +54360,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L87",
+      "source_location": "L77",
       "weight": 1.0
     },
     {
@@ -54372,7 +54372,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L93",
+      "source_location": "L83",
       "weight": 1.0
     },
     {
@@ -119711,7 +119711,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L111",
+      "source_location": "L101",
       "weight": 1.0
     },
     {
@@ -119722,7 +119722,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L125",
+      "source_location": "L115",
       "weight": 1.0
     },
     {
@@ -119733,7 +119733,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L139",
+      "source_location": "L129",
       "weight": 1.0
     },
     {
@@ -119744,7 +119744,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L153",
+      "source_location": "L143",
       "weight": 1.0
     },
     {
@@ -119755,7 +119755,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L171",
+      "source_location": "L161",
       "weight": 1.0
     },
     {
@@ -119766,7 +119766,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L188",
+      "source_location": "L178",
       "weight": 1.0
     },
     {
@@ -119777,7 +119777,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L24",
+      "source_location": "L21",
       "weight": 1.0
     },
     {
@@ -119788,7 +119788,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L43",
+      "source_location": "L33",
       "weight": 1.0
     },
     {
@@ -119799,7 +119799,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L55",
+      "source_location": "L45",
       "weight": 1.0
     },
     {
@@ -119810,7 +119810,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L66",
+      "source_location": "L56",
       "weight": 1.0
     },
     {
@@ -119821,7 +119821,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L77",
+      "source_location": "L67",
       "weight": 1.0
     },
     {
@@ -119832,7 +119832,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L85",
+      "source_location": "L75",
       "weight": 1.0
     },
     {
@@ -119843,7 +119843,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L91",
+      "source_location": "L81",
       "weight": 1.0
     },
     {
@@ -119854,7 +119854,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Unit/Backup/DatabaseContainerDetectorTest.php",
-      "source_location": "L97",
+      "source_location": "L87",
       "weight": 1.0
     },
     {
@@ -136200,5 +136200,5 @@
       "source_file": ".agents/skills/testing-best-practices/SKILL.md"
     }
   ],
-  "built_at_commit": "0022d89471592774c8da1c02ae1faeed0d44608c"
+  "built_at_commit": "c177960c9e979696c46ddc030ef76bafc48af88b"
 }
