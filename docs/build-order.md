@@ -168,3 +168,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-13 task-119 Fix #72: surface the source classification on plan items (make classification_id live) (59d605f)
 - 2026-10-14 task-120 Fix #73: delete the five production-unused public methods (2694871)
 - 2026-10-14 task-121 Fix #74: have the harden migration call EnumCheckConstraints (drop the private copy) (ff19c8e)
+- 2026-10-14 task-122 Fix #75: delete the test-only UpdateBackupDestinationRequest (44ae757)
