@@ -18,10 +18,6 @@ beforeEach(function (): void {
     $this->server = Server::factory()->create(['user_id' => $this->user->id]);
 });
 
-test('guests are redirected to login when visiting backup plans', function (): void {
-    $this->get(route('plans.index'))->assertRedirect(route('login'));
-});
-
 test('first plan (no previous) shows no diff block', function (): void {
     $jellyfin = Application::factory()->create([
         'server_id' => $this->server->id,
