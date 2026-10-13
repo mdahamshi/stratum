@@ -149,3 +149,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-13 task-097 Fix #51: correct the stale servers.ssh_key legacy-fallback claim in ui-foundations.md (ff6739c)
 - 2026-10-13 task-098 Fix #52: drop the forbidden local-lvm fallback sentence from pages-servers.md (d3c35e6)
 - 2026-10-13 task-099 Fix #53: add the verification queue to the Horizon queue lists in docs (afa7039)
+- 2026-10-13 task-102 Fix #56: drop the write-only disk_layout_advisories.script_path column (eddcf2e)
