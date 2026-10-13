@@ -42,7 +42,7 @@ retries a bad request instead of answering 404 converts a config bug into a mult
 hang (str-180, s3mock vs `restic init`).
 
 ## Never run destructive DB commands against the configured dev database
-The Pest suite runs on `sqlite :memory:` (phpunit.xml sets DB_CONNECTION/DB_DATABASE), so **testing never requires touching the dev database** — do not run `migrate:fresh`, `db:wipe`, `db:drop`, or `--force` variants against the DB your `.env` points at. A worker did exactly this (2026-10-03) and wiped the user's account plus all seeded dev state. If a task genuinely needs the dev DB migrated (e.g. a new migration smoke-tested against Postgres), say so in the report and stop — propose it, never execute it unasked; or use an explicitly temporary database (a throwaway DB_* override), never the configured one.
+The Pest suite runs on Postgres (phpunit.xml sets DB_CONNECTION=pgsql, DB_HOST=127.0.0.1, DB_PORT=5432, DB_DATABASE=laravel; bin/ci/test-postgres.sh boots a throwaway postgres:16-alpine container), so **testing never requires touching the dev database** — do not run `migrate:fresh`, `db:wipe`, `db:drop`, or `--force` variants against the DB your `.env` points at. A worker did exactly this (2026-10-03) and wiped the user's account plus all seeded dev state. If a task genuinely needs the dev DB migrated (e.g. a new migration smoke-tested against Postgres), say so in the report and stop — propose it, never execute it unasked; or use an explicitly temporary database (a throwaway DB_* override), never the configured one.
 
 ## Commit / PR hygiene
 - Small, single-concern commits. This is a solo project but history is how design decisions
@@ -63,15 +63,15 @@ The full suite and even some single page tests exceed the PHP CLI's 128M default
 A substring assertion like `->toContain('/srv/data')` can never fail against nested paths (`/srv/data/db` contains `/srv/data`), so the test passes even when the code under test is wrong. Anchor the whole value instead: `->toEndWith('/srv/data')` / `->toStartWith(...)` / full equality (str-106 r4: a nested-path guard test had `toContain('/srv/data')` assertions that were vacuous — every failure mode passed). When a test asserts a failure condition, demonstrate the red state (deliberately break the asserted condition, watch the assertion fail, revert) before trusting it.
 
 ## Database-abstract test convention
-When testing database-dependent behavior that differs between SQLite (used in CI) and Postgres (production), use falsifiable-on-SQLite patterns:
+The default test suite runs on Postgres (ADR 0003). FK-violation expectations and NULLS ordering are now directly observable — assert live behavior, not schema text.
 
-1. **FK assertions use pre-check + raw-SQL pattern** — Never assert live FK-violation expectations on SQLite. Enabling foreign keys there does not make RESTRICT provable, so such a test asserts nothing real. Instead, pre-check that the constraint exists via `PRAGMA foreign_key_list(table)` or inspect schema via raw SQL, then assert behavior against the schema.
+1. **FK assertions assert live violation expectations** — Foreign key RESTRICT behavior is provable on Postgres. Create the parent/child rows and assert the expected exception or constraint violation when the FK is breached.
 
-2. **Driver-dependent ordering assertions assert SQL text** — For NULLS FIRST/LAST on DESC or nullable timestamp columns (like `started_at`/`completed_at`), when the ordering behavior is unobservable on SQLite (which defaults to NULLS LAST), assert the generated SQL contains the expected nulls-last clause rather than relying on observable ordering.
+2. **NULLS FIRST/LAST assertions assert observable ordering** — For nullable timestamp columns (like `started_at`/`completed_at`), the `orderByRaw('col desc nulls last')` clause is directly testable: insert rows with NULL and non-NULL values and assert the correct row wins. The SQL-text assertion pattern is retained only for the SQLite probe connection used by `EnumCheckConstraintsTest` and `SchemaHygieneTest`.
 
-Precedent tests demonstrating this convention:
-- `tests/Feature/PlanLatestBackupOrderingTest.php` (GF-28a) — SQL-text assertion pattern for latestBackup ordering
-- `tests/Feature/Verification/RecoveryScoreNullsLastOrderingTest.php` (GF-28b) — SQL-text assertion pattern for recovery score calculations
+Precedent tests demonstrating the Postgres-observable pattern:
+- `tests/Feature/PlanLatestBackupOrderingTest.php` (GF-28a) — live ordering assertion + SQL-text assertion for the SQLite probe
+- `tests/Feature/Verification/RecoveryScoreNullsLastOrderingTest.php` (GF-28b) — live ordering assertion + SQL-text assertion for the SQLite probe
 
 ## Foreman worktrees freeze at first-run base — merge main into the task worktree before retry
 Foreman worker worktrees are created at the FIRST run's commit and reused by every retry. Commits made on main after that (config fixes, dependency updates) do not reach a retrying worker. To deliver them: `git merge main --no-edit` inside the task worktree before `foreman retry`. Also: a `.env` read attempt kills worker sessions on opencode's built-in ask-rejection unless opencode.json carries `experimental.continue_loop_on_deny: true` plus explicit `permission.read` deny rules for `.env` (landed 2026-10-10 in the foreman/opencode config). Gate names referenced in task specs must exist in `.foreman/gates.json` before dispatch — pre-seed or fold a dispatch note into the task objective.
