@@ -681,8 +681,8 @@ class StorageDiscoveryService
             return;
         }
 
-        $dirHitsByPath = $this->groupByLongestPrefix($paths, StorageSignalParser::parseCacheDirHits($cacheDirs->stdout));
-        $recordsByPath = $this->groupRecordsByLongestPrefix($paths, StorageSignalParser::parseFileRecords($counts->stdout));
+        $dirHitsByPath = $this->groupByLongestPrefix($paths, StorageSignalParser::parseCacheDirHits($cacheDirs->stdout), fn (string $hit): string => $hit);
+        $recordsByPath = $this->groupByLongestPrefix($paths, StorageSignalParser::parseFileRecords($counts->stdout), fn (array $record): string => $record['path']);
         $recentThreshold = now()->subDay()->getTimestamp();
 
         foreach ($signalItems as $item) {
@@ -746,46 +746,31 @@ class StorageDiscoveryService
     }
 
     /**
-     * Assign each full-path hit to the host path with the longest matching
-     * prefix, so each mount receives exactly its own files. Hits attributed to
-     * no path are dropped.
+     * Assign each item to the host path with the longest matching prefix.
+     *
+     * Both call sites (cache-dir hits and file records) need the same longest-prefix
+     * assignment logic. This generic version takes a $pathOf callable to extract the
+     * path from each item, and uniformly pre-seeds all host paths so callers never
+     * depend on absent keys.
      *
      * @param  list<string>  $hostPaths
-     * @param  list<string>  $hits
-     * @return array<string, list<string>>
+     * @param  list<T>  $items
+     * @param  callable(T): string  $pathOf
+     * @return array<string, list<T>>
+     *
+     * @template T
      */
-    private function groupByLongestPrefix(array $hostPaths, array $hits): array
+    private function groupByLongestPrefix(array $hostPaths, array $items, callable $pathOf): array
     {
         $groups = array_fill_keys($hostPaths, []);
+        $sortedPaths = self::longestFirst($hostPaths);
 
-        foreach ($hits as $hit) {
-            foreach (self::longestFirst($hostPaths) as $path) {
-                if (self::matchesRoot($path, $hit)) {
-                    $groups[$path][] = $hit;
+        foreach ($items as $item) {
+            $itemPath = $pathOf($item);
 
-                    break;
-                }
-            }
-        }
-
-        return $groups;
-    }
-
-    /**
-     * Variant of groupByLongestPrefix for `{path, modified_at}` file records.
-     *
-     * @param  list<string>  $hostPaths
-     * @param  list<array{path: string, modified_at: float}>  $records
-     * @return array<string, list<array{path: string, modified_at: float}>>
-     */
-    private function groupRecordsByLongestPrefix(array $hostPaths, array $records): array
-    {
-        $groups = [];
-
-        foreach ($records as $record) {
-            foreach (self::longestFirst($hostPaths) as $path) {
-                if (self::matchesRoot($path, $record['path'])) {
-                    $groups[$path][] = $record;
+            foreach ($sortedPaths as $path) {
+                if (self::matchesRoot($path, $itemPath)) {
+                    $groups[$path][] = $item;
 
                     break;
                 }
