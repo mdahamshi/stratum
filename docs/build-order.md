@@ -154,3 +154,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-13 task-104 Fix #58: reword the stale 'current gap-fill tracking' line in domain.md (fdb1d5a)
 - 2026-10-13 task-105 Fix #59: fix the classifications-page N+1 (latestClassificationFor re-query) (c4b400a)
 - 2026-10-13 task-106 Fix #60: eager-load backupPlans.server.preferredBackupDestination on the plans page (4a0f8ef)
+- 2026-10-13 task-107 Fix #61: index backups (plan_id, started_at) for the per-plan/scheduler lookups (416197a)
