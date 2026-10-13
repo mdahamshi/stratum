@@ -2,7 +2,6 @@
 
 use App\Enums\BackupDriver;
 use App\Http\Requests\StoreBackupDestinationRequest;
-use App\Http\Requests\UpdateBackupDestinationRequest;
 use App\Models\BackupDestination;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -68,8 +67,11 @@ function backupDestinationPayload(string $driver): array
 it('accepts a minimal valid payload for every driver', function (string $driver): void {
     $payload = backupDestinationPayload($driver);
 
+    // The edit path validates through the store request's shared rule set
+    // (StoreBackupDestinationRequest::destinationRules()); there is no separate
+    // update request.
     $store = Validator::make($payload, (new StoreBackupDestinationRequest)->rules());
-    $update = Validator::make($payload, (new UpdateBackupDestinationRequest)->rules());
+    $update = Validator::make($payload, StoreBackupDestinationRequest::destinationRules());
 
     expect($store->fails())->toBeFalse()
         ->and($update->fails())->toBeFalse();
