@@ -145,3 +145,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-13 task-090 Fix #44: dedupe the byte-identical guest-redirect test (f735d95)
 - 2026-10-13 task-091 Fix #45: use real restic message types in parser/runner samples (c1d35ee)
 - 2026-10-13 task-092 Fix #46: delete the dead $dockerPs fixture property (c4a1db0)
+- 2026-10-13 task-093 Fix #47: remove the duplicated roadmap row from docs/README.md (6cbed6a)
