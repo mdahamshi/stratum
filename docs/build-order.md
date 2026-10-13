@@ -166,3 +166,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-13 task-117 Fix #70: move concurrently to devDependencies (19d5f34)
 - 2026-10-13 task-118 Fix #71: annotate audit_logs.resource_type/resource_id as deliberate provenance (7b58731)
 - 2026-10-13 task-119 Fix #72: surface the source classification on plan items (make classification_id live) (59d605f)
+- 2026-10-14 task-120 Fix #73: delete the five production-unused public methods (2694871)
