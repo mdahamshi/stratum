@@ -64,5 +64,18 @@ Boolean columns follow two distinct patterns based on semantics — **do not uni
 
 Future migrations: pick the pattern that matches the semantics, not personal preference.
 
+## Index naming convention
+
+The schema uses three naming regimes — **do not unify them**:
+
+- **`idx_` prefix** for new explicit indexes (regular, unique, composite)
+- **`ux_` prefix** for in-flight partial unique indexes (legacy, already in migrations)
+- **`chk_` prefix** for CHECK constraints (enum integrity constraints)
+
+Existing auto-named indexes (e.g., `backups_server_id_destination_id_status_index`) are
+accepted legacy — do not rename them, as that is pure churn with no behavioral change.
+
+Future migrations: use `idx_` for any new index you add explicitly.
+
 ## Run pest through bin/ci/test-postgres.sh, never direct
 Run pest only through bin/ci/test-postgres.sh — it boots the throwaway postgres container and exports DB_PASSWORD/DB_PORT itself; direct pest runs hit the host's postgres on 127.0.0.1:5432. phpunit.xml's empty DB_PASSWORD default is deliberate (fail-fast against the host DB), never "fix" it.
