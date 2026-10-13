@@ -134,3 +134,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-13 task-079 Fix #33: correct docker system df -v fixture headers (VOLUME NAME, real Build Cache header) (16e5b50)
 - 2026-10-13 task-080 Fix #34: fix the live E2E manifest assertion (total_files, not total_files_processed) (6fe9fe0)
 - 2026-10-13 task-081 Fix #35: build the dangling target_server_id state explicitly in RestoreRunnerTest (dc37906)
+- 2026-10-13 task-082 Fix #36: make the nulls-last ordering test drive RestoreTestRunner::run() (266bc04)
