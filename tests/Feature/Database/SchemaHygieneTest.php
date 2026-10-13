@@ -72,7 +72,7 @@ test('a constrained domain column accepts every enum case and rejects a value ou
 })->with('constrained domain columns');
 
 dataset('indexed foreign keys', [
-    'storage_item_size_snapshots.storage_item_id' => ['storage_item_size_snapshots', ['storage_item_id']],
+    'storage_item_size_snapshots.(storage_item_id, recorded_at)' => ['storage_item_size_snapshots', ['storage_item_id', 'recorded_at']],
     'restores.target_server_id' => ['restores', ['target_server_id']],
     'disk_layout_advisories.storage_item_id' => ['disk_layout_advisories', ['storage_item_id']],
     'backups.(server_id, destination_id, status)' => ['backups', ['server_id', 'destination_id', 'status']],
