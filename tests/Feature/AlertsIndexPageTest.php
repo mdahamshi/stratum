@@ -181,6 +181,77 @@ test('the page shows an empty state when the user owns servers but has no alerts
         ->assertDontSee('My Server');
 });
 
+test('the alerts table renders named-cause contributions and disk usage threshold from context', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    Alert::factory()->diskUsage()->create([
+        'server_id' => $server->id,
+        'message' => 'Disk at 85% — build cache: +21 GB, logs: +4 GB',
+        'context' => [
+            'growth_bytes' => null,
+            'window_hours' => 24,
+            'used_pct' => 85.0,
+            'mount' => '/',
+            'contributions' => [
+                ['label' => 'build cache', 'growth_bytes' => 22548578304],
+                ['label' => 'logs', 'growth_bytes' => 4294967296],
+            ],
+            'threshold_pct' => 85,
+        ],
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('alerts.index'))
+        ->assertOk()
+        ->assertSee('85% used')
+        ->assertSee('threshold 85%')
+        ->assertSee('Named causes: build cache +21 GB, logs +4 GB');
+});
+
+test('the alerts table renders the volume growth threshold from context', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    Alert::factory()->create([
+        'server_id' => $server->id,
+        'alert_type' => AlertType::VOLUME_GROWTH,
+        'message' => 'test_volume grew 2 GB in 24 hours ⚠',
+        'context' => [
+            'growth_bytes' => 2147483648,
+            'window_hours' => 24,
+            'used_pct' => null,
+            'mount' => '/data',
+            'contributions' => [],
+            'data_nature' => 'PERSISTENT',
+            'threshold_bytes' => 1073741824,
+        ],
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('alerts.index'))
+        ->assertOk()
+        ->assertSee('threshold 1 GB');
+});
+
+test('alerts without a structured context render without the detail line', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    Alert::factory()->create([
+        'server_id' => $server->id,
+        'message' => 'Legacy alert without context',
+        'context' => null,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('alerts.index'))
+        ->assertOk()
+        ->assertSee('Legacy alert without context')
+        ->assertDontSee('Named causes')
+        ->assertDontSee('threshold');
+});
+
 test('alert context growth bytes are formatted through ByteSize', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);

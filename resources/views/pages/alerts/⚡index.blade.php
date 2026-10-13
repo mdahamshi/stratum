@@ -2,6 +2,7 @@
 
 use App\Models\Alert;
 use App\Models\Server;
+use App\Support\ByteSize;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
@@ -51,6 +52,67 @@ new #[Title('Alerts')] class extends Component {
     {
         return $alert->alert_type->badgeColor();
     }
+
+    /**
+     * Build the compact structured detail strings rendered under an alert's
+     * message from its persisted context payload (named causes, usage and
+     * thresholds).
+     *
+     * Legacy alerts created before context was populated — or alerts whose
+     * context carries no displayable detail — return an empty list so the
+     * view omits the secondary line entirely.
+     *
+     * @return list<string>
+     */
+    public function alertContextDetails(Alert $alert): array
+    {
+        $context = $alert->context;
+
+        if (! is_array($context)) {
+            return [];
+        }
+
+        $details = [];
+
+        if (($context['used_pct'] ?? null) !== null) {
+            $details[] = $this->formatPercent((float) $context['used_pct']).' '.__('used');
+        }
+
+        if (($context['threshold_pct'] ?? null) !== null) {
+            $details[] = __('threshold').' '.$this->formatPercent((float) $context['threshold_pct']);
+        }
+
+        if (($context['threshold_bytes'] ?? null) !== null) {
+            $details[] = __('threshold').' '.ByteSize::from((int) $context['threshold_bytes'])->toNullableHuman();
+        }
+
+        $contributions = $context['contributions'] ?? [];
+
+        if (is_array($contributions) && $contributions !== []) {
+            $causes = array_map(function (array $contribution): string {
+                $label = (string) ($contribution['label'] ?? 'unknown');
+                $growth = $contribution['growth_bytes'] ?? null;
+
+                return $growth === null
+                    ? $label
+                    : $label.' +'.ByteSize::from((int) $growth)->toNullableHuman();
+            }, $contributions);
+
+            $details[] = __('Named causes:').' '.implode(', ', $causes);
+        }
+
+        return $details;
+    }
+
+    /**
+     * Format a percentage for display, stripping a trailing ".0".
+     */
+    protected function formatPercent(float $value): string
+    {
+        $formatted = rtrim(rtrim(number_format($value, 1, '.', ''), '0'), '.');
+
+        return $formatted.'%';
+    }
 };
 
 ?>
@@ -95,7 +157,15 @@ new #[Title('Alerts')] class extends Component {
                                             </flux:badge>
                                         </flux:table.cell>
                                         <flux:table.cell class="font-mono text-sm">
-                                            {{ $alert->message }}
+                                            <div>{{ $alert->message }}</div>
+                                            @php
+                                                $contextDetails = $this->alertContextDetails($alert);
+                                            @endphp
+                                            @if ($contextDetails !== [])
+                                                <div class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                                                    {{ implode(' · ', $contextDetails) }}
+                                                </div>
+                                            @endif
                                         </flux:table.cell>
                                         <flux:table.cell align="end" class="whitespace-nowrap">
                                             {{ $alert->created_at->diffForHumans() }}
