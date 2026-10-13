@@ -161,3 +161,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-13 task-112 Fix #65: index backup_plans.finalized_at (da134aa)
 - 2026-10-13 task-113 Fix #66: record the boolean-column naming rule in .ai/rules (ae88a81)
 - 2026-10-13 task-114 Fix #67: record the index-naming convention (b6efb67)
+- 2026-10-13 task-115 Fix #68: render the named-cause data from alerts.context in the alerts table (0aceaa2)
