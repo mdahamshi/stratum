@@ -152,3 +152,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-13 task-102 Fix #56: drop the write-only disk_layout_advisories.script_path column (eddcf2e)
 - 2026-10-13 task-103 Fix #57: update .ai/rules to the Postgres reality (9f7cd62)
 - 2026-10-13 task-104 Fix #58: reword the stale 'current gap-fill tracking' line in domain.md (fdb1d5a)
+- 2026-10-13 task-105 Fix #59: fix the classifications-page N+1 (latestClassificationFor re-query) (c4b400a)
