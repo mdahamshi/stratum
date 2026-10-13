@@ -43,5 +43,26 @@ paths:
   byte-identical by `tests/Feature/Database/EnumCheckConstraintsTest.php` — change both or
   neither.
 
+## Boolean column naming convention
+
+Boolean columns follow two distinct patterns based on semantics — **do not unify them**:
+
+- **`is_`-prefix** for state flags on things that *could flip back* (transient conditions):
+  - `is_stale` (StorageItem) — becomes false when re-discovered
+  - `is_active` (UserSshKey) — can be toggled off/on
+  - `is_proxmox_guest` (HostFact) — host could be migrated to bare metal
+  - `is_tmpfs` (StorageItem) — mount type could change
+  - `is_not_backable` (StorageItem) — classification could be corrected
+
+- **Bare adjective** for domain-set membership or enabled flags (intent/declaration):
+  - `included` (BackupPlanItem) — membership in the backup set
+  - `schedule_enabled` (BackupPlan) — feature toggle
+  - `verification_enabled` (BackupPlan) — feature toggle
+  - `restore_databases` (Restore) — component selection
+  - `restore_persistent` (Restore) — component selection
+  - `staleness_capped` (RecoveryScore) — derived property, not a toggle
+
+Future migrations: pick the pattern that matches the semantics, not personal preference.
+
 ## Run pest through bin/ci/test-postgres.sh, never direct
 Run pest only through bin/ci/test-postgres.sh — it boots the throwaway postgres container and exports DB_PASSWORD/DB_PORT itself; direct pest runs hit the host's postgres on 127.0.0.1:5432. phpunit.xml's empty DB_PASSWORD default is deliberate (fail-fast against the host DB), never "fix" it.
