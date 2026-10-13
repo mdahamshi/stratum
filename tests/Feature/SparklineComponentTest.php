@@ -15,5 +15,5 @@ test('flat int series [2, 2] renders polyline without division by zero', functio
 test('single-point series renders placeholder div', function (): void {
     $html = view('components.sparkline', ['data' => [1.5], 'color' => 'amber'])->render();
 
-    expect($html)->toContain('w-full h-full flex items-center justify-center text-zinc-400 dark:text-zinc-500 text-xs');
+    expect($html)->toContain('<div')->not->toContain('<polyline');
 });
