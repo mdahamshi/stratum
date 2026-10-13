@@ -125,3 +125,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-13 task-070 Fix #24: one RemoteContainerProbe owning the poll/inspect/rm lifecycle (a28199f)
 - 2026-10-13 task-071 Fix #25: one shared RemoteTreeSweeper for restore-tree and scratch cleanup (813c470)
 - 2026-10-13 task-072 Fix #26: fold the line trim/filter idiom into the shared sweeper/probe (b395b53)
+- 2026-10-13 task-073 Fix #27: one generic longest-prefix grouper in StorageDiscoveryService (ba47d5b)
