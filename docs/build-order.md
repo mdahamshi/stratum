@@ -143,3 +143,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-13 task-088 Fix #42: replace the six placeholder tautologies with real assertions (0c6fb35)
 - 2026-10-13 task-089 Fix #43: hoist one shared serverMatches test helper (2e6f039)
 - 2026-10-13 task-090 Fix #44: dedupe the byte-identical guest-redirect test (f735d95)
+- 2026-10-13 task-091 Fix #45: use real restic message types in parser/runner samples (c1d35ee)
