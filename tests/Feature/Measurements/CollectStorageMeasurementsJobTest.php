@@ -11,11 +11,6 @@ use Illuminate\Support\Facades\Log;
 
 uses(RefreshDatabase::class);
 
-function serverMatches(Server $expected): Closure
-{
-    return fn (Server $actual): bool => $actual->id === $expected->id;
-}
-
 beforeEach(function (): void {
     $this->user = User::factory()->create();
     $this->server = Server::factory()->create([

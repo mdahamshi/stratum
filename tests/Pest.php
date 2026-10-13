@@ -396,6 +396,14 @@ function createRestorableFixtures(): array
 }
 
 /**
+ * Returns a closure that matches a Server by ID for use with Mockery::on().
+ */
+function serverMatches(Server $expected): Closure
+{
+    return fn (Server $actual): bool => $actual->id === $expected->id;
+}
+
+/**
  * Create the standard fixtures: server, destination, COMPLETED backup with
  * snapshot, application with image, and a QUEUED verification run.
  */

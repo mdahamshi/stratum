@@ -20,11 +20,6 @@ beforeEach(function (): void {
     ]);
 });
 
-function metricsServerMatches(Server $expected): Closure
-{
-    return fn (Server $actual): bool => $actual->id === $expected->id;
-}
-
 it('fans out per user and per connected server', function (): void {
     $user2 = User::factory()->create();
     $server2 = Server::factory()->create([
@@ -73,7 +68,7 @@ it('upserts one snapshot row per server per day', function (): void {
     $collector = Mockery::mock(MetricsCollector::class);
     $collector->shouldReceive('collect')
         ->once()
-        ->with(Mockery::on(metricsServerMatches($this->server)))
+        ->with(Mockery::on(serverMatches($this->server)))
         ->andReturn([
             'classified_items' => 10,
             'unknown_items' => 1,
@@ -109,7 +104,7 @@ it('updates existing snapshot when re-dispatched same day', function (): void {
     $collector = Mockery::mock(MetricsCollector::class);
     $collector->shouldReceive('collect')
         ->once()
-        ->with(Mockery::on(metricsServerMatches($this->server)))
+        ->with(Mockery::on(serverMatches($this->server)))
         ->andReturn([
             'classified_items' => 10,
             'unknown_items' => 1,
@@ -130,7 +125,7 @@ it('updates existing snapshot when re-dispatched same day', function (): void {
     $collector2 = Mockery::mock(MetricsCollector::class);
     $collector2->shouldReceive('collect')
         ->once()
-        ->with(Mockery::on(metricsServerMatches($this->server)))
+        ->with(Mockery::on(serverMatches($this->server)))
         ->andReturn([
             'classified_items' => 20,
             'unknown_items' => 2,
@@ -177,7 +172,7 @@ it('skips servers with non-connected status', function (): void {
     $collector = Mockery::mock(MetricsCollector::class);
     $collector->shouldReceive('collect')
         ->once()
-        ->with(Mockery::on(metricsServerMatches($this->server)))
+        ->with(Mockery::on(serverMatches($this->server)))
         ->andReturn([
             'classified_items' => 10,
             'unknown_items' => 1,
@@ -209,10 +204,10 @@ it('continues on collector exception and logs error', function (): void {
 
     $collector = Mockery::mock(MetricsCollector::class);
     $collector->shouldReceive('collect')
-        ->with(Mockery::on(metricsServerMatches($this->server)))
+        ->with(Mockery::on(serverMatches($this->server)))
         ->andThrow(new RuntimeException('collector failed'));
     $collector->shouldReceive('collect')
-        ->with(Mockery::on(metricsServerMatches($server2)))
+        ->with(Mockery::on(serverMatches($server2)))
         ->andReturn([
             'classified_items' => 10,
             'unknown_items' => 1,
@@ -271,7 +266,7 @@ it('respects explicit userId parameter', function (): void {
     $collector = Mockery::mock(MetricsCollector::class);
     $collector->shouldReceive('collect')
         ->once()
-        ->with(Mockery::on(metricsServerMatches($this->server)))
+        ->with(Mockery::on(serverMatches($this->server)))
         ->andReturn([
             'classified_items' => 10,
             'unknown_items' => 1,
