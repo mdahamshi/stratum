@@ -11,6 +11,7 @@ use App\Enums\VerificationRunStatus;
 use App\Models\Application;
 use App\Models\AuditLog;
 use App\Models\Backup;
+use App\Models\BackupDestination;
 use App\Models\DiskLayoutAdvisory;
 use App\Models\Server;
 use App\Models\StorageItem;
@@ -43,181 +44,24 @@ beforeEach(function (): void {
 });
 
 /**
- * Build a canned ServerExecutor for restore-test operations.
- *
- * Returns the executor. Commands are appended to $executed (passed by reference).
- *
- * @param  array{snapshot_paths?: list<string>, snapshot_logs?: string, health_inspects?: list<array{stdout: string}>, health_timeout?: bool, free_bytes?: int|null, sweep_listing?: string}  $overrides
+ * Alias for the shared executor helper in Pest.php.
+ * Kept for backward compatibility with existing test calls.
  */
 function cannedRestoreTestExecutor(
     Server $server,
     array &$executed,
     array $overrides = [],
 ): ServerExecutor {
-    $snapshotPaths = $overrides['snapshot_paths'] ?? ['/srv/jellyfin', '/var/tmp/stratum/1/1/dumps'];
-    $snapshotLogs = $overrides['snapshot_logs'] ?? json_encode([['id' => 'abc123', 'paths' => $snapshotPaths]]);
-
-    // Default health inspect sequence: first healthy
-    $healthInspects = $overrides['health_inspects'] ?? [
-        ['stdout' => '{"Running":true,"Health":{"Status":"healthy"}}'],
-    ];
-    $healthTimeout = $overrides['health_timeout'] ?? false;
-
-    // Free bytes reported by the `df -Pk` pre-restore guard. null = the probe
-    // is unreadable (df fails), which the runner must treat as "cannot prove"
-    // rather than "no space".
-    $freeBytes = array_key_exists('free_bytes', $overrides) ? $overrides['free_bytes'] : 107374182400;
-
-    // Newline-separated paths the retention sweep's `find` reports as expired.
-    $sweepListing = $overrides['sweep_listing'] ?? '';
-
-    $healthCallCount = 0;
-    $restorePollCount = 0;
-    $snapPollCount = 0;
-
-    $executor = Mockery::mock(ServerExecutor::class);
-
-    $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $freeBytes, $sweepListing, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
-            $executed[] = $command;
-
-            // --- Restic snapshots container lifecycle ---
-
-            // docker rm -f stratum-restic-snap-* (pre-cleanup)
-            if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restic-snap-')) {
-                return new CommandResult(0, '');
-            }
-
-            // restic snapshots launch
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
-                return new CommandResult(0, 'snap-container-id');
-            }
-
-            // docker inspect for snapshots container
-            if (str_contains($command, 'docker inspect') && str_contains($command, 'stratum-restic-snap-')) {
-                $snapPollCount++;
-                if ($snapPollCount === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-
-            // docker logs for snapshots container
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
-                return new CommandResult(0, $snapshotLogs);
-            }
-
-            // --- Restic restore container lifecycle ---
-
-            // docker rm -f stratum-restic-restore-* (pre-cleanup)
-            if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restic-restore-')) {
-                return new CommandResult(0, '');
-            }
-
-            // restic restore launch
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'restore') && str_contains($command, '--target')) {
-                return new CommandResult(0, 'restore-container-id');
-            }
-
-            // docker inspect for restore container
-            if (str_contains($command, 'docker inspect') && str_contains($command, 'stratum-restic-restore-')) {
-                $restorePollCount++;
-                if ($restorePollCount === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-
-            // docker logs for restore container
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-restore-')) {
-                return new CommandResult(0, 'restore finished');
-            }
-
-            // --- Scratch container lifecycle ---
-
-            // docker rm -f stratum-restore-test-* (pre-cleanup and final cleanup)
-            if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restore-test-')) {
-                return new CommandResult(0, '');
-            }
-
-            // docker run -d --name stratum-restore-test-* (launch scratch)
-            if (str_contains($command, 'docker run -d') && str_contains($command, 'stratum-restore-test-')) {
-                return new CommandResult(0, 'scratch-container-id');
-            }
-
-            // docker inspect for scratch container (health poll)
-            if (str_contains($command, 'docker inspect') && str_contains($command, 'stratum-restore-test-')) {
-                if ($healthTimeout) {
-                    // Always running, no health check → outer timeout
-                    return new CommandResult(0, '{"Running":true}');
-                }
-
-                if (isset($healthInspects[$healthCallCount])) {
-                    $result = $healthInspects[$healthCallCount];
-                    $healthCallCount++;
-
-                    return new CommandResult(0, $result['stdout']);
-                }
-
-                // Default: healthy on second call
-                $healthCallCount++;
-
-                return new CommandResult(0, '{"Running":true,"Health":{"Status":"healthy"}}');
-            }
-
-            // --- Scratch tree housekeeping ---
-
-            // df -Pk free-space probe on the scratch base dir
-            if (str_contains($command, 'df -Pk')) {
-                if ($freeBytes === null) {
-                    return new CommandResult(1, '', 'df: cannot read file system state');
-                }
-
-                $availableKb = intdiv($freeBytes, 1024);
-
-                return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 {$availableKb}      22% /\n");
-            }
-
-            // find for the retention sweep — lists expired scratch trees
-            if (str_starts_with($command, 'find ')) {
-                return new CommandResult(0, $sweepListing);
-            }
-
-            // rm -rf of a scratch tree (teardown or sweep)
-            if (str_starts_with($command, 'rm -rf ')) {
-                return new CommandResult(0, '');
-            }
-
-            throw new RuntimeException("Unexpected command: {$command}");
-        });
-
-    $executor->shouldReceive('disconnect')
-        ->zeroOrMoreTimes()
-        ->with(Mockery::type(Server::class));
-
-    return $executor;
+    return jobCannedRestoreTestExecutor($server, $executed, $overrides);
 }
 
 /**
- * Create the standard fixtures: server, destination, COMPLETED backup with
- * snapshot, application with image, and a QUEUED verification run.
+ * Alias for the shared runner factory in Pest.php.
+ * Kept for backward compatibility with existing test calls.
  */
 function makeRestoreTestRunner(Server $server, array &$executed, array $overrides = []): RestoreTestRunner
 {
-    $executor = cannedRestoreTestExecutor($server, $executed, $overrides);
-
-    return new RestoreTestRunner(
-        $executor,
-        new ResticRepository,
-        new ResticWrapper($executor),
-        new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
-        app(AuditLogger::class),
-        new RecoveryScoreCalculator(app(VerificationCadence::class)),
-    );
+    return jobMakeRunner($server, $executed, $overrides);
 }
 
 it('happy path: PASSED with rto_seconds when container is healthy', function (): void {
@@ -788,4 +632,175 @@ it('a run rejected before the restore writes one FAILURE audit row from the fail
     expect($log->result)->toBe(AuditResult::FAILURE)
         ->and($log->resource_id)->toBe($run->id)
         ->and($log->context['error'])->toBe('No completed restorable backup found');
+});
+
+/*
+|--------------------------------------------------------------------------
+| Nulls-last ordering for backup selection (GF-28b / AUD-07-02)
+|--------------------------------------------------------------------------
+|
+| RestoreTestRunner::run() selects the latest COMPLETED backup with a
+| snapshot_id via RecoveryScoreCalculator::latestCompletedBackup($server, true).
+| That method orders by 'completed_at desc nulls last, id desc' so that a
+| RUNNING backup (NULL completed_at) never wins over a COMPLETED one on Postgres.
+| This test drives the real runner end-to-end and asserts the selected
+| snapshot_id comes from the correct backup.
+*/
+it('selects the correct backup with nulls-last ordering: newer COMPLETED wins over older COMPLETED and RUNNING NULL', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'repository' => 'test/repo',
+        'repository_password' => 'password123',
+    ]);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/jellyfin:latest',
+    ]);
+
+    // Older COMPLETED backup (should NOT be selected)
+    $olderBackup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'completed_at' => now()->subMinutes(55),
+        'snapshot_id' => 'snap-older',
+        'manifest' => ['snapshot' => ['snapshot_id' => 'snap-older', 'paths' => ['/srv/jellyfin']]],
+    ]);
+
+    // Newer COMPLETED backup (should BE selected - nulls-last winner)
+    $newerBackup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'completed_at' => now()->subMinutes(10),
+        'snapshot_id' => 'snap-newer',
+        'manifest' => ['snapshot' => ['snapshot_id' => 'snap-newer', 'paths' => ['/srv/jellyfin']]],
+    ]);
+
+    // RUNNING backup with NULL completed_at (should sort LAST with nulls-last, never win)
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now()->subMinutes(5),
+        'completed_at' => null,
+        'snapshot_id' => 'snap-running',
+        'manifest' => ['snapshot' => null],
+    ]);
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    // The executor must return snapshot logs matching the backup that SHOULD be selected
+    // (the newer COMPLETED one with snapshot_id = 'snap-newer')
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed, [
+        'snapshot_logs' => json_encode([['id' => 'snap-newer', 'paths' => ['/srv/jellyfin']]]),
+    ]);
+    $runner->run($run);
+
+    $run->refresh();
+
+    // The run should pass and the results should reflect the selected backup
+    expect($run->status)->toBe(VerificationRunStatus::PASSED)
+        ->and($run->results['disk_space']['sufficient'])->toBeTrue();
+
+    // Verify the restic restore was called with the correct snapshot_id (snap-newer)
+    $restoreCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_contains($c, 'restore') && str_contains($c, '--target'));
+    expect($restoreCmds)->toHaveCount(1);
+    expect($restoreCmds->first())->toContain('snap-newer');
+});
+
+it('selects the older COMPLETED backup when the newer COMPLETED has no snapshot_id', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'repository' => 'test/repo',
+        'repository_password' => 'password123',
+    ]);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/jellyfin:latest',
+    ]);
+
+    // Newer COMPLETED backup WITHOUT snapshot_id (should be skipped due to restorableOnly=true)
+    $newerNoSnapshot = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'completed_at' => now()->subMinutes(10),
+        'snapshot_id' => null,
+        'manifest' => ['snapshot' => null],
+    ]);
+
+    // Older COMPLETED backup WITH snapshot_id (should BE selected)
+    $olderWithSnapshot = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'completed_at' => now()->subMinutes(55),
+        'snapshot_id' => 'snap-older-restorable',
+        'manifest' => ['snapshot' => ['snapshot_id' => 'snap-older-restorable', 'paths' => ['/srv/jellyfin']]],
+    ]);
+
+    // RUNNING backup with NULL completed_at (should sort LAST)
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now()->subMinutes(5),
+        'completed_at' => null,
+        'snapshot_id' => 'snap-running',
+        'manifest' => ['snapshot' => null],
+    ]);
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    // Executor returns logs for the backup that SHOULD be selected (older with snapshot)
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed, [
+        'snapshot_logs' => json_encode([['id' => 'snap-older-restorable', 'paths' => ['/srv/jellyfin']]]),
+    ]);
+    $runner->run($run);
+
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::PASSED);
+
+    // Verify the restic restore was called with the correct snapshot_id (snap-older-restorable)
+    $restoreCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_contains($c, 'restore') && str_contains($c, '--target'));
+    expect($restoreCmds)->toHaveCount(1);
+    expect($restoreCmds->first())->toContain('snap-older-restorable');
 });

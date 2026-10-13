@@ -105,7 +105,7 @@ function bindProbeTester(DestinationCheckResult $result, array &$calls): MockInt
  * process-global in Pest, but only once that file has been loaded — so a helper
  * that a sibling file depends on breaks whenever either file is run on its own.
  *
- * @param  array{snapshot_paths?: list<string>, snapshot_logs?: string, health_inspects?: list<array{stdout: string}>, health_timeout?: bool}  $overrides
+ * @param  array{snapshot_paths?: list<string>, snapshot_logs?: string, health_inspects?: list<array{stdout: string}>, health_timeout?: bool, free_bytes?: int|null, sweep_listing?: string}  $overrides
  */
 function jobCannedRestoreTestExecutor(
     Server $server,
@@ -120,6 +120,14 @@ function jobCannedRestoreTestExecutor(
     ];
     $healthTimeout = $overrides['health_timeout'] ?? false;
 
+    // Free bytes reported by the `df -Pk` pre-restore guard. null = the probe
+    // is unreadable (df fails), which the runner must treat as "cannot prove"
+    // rather than "no space".
+    $freeBytes = array_key_exists('free_bytes', $overrides) ? $overrides['free_bytes'] : 107374182400;
+
+    // Newline-separated paths the retention sweep's `find` reports as expired.
+    $sweepListing = $overrides['sweep_listing'] ?? '';
+
     $healthCallCount = 0;
     $restorePollCount = 0;
     $snapPollCount = 0;
@@ -127,7 +135,7 @@ function jobCannedRestoreTestExecutor(
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
+        ->andReturnUsing(function ($srv, $command) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $freeBytes, $sweepListing, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
             $executed[] = $command;
 
             // --- Restic snapshots container lifecycle ---
@@ -220,12 +228,18 @@ function jobCannedRestoreTestExecutor(
 
             // df -Pk free-space probe on the scratch base dir
             if (str_contains($command, 'df -Pk')) {
-                return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 104857600      22% /\n");
+                if ($freeBytes === null) {
+                    return new CommandResult(1, '', 'df: cannot read file system state');
+                }
+
+                $availableKb = intdiv($freeBytes, 1024);
+
+                return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 {$availableKb}      22% /\n");
             }
 
             // find for the retention sweep — lists expired scratch trees
             if (str_starts_with($command, 'find ')) {
-                return new CommandResult(0, '');
+                return new CommandResult(0, $sweepListing);
             }
 
             // rm -rf of a scratch tree (teardown or sweep)
