@@ -27,21 +27,22 @@ paths:
   `Builder` param/return trips Larastan's `missingType.generics`; annotate
   `@param Builder<Restore> $query` + `@return Builder<Restore>`, matching the
   `@return BelongsTo<Server, $this>` generics style used on relations (str-066).
-- **Enum CHECK constraints are refreshed through `App\Support\Database\EnumCheckConstraints`,
-  never hand-copied.** Any migration that adds a case to a constrained enum
-  (`DataNature`, `Tier`, `Policy`, `BackupStatus`, `RestoreStatus`,
+- **Enum CHECK constraints are installed/refreshed through
+  `App\Support\Database\EnumCheckConstraints`, never hand-copied.** Any migration that adds a
+  case to a constrained enum (`DataNature`, `Tier`, `Policy`, `BackupStatus`, `RestoreStatus`,
   `VerificationRunStatus`, `DiskLayoutAdvisoryStatus`, `ServerConnectionStatus`) calls
   `EnumCheckConstraints::refresh('table')` (or `refresh()` for all nine) in `up()` and
   mirrors it in `down()` — never copy the pgsql/mysql `ADD/DROP CONSTRAINT` statements or
-  the SQLite table-rebuild block out of `2026_09_30_000001_harden_domain_schema`. The helper
+  the SQLite table-rebuild block into the migration. The helper
   covers BOTH driver paths (pgsql/mysql drop+re-add, SQLite rebuild with the pragma and index
   replay); the SQLite branch runs ONLY for the probe connection configured inline by
   `EnumCheckConstraintsTest` and `SchemaHygieneTest` — the default test suite and all
   application code paths use Postgres. On SQLite it must run AFTER any foreign-key flip,
-  because a flip rebuilds from a column list and drops table-level CHECK clauses. The shipped
-  migration keeps its own private copies (history is append-only) and the two are held
-  byte-identical by `tests/Feature/Database/EnumCheckConstraintsTest.php` — change both or
-  neither.
+  because a flip rebuilds from a column list and drops table-level CHECK clauses. `refresh()`
+  assumes the constraint already exists; `add()`/`drop()` are the first-appearance and removal
+  primitives. The shipped harden migration (`2026_09_30_000001`) calls `add()`/`drop()` and
+  keeps NO private copy — the helper is the single source of truth, pinned by
+  `tests/Feature/Database/EnumCheckConstraintsTest.php`.
 
 ## Boolean column naming convention
 

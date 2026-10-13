@@ -28,11 +28,14 @@ use RuntimeException;
  *
  *     EnumCheckConstraints::refresh('classifications');   // one table
  *     EnumCheckConstraints::refresh();                    // every constrained table
+ *     EnumCheckConstraints::add();                        // first appearance
+ *     EnumCheckConstraints::drop();                       // removal
  *
  * `refresh()` means "make the constraints match the enums as they are now":
  * the existing constraint is dropped and re-added with the current value list.
  * It therefore assumes the constraints are already in place — a migration that
- * creates a brand new constrained column from nothing is not this call.
+ * creates a brand new constrained column from nothing calls `add()` instead,
+ * and its `down()` calls `drop()`.
  *
  * Ordering, on SQLite: run this AFTER any foreign-key flip, the other way
  * round. A foreign-key flip is itself a table rebuild driven from a column
@@ -102,23 +105,57 @@ final class EnumCheckConstraints
      */
     public static function refresh(?string $table = null, ?string $connection = null): void
     {
-        $constrained = self::constrained();
-        $tables = $table === null ? array_keys($constrained) : [$table];
+        self::apply(drop: true, add: true, table: $table, connection: $connection);
+    }
 
-        foreach ($tables as $name) {
-            if (! array_key_exists($name, $constrained)) {
-                throw new RuntimeException(
-                    "Cannot refresh enum checks on [{$name}]: it is not one of the constrained domain tables (".implode(', ', array_keys($constrained)).').'
-                );
-            }
-        }
+    /**
+     * Add the CHECK constraints to tables that do not carry them yet — the
+     * first-appearance case `refresh()` refuses, and what a migration's `up()`
+     * calls when the constraint is being introduced.
+     *
+     * @param  string|null  $table  a single constrained table, or null for all of them
+     * @param  string|null  $connection  a connection other than the default
+     */
+    public static function add(?string $table = null, ?string $connection = null): void
+    {
+        self::apply(drop: false, add: true, table: $table, connection: $connection);
+    }
+
+    /**
+     * Drop the CHECK constraints, leaving the columns and rows untouched — the
+     * mirror of `add()`, and what a migration's `down()` calls.
+     *
+     * @param  string|null  $table  a single constrained table, or null for all of them
+     * @param  string|null  $connection  a connection other than the default
+     */
+    public static function drop(?string $table = null, ?string $connection = null): void
+    {
+        self::apply(drop: true, add: false, table: $table, connection: $connection);
+    }
+
+    /**
+     * The shared body of refresh()/add()/drop().
+     *
+     * On SQLite every touched table is rebuilt once, splicing the new clauses in
+     * and the old ones out in a single pass; on pgsql/mysql each constraint is
+     * altered independently.
+     */
+    private static function apply(bool $drop, bool $add, ?string $table, ?string $connection): void
+    {
+        $constrained = self::constrained();
+        $tables = self::resolve($constrained, $table);
 
         $db = DB::connection($connection);
         $driver = $db->getDriverName();
 
         if ($driver === 'sqlite') {
             foreach ($tables as $name) {
-                self::rebuildSqliteTable($name, self::clausesFor($name), $connection);
+                self::rebuildSqliteTable(
+                    $name,
+                    add: $add ? self::clausesFor($name) : [],
+                    removeColumns: $drop ? array_column($constrained[$name], 'column') : [],
+                    connection: $connection,
+                );
             }
 
             return;
@@ -134,15 +171,41 @@ final class EnumCheckConstraints
             foreach ($constrained[$name] as ['column' => $column, 'enum' => $enum]) {
                 $constraint = self::constraintName($name, $column);
 
-                $db->statement(sprintf('alter table "%s" drop constraint "%s"', $name, $constraint));
-                $db->statement(sprintf(
-                    'alter table "%s" add constraint "%s" check (%s)',
-                    $name,
-                    $constraint,
-                    self::checkExpression($column, $enum),
-                ));
+                if ($drop) {
+                    $db->statement(sprintf('alter table "%s" drop constraint "%s"', $name, $constraint));
+                }
+
+                if ($add) {
+                    $db->statement(sprintf(
+                        'alter table "%s" add constraint "%s" check (%s)',
+                        $name,
+                        $constraint,
+                        self::checkExpression($column, $enum),
+                    ));
+                }
             }
         }
+    }
+
+    /**
+     * The tables a refresh/add/drop call touches, refusing an unknown name.
+     *
+     * @param  array<string, array<int, array{column: string, enum: class-string<BackedEnum>}>>  $constrained
+     * @return array<int, string>
+     */
+    private static function resolve(array $constrained, ?string $table): array
+    {
+        if ($table === null) {
+            return array_keys($constrained);
+        }
+
+        if (! array_key_exists($table, $constrained)) {
+            throw new RuntimeException(
+                "Cannot touch enum checks on [{$table}]: it is not one of the constrained domain tables (".implode(', ', array_keys($constrained)).').'
+            );
+        }
+
+        return [$table];
     }
 
     /**
@@ -203,9 +266,10 @@ final class EnumCheckConstraints
      * — the name is the only part of the clause that survives that.
      *
      * @param  array<int, string>  $add  clauses to splice in
+     * @param  array<int, string>  $removeColumns  columns whose clauses to splice out
      * @param  string|null  $connection  a connection other than the default
      */
-    private static function rebuildSqliteTable(string $table, array $add, ?string $connection): void
+    private static function rebuildSqliteTable(string $table, array $add, array $removeColumns, ?string $connection): void
     {
         $db = DB::connection($connection);
         $definition = $db->scalar("select sql from sqlite_master where type = 'table' and name = ?", [$table]);
@@ -214,7 +278,7 @@ final class EnumCheckConstraints
             throw new RuntimeException("Cannot rebuild [{$table}]: it has no CREATE TABLE statement in sqlite_master.");
         }
 
-        foreach (self::constrained()[$table] as ['column' => $column]) {
+        foreach ($removeColumns as $column) {
             $definition = self::withoutClause($definition, $table, $column);
         }
 

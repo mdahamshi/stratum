@@ -11,45 +11,66 @@ use App\Enums\VerificationRunStatus;
 use App\Support\Database\EnumCheckConstraints;
 
 /*
- * GF-31 — the reusable helper a future enum-case migration calls must generate
- * byte-identical constraint SQL to the shipped migration it was extracted from.
- * Both sides are derived here: the shipped migration's private methods are read
- * by reflection, and no expected string is pasted in from a third copy.
+ * GF-31 — `EnumCheckConstraints` is the one canonical way a migration touches
+ * the domain enum CHECK constraints. The shipped harden migration calls the
+ * helper (`add()`/`drop()`) rather than keeping a private copy, so the drift
+ * risk that the byte-identical comparison guarded against is gone by
+ * construction; these tests pin what the helper installs.
  */
 
 $shippedMigration = fn (): object => require database_path('migrations/2026_09_30_000001_harden_domain_schema.php');
 
-$callShipped = function (object $migration, string $method, mixed ...$arguments): mixed {
-    $reflected = new ReflectionMethod($migration, $method);
-    $reflected->setAccessible(true);
-
-    return $reflected->invoke($migration, ...$arguments);
-};
-
-test('the helper constrains the same tables and columns as the shipped migration', function () use ($shippedMigration, $callShipped): void {
-    $shipped = $callShipped($shippedMigration(), 'constrainedColumns');
-
-    $columns = collect(EnumCheckConstraints::constrained())
-        ->flatMap(fn (array $columns): array => $columns)
-        ->map(fn (array $column): string => $column['column']);
-
-    expect(EnumCheckConstraints::constrained())->toBe($shipped)
-        ->and(EnumCheckConstraints::constrained())->toHaveCount(9)
-        ->and($columns)->toHaveCount(12);
-});
-
-test('the helper generates byte-identical constraint SQL to the shipped migration for every constrained column', function () use ($shippedMigration, $callShipped): void {
+test('the shipped migration delegates to the helper instead of keeping a private copy', function () use ($shippedMigration): void {
     $migration = $shippedMigration();
 
-    foreach ($callShipped($migration, 'constrainedColumns') as $table => $columns) {
-        expect(EnumCheckConstraints::clausesFor($table))
-            ->toBe($callShipped($migration, 'checkClauses', $table, $columns), "clause SQL drifted for [{$table}]");
+    expect(method_exists($migration, 'constrainedColumns'))->toBeFalse()
+        ->and(method_exists($migration, 'checkClauses'))->toBeFalse()
+        ->and(method_exists($migration, 'checkExpression'))->toBeFalse()
+        ->and(method_exists($migration, 'constraintName'))->toBeFalse()
+        ->and(method_exists($migration, 'applyEnumCheckConstraints'))->toBeFalse();
 
-        foreach ($columns as ['column' => $column, 'enum' => $enum]) {
-            expect(EnumCheckConstraints::checkExpression($column, $enum))
-                ->toBe($callShipped($migration, 'checkExpression', $column, $enum), "value domain drifted for [{$table}.{$column}]")
-                ->and(EnumCheckConstraints::constraintName($table, $column))
-                ->toBe($callShipped($migration, 'constraintName', $table, $column), "constraint name drifted for [{$table}.{$column}]");
+    $source = file_get_contents(database_path('migrations/2026_09_30_000001_harden_domain_schema.php'));
+
+    expect($source)->toContain('EnumCheckConstraints::add()')
+        ->and($source)->toContain('EnumCheckConstraints::drop()');
+});
+
+test('the helper constrains the domain tables and columns the shipped migration installs', function (): void {
+    $expected = [
+        'classification_rules' => ['data_nature', 'tier'],
+        'classifications' => ['data_nature', 'tier'],
+        'backup_plan_items' => ['policy'],
+        'user_classification_corrections' => ['data_nature', 'original_tier'],
+        'backups' => ['status'],
+        'restores' => ['status'],
+        'verification_runs' => ['status'],
+        'disk_layout_advisories' => ['status'],
+        'servers' => ['connection_status'],
+    ];
+
+    $actual = array_map(
+        static fn (array $columns): array => array_column($columns, 'column'),
+        EnumCheckConstraints::constrained(),
+    );
+
+    expect($actual)->toBe($expected)
+        ->and(EnumCheckConstraints::constrained())->toHaveCount(9)
+        ->and(array_sum(array_map('count', $expected)))->toBe(12);
+});
+
+test('every constrained column gets one named check clause', function (): void {
+    foreach (EnumCheckConstraints::constrained() as $table => $columns) {
+        $clauses = EnumCheckConstraints::clausesFor($table);
+
+        expect($clauses)->toHaveCount(count($columns));
+
+        foreach ($columns as $index => $column) {
+            expect($clauses[$index])->toStartWith(sprintf(
+                'constraint "chk_%s_%s" check ("%s" in (',
+                $table,
+                $column['column'],
+                $column['column'],
+            ));
         }
     }
 });
