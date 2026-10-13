@@ -20,10 +20,11 @@ Stack facts a deploy must serve: web (php-fpm), **Horizon** (`default`,
       (`docs/agents/domain.md`). This is the first task of the phase.
 - [ ] **15b — Docker image.** One image for all processes, **base image is
       `serversideup/php` (digest-pinned; user decision 2026-10-10)**.
-      `laravel/chisel` remains a dependency for its actual purpose (code-stripping
-      scripts), **not** for Docker scaffolding. php-fpm + nginx for the web
-      service; `horizon` / `schedule:work` run as compose services overriding
-      the container command. Multi-stage build: composer + `npm run build` in
+      `laravel/chisel` was removed on 2026-10-12 as unused. It was previously
+      claimed for code-stripping scripts but was never used, and was not used
+      for Docker scaffolding. php-fpm + nginx for the web service;
+      `horizon` / `schedule:work` run as compose services overriding the
+      container command. Multi-stage build: composer + `npm run build` in
       build stages, lean runtime. `.dockerignore` included.
 - [ ] **15c — docker-compose.yml.** Services: `app`, `horizon`, `scheduler`,
       `redis`, `postgres`. Healthchecks for web/horizon/scheduler. All
