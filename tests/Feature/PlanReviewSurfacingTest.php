@@ -9,6 +9,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
 use App\Services\BackupPlanBuilder;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 beforeEach(function (): void {
@@ -188,6 +189,80 @@ test('No review callout when plan has none', function (): void {
         ->get(route('plans.index'))
         ->assertOk()
         ->assertDontSee('data-test="review-items"', false);
+});
+
+test('plan items surface the source classification that produced their policy', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $mediaItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_media', '/media')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 21474836480]);
+
+    Classification::factory()->state(fn (array $attributes) => [
+        'data_nature' => DataNature::REGENERATABLE,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/media',
+    ])->create(['storage_item_id' => $mediaItem->id]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    $item = $plan->items->firstWhere('storage_item_id', $mediaItem->id);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id)
+        ->assertSee('data-test="item-classification-'.$item->id.'"', false)
+        // path_signature + data_nature + tier — the provenance behind the policy.
+        ->assertSee('jellyfin:/media')
+        ->assertSee('Regeneratable')
+        ->assertSee('Confident');
+});
+
+test('classification provenance is eager-loaded rather than queried per item', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    foreach (range(1, 3) as $i) {
+        $item = StorageItem::factory()->forApplication($jellyfin, "jellyfin_vol$i", "/data$i")
+            ->create(['server_id' => $this->server->id, 'size_bytes' => 1073741824]);
+
+        Classification::factory()->persistent()->create(['storage_item_id' => $item->id]);
+    }
+
+    app(BackupPlanBuilder::class)->build($this->server);
+
+    $this->actingAs($this->user);
+
+    DB::enableQueryLog();
+
+    Livewire::test('pages::plans.index')
+        ->call('toggleServer', $this->server->id);
+
+    $queries = DB::getQueryLog();
+    DB::disableQueryLog();
+
+    $singletonClassificationQueries = array_values(array_filter(
+        $queries,
+        fn (array $query): bool => str_contains($query['query'], 'from "classifications"')
+            && str_contains($query['query'], '"classifications"."id" = '),
+    ));
+
+    $batchedClassificationQueries = array_values(array_filter(
+        $queries,
+        fn (array $query): bool => str_contains($query['query'], 'from "classifications"')
+            && str_contains($query['query'], '"classifications"."id" in '),
+    ));
+
+    // One batched IN query for every item's classification; no singleton per-item lookup.
+    expect($singletonClassificationQueries)->toBeEmpty()
+        ->and($batchedClassificationQueries)->not->toBeEmpty();
 });
 
 test('Review callout persists on finalized plans', function (): void {

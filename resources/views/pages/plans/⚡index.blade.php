@@ -14,6 +14,7 @@ use App\Models\Server;
 use App\Services\AuditLogger;
 use App\Services\Backup\StaleInFlightBackupReaper;
 use App\Services\BackupPlanBuilder;
+use App\Services\PathSignatureBuilder;
 use App\Services\PlanDiffService;
 use App\Services\PlanFinalization;
 use App\Services\PlanItemChange;
@@ -82,6 +83,7 @@ new #[Title('Backup Plans')] class extends Component
             ->where('user_id', Auth::id())
             ->with([
                 'backupPlans' => fn ($q) => $q->latest('id')->limit(1),
+                'backupPlans.items.classification',
                 'backupPlans.items.storageItem.application',
                 'backupPlans.previousPlan.items.storageItem.application',
                 'backupPlans.server.preferredBackupDestination',
@@ -1079,7 +1081,19 @@ new #[Title('Backup Plans')] class extends Component
                                 @foreach ($plan->items as $item)
                                     <flux:table.row :key="$item->id">
                                         <flux:table.cell>{{ $item->storageItem->application?->name ?? '—' }}</flux:table.cell>
-                                        <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
+                                        <flux:table.cell>
+                                            <div>{{ $item->mount_path }}</div>
+                                            @if ($item->classification !== null)
+                                                {{-- Provenance: which classification produced this item's policy. --}}
+                                                <div class="mt-0.5 font-mono text-xs text-zinc-500 dark:text-zinc-400" data-test="item-classification-{{ $item->id }}">
+                                                    {{ PathSignatureBuilder::forItem($item->storageItem) }}
+                                                    <span class="text-zinc-400">·</span>
+                                                    {{ $item->classification->data_nature->label() }}
+                                                    <span class="text-zinc-400">/</span>
+                                                    {{ $item->classification->tier->label() }}
+                                                </div>
+                                            @endif
+                                        </flux:table.cell>
                                         <flux:table.cell>
                                             <div class="flex items-center gap-2">
                                                 <flux:badge :color="$item->policy->badgeColor()">
