@@ -166,10 +166,9 @@ next phase should not re-litigate:
   encrypted at rest via Laravel's `encrypted` cast, and only the public key is
   displayed to the user with copy-to-clipboard + deploy-to-authorized_keys
   instructions. Revoking a key in use is blocked, listing the servers that depend
-  on it. A legacy `servers.ssh_key` column still exists for pre-1.8 servers and is
-  used as a fallback until the user regenerates a proper keypair; it is never
-  exposed in the form. A key-management surface (list/generate/revoke/view-public)
-  lives under Settings / SSH Keys.
+  on it. The legacy `servers.ssh_key` column was dropped in 1.8; SSH auth reads
+  `ssh_key_id` → `UserSshKey.private_key` only. A key-management surface
+  (list/generate/revoke/view-public) lives under Settings / SSH Keys.
 - **Page components authorize in `mount()`.** show authorizes `view`, edit authorizes
   `update`, and the detail page's re-scan/delete actions authorize `update`. Combined
   with user-scoped queries this means a non-owner is blocked at page render (403) —
