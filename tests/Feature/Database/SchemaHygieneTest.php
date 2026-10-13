@@ -79,6 +79,7 @@ dataset('indexed foreign keys', [
     'backups.(plan_id, started_at)' => ['backups', ['plan_id', 'started_at']],
     'backups.(destination_id, started_at)' => ['backups', ['destination_id', 'started_at']],
     'verification_runs.(server_id, kind, status, completed_at)' => ['verification_runs', ['server_id', 'kind', 'status', 'completed_at']],
+    'classifications.(storage_item_id, id)' => ['classifications', ['storage_item_id', 'id']],
 ]);
 
 test('a hot-path foreign key is indexed', function (string $table, array $columns): void {
