@@ -66,7 +66,7 @@ class DockerVolumeSizeParser
             }
 
             // The first non-blank line after the section header is the column
-            // header (`NAME LINKS SIZE`); skip it, then read data rows.
+            // header (`VOLUME NAME   LINKS   SIZE`); skip it, then read data rows.
             if (! $columnHeaderSkipped) {
                 $columnHeaderSkipped = true;
 

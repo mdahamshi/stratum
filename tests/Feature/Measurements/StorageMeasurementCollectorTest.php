@@ -76,7 +76,7 @@ it('records item sizes for bind mounts and disk usage via the store', function (
 
     $executor = makeFakeExecutor([
         'du -sb' => fn () => new CommandResult(0, "1073741824\t/mnt/data\n", ''),
-        'docker system df' => fn () => new CommandResult(0, "Local Volumes space usage:\nNAME                LINKS     SIZE\nvol1                1         2.15 GB\n", ''),
+        'docker system df' => fn () => new CommandResult(0, "Local Volumes space usage:\nVOLUME NAME                LINKS     SIZE\nvol1                1         2.15 GB\n", ''),
         'df -B1' => fn () => new CommandResult(0, "Filesystem     1B-blocks      Used Available Capacity Mounted on\n/dev/sda1      1000000000000 500000000000 500000000000 50% /mnt/data\n", ''),
     ]);
 
@@ -284,7 +284,7 @@ it('records multiple volumes in one docker df -v call', function (): void {
     ]);
 
     $executor = makeFakeExecutor([
-        'docker system df' => fn () => new CommandResult(0, "Local Volumes space usage:\nNAME                LINKS     SIZE\nvol1                1         1.0 GB\nvol2                1         2.0 GB\n", ''),
+        'docker system df' => fn () => new CommandResult(0, "Local Volumes space usage:\nVOLUME NAME                LINKS     SIZE\nvol1                1         1.0 GB\nvol2                1         2.0 GB\n", ''),
         'df -B1' => fn () => new CommandResult(0, '', ''),
     ]);
 

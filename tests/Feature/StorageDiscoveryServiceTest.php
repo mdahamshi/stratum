@@ -317,14 +317,14 @@ e5b2f9c0a1d4 jellyfin "jellyfin" 2 11 MB 2h Up 2h jellyfin
 
 Local Volumes space usage:
 
-NAME LINKS SIZE
+VOLUME NAME   LINKS   SIZE
 jellyfin_config 2 12 MB
 jellyfin_cache 0 4 kB
 pgdata 1 512 MB
 
 Build Cache usage:
 
-ID PARENT TYPE SIZE
+CACHE ID   CACHE TYPE   SIZE   CREATED   LAST USED   USAGE   SHARED
 q9h6f4k2m3j7 Source 11 MB
 TXT;
 
@@ -661,7 +661,7 @@ TXT;
     $dfOutput = <<<'TXT'
 Local Volumes space usage:
 
-NAME LINKS SIZE
+VOLUME NAME   LINKS   SIZE
 vol_alpha 1 100 B
 vol_beta 1 200 B
 TXT;
@@ -713,7 +713,7 @@ TXT;
     $dfOutput = <<<'TXT'
 Local Volumes space usage:
 
-NAME LINKS SIZE
+VOLUME NAME   LINKS   SIZE
 vol_alpha 1 150 B
 vol_beta 1 200 B
 TXT;
@@ -765,7 +765,7 @@ it('un-stales a reappearing container on a later run', function (): void {
     $dfOutput = <<<'TXT'
 Local Volumes space usage:
 
-NAME LINKS SIZE
+VOLUME NAME   LINKS   SIZE
 vol_alpha 1 100 B
 vol_beta 1 200 B
 TXT;
@@ -1143,7 +1143,7 @@ TXT;
     $dfOutput = <<<'TXT'
 Local Volumes space usage:
 
-NAME LINKS SIZE
+VOLUME NAME   LINKS   SIZE
 vol_present 1 100 B
 TXT;
     $cacheHits = array_fill_keys($paths, '');
@@ -1462,7 +1462,7 @@ TXT;
     $dfOutput = <<<'TXT'
 Local Volumes space usage:
 
-NAME LINKS SIZE
+VOLUME NAME   LINKS   SIZE
 app_config 1 12 MB
 TXT;
     $executed = [];
@@ -1568,7 +1568,7 @@ it('stamps stale_since on the is_stale transition and clears it when the mount r
     $dfOutput = <<<'TXT'
 Local Volumes space usage:
 
-NAME LINKS SIZE
+VOLUME NAME   LINKS   SIZE
 vol_alpha 1 100 B
 vol_beta 1 200 B
 TXT;
@@ -1645,7 +1645,7 @@ it('does not re-stamp stale_since for a mount that stays absent across runs', fu
     $dfOutput = <<<'TXT'
 Local Volumes space usage:
 
-NAME LINKS SIZE
+VOLUME NAME   LINKS   SIZE
 vol_alpha 1 100 B
 vol_beta 1 200 B
 TXT;

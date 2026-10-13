@@ -17,7 +17,7 @@ f6c1d2e3f4a5        my-curl:latest      "curl -sL ..."      2                   
 
 Local Volumes space usage:
 
-NAME                                                               LINKS               SIZE
+VOLUME NAME                                                            LINKS               SIZE
 07c7bdf3e34ab76d921894c2b834f073721fccfbbcba792aa7648e3a7a664c2e   2                   36 B
 my-named-vol                                                       0                   0 B
 jellyfin-config                                                    2                   11 MB
@@ -27,7 +27,7 @@ backup-store                                                       0            
 
 Build Cache usage:
 
-ID                  PARENT              TYPE                SIZE                SHARED SIZE         UNIQUE SIZE         IN USE
+CACHE ID              CACHE TYPE          SIZE                CREATED             LAST USED           USAGE               SHARED
 q9h6f4k2m3j7                                             Source              11 MB               11 MB               5 B                 0
 TXT;
 
@@ -42,7 +42,7 @@ TXT;
 });
 
 it('converts each human SIZE to base-1024 bytes', function (string $size, int $bytes): void {
-    $raw = "Local Volumes space usage:\n\nNAME    LINKS    SIZE\nv   1   {$size}\n";
+    $raw = "Local Volumes space usage:\n\nVOLUME NAME    LINKS    SIZE\nv   1   {$size}\n";
 
     expect(DockerVolumeSizeParser::parseAll($raw))->toBe(['v' => $bytes]);
 })->with([
@@ -69,12 +69,12 @@ f6c1d2e3f4a5        jellyfin-config     "..."               3                   
 
 Local Volumes space usage:
 
-NAME                                                               LINKS               SIZE
+VOLUME NAME                                                            LINKS               SIZE
 jellyfin-config                                                    2                   36 B
 
 Build Cache usage:
 
-ID                  PARENT              TYPE                SIZE                SHARED SIZE         UNIQUE SIZE         IN USE
+CACHE ID              CACHE TYPE          SIZE                CREATED             LAST USED           USAGE               SHARED
 q9h6f4k2m3j7                                             Source              11 MB               11 MB               5 B                 0
 TXT;
 
@@ -90,7 +90,7 @@ my-curl             latest              b2789dd875bf        6 minutes ago       
 TXT;
 
     expect(DockerVolumeSizeParser::parseAll($imagesOnly))->toBe([])
-        ->and(DockerVolumeSizeParser::parseAll("Local Volumes space usage:\n\nNAME    LINKS    SIZE\n"))->toBe([])
+        ->and(DockerVolumeSizeParser::parseAll("Local Volumes space usage:\n\nVOLUME NAME    LINKS    SIZE\n"))->toBe([])
         ->and(DockerVolumeSizeParser::parseAll("Local Volumes space usage:\n"))->toBe([])
         ->and(DockerVolumeSizeParser::parseAll(''))->toBe([])
         ->and(DockerVolumeSizeParser::parseAll("   \n\n \t "))->toBe([]);
@@ -100,7 +100,7 @@ it('skips a row with an unparseable SIZE but keeps well-formed siblings', functi
     $raw = <<<'TXT'
 Local Volumes space usage:
 
-NAME                                                               LINKS               SIZE
+VOLUME NAME                                                            LINKS               SIZE
 first                                                               1                   36 B
 broken                                                              2                   ???
 last                                                                1                   11 MB
@@ -113,7 +113,7 @@ TXT;
 });
 
 it('tolerates CRLF line endings and mixed whitespace padding', function (): void {
-    $raw = "Images space usage:\n\nREPOSITORY TAG IMAGE ID CREATED SIZE\nimg latest abc 6m 11 MB\n\r\nLocal Volumes space usage:\n\r\nNAME LINKS SIZE\r\nvol1\t1\t36 B\r\nvol2\t0\t0 B\r\n";
+    $raw = "Images space usage:\n\nREPOSITORY TAG IMAGE ID CREATED SIZE\nimg latest abc 6m 11 MB\n\r\nLocal Volumes space usage:\n\r\nVOLUME NAME LINKS SIZE\r\nvol1\t1\t36 B\r\nvol2\t0\t0 B\r\n";
 
     expect(DockerVolumeSizeParser::parseAll($raw))->toBe([
         'vol1' => 36,
@@ -125,7 +125,7 @@ it('maps anonymous hex-id NAMEs like any other volume', function (): void {
     $raw = <<<'TXT'
 Local Volumes space usage:
 
-NAME                                                               LINKS               SIZE
+VOLUME NAME                                                            LINKS               SIZE
 07c7bdf3e34ab76d921894c2b834f073721fccfbbcba792aa7648e3a7a664c2e   2                   36 B
 a1b2c3d4e5f6                                                        0                   0 B
 TXT;
@@ -137,7 +137,7 @@ TXT;
 });
 
 it('looks up a single volume by name and returns null when absent', function (): void {
-    $raw = "Local Volumes space usage:\n\nNAME    LINKS    SIZE\none   1   36 B\ntwo   0   0 B\n";
+    $raw = "Local Volumes space usage:\n\nVOLUME NAME    LINKS    SIZE\none   1   36 B\ntwo   0   0 B\n";
 
     expect(DockerVolumeSizeParser::parse($raw, 'one'))->toBe(36)
         ->and(DockerVolumeSizeParser::parse($raw, 'two'))->toBe(0)
