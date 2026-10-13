@@ -163,3 +163,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-13 task-114 Fix #67: record the index-naming convention (b6efb67)
 - 2026-10-13 task-115 Fix #68: render the named-cause data from alerts.context in the alerts table (0aceaa2)
 - 2026-10-13 task-116 Fix #69: drop laravel/chisel and correct the phase-15 CI claim (53614d1)
+- 2026-10-13 task-117 Fix #70: move concurrently to devDependencies (19d5f34)
