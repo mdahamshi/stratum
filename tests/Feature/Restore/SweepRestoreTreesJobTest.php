@@ -20,6 +20,8 @@ it('keeps sweeping the remaining servers after one server throws', function (): 
     $first = Server::factory()->create(['user_id' => $user->id]);
     $second = Server::factory()->create(['user_id' => $user->id]);
 
+    $secondSweepResult = null;
+
     $sweeper = Mockery::mock(RestoreTreeSweeper::class);
     $sweeper->shouldReceive('sweep')
         ->once()
@@ -28,12 +30,14 @@ it('keeps sweeping the remaining servers after one server throws', function (): 
     $sweeper->shouldReceive('sweep')
         ->once()
         ->with(Mockery::on(fn (Server $s): bool => $s->id === $second->id))
-        ->andReturn([]);
+        ->andReturnUsing(function () use (&$secondSweepResult) {
+            return $secondSweepResult = [];
+        });
 
     // No exception escapes handle() — the throw is swallowed after logging.
     (new SweepRestoreTreesJob($user->id))->handle($sweeper);
 
-    $this->addToAssertionCount(1);
+    expect($secondSweepResult)->toBe([]);
 });
 
 it('logs the failing server and still emits the completed summary', function (): void {
@@ -41,6 +45,8 @@ it('logs the failing server and still emits the completed summary', function ():
     $first = Server::factory()->create(['user_id' => $user->id]);
     $second = Server::factory()->create(['user_id' => $user->id]);
 
+    $secondSweepResult = null;
+
     $sweeper = Mockery::mock(RestoreTreeSweeper::class);
     $sweeper->shouldReceive('sweep')
         ->once()
@@ -49,7 +55,9 @@ it('logs the failing server and still emits the completed summary', function ():
     $sweeper->shouldReceive('sweep')
         ->once()
         ->with(Mockery::on(fn (Server $s): bool => $s->id === $second->id))
-        ->andReturn(['/var/tmp/stratum/restores/'.$second->id.'/old-tree']);
+        ->andReturnUsing(function () use (&$secondSweepResult, $second) {
+            return $secondSweepResult = ['/var/tmp/stratum/restores/'.$second->id.'/old-tree'];
+        });
 
     Log::shouldReceive('error')
         ->once()
@@ -67,5 +75,5 @@ it('logs the failing server and still emits the completed summary', function ():
 
     (new SweepRestoreTreesJob($user->id))->handle($sweeper);
 
-    $this->addToAssertionCount(1);
+    expect($secondSweepResult)->toBe(['/var/tmp/stratum/restores/'.$second->id.'/old-tree']);
 });

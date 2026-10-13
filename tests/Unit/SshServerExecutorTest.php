@@ -347,10 +347,13 @@ it('reuses one connection across execute calls for the same server', function ()
         ->twice()
         ->andReturn(0);
 
-    $this->executor->execute($this->server, 'uname -a');
-    $this->executor->execute($this->server, 'lsb_release -a');
+    $firstResult = $this->executor->execute($this->server, 'uname -a');
+    $secondResult = $this->executor->execute($this->server, 'lsb_release -a');
 
-    expect(true)->toBeTrue();
+    expect($firstResult)->toBeInstanceOf(CommandResult::class)
+        ->and($firstResult->successful())->toBeTrue()
+        ->and($secondResult)->toBeInstanceOf(CommandResult::class)
+        ->and($secondResult->successful())->toBeTrue();
 });
 
 it('opens a separate connection for each distinct server', function (): void {
@@ -379,10 +382,13 @@ it('opens a separate connection for each distinct server', function (): void {
         ->twice()
         ->andReturn(0);
 
-    $this->executor->execute($this->server, 'uname -a');
-    $this->executor->execute($other, 'uname -a');
+    $firstResult = $this->executor->execute($this->server, 'uname -a');
+    $secondResult = $this->executor->execute($other, 'uname -a');
 
-    expect(true)->toBeTrue();
+    expect($firstResult)->toBeInstanceOf(CommandResult::class)
+        ->and($firstResult->successful())->toBeTrue()
+        ->and($secondResult)->toBeInstanceOf(CommandResult::class)
+        ->and($secondResult->successful())->toBeTrue();
 });
 
 it('reconnects cleanly for a server after it was disconnected', function (): void {
@@ -415,9 +421,10 @@ it('reconnects cleanly for a server after it was disconnected', function (): voi
 
     $this->executor->execute($this->server, 'uname -a');
     $this->executor->disconnect($this->server);
-    $this->executor->execute($this->server, 'uname -a');
+    $secondResult = $this->executor->execute($this->server, 'uname -a');
 
-    expect(true)->toBeTrue();
+    expect($secondResult)->toBeInstanceOf(CommandResult::class)
+        ->and($secondResult->successful())->toBeTrue();
 });
 
 it('disconnectAll closes every cached connection', function (): void {
@@ -448,10 +455,11 @@ it('disconnectAll closes every cached connection', function (): void {
         ->once()
         ->with($connectionResource);
 
-    $this->executor->execute($this->server, 'uname -a');
+    $result = $this->executor->execute($this->server, 'uname -a');
     $this->executor->disconnectAll();
 
-    expect(true)->toBeTrue();
+    expect($result)->toBeInstanceOf(CommandResult::class)
+        ->and($result->successful())->toBeTrue();
 });
 
 it('does not share a connection between servers that share hostname and port but differ in credentials', function (): void {
