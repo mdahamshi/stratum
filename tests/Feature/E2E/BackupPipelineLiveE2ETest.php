@@ -397,7 +397,7 @@ function localResticSnapshots(int $destinationId): array
     ));
 
     $command = CommandRedactor::redact(sprintf(
-        'docker run --rm %s restic/restic:latest snapshots --json --host %s',
+        'docker run --rm %s restic/restic:0.19.1 snapshots --json --host %s',
         $envString,
         escapeshellarg('stratum-'.$destination->user_id),
     ));

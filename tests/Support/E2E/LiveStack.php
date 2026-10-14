@@ -144,7 +144,7 @@ final class LiveStack
      */
     private static function assertResticReachable(self $stack): void
     {
-        $image = config('backup.restic_image', 'restic/restic:latest');
+        $image = config('backup.restic_image', 'restic/restic:0.19.1');
         $repository = "s3:{$stack->endpoint}/".self::BUCKET;
 
         $process = new Process([

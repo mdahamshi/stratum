@@ -10,7 +10,7 @@ use Tests\TestCase;
  * Unit tests for ResticLsParser.
  *
  * Parses real-shaped `restic ls --json` output.
- * Verified against restic/restic:latest (0.19.1).
+ * Verified against restic/restic:0.19.1.
  */
 class ResticLsParserTest extends TestCase
 {
@@ -27,7 +27,7 @@ class ResticLsParserTest extends TestCase
      *   dir2/
      *     file3.txt
      *
-     * Verified against restic 0.19.1 (docker run --rm restic/restic:latest version)
+     * Verified against restic 0.19.1 (docker run --rm restic/restic:0.19.1 version)
      * Command: `restic ls --json <snapshot> /data`
      * Output includes: snapshot header + /data node + direct children only
      */
@@ -248,8 +248,8 @@ JSON;
     /**
      * Pins the verified restic ls --json wire format.
      *
-     * Verified against restic/restic:latest (0.19.1):
-     *   docker run --rm restic/restic:latest version
+     * Verified against restic/restic:0.19.1:
+     *   docker run --rm restic/restic:0.19.1 version
      *   → restic 0.19.1 compiled with go1.26.4 on linux/amd64
      *
      * Behavior confirmed by live probe:

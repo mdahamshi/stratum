@@ -61,7 +61,7 @@ Container names are deterministic: `stratum-restic-<serverId>-<backupId>` / `str
 - `BackupRunner::run(Server $server, BackupDestination $destination, BackupPlan $plan)` — plan MUST be finalized (`finalized_at` set, `blocked_reason` null) else throw a `LogicException`/`InvalidArgumentException` with a message naming the blocker. Included paths = `$plan->items()->where('included', true)` → `storageItem.host_path`. The runner also throws a `LogicException` when two included paths are path-boundary nested (sibling-guard register).
 - `RunBackupPlanJob implements ShouldQueue` (`handle(BackupRunner $runner)`) → resolves the server via the plan, resolves the handed-off row when `backupId` is set, delegates to `BackupRunner`, and on any throwable ensures *its own* row (if created/adopted) is FAILED. This job is what the manual-trigger UI dispatches. Do not build schedules (`CreateBackupJob`/`CleanupOldBackupsJob` are §6).
 - New enum `App\Enums\BackupDriver` (backed string): `s3`, `b2`, `r2`, `wasabi`, `minio`, `hetzner`. New service dir `app/Services/Backup/`.
-- New `config/backup.php`: `restic_image` (`restic/restic:latest`), `pg_image`, `mysql_image`, `staging_dir` (`/var/tmp/stratum`), `poll_interval_ms` (5000), `max_run_seconds` (7200), `reap_threshold_seconds` (null → follows `max_run_seconds`; read only by `StaleInFlightBackupReaper`).
+- New `config/backup.php`: `restic_image` (`restic/restic:0.19.1`), `pg_image`, `mysql_image`, `staging_dir` (`/var/tmp/stratum`), `poll_interval_ms` (5000), `max_run_seconds` (7200), `reap_threshold_seconds` (null → follows `max_run_seconds`; read only by `StaleInFlightBackupReaper`).
 
 ## Parser conventions
 

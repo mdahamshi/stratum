@@ -90,7 +90,7 @@ function probeTesterExecutor(CommandResult $probe, array &$executed, array &$dis
  */
 function probeTesterResticInvocation(string $command): ?string
 {
-    $image = config('backup.restic_image', 'restic/restic:latest');
+    $image = config('backup.restic_image', 'restic/restic:0.19.1');
     $offset = strpos($command, $image);
 
     return $offset === false
@@ -484,7 +484,7 @@ it('probes only — it never initialises the repository and never persists anyth
 
     // Anchored on the restic SUB-COMMAND, not on a regex for the word `init`:
     // the command this codebase actually emits names the image with its tag
-    // (`restic/restic:latest init`, ResticWrapper::buildResticCommand), so a
+    // (`restic/restic:0.19.1 init`, ResticWrapper::buildResticCommand), so a
     // `\brestic\s+init\b` pattern never matches the shape it is meant to guard
     // and the assertion passes even when the probe initialises the repository.
     // Reading the subcommand off the image token pins it either way.

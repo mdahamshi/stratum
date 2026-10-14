@@ -125,7 +125,7 @@ it('S1 asserts the exact command sequence for a run with one database', function
 
     // 3. restic: one sidecar for the backup, one for the snapshot listing, both
     //    tagged `--host 'stratum-<serverId>'` so per-host retention works.
-    $restic = $fixture->wire->only('/restic\/restic:latest backup --json/');
+    $restic = $fixture->wire->only('/restic\/restic:0.19.1 backup --json/');
 
     expect($restic)->toBe(
         "docker run -d --name stratum-restic-{$serverId}-{$backupId}"
@@ -136,15 +136,15 @@ it('S1 asserts the exact command sequence for a run with one database', function
         ." -v '/srv/jellyfin':'/srv/jellyfin':ro"
         ." -v '/var/lib/postgresql/data':'/var/lib/postgresql/data':ro"
         ." -v '{$staging}':'{$staging}':ro"
-        ." restic/restic:latest backup --json --host 'stratum-{$serverId}'"
+        ." restic/restic:0.19.1 backup --json --host 'stratum-{$serverId}'"
         ." '/srv/jellyfin' '/var/lib/postgresql/data' '{$staging}'"
     );
 
     // 4. The snapshot listing is asked for BY ID — an unfiltered `snapshots
     //    --json` returns every snapshot and parseSnapshotPaths reads [0],
     //    which would be the oldest (B2E-10).
-    expect($fixture->wire->only('/restic\/restic:latest snapshots/'))
-        ->toEndWith("restic/restic:latest snapshots {$backup->snapshot_id} --json");
+    expect($fixture->wire->only('/restic\/restic:0.19.1 snapshots/'))
+        ->toEndWith("restic/restic:0.19.1 snapshots {$backup->snapshot_id} --json");
 
     // 5. The staging dir is removed, and only the run's own subdirectory.
     expect($commands)
@@ -390,7 +390,7 @@ it('S15 refuses a plan whose included paths nest inside one another, naming both
 
     // Rejected BEFORE the wire: a nested-path plan must not have snapshotted
     // the parent twice, which is the harm the guard exists to prevent.
-    expect($fixture->wire->countMatching('/restic\/restic:latest backup/'))->toBe(0)
+    expect($fixture->wire->countMatching('/restic\/restic:0.19.1 backup/'))->toBe(0)
         ->and($queued->fresh()->status)->toBe(BackupStatus::FAILED);
 });
 
@@ -417,7 +417,7 @@ it('S15 edge: sibling paths sharing a string prefix are both snapshotted', funct
     // Anchored, not substring: `/data` appears in the argv, and `/database`
     // does NOT contain `/data` — a substring assertion here would pass for the
     // wrong reason.
-    $launch = $fixture->wire->only('/restic\/restic:latest backup --json/');
+    $launch = $fixture->wire->only('/restic\/restic:0.19.1 backup --json/');
 
     expect($launch)->toEndWith(
         "backup --json --host 'stratum-{$fixture->server->id}' '/data' '/database' '".$fixture->stagingDirFor($queued)."'"

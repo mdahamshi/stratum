@@ -57,7 +57,9 @@ docs/ui-foundations.md, .ai/rules/restore.md + backup-engine.md + general.md.
 - No free-space pre-check for interactive restore (review failure-matrix row K);
   listing sizes could feed one later.
 - A queued `ls` variant for slow/cold repositories, if browse latency ever proves out.
-- Pin a restic version tag (`restic/restic:latest` is unpinned) — semantic drift risk
-  for `ls` output; revisit with the next engine round.
+- ~~Pin a restic version tag~~ — RESOLVED 2026-10-15 (task-139): pinned to
+  `restic/restic:0.19.1` (the live-verified version) across the config default,
+  test fixtures, rules, and env example; `BACKUP_RESTIC_IMAGE` stays the operator
+  override.
 - Lower per-click overhead (persistent container / native restic): REJECTED by user
   decision 2026-10-14 — revisit only as Go-agent evidence (roadmap deferred list).

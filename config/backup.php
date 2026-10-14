@@ -4,7 +4,7 @@ return [
     /**
      * The Docker image to use for restic operations.
      */
-    'restic_image' => env('BACKUP_RESTIC_IMAGE', 'restic/restic:latest'),
+    'restic_image' => env('BACKUP_RESTIC_IMAGE', 'restic/restic:0.19.1'),
 
     /**
      * The Docker image to use for PostgreSQL pg_dump operations.

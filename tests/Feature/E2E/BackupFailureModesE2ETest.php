@@ -115,7 +115,7 @@ it('S4 fails the backup and keeps the reason when every detected database dump f
     // And the snapshot must not have run at all: there is no point archiving the
     // data directory when the one thing that made the backup atomic is missing,
     // and a half-consistent snapshot is worse than none.
-    expect($fixture->wire->countMatching('/restic\/restic:latest backup/'))->toBe(0);
+    expect($fixture->wire->countMatching('/restic\/restic:0.19.1 backup/'))->toBe(0);
 
     // The sidecar is gone either way.
     expect($fixture->wire->host->hasContainer('stratum-dump-pg-main'))->toBeFalse();
@@ -165,7 +165,7 @@ it('S6 initialises a fresh repository before the first backup', function (): voi
 
     $commands = $fixture->wire->commands();
     $probe = array_search($fixture->wire->only('/restic\/\S+ cat config/'), $commands, true);
-    $init = array_search($fixture->wire->only('/restic\/restic:latest init/'), $commands, true);
+    $init = array_search($fixture->wire->only('/restic\/restic:0.19.1 init/'), $commands, true);
 
     // The probe container must be torn down BEFORE init launches, or the two
     // would race for the same repo lock file.
@@ -187,7 +187,7 @@ it('S6 does not re-initialise a repository that already exists', function (): vo
     $backup = app(BackupRunner::class)->run($fixture->server, $fixture->destination, $fixture->plan, $queued);
 
     expect($backup->status)->toBe(BackupStatus::COMPLETED)
-        ->and($fixture->wire->countMatching('/restic\/restic:latest init/'))->toBe(0);
+        ->and($fixture->wire->countMatching('/restic\/restic:0.19.1 init/'))->toBe(0);
 });
 
 it('S7 propagates a distinct error when the dump sidecar is OOM-killed', function (): void {
@@ -247,7 +247,7 @@ it('S7 treats a remote command killed by a signal as a failure', function (): vo
     // message, so SshConnection::exec() records -1 with empty stderr. Recording
     // that as success would persist whatever partial output arrived as fact.
     $fixture->wire->host->script(
-        '/restic\/restic:latest backup/',
+        '/restic\/restic:0.19.1 backup/',
         LaunchBehaviour::launchKilledBySignal(),
     );
 
@@ -272,7 +272,7 @@ it('S8 fails on a non-zero restic exit and force-removes the sidecar', function 
     [$fixture, $queued] = e2ePostgresWithFailureArm();
 
     $fixture->wire->host->script(
-        '/restic\/restic:latest backup/',
+        '/restic\/restic:0.19.1 backup/',
         LaunchBehaviour::exitsWithCode(3, "Fatal: wrong password or no key found\n"),
     );
 
@@ -303,7 +303,7 @@ it('S8 kills a sidecar that outlives the poll budget', function (): void {
 
     // A hung sidecar: reports running forever, so only the budget can end it.
     config(['backup.max_run_seconds' => 1]);
-    $fixture->wire->host->script('/restic\/restic:latest backup/', LaunchBehaviour::neverExits());
+    $fixture->wire->host->script('/restic\/restic:0.19.1 backup/', LaunchBehaviour::neverExits());
 
     $thrown = null;
     try {
@@ -326,8 +326,8 @@ it('S9 marks the backup failed when restic cannot start at all', function (): vo
     [$fixture, $queued] = e2ePostgresWithFailureArm();
 
     $fixture->wire->host->script(
-        '/restic\/restic:latest backup/',
-        LaunchBehaviour::launchFails("Unable to find image 'restic/restic:latest' locally\ndocker: Error response from daemon: pull access denied.\n"),
+        '/restic\/restic:0.19.1 backup/',
+        LaunchBehaviour::launchFails("Unable to find image 'restic/restic:0.19.1' locally\ndocker: Error response from daemon: pull access denied.\n"),
     );
 
     $thrown = null;
@@ -354,7 +354,7 @@ it('S9 retries a transient docker inspect failure instead of killing a live rest
     // socket was momentarily unavailable — and the run carries on. This is an
     // ordinary, recoverable condition on a busy host.
     $fixture->wire->host->script(
-        '/restic\/restic:latest backup/',
+        '/restic\/restic:0.19.1 backup/',
         LaunchBehaviour::exitsAfterInspectFailures(1),
     );
 
@@ -489,7 +489,7 @@ it('S14 records the actual behaviour when a REQUIRED item has no host path', fun
 
     $backup = app(BackupRunner::class)->run($fixture->server, $fixture->destination, $fixture->plan, $queued);
 
-    $argv = shellWords($fixture->wire->only('/restic\/restic:latest backup/'));
+    $argv = shellWords($fixture->wire->only('/restic\/restic:0.19.1 backup/'));
 
     // The observable behaviour the todo above is about: the run SUCCEEDS and the
     // missing path appears neither in what was archived nor in the manifest.
@@ -816,7 +816,7 @@ it('B2E-10 records the actual behaviour when the snapshot id is empty', function
     );
 
     // The query really was unfiltered...
-    expect($fixture->wire->only('/restic\/restic:latest snapshots/'))->toContain('snapshots  --json')
+    expect($fixture->wire->only('/restic\/restic:0.19.1 snapshots/'))->toContain('snapshots  --json')
         // ...and the answer is the OLDEST snapshot's paths, silently.
         ->and($paths)->toBe(['/srv/old-app']);
 });

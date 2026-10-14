@@ -95,7 +95,7 @@ it('S16 leaks no secret into the manifest, audit rows, log output or notificatio
     // A failure whose message embeds the command that carried the credentials —
     // the case where a secret is most likely to survive into a row.
     $fixture->wire->host->script(
-        '/restic\/restic:latest backup/',
+        '/restic\/restic:0.19.1 backup/',
         LaunchBehaviour::exitsWithCode(1, "Fatal: unable to open repository: AccessDenied: authentication failed\n"),
     );
 
@@ -264,9 +264,9 @@ it('S18 prunes each server of a shared destination with its own --host filter', 
     // One forget per server, each stamped with its OWN host filter — otherwise
     // one server's forget would prune every other server's snapshots.
     foreach ([$fixture->server, $otherServer] as $server) {
-        $forget = $fixture->wire->only("/restic\/restic:latest forget .*--host 'stratum-{$server->id}'/", $server);
+        $forget = $fixture->wire->only("/restic\/restic:0.19.1 forget .*--host 'stratum-{$server->id}'/", $server);
 
-        expect($forget)->toMatch('/restic\/restic:latest forget /')
+        expect($forget)->toMatch('/restic\/restic:0.19.1 forget /')
             ->and($forget)->toContain('--keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune --json')
             ->toContain("--host 'stratum-{$server->id}'");
     }
@@ -306,7 +306,7 @@ it('S18 keeps pruning the other servers when one repository is locked', function
 
     // CORRECT BEHAVIOUR: one locked repo is one server's problem. The others
     // still get pruned, and the job reports the failure rather than dying.
-    expect($fixture->wire->countMatching("/restic\/restic:latest forget .*--host 'stratum-{$otherServer->id}'/", $otherServer))->toBe(1)
+    expect($fixture->wire->countMatching("/restic\/restic:0.19.1 forget .*--host 'stratum-{$otherServer->id}'/", $otherServer))->toBe(1)
         ->and($thrown)->toBeNull();
 })->todo('P2-19: CleanupOldBackupsJob::cleanupDestination() re-throws inside its per-server loop, so one locked repository aborts retention for every remaining server sharing that destination for the rest of the day');
 
@@ -341,8 +341,8 @@ it('S18 records the actual behaviour when one repository is locked', function ()
     }
 
     // The loop died on the FIRST server: the second one was never pruned.
-    expect($fixture->wire->countMatching("/restic\/restic:latest forget .*--host 'stratum-{$fixture->server->id}'/", $fixture->server))->toBe(1)
-        ->and($fixture->wire->countMatching("/restic\/restic:latest forget .*--host 'stratum-{$otherServer->id}'/", $otherServer))->toBe(0);
+    expect($fixture->wire->countMatching("/restic\/restic:0.19.1 forget .*--host 'stratum-{$fixture->server->id}'/", $fixture->server))->toBe(1)
+        ->and($fixture->wire->countMatching("/restic\/restic:0.19.1 forget .*--host 'stratum-{$otherServer->id}'/", $otherServer))->toBe(0);
 });
 
 it('S19 restores the snapshot from scenario 1 into a fresh directory', function (): void {
@@ -371,7 +371,7 @@ it('S19 restores the snapshot from scenario 1 into a fresh directory', function 
 
     // The restore ran on the SOURCE host with --target, not --include of the
     // original mount points.
-    $command = $fixture->wire->only('/restic\/restic:latest restore/');
+    $command = $fixture->wire->only('/restic\/restic:0.19.1 restore/');
 
     expect($command)->toContain("--target '{$target}'")
         ->and($command)->toContain($backup->snapshot_id);
@@ -393,7 +393,7 @@ it('S19 tears down the partial tree of a FAILED restore on the executing host', 
 
     // restic gets 3/4 of the way through and dies.
     $fixture->wire->host->script(
-        '/restic\/restic:latest restore/',
+        '/restic\/restic:0.19.1 restore/',
         LaunchBehaviour::exitsWithCode(1, "Fatal: unable to load snapshot: data not found\n"),
     );
 
@@ -481,7 +481,7 @@ it('S20 derives the DB-dump-integrity component from snapshot content', function
     // is provably NOT in it even though the dump itself reported status ok.
     [$fixture, $backup] = e2eBackupWithSnapshotListing(
         fn (E2EFixture $f) => $f->wire->host->script(
-            '/restic\/restic:latest snapshots/',
+            '/restic\/restic:0.19.1 snapshots/',
             LaunchBehaviour::exitsCleanly(WireFixtures::resticSnapshotsLog('doctored', [])),
         ),
     );

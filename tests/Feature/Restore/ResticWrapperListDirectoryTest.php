@@ -24,7 +24,7 @@ uses(RefreshDatabase::class);
  * T1-verified `restic ls --json <snapshot> /data` output.
  *
  * Copied from tests/Unit/Backup/ResticLsParserTest.php, verified live against
- * restic/restic:latest (0.19.1): snapshot header + requested dir node + direct
+ * restic/restic:0.19.1: snapshot header + requested dir node + direct
  * children only.
  */
 const LIST_DIRECTORY_LS_FIXTURE = <<<'JSON'
