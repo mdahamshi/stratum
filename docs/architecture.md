@@ -141,9 +141,12 @@ DiskLayoutAdvisory
 │                                           correct even if a host's guest type is ever re-scanned)
 ├── status                                 (DETECTED | SCRIPT_GENERATED | USER_CONFIRMED_RUN
 │                                           | RESTORE_VERIFIED | STALE)
-├── script_path / script_content
+├── script_content                         (legacy — no longer written by new generations)
+├── host_script_content                    (Step 1: run on the Proxmox host / PVE)
+├── guest_script_content                   (Step 2: run inside the VM/LXC)
 ├── generated_at
-├── confirmed_run_at
+├── host_confirmed_at                      (host script confirmed run; gates guest step)
+├── confirmed_run_at                       (guest script confirmed run)
 └── last_restore_safety_result_id          (FK → VerificationRun outcome)
 ```
 
