@@ -922,7 +922,14 @@ new #[Title('Backup Destinations')] class extends Component
                                             <div class="grid grid-cols-2 md:grid-cols-4 gap-4 p-4 rounded-lg bg-white dark:bg-zinc-900 ring-1 ring-zinc-200 dark:ring-zinc-700">
                                                 <div>
                                                     <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Snapshot ID') }}</flux:text>
-                                                    <div class="font-mono text-sm break-all">{{ $backup->manifest['snapshot']['snapshot_id'] ?? '—' }}</div>
+                                                    @if ($backup->manifest['snapshot']['snapshot_id'])
+                                                        <div class="font-mono text-sm break-all" title="{{ $backup->manifest['snapshot']['snapshot_id'] }}">
+                                                            {{ substr($backup->manifest['snapshot']['snapshot_id'], 0, 12) . '...' }}
+                                                            <button class="text-xs text-primary ml-2" data-full-id="{{ $backup->manifest['snapshot']['snapshot_id'] }}" @click="navigator.clipboard.writeText($el.dataset.fullId)">Copy</button>
+                                                        </div>
+                                                    @else
+                                                        <div class="font-mono text-sm break-all">—</div>
+                                                    @endif
                                                 </div>
                                                 <div>
                                                     <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Files New') }}</flux:text>

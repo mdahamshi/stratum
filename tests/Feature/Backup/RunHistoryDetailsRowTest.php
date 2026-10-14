@@ -196,3 +196,35 @@ it('keeps the failure section visible for a FAILED run that also has no manifest
         ->call('setActiveTab', 'history')
         ->assertSee('Run failed — no error output was captured.');
 });
+
+it('truncates snapshot_id to 12 chars with copy affordance in manifest summary', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    $fullId = 'abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890';
+
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'manifest' => [
+            'snapshot' => [
+                'snapshot_id' => $fullId,
+                'files_new' => 5,
+                'bytes_added' => 1024,
+                'total_files' => 20,
+                'total_bytes' => 20480,
+            ],
+        ],
+    ]);
+
+    $shortId = substr($fullId, 0, 12).'...';
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertSee($shortId)
+        ->assertDontSeeHtml('>'.$fullId.'<')
+        ->assertSeeHtml('data-full-id="'.$fullId.'"')
+        ->assertSeeHtml('title="'.$fullId.'"');
+});
