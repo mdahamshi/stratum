@@ -52,7 +52,7 @@
         </div>
     @endif
 
-    {{-- Selection summary + clear action --}}
+    {{-- Selection summary + clear action + apply action --}}
     @if ($this->selectionCount > 0)
         <div
             class="mb-4 flex items-center justify-between gap-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 dark:border-blue-800 dark:bg-blue-900/30"
@@ -69,14 +69,26 @@
                     </flux:text>
                 </div>
             </div>
-            <flux:button
-                variant="ghost"
-                size="xs"
-                wire:click="clearSelection"
-                icon="x-mark"
-                aria-label="{{ __('Clear all selections') }}"
-                data-test="browse-clear-selection"
-            />
+            <div class="flex items-center gap-2">
+                <flux:button
+                    variant="ghost"
+                    size="xs"
+                    wire:click="clearSelection"
+                    icon="x-mark"
+                    aria-label="{{ __('Clear all selections') }}"
+                    data-test="browse-clear-selection"
+                />
+                <flux:button
+                    variant="primary"
+                    size="xs"
+                    wire:click="applySelection"
+                    icon="check"
+                    aria-label="{{ __('Apply selection and close') }}"
+                    data-test="browse-apply-selection"
+                >
+                    {{ __('Apply') }}
+                </flux:button>
+            </div>
         </div>
     @endif
 

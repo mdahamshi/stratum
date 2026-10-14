@@ -5,6 +5,7 @@ use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\RestoreStatus;
 use App\Jobs\RunRestoreJob;
+use App\Livewire\Restore\FileBrowser;
 use App\Models\Backup;
 use App\Models\Restore;
 use App\Models\Server;
@@ -12,6 +13,7 @@ use App\Services\AuditLogger;
 use App\Services\Restore\RestoreRunner;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -22,6 +24,9 @@ new #[Title('Restore')] class extends Component {
     public bool $restoreDatabases = false;
     public bool $restorePersistent = true;
     public bool $showConfirmModal = false;
+    public bool $showBrowseModal = false;
+    /** @var list<string> */
+    public array $selectedBrowsePaths = [];
 
     /**
      * The authenticated user's servers that have at least one restorable
@@ -238,16 +243,23 @@ new #[Title('Restore')] class extends Component {
             return;
         }
 
-        if (! $this->restoreDatabases && ! $this->restorePersistent) {
-            $this->dispatch('toast', text: 'Select at least one component to restore', variant: 'error');
+        // Validation differs by mode: browse selection (include_paths) vs component checkboxes
+        if ($this->hasBrowseSelection) {
+            // Browse mode: at least one path must be selected (enforced by FileBrowser cap)
+            // No component checkbox validation needed
+        } else {
+            // Component mode: at least one component checkbox must be checked
+            if (! $this->restoreDatabases && ! $this->restorePersistent) {
+                $this->dispatch('toast', text: 'Select at least one component to restore', variant: 'error');
 
-            return;
-        }
+                return;
+            }
 
-        if ($this->restoreDatabases && ! $this->backupHasDumps) {
-            $this->dispatch('toast', text: 'This backup contains no database dumps', variant: 'error');
+            if ($this->restoreDatabases && ! $this->backupHasDumps) {
+                $this->dispatch('toast', text: 'This backup contains no database dumps', variant: 'error');
 
-            return;
+                return;
+            }
         }
 
         $this->showConfirmModal = true;
@@ -275,16 +287,23 @@ new #[Title('Restore')] class extends Component {
             return;
         }
 
-        if (! $this->restoreDatabases && ! $this->restorePersistent) {
-            $this->dispatch('toast', text: 'Select at least one component to restore', variant: 'error');
+        // Validation differs by mode: browse selection (include_paths) vs component checkboxes
+        if ($this->hasBrowseSelection) {
+            // Browse mode: at least one path must be selected
+            // (FileBrowser enforces cap server-side; empty array would be caught by runner)
+        } else {
+            // Component mode: at least one component checkbox must be checked
+            if (! $this->restoreDatabases && ! $this->restorePersistent) {
+                $this->dispatch('toast', text: 'Select at least one component to restore', variant: 'error');
 
-            return;
-        }
+                return;
+            }
 
-        if ($this->restoreDatabases && ! $this->backupHasDumps) {
-            $this->dispatch('toast', text: 'This backup contains no database dumps', variant: 'error');
+            if ($this->restoreDatabases && ! $this->backupHasDumps) {
+                $this->dispatch('toast', text: 'This backup contains no database dumps', variant: 'error');
 
-            return;
+                return;
+            }
         }
 
         // Create the QUEUED Restore row at dispatch moment
@@ -294,6 +313,7 @@ new #[Title('Restore')] class extends Component {
             'status' => RestoreStatus::QUEUED,
             'restore_databases' => $this->restoreDatabases,
             'restore_persistent' => $this->restorePersistent,
+            'include_paths' => $this->hasBrowseSelection ? $this->selectedBrowsePaths : null,
         ]);
 
         $runner = app(RestoreRunner::class);
@@ -336,9 +356,88 @@ new #[Title('Restore')] class extends Component {
         };
     }
 
+    #[Computed]
+    public function hasBrowseSelection(): bool
+    {
+        return $this->selectedBrowsePaths !== [];
+    }
+
+    public function openBrowse(): void
+    {
+        $server = Server::query()
+            ->where('user_id', Auth::id())
+            ->where('id', $this->serverId)
+            ->first();
+
+        $backup = null;
+        if ($server !== null) {
+            $backup = Backup::query()
+                ->where('server_id', $server->id)
+                ->where('id', $this->backupId)
+                ->where('status', BackupStatus::COMPLETED)
+                ->whereNotNull('snapshot_id')
+                ->whereHas('destination', fn ($query) => $query->where('user_id', Auth::id()))
+                ->with('destination')
+                ->first();
+        }
+
+        // Authorize FIRST (16c) — even if null, the policy will deny
+        $this->authorize('view', $server);
+        $this->authorize('view', $backup);
+
+        if ($server === null || $backup === null) {
+            $this->dispatch('toast', text: 'Select a server and a backup to restore', variant: 'error');
+
+            return;
+        }
+
+        $this->showBrowseModal = true;
+    }
+
+    public function closeBrowse(): void
+    {
+        $this->showBrowseModal = false;
+    }
+
+    public function applyBrowseSelection(array $paths): void
+    {
+        $server = Server::query()
+            ->where('user_id', Auth::id())
+            ->where('id', $this->serverId)
+            ->first();
+
+        $backup = null;
+        if ($server !== null) {
+            $backup = Backup::query()
+                ->where('server_id', $server->id)
+                ->where('id', $this->backupId)
+                ->where('status', BackupStatus::COMPLETED)
+                ->whereNotNull('snapshot_id')
+                ->whereHas('destination', fn ($query) => $query->where('user_id', Auth::id()))
+                ->with('destination')
+                ->first();
+        }
+
+        $this->authorize('view', $server);
+        $this->authorize('view', $backup);
+
+        $this->selectedBrowsePaths = $paths;
+        $this->showBrowseModal = false;
+
+        // Applied selection switches the blade into browse mode via hasBrowseSelection;
+        // checkboxes keep their values so clearing the selection restores the previous component intent.
+    }
+
+    public function clearBrowseSelection(): void
+    {
+        $this->selectedBrowsePaths = [];
+    }
+
     private function resetWizard(): void
     {
         $this->showConfirmModal = false;
+        $this->showBrowseModal = false;
+        $this->selectedBrowsePaths = [];
         $this->backupId = null;
         $this->serverId = null;
         $this->restoreDatabases = false;
@@ -422,43 +521,114 @@ new #[Title('Restore')] class extends Component {
 
                     <div class="mt-4 grid gap-3 sm:grid-cols-3">
                         <div class="space-y-3">
-                            <div class="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">
-                                <div>
-                                    <flux:text class="font-medium">{{ __('Database') }}</flux:text>
-                                    <flux:text size="sm" class="text-zinc-500">
-                                        {{ $this->backupHasDumps ? __('Restores the pg_dump/mysqldump output from the snapshot') : __('This backup contains no database dumps') }}
-                                    </flux:text>
+                            @if ($this->hasBrowseSelection)
+                                {{-- Browse mode: component checkboxes disabled with caption --}}
+                                <div class="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">
+                                    <div>
+                                        <flux:text class="font-medium">{{ __('Database') }}</flux:text>
+                                        <flux:text size="sm" class="text-zinc-500">
+                                            {{ __('Specific files selected via file browser') }}
+                                        </flux:text>
+                                    </div>
+                                    <flux:checkbox disabled />
                                 </div>
-                                <flux:checkbox
-                                    wire:model="restoreDatabases"
-                                    :disabled="! $this->backupHasDumps"
-                                    data-test="restore-component-databases"
-                                />
-                            </div>
 
-                            <div class="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">
-                                <div>
-                                    <flux:text class="font-medium">{{ __('Persistent files') }}</flux:text>
-                                    <flux:text size="sm" class="text-zinc-500">
-                                        {{ __('Every persistent path in the snapshot') }}
-                                    </flux:text>
+                                <div class="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">
+                                    <div>
+                                        <flux:text class="font-medium">{{ __('Persistent files') }}</flux:text>
+                                        <flux:text size="sm" class="text-zinc-500">
+                                            {{ __('Specific files selected via file browser') }}
+                                        </flux:text>
+                                    </div>
+                                    <flux:checkbox disabled />
                                 </div>
-                                <flux:checkbox
-                                    wire:model="restorePersistent"
-                                    data-test="restore-component-persistent"
-                                />
-                            </div>
 
-                            {{-- Cache: deliberately unavailable/greyed out, never just an unchecked box --}}
-                            <div class="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-3 opacity-60 dark:border-zinc-700 dark:bg-zinc-800/50">
-                                <div>
-                                    <flux:text class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Cache') }}</flux:text>
-                                    <flux:text size="sm" class="text-zinc-400">
-                                        {{ __('Never backed up — excluded data is not a restore option') }}
-                                    </flux:text>
+                                {{-- Cache: deliberately unavailable/greyed out, never just an unchecked box --}}
+                                <div class="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-3 opacity-60 dark:border-zinc-700 dark:bg-zinc-800/50">
+                                    <div>
+                                        <flux:text class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Cache') }}</flux:text>
+                                        <flux:text size="sm" class="text-zinc-400">
+                                            {{ __('Never backed up — excluded data is not a restore option') }}
+                                        </flux:text>
+                                    </div>
+                                    <flux:checkbox disabled data-test="restore-component-cache" />
                                 </div>
-                                <flux:checkbox disabled data-test="restore-component-cache" />
-                            </div>
+
+                                {{-- Browse selection summary + clear action --}}
+                                <div class="mt-3 flex items-center justify-between gap-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 dark:border-blue-800 dark:bg-blue-900/30">
+                                    <div class="flex items-center gap-3">
+                                        <flux:icon.check-circle class="size-5 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                                        <div>
+                                            <flux:text class="font-medium text-blue-800 dark:text-blue-200">
+                                                {{ trans_choice(':count path selected|:count paths selected', count($this->selectedBrowsePaths), ['count' => count($this->selectedBrowsePaths)]) }}
+                                            </flux:text>
+                                            <flux:text size="sm" class="text-blue-700 dark:text-blue-300">
+                                                {{ __('Click to change selection') }}
+                                            </flux:text>
+                                        </div>
+                                    </div>
+                                    <flux:button
+                                        variant="ghost"
+                                        size="xs"
+                                        wire:click="clearBrowseSelection"
+                                        icon="x-mark"
+                                        aria-label="{{ __('Clear file selection and return to component mode') }}"
+                                        data-test="browse-clear-selection-wizard"
+                                    />
+                                </div>
+                            @else
+                                {{-- Component mode: normal checkboxes --}}
+                                <div class="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">
+                                    <div>
+                                        <flux:text class="font-medium">{{ __('Database') }}</flux:text>
+                                        <flux:text size="sm" class="text-zinc-500">
+                                            {{ $this->backupHasDumps ? __('Restores the pg_dump/mysqldump output from the snapshot') : __('This backup contains no database dumps') }}
+                                        </flux:text>
+                                    </div>
+                                    <flux:checkbox
+                                        wire:model="restoreDatabases"
+                                        :disabled="! $this->backupHasDumps"
+                                        data-test="restore-component-databases"
+                                    />
+                                </div>
+
+                                <div class="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">
+                                    <div>
+                                        <flux:text class="font-medium">{{ __('Persistent files') }}</flux:text>
+                                        <flux:text size="sm" class="text-zinc-500">
+                                            {{ __('Every persistent path in the snapshot') }}
+                                        </flux:text>
+                                    </div>
+                                    <flux:checkbox
+                                        wire:model="restorePersistent"
+                                        data-test="restore-component-persistent"
+                                    />
+                                </div>
+
+                                {{-- Cache: deliberately unavailable/greyed out, never just an unchecked box --}}
+                                <div class="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-3 opacity-60 dark:border-zinc-700 dark:bg-zinc-800/50">
+                                    <div>
+                                        <flux:text class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Cache') }}</flux:text>
+                                        <flux:text size="sm" class="text-zinc-400">
+                                            {{ __('Never backed up — excluded data is not a restore option') }}
+                                        </flux:text>
+                                    </div>
+                                    <flux:checkbox disabled data-test="restore-component-cache" />
+                                </div>
+
+                                {{-- Browse files button --}}
+                                <div class="mt-3">
+                                    <flux:button
+                                        variant="outline"
+                                        wire:click="openBrowse"
+                                        icon="folder-open"
+                                        class="w-full"
+                                        data-test="open-file-browser"
+                                    >
+                                        {{ __('Browse files…') }}
+                                    </flux:button>
+                                </div>
+                            @endif
                         </div>
 
                         <flux:card class="sm:col-span-2">
@@ -523,15 +693,54 @@ new #[Title('Restore')] class extends Component {
                 </div>
 
                 @if ($this->showConfirmModal)
-                    <div>
-                        <flux:label>{{ __('Restore destination') }}</flux:label>
-                        <div class="rounded-lg bg-zinc-100 px-3 py-2 font-mono text-sm break-all dark:bg-zinc-800">
-                            {{ $this->targetPreview }}
+                    @if ($this->hasBrowseSelection)
+                        <div class="space-y-4">
+                            <div>
+                                <flux:label>{{ __('Selected paths') }}</flux:label>
+                                <flux:text class="font-medium">
+                                    {{ trans_choice(':count path|:count paths', count($this->selectedBrowsePaths), ['count' => count($this->selectedBrowsePaths)]) }}
+                                </flux:text>
+                                <div class="mt-2 flex flex-wrap gap-1.5">
+                                    @foreach (array_slice($this->selectedBrowsePaths, 0, 3) as $path)
+                                        <span class="inline-flex items-center rounded bg-zinc-100 px-2 py-0.5 text-xs font-mono text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100">
+                                            {{ Str::limit($path, 40) }}
+                                        </span>
+                                    @endforeach
+                                    @if (count($this->selectedBrowsePaths) > 3)
+                                        <span class="inline-flex items-center rounded bg-zinc-100 px-2 py-0.5 text-xs text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
+                                            {{ __('and :count more', ['count' => count($this->selectedBrowsePaths) - 3]) }}
+                                        </span>
+                                    @endif
+                                </div>
+                            </div>
+
+                            <div>
+                                <flux:label>{{ __('Restore destination') }}</flux:label>
+                                <div class="rounded-lg bg-zinc-100 px-3 py-2 font-mono text-sm break-all dark:bg-zinc-800">
+                                    {{ $this->targetPreview }}
+                                </div>
+                                <flux:text size="sm" class="mt-2">
+                                    {{ __('A fresh numbered folder under this base is created for this run.') }}
+                                </flux:text>
+                            </div>
+
+                            <div class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-800 dark:bg-amber-900/30">
+                                <flux:text size="sm" class="text-amber-800 dark:text-amber-200">
+                                    {{ __('Parent folders of selected paths are included in the restored tree (restic materializes the parent chain).') }}
+                                </flux:text>
+                            </div>
                         </div>
-                        <flux:text size="sm" class="mt-2">
-                            {{ __('A fresh numbered folder under this base is created for this run.') }}
-                        </flux:text>
-                    </div>
+                    @else
+                        <div>
+                            <flux:label>{{ __('Restore destination') }}</flux:label>
+                            <div class="rounded-lg bg-zinc-100 px-3 py-2 font-mono text-sm break-all dark:bg-zinc-800">
+                                {{ $this->targetPreview }}
+                            </div>
+                            <flux:text size="sm" class="mt-2">
+                                {{ __('A fresh numbered folder under this base is created for this run.') }}
+                            </flux:text>
+                        </div>
+                    @endif
 
                     <div class="flex justify-end space-x-2 rtl:space-x-reverse">
                         <flux:button variant="filled" wire:click="closeConfirm">{{ __('Cancel') }}</flux:button>
@@ -541,6 +750,18 @@ new #[Title('Restore')] class extends Component {
                     </div>
                 @endif
             </div>
+        </flux:modal>
+
+        {{-- File browser modal --}}
+        <flux:modal name="restore-browse" wire:model="showBrowseModal" @close="closeBrowse" class="max-w-4xl max-h-[85vh]">
+            @if ($this->showBrowseModal && $this->selectedServer !== null && $this->selectedBackup !== null)
+                <livewire:restore.file-browser
+                    :serverId="$this->selectedServer->id"
+                    :backupId="$this->selectedBackup->id"
+                    :selectedPaths="$this->selectedBrowsePaths"
+                    @apply-selection="applyBrowseSelection"
+                />
+            @endif
         </flux:modal>
     </div>
 </section>

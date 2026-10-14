@@ -448,3 +448,130 @@ test("IDOR: non-owner passing another user's serverId gets empty results", funct
     $component->assertDontSee('Foreign');
     $component->assertDontSee('zzz999');
 });
+
+test('browse selection → created Restore row carries include_paths = selected paths', function (): void {
+    Queue::fake();
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('openBrowse')
+        // Simulate user browsing in FileBrowser modal and clicking "Apply"
+        ->call('applyBrowseSelection', ['/data/file.txt', '/data/dir1']);
+
+    expect($component->get('hasBrowseSelection'))->toBeTrue()
+        ->and($component->get('selectedBrowsePaths'))->toBe(['/data/file.txt', '/data/dir1']);
+
+    // Verify component checkboxes are disabled in browse mode
+    $component->assertSee('Specific files selected via file browser')
+        ->assertSee('2 paths selected');
+
+    // Open confirm and confirm restore
+    $component->call('openConfirm')
+        ->call('confirmRestore')
+        ->assertDispatched('toast', text: 'Restore started — files land in a fresh folder, originals untouched', variant: 'success');
+
+    $restore = Restore::where('backup_id', $this->backup->id)->firstOrFail();
+
+    expect($restore->status)->toBe(RestoreStatus::QUEUED)
+        ->and($restore->include_paths)->toBe(['/data/file.txt', '/data/dir1'])
+        ->and($restore->restore_databases)->toBeTrue()
+        ->and($restore->restore_persistent)->toBeTrue();
+
+    Queue::assertPushed(RunRestoreJob::class, fn (RunRestoreJob $job): bool => $job->restoreId === $restore->id);
+});
+
+test('no browse selection → include_paths is null and component-preset flow unchanged', function (): void {
+    Queue::fake();
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('openConfirm')
+        ->call('confirmRestore')
+        ->assertDispatched('toast', text: 'Restore started — files land in a fresh folder, originals untouched', variant: 'success');
+
+    $restore = Restore::where('backup_id', $this->backup->id)->firstOrFail();
+
+    expect($restore->status)->toBe(RestoreStatus::QUEUED)
+        ->and($restore->include_paths)->toBeNull()
+        ->and($restore->restore_databases)->toBeTrue()
+        ->and($restore->restore_persistent)->toBeTrue();
+
+    Queue::assertPushed(RunRestoreJob::class, fn (RunRestoreJob $job): bool => $job->restoreId === $restore->id);
+});
+
+test('confirmation modal renders browse selection count + sample paths + target preview + parent-chain note', function (): void {
+    Queue::fake();
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('openBrowse')
+        // Simulate user browsing in FileBrowser modal and clicking "Apply"
+        ->call('applyBrowseSelection', ['/data/file.txt', '/data/dir1'])
+        ->call('openConfirm');
+
+    // Modal should show selection count
+    $component->assertSee('2 paths')
+        ->assertSee('/data/file.txt')
+        ->assertSee('/data/dir1')
+        ->assertSee('Parent folders of selected paths are included in the restored tree')
+        ->assertSee('/var/tmp/stratum/restores');
+});
+
+test('browsing actions create zero rows (stateless browse)', function (): void {
+    expect(Restore::count())->toBe(0);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('openBrowse');
+
+    expect(Restore::count())->toBe(0);
+
+    // Simulate user browsing in FileBrowser modal and clicking "Apply"
+    $component->call('applyBrowseSelection', ['/data/file.txt']);
+    expect(Restore::count())->toBe(0);
+
+    $component->call('openConfirm');
+    expect(Restore::count())->toBe(0);
+
+    $component->call('closeConfirm');
+    expect(Restore::count())->toBe(0);
+});
+
+test('non-owner cannot open browse modal (403 via authorize)', function (): void {
+    $otherUser = User::factory()->create();
+    $this->actingAs($otherUser);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('openBrowse');
+
+    $component->assertForbidden();
+    // 403 thrown before showBrowseModal is set, so it remains falsy (null/false)
+    expect($component->get('showBrowseModal'))->toBeFalsy();
+});
+
+test('non-owner cannot apply browse selection (403 via authorize)', function (): void {
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('openBrowse')
+        // Simulate user browsing in FileBrowser modal and clicking "Apply"
+        ->call('applyBrowseSelection', ['/data/file.txt']);
+
+    // Verify selection was set before switching users
+    expect($component->get('selectedBrowsePaths'))->toBe(['/data/file.txt']);
+
+    $otherUser = User::factory()->create();
+    $this->actingAs($otherUser);
+
+    $component->call('applyBrowseSelection', ['/data/file.txt']);
+
+    $component->assertForbidden();
+    // After 403, the component state is not returned, but the selection
+    // should not have been cleared on the server (no state mutation occurred)
+});

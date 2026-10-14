@@ -75,12 +75,16 @@ final class FileBrowser extends Component
      */
     private array $cachedRoots = [];
 
-    public function mount(int $serverId, int $backupId): void
+    /**
+     * @param  list<string>  $selectedPaths
+     */
+    public function mount(int $serverId, int $backupId, array $selectedPaths = []): void
     {
         $this->serverId = $serverId;
         $this->backupId = $backupId;
         $this->currentDir = '/';
-        $this->selectedPaths = [];
+        /** @var list<string> $selectedPaths */
+        $this->selectedPaths = $selectedPaths;
         $this->hasListed = false;
         $this->listing = ['entries' => [], 'truncated' => false];
         $this->error = null;
@@ -371,6 +375,17 @@ final class FileBrowser extends Component
         $this->authorize('view', $this->backup);
 
         $this->selectedPaths = [];
+    }
+
+    /**
+     * Emit the current selection to the parent component to apply and close the modal.
+     */
+    public function applySelection(): void
+    {
+        $this->authorize('view', $this->server);
+        $this->authorize('view', $this->backup);
+
+        $this->dispatch('apply-selection', paths: $this->selectedPaths);
     }
 
     public function render(): View
