@@ -127,7 +127,7 @@ BackupPlanItem          "What should we actually do with it, and       (policy +
                         why?"                                          computed, not a separate model)
 ```
 
-`Classification.data_nature` (`PERSISTENT` / `REGENERATABLE` / `DERIVED` / `UNRESOLVED`) is orthogonal to `Classification.tier` (`EXPLICIT` / `CONFIDENT` / `LIKELY` / `UNKNOWN`) — see `classification-model.md` §0 for why both fields are needed, why neither collapses into the other, and why the two enums intentionally don't share a name for their "no signal" value. `DiskLayoutAdvisory` keeps `proxmox_guest_type` (`vm` | `lxc`) as its own field rather than folding Proxmox specifics into a generic `type`/`severity` shape, because `verification-model.md` §3's restore-safety check branches on exactly that field.
+`Classification.data_nature` (`PERSISTENT` / `REGENERATABLE` / `DERIVED` / `NOT_BACKABLE` / `UNRESOLVED`) is orthogonal to `Classification.tier` (`EXPLICIT` / `CONFIDENT` / `LIKELY` / `UNKNOWN`) — see `classification-model.md` §0 for why both fields are needed, why neither collapses into the other, and why the two enums intentionally don't share a name for their "no signal" value. `DiskLayoutAdvisory` keeps `proxmox_guest_type` (`vm` | `lxc`) as its own field rather than folding Proxmox specifics into a generic `type`/`severity` shape, because `verification-model.md` §3's restore-safety check branches on exactly that field.
 
 ### `DiskLayoutAdvisory` fields
 

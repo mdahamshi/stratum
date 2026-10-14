@@ -206,15 +206,16 @@ UserClassificationCorrection
 Resolution order becomes:
 
 ```
-1. EXPLICIT   — app-declared metadata (docker label / .backup-policy file)   §2.1
-2. EXPLICIT   — this user's own UserClassificationCorrection, scoped         §3.1
-                to their account, matched on path_signature
-3. CONFIDENT  — curated config rule table (config/classification_rules.php) §2.2
-4. LIKELY     — generic heuristic pattern                                    §2.3
-5. UNKNOWN    — no signal, always ask                                        §2.4
+0. EXPLICIT   — NOT_BACKABLE host fact (device/socket/pipe/single-file bind mount)  (host fact)
+1. EXPLICIT   — app-declared metadata (docker label / .backup-policy file)          §2.1
+2. EXPLICIT   — this user's own UserClassificationCorrection, scoped                §3.1
+                 to their account, matched on path_signature
+3. CONFIDENT  — curated config rule table (config/classification_rules.php)        §2.2
+4. LIKELY     — generic heuristic pattern                                           §2.3
+5. UNKNOWN    — no signal, always ask                                               §2.4
 ```
 
-Implementation: one matcher class per resolution step, in resolution order — `app/Services/Classification/ExplicitMetadataMatcher.php` (§2.1), `app/Services/Classification/UserClassificationCorrectionLookupMatcher.php` (§3.1), `app/Services/Classification/CuratedRuleMatcher.php` (§2.2), `app/Services/Classification/HeuristicPatternMatcher.php` (§2.3), `app/Services/Classification/UnknownFallbackMatcher.php` (§2.4). `app/Services/ClassificationRunner.php` wires them in order; `app/Services/PathSignatureBuilder.php` builds `path_signature`.
+Implementation: one matcher class per resolution step, in resolution order — `app/Services/Classification/NotBackablePathMatcher.php` (host fact), `app/Services/Classification/ExplicitMetadataMatcher.php` (§2.1), `app/Services/Classification/UserClassificationCorrectionLookupMatcher.php` (§3.1), `app/Services/Classification/CuratedRuleMatcher.php` (§2.2), `app/Services/Classification/HeuristicPatternMatcher.php` (§2.3), `app/Services/Classification/UnknownFallbackMatcher.php` (§2.4). `app/Services/ClassificationRunner.php` wires them in order; `app/Services/PathSignatureBuilder.php` builds `path_signature`.
 
 A personal correction sits at EXPLICIT tier once matched — the user already resolved this exact shape of path once, so it isn't re-asked — but it is never merged into, or promoted toward, the shared curated table automatically. Promotion from logged corrections into `config/classification_rules.php` (§6) stays a manual, reviewed step you take across accounts, not something the app does on its own; if that stopped being true, personal corrections would function as backdoor crowdsourcing, which is explicitly deferred (see roadmap backlog).
 
