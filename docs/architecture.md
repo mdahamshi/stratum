@@ -10,7 +10,7 @@ All host interaction goes through one interface so SSH can be swapped for an age
 
 ```php
 interface ServerExecutor {
-    public function execute(Server $server, string $command): CommandResult;
+    public function execute(Server $server, string $command, ?int $timeoutSeconds = null): CommandResult;
     public function disconnect(Server $server): void;   // added 2026-09-02: hosts manage connection
 }
 ```
