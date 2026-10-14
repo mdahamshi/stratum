@@ -172,3 +172,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-14 task-123 Fix #76: record the unconsulted-policies tracking rule in .ai/rules (0a6d494)
 - 2026-10-14 task-094 Fix #48 [RUN APPROVED 2026-10-14]: frozen spec must describe the six-step resolution order and NOT_BACKABLE (1bf4926)
 - 2026-10-14 task-095 Fix #49 [RUN APPROVED 2026-10-14]: frozen ServerExecutor signature + services.md self-contradiction (bd702f6)
+- 2026-10-14 task-096 Fix #50 [RUN APPROVED 2026-10-14]: remove the phantom ClassificationRule from the frozen domain model (b439887)
