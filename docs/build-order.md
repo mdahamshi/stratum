@@ -176,3 +176,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-14 task-100 Fix #54 [RUN APPROVED 2026-10-14]: extend the frozen DiskLayoutAdvisory field list for the host/guest script split (020a578)
 - 2026-10-14 task-101 Fix #55 [RUN APPROVED 2026-10-14]: correct the verification-model 'deferred' claim (315f818)
 - 2026-10-14 task-126 [sweep] classification.md matcher contract says steps 0-4 where all fall-through matchers are meant (de0a6cf)
+- 2026-10-14 task-127 [sweep] classification-model.md §3.1 names the curated rule table, not the removed ClassificationRule (2b33f8e)
