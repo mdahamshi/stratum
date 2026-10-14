@@ -178,3 +178,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-14 task-126 [sweep] classification.md matcher contract says steps 0-4 where all fall-through matchers are meant (de0a6cf)
 - 2026-10-14 task-127 [sweep] classification-model.md §3.1 names the curated rule table, not the removed ClassificationRule (2b33f8e)
 - 2026-10-14 task-128 [sweep] BackupQueueHealthTest qualifies RedisException usages; pest --parallel stops compile-failing (7ee77fc)
+- 2026-10-14 task-129 Run-history details panel: 12-char snapshot ID + copy-full-ID instead of the overflowing 64-char ID (67ae525)
