@@ -21,6 +21,7 @@ use Illuminate\Support\Carbon;
  * @property bool $restore_persistent
  * @property string|null $target_path
  * @property string|null $error
+ * @property list<string>|null $include_paths
  * @property Carbon|null $started_at
  * @property Carbon|null $completed_at
  * @property Carbon|null $created_at
@@ -35,6 +36,7 @@ use Illuminate\Support\Carbon;
     'restore_persistent',
     'target_path',
     'error',
+    'include_paths',
     'started_at',
     'completed_at',
 ])]
@@ -90,6 +92,7 @@ class Restore extends Model
             'status' => RestoreStatus::class,
             'restore_databases' => 'boolean',
             'restore_persistent' => 'boolean',
+            'include_paths' => 'array',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
         ];

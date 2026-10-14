@@ -25,7 +25,7 @@ docs/ui-foundations.md, .ai/rules/restore.md + backup-engine.md + general.md.
       1000, `browse_max_output_bytes` 2 MiB); raw-read + entry caps; restic cache mount;
       repository-lock stderr → `ResticRepositoryBusyException` (friendly busy, never a
       500); timeout kills + `rm -f` + friendly message; blank `snapshot_id` refused.
-- [ ] **19c — Migration + model** (task-134): append-only nullable json
+- [x] **19c — Migration + model** (task-134): append-only nullable json
       `restores.include_paths`; fillable + array cast + docblock; factory default null
       (null = component-preset behavior unchanged).
 - [ ] **19d — `RestoreRunner` explicit-path mode** (task-135): non-null `include_paths`
