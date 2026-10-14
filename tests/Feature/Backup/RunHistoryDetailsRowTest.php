@@ -226,5 +226,7 @@ it('truncates snapshot_id to 12 chars with copy affordance in manifest summary',
         ->assertSee($shortId)
         ->assertDontSeeHtml('>'.$fullId.'<')
         ->assertSeeHtml('data-full-id="'.$fullId.'"')
-        ->assertSeeHtml('title="'.$fullId.'"');
+        ->assertSeeHtml('title="'.$fullId.'"')
+        ->assertSeeHtml('x-data="{ copied: false }"')
+        ->assertSeeHtml('data-test="copy-snapshot-id-');
 });
