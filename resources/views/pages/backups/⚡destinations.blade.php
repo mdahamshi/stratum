@@ -925,19 +925,18 @@ new #[Title('Backup Destinations')] class extends Component
                                                     @if ($backup->manifest['snapshot']['snapshot_id'])
                                                         <div class="font-mono text-sm break-all" title="{{ $backup->manifest['snapshot']['snapshot_id'] }}">
                                                             {{ substr($backup->manifest['snapshot']['snapshot_id'], 0, 12) . '...' }}
-                                                            <flux:button
-                                                                variant="outline"
-                                                                size="sm"
-                                                                x-data="{ copied: false }"
-                                                                x-on:click="navigator.clipboard.writeText(@js($backup->manifest['snapshot']['snapshot_id'])); copied = true"
-                                                                data-test="copy-snapshot-id-{{ $backup->id }}"
-                                                                data-full-id="{{ $backup->manifest['snapshot']['snapshot_id'] }}"
-                                                                title="{{ $backup->manifest['snapshot']['snapshot_id'] }}"
-                                                            >
-                                                                <flux:icon.clipboard-document variant="mini" x-show="!copied" class="size-4" />
-                                                                <flux:icon.clipboard-document-check variant="mini" x-show="copied" class="size-4 text-green-600" />
-                                                                <span x-text="copied ? @js(__('Copied')) : @js(__('Copy'))">{{ __('Copy') }}</span>
-                                                            </flux:button>
+<flux:button
+                                                                    variant="outline"
+                                                                    size="sm"
+                                                                    x-data="{ copied: false }"
+                                                                    x-on:click="navigator.clipboard.writeText(@js($backup->manifest['snapshot']['snapshot_id'])); copied = true"
+                                                                    data-test="copy-snapshot-id-{{ $backup->id }}"
+                                                                    data-full-id="{{ $backup->manifest['snapshot']['snapshot_id'] }}"
+                                                                    title="{{ __('Click to copy') }}"
+                                                                >
+                                                                    <flux:icon.clipboard-document variant="mini" x-show="!copied" class="size-4" />
+                                                                    <flux:icon.clipboard-document-check variant="mini" x-show="copied" class="size-4 text-green-600" />
+                                                                </flux:button>
                                                         </div>
                                                     @else
                                                         <div class="font-mono text-sm break-all">—</div>
