@@ -32,7 +32,7 @@ Tear down covers the scratch **data**, not just the container: a verified restor
 
 Sums to 100 before the modifiers in §4. For hosts where the restore-safety row doesn't apply (no Proxmox, no escalated cache path), its 10 points fold back into "verified restore test passed" so the denominator stays 100 without a separate scoring path.
 
-Implementation: persistable state owned by `app/Models/RecoveryScore.php` and `app/Models/VerificationRun.php`; run-kind/status tracked via `app/Enums/VerificationRunKind.php` / `app/Enums/VerificationRunStatus.php`. The scoring calculator (`RecoveryScoreCalculator`) is Phase 8 — deferred, see `build-order.md`.
+Implementation: persistable state owned by `app/Models/RecoveryScore.php` and `app/Models/VerificationRun.php`; run-kind/status tracked via `app/Enums/VerificationRunKind.php` / `app/Enums/VerificationRunStatus.php`. The scoring calculator (`app/Services/Verification/RecoveryScoreCalculator.php`) is implemented in Phase 8.
 
 ## 3. Restore-safety procedure check (Proxmox-specific)
 
