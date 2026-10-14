@@ -189,6 +189,22 @@ Selective and always into a fresh location alongside the original — never in-p
 
 A FAILED run never leaves its partial restored tree behind: `RestoreRunner`'s teardown removes the tree at `target_path` (`App\Services\Restore\RestoreTreeRetention`, the same policy a verified restore test uses for its scratch tree), because a partial copy of a whole snapshot can never be delivered and is a full-snapshot disk leak. A COMPLETED run keeps its tree — that IS the user's restored data. The retention window `restore.scratch_failed_retention_days` applies to a failed *verified restore test*'s scratch tree, which is kept for inspection and reaped by `ScratchRetentionSweeper`; it never keeps a failed restore's target.
 
+### 4.1 Explicit include_paths mode
+
+`Restore.include_paths` (nullable JSON array) selects explicit paths from the snapshot, replacing the component-preset include derivation entirely.
+
+- **`include_paths === null`** (default) → component-preset behavior byte-identical: database-only restores the dump dir; persistent-only restores all snapshot paths except the dump dir; both restores everything (empty include list).
+- **`include_paths === []`** (empty array) → `InvalidArgumentException` — an explicit selection of nothing is an error, never "restore everything".
+- **`include_paths` non-null, non-empty** → each path is validated against the SNAPSHOT (not the user string):
+  - Must be absolute (starts with `/`)
+  - Must not contain `..` segments
+  - Must exist as a listed node in the snapshot: the existence proof runs a `ResticWrapper::listDirectory` probe on the path's parent and accepts the path only when that listing succeeds and names its basename. A path not in the snapshot throws `InvalidArgumentException` listing every rejected path — never best-effort; a listing that cannot run (repository locked/busy, timeout) propagates and fails the row instead of validating the path
+  - Duplicate paths are deduplicated
+- **Glob literal handling**: restic `--include` arguments are treated as glob patterns (`*`, `?`, `[`, `]` are metacharacters). The runner backslash-escapes these metacharacters in each validated path BEFORE shell-quoting, so restic receives literal paths. Proven live against pinned `restic/restic` (0.19.1): a sibling path that merely matches the unescaped glob is restored, while the escaped form restores only the literal path. The escape sequence is: `\` → `\\`, `*` → `\*`, `?` → `\?`, `[` → `\[`, `]` → `\]` (order matters: escape backslash first to avoid double-escaping).
+- **`--target` is always `buildTargetPath()`** — a user-supplied `target_path` is never used (P2-13); selecting paths never changes the target.
+- **Audit**: `include_paths_count` (int) is added to the `restore.run` audit context in BOTH the SUCCESS and FAILURE arms — count only, no paths, no secrets.
+- **Restic materializes the parent directory chain** of an included path under the target (e.g. including `/srv/app/data` creates `target/srv/app/data` with all intermediate directories). This is restic's documented restore behavior and is relied upon here.
+
 Implementation: `app/Services/Restore/RestoreRunner.php`, `app/Jobs/RunRestoreJob.php`, `app/Enums/RestoreStatus.php`.
 
 ## 5. Relationship to the Disk Layout Advisor (Phase 4.5)

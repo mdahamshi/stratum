@@ -13,6 +13,7 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Services\AuditLogger;
 use App\Services\Backup\ResticRepository;
+use App\Services\Backup\ResticRepositoryBusyException;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreRunner;
 use App\Services\Restore\RestoreTreeRetention;
@@ -56,6 +57,11 @@ function cannedRestoreExecutor(
         // docker logs
         'snapshots_logs_result' => null, // null → built from snapshots_logs
         'restore_logs' => 'restore finished',
+        // restic ls (explicit-path snapshot validation) — a detached container
+        'ls_launch' => new CommandResult(0, 'ls-container-id'),
+        'ls_state_running' => '{"Running":true,"ExitCode":0}',
+        'ls_state_stopped' => '{"Running":false,"ExitCode":0}',
+        'ls_logs' => '',
     ];
 
     $config = array_merge($defaults, $overrides);
@@ -73,6 +79,11 @@ function cannedRestoreExecutor(
                 }
             }
 
+            // restic cache dir creation before an ls probe
+            if (str_starts_with($command, 'mkdir -p ')) {
+                return new CommandResult(0, '');
+            }
+
             // docker rm -f cleanup
             if (str_starts_with($command, 'docker rm -f')) {
                 return $config['docker_rm'];
@@ -86,6 +97,24 @@ function cannedRestoreExecutor(
             // restic snapshots launch
             if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots abc123 --json')) {
                 return $config['snapshots_launch'];
+            }
+
+            // restic ls launch (explicit-path parent-directory probe)
+            if (str_contains($command, 'restic/restic') && str_contains($command, ' ls ')) {
+                return $config['ls_launch'];
+            }
+
+            // docker inspect state for the ls container (first running, then stopped)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-ls-')) {
+                static $lsPoll = 0;
+                $lsPoll++;
+
+                return new CommandResult(0, $lsPoll === 1 ? $config['ls_state_running'] : $config['ls_state_stopped']);
+            }
+
+            // docker logs (capped read) for the ls container
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-ls-')) {
+                return new CommandResult(0, $config['ls_logs']);
             }
 
             // docker inspect state for snapshots container (polling)
@@ -263,6 +292,28 @@ function cannedCrossHostRestoreExecutor(
         });
 
     return [$sourceExecutor, $targetExecutor, $dispatcher];
+}
+
+/**
+ * Build a `restic ls --json <snapshot> <dir>` line stream naming $dir's direct
+ * children, matching the pinned restic 0.19.1 shape (snapshot header + the
+ * requested dir node + one node per named child).
+ *
+ * @param  list<string>  $names
+ */
+function restoreLsFixture(string $dir, array $names): string
+{
+    $dir = rtrim($dir, '/');
+    $lines = [
+        json_encode(['id' => 'abc123', 'message_type' => 'snapshot', 'struct_type' => 'snapshot']),
+        json_encode(['name' => basename($dir), 'type' => 'dir', 'path' => $dir, 'message_type' => 'node', 'struct_type' => 'node']),
+    ];
+
+    foreach ($names as $name) {
+        $lines[] = json_encode(['name' => $name, 'type' => 'file', 'path' => "{$dir}/{$name}", 'message_type' => 'node', 'struct_type' => 'node']);
+    }
+
+    return implode("\n", $lines);
 }
 
 function makeCrossHostRestoreRunner(
@@ -894,5 +945,391 @@ describe('Cross-host restore (target_server_id set)', function (): void {
         $log = AuditLog::where('action', AuditAction::RESTORE_RUN)->sole();
         expect($log->result)->toBe(AuditResult::FAILURE)
             ->and($log->context['error'])->toContain('not restorable');
+    });
+});
+
+/*
+|--------------------------------------------------------------------------
+| Explicit include_paths mode (Phase 8, task 19d)
+|--------------------------------------------------------------------------
+|
+| When Restore.include_paths is non-null, it REPLACES component-preset
+| derivation. Semantics:
+| - include_paths === [] → InvalidArgumentException
+| - include_paths === null → component-preset behavior (byte-identical)
+| - Paths validated against snapshot: absolute, no '..', must exist in snapshot
+| - Glob metacharacters (*, ?, [, ]) backslash-escaped before shell-quoting
+| - Deduplication applied
+| - include_paths_count added to audit context on SUCCESS and FAILURE
+| - Target path unchanged (buildTargetPath() always)
+*/
+
+describe('Explicit include_paths mode', function (): void {
+    beforeEach(function (): void {
+        config([
+            'restore.base_dir' => '/var/tmp/test-restores',
+            // Keep the restic ls parent-probe poll loop fast in tests.
+            'restore.browse_timeout_seconds' => 30,
+            'restore.browse_poll_interval_ms' => 1,
+            'restore.browse_max_entries' => 1000,
+            'restore.browse_max_output_bytes' => 2097152,
+        ]);
+    });
+
+    it('null include_paths uses component-preset behavior (regression)', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+        $restore->include_paths = null;
+        $restore->restore_databases = false;
+        $restore->restore_persistent = true;
+
+        $runner->run($restore);
+
+        $restore->refresh();
+        expect($restore->status)->toBe(RestoreStatus::COMPLETED);
+
+        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        expect($restoreCmd)->toContain("--include '/srv/jellyfin'")
+            ->and($restoreCmd)->not->toContain('/dumps');
+    });
+
+    it('empty include_paths array throws InvalidArgumentException', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+        $restore->include_paths = [];
+
+        try {
+            $runner->run($restore);
+            $this->fail('Expected InvalidArgumentException');
+        } catch (InvalidArgumentException $e) {
+            expect($e->getMessage())->toContain('include_paths must not be an empty array');
+        }
+
+        $restore->refresh();
+        expect($restore->status)->toBe(RestoreStatus::FAILED);
+        expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->count())->toBe(0);
+    });
+
+    it('relative path rejected', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+        $restore->include_paths = ['relative/path'];
+
+        try {
+            $runner->run($restore);
+            $this->fail('Expected InvalidArgumentException');
+        } catch (InvalidArgumentException $e) {
+            expect($e->getMessage())->toContain('do not exist in the snapshot');
+        }
+
+        expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->count())->toBe(0);
+    });
+
+    it('path with .. segments rejected', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+        $restore->include_paths = ['/srv/../etc/passwd'];
+
+        try {
+            $runner->run($restore);
+            $this->fail('Expected InvalidArgumentException');
+        } catch (InvalidArgumentException $e) {
+            expect($e->getMessage())->toContain('do not exist in the snapshot');
+        }
+
+        expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->count())->toBe(0);
+    });
+
+    it('path not in snapshot rejected', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+        $restore->include_paths = ['/nonexistent/path'];
+
+        try {
+            $runner->run($restore);
+            $this->fail('Expected InvalidArgumentException');
+        } catch (InvalidArgumentException $e) {
+            expect($e->getMessage())->toContain('do not exist in the snapshot');
+        }
+
+        expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->count())->toBe(0);
+    });
+
+    it('single file restore from snapshot (validated via its parent listing)', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        // The snapshot root is the folder; the selected file is a direct child,
+        // so its existence is proven by listing the parent directory.
+        $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths, [
+            'ls_logs' => restoreLsFixture('/srv/jellyfin', ['config.yaml', 'data.db']),
+        ]);
+        $restore->include_paths = ['/srv/jellyfin/config.yaml'];
+
+        $runner->run($restore);
+
+        $restore->refresh();
+        expect($restore->status)->toBe(RestoreStatus::COMPLETED);
+
+        // The parent directory was listed to prove the file exists.
+        $lsCmd = collect($executed)->first(fn ($c) => str_contains($c, 'restic/restic') && str_contains($c, ' ls '));
+        expect($lsCmd)->toBeString()->toContain("ls 'abc123' '/srv/jellyfin' --json");
+
+        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        expect($restoreCmd)->toContain("--include '/srv/jellyfin/config.yaml'")
+            ->and($restoreCmd)->not->toContain('/srv/jellyfin/data.db');
+    });
+
+    it('rejects a path whose parent listing succeeds but does not name it', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths, [
+            // The parent is readable but the requested basename is absent.
+            'ls_logs' => restoreLsFixture('/srv/jellyfin', ['config.yaml', 'data.db']),
+        ]);
+        $restore->include_paths = ['/srv/jellyfin/secrets.env'];
+
+        try {
+            $runner->run($restore);
+            $this->fail('Expected InvalidArgumentException');
+        } catch (InvalidArgumentException $e) {
+            expect($e->getMessage())->toContain('do not exist in the snapshot');
+        }
+
+        $restore->refresh();
+        expect($restore->status)->toBe(RestoreStatus::FAILED)
+            ->and(collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->count())->toBe(0);
+    });
+
+    it('fails loudly when the existence proof cannot run (repo lock/busy) — never best-effort', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths, [
+            'ls_state_stopped' => '{"Running":false,"ExitCode":11}',
+            'ls_logs' => '{"message_type":"exit_error","code":11,"message":"unable to create lock in backend: repository is already locked exclusively by PID 1"}',
+        ]);
+        $restore->include_paths = ['/srv/jellyfin/config.yaml'];
+
+        try {
+            $runner->run($restore);
+            $this->fail('Expected ResticRepositoryBusyException');
+        } catch (ResticRepositoryBusyException) {
+            // expected — a busy repo must fail the row, never validate the path
+        }
+
+        $restore->refresh();
+        expect($restore->status)->toBe(RestoreStatus::FAILED);
+
+        // The path was never accepted and no restore container launched.
+        expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->count())->toBe(0);
+    });
+
+    it("rejects '../' traversal and relative paths in one pass, and never launches a restore", function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+        $restore->include_paths = ['/srv/../etc/passwd', 'relative/path', '/srv/jellyfin'];
+
+        try {
+            $runner->run($restore);
+            $this->fail('Expected InvalidArgumentException');
+        } catch (InvalidArgumentException $e) {
+            expect($e->getMessage())
+                ->toContain('/srv/../etc/passwd')
+                ->toContain('relative/path');
+        }
+
+        $restore->refresh();
+        expect($restore->status)->toBe(RestoreStatus::FAILED);
+        expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->count())->toBe(0);
+    });
+
+    it('single folder restore from snapshot', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        $snapshotPaths = ['/srv/jellyfin', '/srv/nzbget', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+        $restore->include_paths = ['/srv/jellyfin'];
+
+        $runner->run($restore);
+
+        $restore->refresh();
+        expect($restore->status)->toBe(RestoreStatus::COMPLETED);
+
+        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        expect($restoreCmd)->toContain("--include '/srv/jellyfin'")
+            ->and($restoreCmd)->not->toContain('/srv/nzbget');
+    });
+
+    it('multi-select across directories', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        $snapshotPaths = ['/srv/jellyfin', '/srv/nzbget', '/srv/radarr', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+        $restore->include_paths = ['/srv/jellyfin', '/srv/radarr'];
+
+        $runner->run($restore);
+
+        $restore->refresh();
+        expect($restore->status)->toBe(RestoreStatus::COMPLETED);
+
+        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        expect($restoreCmd)->toContain("--include '/srv/jellyfin'")
+            ->and($restoreCmd)->toContain("--include '/srv/radarr'")
+            ->and($restoreCmd)->not->toContain('/srv/nzbget');
+    });
+
+    it('deduplicates include_paths', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        $snapshotPaths = ['/srv/jellyfin', '/srv/nzbget', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+        $restore->include_paths = ['/srv/jellyfin', '/srv/jellyfin', '/srv/nzbget'];
+
+        $runner->run($restore);
+
+        $restore->refresh();
+        expect($restore->status)->toBe(RestoreStatus::COMPLETED);
+
+        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        $jellyfinCount = substr_count($restoreCmd, '/srv/jellyfin');
+        expect($jellyfinCount)->toBe(1);
+    });
+
+    it('star glob metacharacter backslash-escaped (tripwire: sibling glob match NOT restored)', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        $snapshotPaths = ['/data/test*glob', '/data/test?glob', '/data/test[bracket]glob', '/data/normal', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+        $restore->include_paths = ['/data/test*glob'];
+
+        $runner->run($restore);
+
+        $restore->refresh();
+        expect($restore->status)->toBe(RestoreStatus::COMPLETED);
+
+        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        // The path should be backslash-escaped for literal matching
+        expect($restoreCmd)->toContain("--include '/data/test\\*glob'")
+            ->and($restoreCmd)->not->toContain("--include '/data/test?glob'")
+            ->and($restoreCmd)->not->toContain("--include '/data/test[bracket]glob'");
+    });
+
+    it('question glob metacharacter backslash-escaped', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        $snapshotPaths = ['/data/test*glob', '/data/test?glob', '/data/test[bracket]glob', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+        $restore->include_paths = ['/data/test?glob'];
+
+        $runner->run($restore);
+
+        $restore->refresh();
+        expect($restore->status)->toBe(RestoreStatus::COMPLETED);
+
+        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        expect($restoreCmd)->toContain("--include '/data/test\\?glob'")
+            ->and($restoreCmd)->not->toContain("--include '/data/test*glob'")
+            ->and($restoreCmd)->not->toContain("--include '/data/test[bracket]glob'");
+    });
+
+    it('bracket glob metacharacter backslash-escaped', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        $snapshotPaths = ['/data/test*glob', '/data/test?glob', '/data/test[bracket]glob', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+        $restore->include_paths = ['/data/test[bracket]glob'];
+
+        $runner->run($restore);
+
+        $restore->refresh();
+        expect($restore->status)->toBe(RestoreStatus::COMPLETED);
+
+        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        expect($restoreCmd)->toContain("--include '/data/test\\[bracket\\]glob'")
+            ->and($restoreCmd)->not->toContain("--include '/data/test*glob'")
+            ->and($restoreCmd)->not->toContain("--include '/data/test?glob'");
+    });
+
+    it('target path is always buildTargetPath() — include_paths never changes target', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+        $restore->include_paths = ['/srv/jellyfin'];
+        $restore->target_path = '/custom/target/should/be/ignored';
+
+        $runner->run($restore);
+
+        $restore->refresh();
+        $expectedTarget = "/var/tmp/test-restores/{$server->id}/{$backup->id}/{$restore->id}";
+        expect($restore->target_path)->toBe($expectedTarget);
+
+        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        expect($restoreCmd)->toContain("--target '{$expectedTarget}'")
+            ->and($restoreCmd)->not->toContain('/custom/target/should/be/ignored');
+    });
+
+    it('audit context carries include_paths_count on SUCCESS', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        $snapshotPaths = ['/srv/jellyfin', '/srv/nzbget', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+        $restore->include_paths = ['/srv/jellyfin', '/srv/nzbget'];
+
+        $runner->run($restore);
+
+        $log = AuditLog::where('action', AuditAction::RESTORE_RUN)->sole();
+        expect($log->result)->toBe(AuditResult::SUCCESS)
+            ->and($log->context['include_paths_count'])->toBe(2);
+    });
+
+    it('audit context carries include_paths_count on FAILURE', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+        $restore->include_paths = ['/nonexistent/path'];
+
+        try {
+            $runner->run($restore);
+        } catch (InvalidArgumentException) {
+            // expected
+        }
+
+        $log = AuditLog::where('action', AuditAction::RESTORE_RUN)->sole();
+        expect($log->result)->toBe(AuditResult::FAILURE)
+            ->and($log->context['include_paths_count'])->toBe(0);
+    });
+
+    it('audit context carries include_paths_count on validation FAILURE (empty array)', function (): void {
+        [$server, $destination, $backup, $restore] = createRestorableFixtures();
+        $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+        $executed = [];
+        [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+        $restore->include_paths = [];
+
+        try {
+            $runner->run($restore);
+        } catch (InvalidArgumentException) {
+            // expected
+        }
+
+        $log = AuditLog::where('action', AuditAction::RESTORE_RUN)->sole();
+        expect($log->result)->toBe(AuditResult::FAILURE)
+            ->and($log->context['include_paths_count'])->toBe(0);
     });
 });

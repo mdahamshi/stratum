@@ -28,7 +28,7 @@ docs/ui-foundations.md, .ai/rules/restore.md + backup-engine.md + general.md.
 - [x] **19c — Migration + model** (task-134): append-only nullable json
       `restores.include_paths`; fillable + array cast + docblock; factory default null
       (null = component-preset behavior unchanged).
-- [ ] **19d — `RestoreRunner` explicit-path mode** (task-135): non-null `include_paths`
+- [x] **19d — `RestoreRunner` explicit-path mode** (task-135): non-null `include_paths`
       replaces the component-preset include derivation; every path validated against
       the snapshot (absolute, no `..`, listed node) — reject loudly, never best-effort;
       glob-literal technique proven live against the pinned restic (tripwire: a sibling

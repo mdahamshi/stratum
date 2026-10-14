@@ -13,6 +13,7 @@ use App\Models\Server;
 use App\Services\AuditLogger;
 use App\Services\Backup\ResticJsonParser;
 use App\Services\Backup\ResticRepository;
+use App\Services\Backup\ResticRepositoryBusyException;
 use App\Services\Backup\ResticWrapper;
 use Illuminate\Support\Facades\Config;
 
@@ -34,6 +35,36 @@ use Illuminate\Support\Facades\Config;
  * Auditing: the SUCCESS and FAILURE audit rows are written beside the two
  * status writes that produce them, so one run yields exactly one row — a
  * restore refused by a guard is an outcome too, and is recorded as FAILURE.
+ *
+ * Explicit-path mode (include_paths):
+ * When Restore.include_paths is non-null, it REPLACES the component-preset
+ * include derivation (resolveIncludes). Semantics:
+ * - include_paths === [] throws InvalidArgumentException — an explicit
+ *   selection of nothing is an error, never "restore everything".
+ * - include_paths === null → existing component-preset behavior byte-identical.
+ * - Every path is validated against the SNAPSHOT, not the user's string:
+ *   must be absolute (starts with '/'), no '..' segments, and must exist as a
+ *   listed node — existence proof via ResticWrapper::listDirectory probes
+ *   (per-parent directory). Any path not in the snapshot is rejected loudly
+ *   (InvalidArgumentException listing the rejected paths), never best-effort.
+ *   The list is deduplicated.
+ * - GLOB LITERAL: restic --include arguments are treated as glob patterns, so
+ *   * ? [ ] can match more than intended. This runner backslash-escapes glob
+ *   metacharacters (backslash, *, ?, [, ]) in each validated path BEFORE
+ *   shell-quoting, so restic receives literal paths. Proven live against the
+ *   pinned restic 0.19.1: a sibling path that merely matches the unescaped
+ *   glob IS restored by restic, and is NOT restored once escaped.
+ * - --target stays buildTargetPath() always; a user-supplied target_path is
+ *   never used (P2-13); selecting paths never changes the target.
+ * - Audit: include_paths_count (int) is added to the restore.run audit
+ *   context in BOTH the SUCCESS and FAILURE arms — count only, no paths, no
+ *   secrets.
+ * - Restic materializes the parent directory chain of an included path under
+ *   the target (e.g. including /srv/app/data creates target/srv/app/data with
+ *   all intermediate directories). Confirmed live against the pinned
+ *   restic/restic (0.19.1): a restore of `--include /data/test\*glob` into a
+ *   fresh target produced only `target/data/test*glob/...` — the intermediate
+ *   `data` directory was created by restic, not by us.
  */
 class RestoreRunner
 {
@@ -105,9 +136,161 @@ class RestoreRunner
     }
 
     /**
+     * Resolve include filters, honoring explicit include_paths when provided.
+     *
+     * If $restore->include_paths is non-null, it REPLACES the component-preset
+     * derivation entirely. The explicit list is validated against the snapshot:
+     * - Must not be empty (throws InvalidArgumentException)
+     * - Each path must be absolute (starts with '/')
+     * - Each path must not contain '..' segments
+     * - Each path must exist in the snapshot (verified via listDirectory on its parent)
+     * - Duplicates are removed
+     *
+     * If $restore->include_paths is null, delegates to resolveIncludes() for
+     * byte-identical component-preset behavior.
+     *
+     * @param  array<string, string>  $env
+     * @return list<string> Validated, deduplicated, glob-escaped paths ready for restic --include
+     *
+     * @throws \InvalidArgumentException If include_paths is empty array or any path fails validation
+     * @throws ResticRepositoryBusyException If a snapshot listing is denied by a repo lock
+     * @throws \RuntimeException If a snapshot listing times out or the executor fails
+     */
+    public function resolveIncludesWithExplicit(Server $sourceServer, Backup $backup, Restore $restore, ?Server $executionServer, array $env): array
+    {
+        $explicitPaths = $restore->include_paths;
+
+        // Null → component-preset behavior (byte-identical)
+        if ($explicitPaths === null) {
+            return $this->resolveIncludes($sourceServer, $backup, $restore, $executionServer);
+        }
+
+        // Empty array → error (explicit selection of nothing is never "restore everything")
+        if ($explicitPaths === []) {
+            throw new \InvalidArgumentException('include_paths must not be an empty array; use null for component-preset behavior');
+        }
+
+        $executionServer ??= $sourceServer;
+
+        // Get snapshot paths for existence validation
+        $snapshotPaths = $this->resticWrapper->snapshotPaths($executionServer, $backup->snapshot_id, $env);
+
+        // Build a lookup set of all snapshot path roots for quick prefix checks
+        $snapshotRootSet = array_fill_keys($snapshotPaths, true);
+
+        $validated = [];
+        $rejected = [];
+
+        foreach ($explicitPaths as $path) {
+            $path = (string) $path;
+
+            // Dedupe early
+            if (isset($validated[$path])) {
+                continue;
+            }
+
+            // Validate: must be absolute
+            if (! str_starts_with($path, '/')) {
+                $rejected[] = $path;
+
+                continue;
+            }
+
+            // Validate: no '..' segments
+            if (str_contains($path, '..')) {
+                $rejected[] = $path;
+
+                continue;
+            }
+
+            // Validate: must exist in snapshot (as exact path or under a snapshot root)
+            $exists = $this->pathExistsInSnapshot($path, $snapshotPaths, $snapshotRootSet, $executionServer, $backup->snapshot_id, $env);
+
+            if (! $exists) {
+                $rejected[] = $path;
+
+                continue;
+            }
+
+            $validated[$path] = $this->escapeGlobMetacharacters($path);
+        }
+
+        if ($rejected !== []) {
+            throw new \InvalidArgumentException('The following include_paths do not exist in the snapshot: '.implode(', ', $rejected));
+        }
+
+        return array_values($validated);
+    }
+
+    /**
+     * Check if a path exists in the snapshot.
+     *
+     * A path exists if it exactly matches a snapshot root, or is a direct
+     * child named by its parent's listing in the snapshot (via listDirectory).
+     * There is NO best-effort fallback: a listing that fails to run — a busy
+     * repository (ResticRepositoryBusyException), a timeout, any executor error
+     * — propagates so the row FAILs loudly rather than validating a path we
+     * could not prove. A path counts as existing ONLY when the parent listing
+     * succeeds and names its basename.
+     *
+     * @param  list<string>  $snapshotPaths
+     * @param  array<string, true>  $snapshotRootSet
+     * @param  array<string, string>  $env
+     *
+     * @throws ResticRepositoryBusyException If the repository is locked
+     * @throws \RuntimeException If the listing times out or the executor fails
+     */
+    private function pathExistsInSnapshot(string $path, array $snapshotPaths, array $snapshotRootSet, Server $executionServer, string $snapshotId, array $env): bool
+    {
+        // Exact match to a snapshot root
+        if (isset($snapshotRootSet[$path])) {
+            return true;
+        }
+
+        // Check if path is under any snapshot root
+        foreach ($snapshotPaths as $root) {
+            if (str_starts_with($path, $root.'/')) {
+                // Prove the path exists by listing its parent directory. The
+                // listing is authoritative: if it cannot run, or it runs but
+                // does not name the basename, the path is not validated.
+                $listing = $this->resticWrapper->listDirectory($executionServer, $snapshotId, dirname($path), $env);
+                $names = array_column($listing['entries'], 'name');
+
+                return in_array(basename($path), $names, true);
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Escape glob metacharacters for restic --include literal matching.
+     *
+     * Restic treats --include patterns as glob patterns where *, ?, [, ] are
+     * metacharacters. To pass a literal path, we backslash-escape these
+     * characters BEFORE shell-quoting. Proven live against the pinned
+     * restic/restic (0.19.1): a sibling path that merely matches the
+     * unescaped glob is NOT restored once the metacharacter is escaped.
+     *
+     * The escape sequence is: \ → \\, * → \*, ? → \?, [ → \[, ] → \]
+     * (Order matters: escape backslash first to avoid double-escaping)
+     */
+    private function escapeGlobMetacharacters(string $path): string
+    {
+        // Escape backslash first, then glob metacharacters
+        $path = str_replace('\\', '\\\\', $path);
+        $path = str_replace('*', '\\*', $path);
+        $path = str_replace('?', '\\?', $path);
+        $path = str_replace('[', '\\[', $path);
+        $path = str_replace(']', '\\]', $path);
+
+        return $path;
+    }
+
+    /**
      * Run the restore in a job-owned RUNNING row.
      *
-     * @throws \InvalidArgumentException If the backup is not restorable, or target server no longer exists
+     * @throws \InvalidArgumentException If the backup is not restorable, or target server no longer exists, or explicit include_paths validation fails
      * @throws \RuntimeException On executor/restic failure
      */
     public function run(Restore $restore): void
@@ -116,6 +299,7 @@ class RestoreRunner
         $backup = $restore->backup;
         $executionServer = null;
         $target = null;
+        $includePathsCount = 0;
 
         try {
             // Compute execution host: targetServer when target_server_id is set, else sourceServer
@@ -137,18 +321,19 @@ class RestoreRunner
 
             $env = $this->resticRepository->build($backup->destination)['env'];
 
-            // The snapshot's own paths define what "persistent vs database" means
-            $includes = $this->resolveIncludes($sourceServer, $backup, $restore, $executionServer);
+            // Resolve includes: explicit include_paths REPLACES component-preset derivation
+            $includes = $this->resolveIncludesWithExplicit($sourceServer, $backup, $restore, $executionServer, $env);
 
-            $target = $restore->target_path;
+            $includePathsCount = count($includes);
 
-            if ($target === null || $target === '') {
-                $restore->update(['target_path' => $this->buildTargetPath($restore, $executionServer)]);
-                $target = $restore->fresh()->target_path;
-            }
+            // --target is ALWAYS buildTargetPath(); user-supplied target_path is never used (P2-13)
+            $target = $this->buildTargetPath($restore, $executionServer);
+            $restore->update(['target_path' => $target]);
 
             // Pass the restore ID for heartbeat updates during polling (P1-7 / 17k)
-            $this->resticWrapper->restore($executionServer, $backup->snapshot_id, $target, $env, $includes, $restore->getKey());
+            /** @var list<string> $includesList */
+            $includesList = $includes;
+            $this->resticWrapper->restore($executionServer, $backup->snapshot_id, $target, $env, $includesList, $restore->getKey());
 
             $restore->update([
                 'status' => RestoreStatus::COMPLETED,
@@ -167,6 +352,7 @@ class RestoreRunner
                     'restore_id' => $restore->getKey(),
                     'server_id' => $restore->server_id,
                     'backup_id' => $restore->backup_id,
+                    'include_paths_count' => $includePathsCount,
                 ],
                 $sourceServer->user_id,
             );
@@ -191,6 +377,7 @@ class RestoreRunner
                     'restore_id' => $restore->getKey(),
                     'server_id' => $restore->server_id,
                     'backup_id' => $restore->backup_id,
+                    'include_paths_count' => $includePathsCount,
                     'error' => $error,
                 ],
                 $sourceServer->user_id,

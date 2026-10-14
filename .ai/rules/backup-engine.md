@@ -87,3 +87,10 @@ Container names are deterministic: `stratum-restic-<serverId>-<backupId>` / `str
   - `CleanupOldBackupsJob` daily at 03:30: for each destination with retention set, finds every server of that user with backups for that destination and runs `restic forget --keep-daily --keep-weekly --keep-monthly --prune` once per server via `BackupRunner::forget()` (ephemeral container, detached + poll).
 - **CronSchedule helper** — `App\Support\CronSchedule::nextRun(string $cron, ?string $tz, ?CarbonInterface $from)` computes next run; used by Plans UI for next-run display and by `CreateBackupJob` for due-gating.
 - **Queue connection** — `QUEUE_CONNECTION=redis` in `.env` for Horizon; `phpunit.xml` keeps `QUEUE_CONNECTION=sync` for deterministic tests.
+
+## D9 — Restore glob-literal technique (task-135)
+
+- Restic `--include` patterns are glob patterns where `*`, `?`, `[`, `]` are metacharacters. To pass a literal path, the runner backslash-escapes these characters BEFORE shell-quoting: `\` → `\\`, `*` → `\*`, `?` → `\?`, `[` → `\[`, `]` → `\]` (order matters: escape backslash first).
+- Proven live against pinned `restic/restic` (0.19.1): the unescaped glob matched sibling directories; the escaped form restored ONLY the literal path. Tripwire test: snapshot contains `/data/test*glob`, `/data/test?glob`, `/data/test[bracket]glob`; restoring with include_paths `['/data/test*glob']` produces `--include '/data/test\*glob'` and restores ONLY the literal `test*glob` directory.
+- `--include-file` also treats patterns as globs; same escaping applies when writing the include file.
+- The file-browser knobs are the `browse_*` keys in `config/restore.php` (`browse_timeout_seconds`, `browse_poll_interval_ms`, `browse_max_entries`, `browse_max_output_bytes`); the glob-literal technique above is documented for maintainers in `.ai/rules/restore.md`.
