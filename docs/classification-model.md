@@ -187,9 +187,9 @@ These nudge confidence up or down inside the assigned tier — they never promot
 - **Conflicting / anomaly flag:** a path matched by a CONFIDENT rule (e.g. expected to be a "hot" cache) shows zero growth over 30 days → don't silently override the rule, but surface a warning on the classification review screen. This is a flag, not a reclassification.
 - **User correction, personal scope:** if a user has already answered an UNKNOWN the same way for an identical path signature on a different host they manage, treat it as an EXPLICIT-tier rule *for that user's account only*. This is still deterministic and curated, not crowdsourced (crowdsourcing across users is explicitly deferred — see roadmap backlog). See §3.1 for where this lives and how it's looked up.
 
-### 3.1 Where personal corrections live — `UserClassificationCorrection`, not `ClassificationRule`
+### 3.1 Where personal corrections live — `UserClassificationCorrection`, not the curated rule table
 
-`ClassificationRule` (§6) is deploy-time, developer-authored, version-controlled config — it ships with the app and is effectively read-only at runtime. User corrections are the opposite: runtime data, written by users during normal use, queried on every classification run, and scoped per-account. Extending `ClassificationRule` with a `user_id` would blur a config table and a user-data table together; instead this is its own model:
+`config/classification_rules.php` (§6) is deploy-time, developer-authored, version-controlled config — it ships with the app and is effectively read-only at runtime. User corrections are the opposite: runtime data, written by users during normal use, queried on every classification run, and scoped per-account. Extending the rule table with a `user_id` would blur a config table and a user-data table together; instead this is its own model:
 
 ```
 UserClassificationCorrection
