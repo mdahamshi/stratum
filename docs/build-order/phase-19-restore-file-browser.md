@@ -43,7 +43,7 @@ docs/ui-foundations.md, .ai/rules/restore.md + backup-engine.md + general.md.
 - [x] **19f — Wizard integration** (task-137): Browse-files step in `⚡create`; selection
       carried into the create-at-dispatch Restore row and the confirmation modal
       (count + first paths + exact target + parent-chain note); zero rows on abandon.
-- [ ] **19g — Adversarial + isolation sweep** (task-138): injection end-to-end
+- [x] **19g — Adversarial + isolation sweep** (task-138): injection end-to-end
       (spaces/quotes/`$()`/`;`/backticks/`* [`), forged ids fail closed, payload
       bounding, credential-leak sweep, timeout leaves no container/row.
 

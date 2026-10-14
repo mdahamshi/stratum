@@ -385,6 +385,16 @@ final class FileBrowser extends Component
         $this->authorize('view', $this->server);
         $this->authorize('view', $this->backup);
 
+        // Re-assert the cap on the OUTGOING selection: toggleSelection and
+        // toggleSelectAll refuse an over-cap mutation, but a hostile client can
+        // set the public $selectedPaths array directly, so the apply boundary
+        // must refuse it too rather than hand an over-cap list to the wizard.
+        if (count($this->selectedPaths) > $this->maxSelection) {
+            $this->dispatch('toast', text: "Selection limit of {$this->maxSelection} paths reached.", variant: 'error');
+
+            return;
+        }
+
         $this->dispatch('apply-selection', paths: $this->selectedPaths);
     }
 

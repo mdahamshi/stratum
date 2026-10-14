@@ -170,6 +170,17 @@ class RestoreRunner
             throw new \InvalidArgumentException('include_paths must not be an empty array; use null for component-preset behavior');
         }
 
+        // Hard server-side cap (the same one the file browser enforces): a
+        // forged/hostile include_paths list must never inflate a restore with
+        // thousands of paths, whatever the client-side component allowed.
+        $maxSelected = (int) Config::get('restore.browse_max_selected', 50);
+
+        if (count($explicitPaths) > $maxSelected) {
+            throw new \InvalidArgumentException(
+                "include_paths exceeds the browse_max_selected cap of {$maxSelected}"
+            );
+        }
+
         $executionServer ??= $sourceServer;
 
         // Get snapshot paths for existence validation

@@ -421,6 +421,18 @@ new #[Title('Restore')] class extends Component {
         $this->authorize('view', $server);
         $this->authorize('view', $backup);
 
+        // Server-side cap on the carried payload: the FileBrowser already caps
+        // per-path toggles, but the wizard must refuse an over-cap list on this
+        // trust boundary too (a forged event or direct component-state write
+        // never reaches the browse component's own guard).
+        $maxSelected = (int) config('restore.browse_max_selected', 50);
+
+        if (count($paths) > $maxSelected) {
+            $this->dispatch('toast', text: "Selection limit of {$maxSelected} paths reached.", variant: 'error');
+
+            return;
+        }
+
         $this->selectedBrowsePaths = $paths;
         $this->showBrowseModal = false;
 
