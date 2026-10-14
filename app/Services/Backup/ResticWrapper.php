@@ -220,6 +220,104 @@ class ResticWrapper
     }
 
     /**
+     * List the contents of a directory in a restic snapshot.
+     *
+     * Uses a detached container with polling (same pattern as snapshotPaths).
+     * No heartbeat: browse is stateless — no DB row exists to heartbeat.
+     * A stateless operation cannot be reaped by StaleInFlight*Reaper, so there
+     * is no row to keep alive. The timeout is a hard ceiling enforced here.
+     *
+     * Before launch, ensures the restic cache directory exists on the host
+     * (via executor, so the SSH user owns it) and bind-mounts it with
+     * RESTIC_CACHE_DIR set — browse containers only, backup/restore untouched.
+     *
+     * @param  array<string, string>  $env  Environment variables from ResticRepository
+     * @return array{entries: list<array{path: string, name: string, type: string, size: int|null, mtime: string|null}>, truncated: bool}
+     *
+     * @throws \InvalidArgumentException If $snapshotId is empty/blank
+     * @throws ResticRepositoryBusyException If the repository is locked by another process
+     * @throws \RuntimeException If restic ls fails or times out
+     */
+    public function listDirectory(Server $server, string $snapshotId, string $dir, array $env): array
+    {
+        if (trim($snapshotId) === '') {
+            throw new \InvalidArgumentException('Snapshot ID must not be empty');
+        }
+
+        $resticImage = Config::get('backup.restic_image');
+        $containerName = 'stratum-restic-ls-'.uniqid();
+
+        // Ensure restic cache directory exists on host (owned by SSH user, not root)
+        $stagingDir = Config::get('backup.staging_dir');
+        $cacheDir = rtrim($stagingDir, '/').'/restic-cache';
+        $this->executor->execute($server, 'mkdir -p '.ShellQuote::quote($cacheDir));
+
+        // Build volume mount for cache directory
+        $cacheMount = '-v '.ShellQuote::quote($cacheDir).':'.ShellQuote::quote('/cache').':rw';
+
+        // Build restic ls command with --json
+        $resticCmd = 'ls '.ShellQuote::quote($snapshotId).' '.ShellQuote::quote($dir).' --json';
+
+        // Add RESTIC_CACHE_DIR to container env
+        $envWithCache = array_merge($env, ['RESTIC_CACHE_DIR' => '/cache']);
+
+        $cmd = $this->buildResticCommand($containerName, $envWithCache, $resticCmd, $resticImage, $cacheMount);
+
+        // Poll options from restore config (browse-specific)
+        $timeoutSeconds = Config::get('restore.browse_timeout_seconds');
+        $pollIntervalMs = Config::get('restore.browse_poll_interval_ms');
+        $options = PollOptions::simple($timeoutSeconds, $pollIntervalMs);
+
+        // Run and poll via the shared probe
+        try {
+            $pollResult = $this->probe->runAndPoll($server, $containerName, $cmd, $options);
+
+            if ($pollResult->health_status === 'launch_failed') {
+                throw new \RuntimeException("Failed to launch restic ls container: {$pollResult->launch_error}");
+            }
+
+            // Cap raw output read
+            $maxOutputBytes = (int) Config::get('restore.browse_max_output_bytes');
+            $logsResult = $this->executor->execute($server, "docker logs {$containerName} 2>&1 | head -c {$maxOutputBytes}");
+            $rawLogs = $logsResult->stdout;
+
+            if ($pollResult->timed_out) {
+                // No raw stderr here: a timeout is a budget fact, not an error to echo.
+                throw new \RuntimeException("restic ls timed out after {$timeoutSeconds}s");
+            }
+
+            if ($pollResult->exit_code !== 0) {
+                // tailErrorOutput applies CommandRedactor at the source (ADR-0001
+                // decision 4) so no `-e KEY=value` credential can ever reach a message.
+                $errorTail = ResticJsonParser::tailErrorOutput($rawLogs);
+
+                // Map repository lock contention to a typed, user-safe exception.
+                // restic 0.19.1 (T1-verified) prints:
+                //   unable to create lock in backend: repository is already locked exclusively by PID ...
+                // Older builds print "lock on backend already exists"; some carry the
+                // "Is there another process ..." hint.
+                if (
+                    str_contains($errorTail, 'unable to create lock')
+                    || str_contains($errorTail, 'repository is already locked')
+                    || str_contains($errorTail, 'lock on backend already exists')
+                    || str_contains($errorTail, 'Is there another process')
+                ) {
+                    throw new ResticRepositoryBusyException;
+                }
+
+                throw new \RuntimeException("restic ls failed with exit code {$pollResult->exit_code}: {$errorTail}");
+            }
+
+            // Parse with entry cap
+            $maxEntries = (int) Config::get('restore.browse_max_entries');
+
+            return ResticLsParser::parseListing($rawLogs, $dir, $maxEntries);
+        } finally {
+            $this->probe->cleanupContainer($server, $containerName);
+        }
+    }
+
+    /**
      * Restore a snapshot's selected paths into a fresh target directory.
      *
      * Never in-place (architecture rule 9): `--target` always points at a

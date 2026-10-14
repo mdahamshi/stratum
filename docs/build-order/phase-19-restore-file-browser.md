@@ -19,7 +19,7 @@ docs/ui-foundations.md, .ai/rules/restore.md + backup-engine.md + general.md.
       direct-children depth filter (restic 0.19.1 verified live: `ls <snap> <dir>` is
       children-only, recursive without a dir arg), malformed lines throw loudly
       (never a silent empty list), entry cap → `truncated: true`.
-- [ ] **19b — `ResticWrapper::listDirectory()`** (task-133): detached `stratum-restic-ls-`
+- [x] **19b — `ResticWrapper::listDirectory()`** (task-133): detached `stratum-restic-ls-`
       container + `RemoteContainerProbe` polls; browse config keys
       (`browse_timeout_seconds` 60, `browse_poll_interval_ms` 2000, `browse_max_entries`
       1000, `browse_max_output_bytes` 2 MiB); raw-read + entry caps; restic cache mount;

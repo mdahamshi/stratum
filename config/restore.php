@@ -83,4 +83,38 @@ return [
      * @see StaleInFlightRestoreReaper
      */
     'reap_threshold_seconds' => env('RESTORE_REAP_THRESHOLD_SECONDS'),
+
+    /**
+     * Timeout in seconds for a restic ls browse operation.
+     *
+     * Browse is stateless (no DB row exists to heartbeat), so this is a hard
+     * ceiling on the detached container's wall-clock time. If exceeded, the
+     * container is killed and a friendly timeout exception is thrown.
+     */
+    'browse_timeout_seconds' => env('RESTORE_BROWSE_TIMEOUT_SECONDS', 60),
+
+    /**
+     * Poll interval in milliseconds for checking the restic ls container state.
+     *
+     * A shorter interval reduces latency for quick listings but increases SSH
+     * round trips. The default balances responsiveness with connection overhead.
+     */
+    'browse_poll_interval_ms' => env('RESTORE_BROWSE_POLL_INTERVAL_MS', 2000),
+
+    /**
+     * Maximum number of directory entries to return from restic ls.
+     *
+     * When the entry count exceeds this cap, the result is truncated and the
+     * caller should paginate or inform the user. This prevents OOM on the
+     * control plane when listing very large directories.
+     */
+    'browse_max_entries' => env('RESTORE_BROWSE_MAX_ENTRIES', 1000),
+
+    /**
+     * Maximum bytes to read from `docker logs` for a restic ls container.
+     *
+     * Caps the raw output before parsing to protect against pathological output
+     * sizes. Default 2MB.
+     */
+    'browse_max_output_bytes' => env('RESTORE_BROWSE_MAX_OUTPUT_BYTES', 2097152),
 ];
