@@ -187,3 +187,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-14 task-134 19c — Migration + Restore model: nullable include_paths (approved 2026-10-14) (ab4a3e0)
 - 2026-10-14 task-135 19d — RestoreRunner explicit-path mode: validation, glob-literal includes, audit count, docs (ba73fa4)
 - 2026-10-14 task-136 19e — Browse UI: lazy nested directory list with selection, caps, and states (c5627d4)
+- 2026-10-14 task-137 19f — Wizard integration: browse step, selection → include_paths, confirmation modal (dea2da7)
