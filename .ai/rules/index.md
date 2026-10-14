@@ -10,6 +10,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | resources/views/pages/classifications/** | .ai/rules/classifications.md |
 | app/Services/ConnectionProbe/** | .ai/rules/connection-probe.md |
 | app/Contracts/ServerExecutor.php | .ai/rules/contracts.md |
+| tests/Support/E2E/** | .ai/rules/e2-e.md |
 | tests/Feature/Servers*Test.php, tests/Feature/** | .ai/rules/feature.md |
 | **, .env.example, AGENTS.md, .foreman/** | .ai/rules/general.md |
 | app/**, config/**, database/**, resources/**, routes/**, tests/**, tests/**/*.php | .ai/rules/laravel.md |
