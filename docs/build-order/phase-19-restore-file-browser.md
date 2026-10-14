@@ -35,7 +35,7 @@ docs/ui-foundations.md, .ai/rules/restore.md + backup-engine.md + general.md.
       glob-match is NOT restored); target stays `buildTargetPath()` (never user
       `target_path`, P2-13); `include_paths_count` in the restore.run audit context;
       `backup-model.md` §4 + `.ai/rules` updated in the same task.
-- [ ] **19e — Browse UI component** (task-136): nested Livewire component — breadcrumb,
+- [x] **19e — Browse UI component** (task-136): nested Livewire component — breadcrumb,
       per-row checkbox, `ByteSize::toNullableHuman()` sizes, truncated/loading/empty
       states, `browse_max_selected` cap enforced server-side, authorize-first +
       server-resolved ids + re-validated client-sent dirs (16c lesson), busy/timeout

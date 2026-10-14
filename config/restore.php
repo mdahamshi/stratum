@@ -117,4 +117,17 @@ return [
      * sizes. Default 2MB.
      */
     'browse_max_output_bytes' => env('RESTORE_BROWSE_MAX_OUTPUT_BYTES', 2097152),
+
+    /**
+     * Maximum number of snapshot paths that may be selected in the restore file
+     * browser across all browsed directories (`RESTORE_BROWSE_MAX_SELECTED`).
+     *
+     * This is a HARD server-side cap enforced by
+     * `App\Livewire\Restore\FileBrowser`, never a client-side convenience: an
+     * over-cap selection is refused whole with a visible message — a per-path
+     * toggle is rejected and a select-all that would breach the cap is not
+     * partially applied. It also bounds what `Restore.include_paths` can hold,
+     * so a hostile client cannot inflate a restore with thousands of paths.
+     */
+    'browse_max_selected' => env('RESTORE_BROWSE_MAX_SELECTED', 50),
 ];

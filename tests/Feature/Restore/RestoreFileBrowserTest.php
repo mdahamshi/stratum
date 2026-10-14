@@ -1,0 +1,331 @@
+<?php
+
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
+use App\Enums\BackupStatus;
+use App\Livewire\Restore\FileBrowser;
+use App\Models\Backup;
+use App\Models\BackupDestination;
+use App\Models\Server;
+use App\Models\User;
+use Illuminate\Support\Facades\Config;
+use Livewire\Features\SupportTesting\Testable;
+use Livewire\Livewire;
+
+uses()->group('restore');
+
+/**
+ * T1-verified `restic ls --json <snapshot> /data` output (copied from
+ * tests/Feature/Restore/ResticWrapperListDirectoryTest.php): snapshot header +
+ * requested dir node + three direct children (one file, two dirs).
+ */
+const FILE_BROWSER_LS_FIXTURE = <<<'JSON'
+{"time":"2026-10-14T13:03:15.566626164Z","tree":"c4fd2b61e41001101b8a044214f5a9302d5a7c49aaafba77737744acfea01655","paths":["/data"],"hostname":"c996a526677f","username":"root","program_version":"restic 0.19.1","summary":{"backup_start":"2026-10-14T13:03:15.566626164Z","backup_end":"2026-10-14T13:03:16.300845223Z","files_new":4,"files_changed":0,"files_unmodified":0,"dirs_new":4,"dirs_changed":0,"dirs_unmodified":0,"data_blobs":4,"tree_blobs":5,"data_added":2651,"data_added_packed":2010,"total_files_processed":4,"total_bytes_processed":52},"id":"a08a0e4a5e461c66acc4f60682bd1ea5da7b26f45caa70464a96558f13560760","short_id":"a08a0e4a","message_type":"snapshot","struct_type":"snapshot"}
+{"name":"data","type":"dir","path":"/data","uid":1000,"gid":1000,"mode":2147484157,"permissions":"drwxrwxr-x","mtime":"2026-10-14T13:03:08.934543969Z","atime":"2026-10-14T13:03:08.934543969Z","ctime":"2026-10-14T13:03:08.934543969Z","inode":15414507,"message_type":"node","struct_type":"node"}
+{"name":"file.txt","type":"file","path":"/data/file.txt","uid":1000,"gid":1000,"size":10,"mode":436,"permissions":"-rw-rw-r--","mtime":"2026-10-07T22:54:29.074790526Z","atime":"2026-10-07T22:54:29.074790526Z","ctime":"2026-10-07T22:54:29.074790526Z","inode":15414508,"message_type":"node","struct_type":"node"}
+{"name":"dir1","type":"dir","path":"/data/dir1","uid":1000,"gid":1000,"mode":2147484157,"permissions":"drwxrwxr-x","mtime":"2026-10-14T13:03:08.934543969Z","atime":"2026-10-14T13:03:08.934543969Z","ctime":"2026-10-14T13:03:08.934543969Z","inode":21611505,"message_type":"node","struct_type":"node"}
+{"name":"dir2","type":"dir","path":"/data/dir2","uid":1000,"gid":1000,"mode":2147484157,"permissions":"drwxrwxr-x","mtime":"2026-10-14T13:03:08.93501472Z","atime":"2026-10-14T13:03:08.93501472Z","ctime":"2026-10-14T13:03:08.93501472Z","inode":21611507,"message_type":"node","struct_type":"node"}
+JSON;
+
+/**
+ * Empty directory: snapshot header + the requested dir node, no children.
+ */
+const FILE_BROWSER_EMPTY_FIXTURE = <<<'JSON'
+{"time":"2026-10-14T13:03:15.566626164Z","paths":["/data"],"message_type":"snapshot","struct_type":"snapshot"}
+{"name":"data","type":"dir","path":"/data","uid":1000,"gid":1000,"mode":2147484157,"permissions":"drwxrwxr-x","mtime":"2026-10-14T13:03:08.934543969Z","message_type":"node","struct_type":"node"}
+JSON;
+
+/**
+ * Canned ServerExecutor covering the browse command surface: `restic snapshots`
+ * (for the snapshot roots) and `restic ls` (for a listing), both through the
+ * detached-container poll idiom, plus the cache-dir pre-create and cleanup.
+ *
+ * @param  list<string>  $executed
+ * @param  array<string, string>  $overrides
+ */
+function cannedBrowseExecutor(array &$executed, array $overrides = []): ServerExecutor
+{
+    $snapshotPaths = $overrides['snapshot_paths'] ?? ['/data'];
+    $snapshotLogs = $overrides['snapshot_logs'] ?? json_encode([['id' => 'abc123', 'paths' => $snapshotPaths]]);
+    $lsLogs = $overrides['ls_logs'] ?? '';
+    $lsStopped = $overrides['ls_stopped'] ?? '{"Running":false,"ExitCode":0}';
+
+    $snapPoll = 0;
+    $lsPoll = 0;
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($server, $command) use (&$executed, $snapshotLogs, $lsLogs, $lsStopped, &$snapPoll, &$lsPoll): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'mkdir -p ')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_starts_with($command, 'docker rm -f') || str_starts_with($command, 'docker kill')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'stratum-restic-snap-')) {
+                if (str_contains($command, 'docker run -d')) {
+                    return new CommandResult(0, 'snap-container-id');
+                }
+
+                if (str_contains($command, 'docker inspect')) {
+                    $snapPoll++;
+
+                    return new CommandResult(0, $snapPoll === 1 ? '{"Running":true,"ExitCode":0}' : '{"Running":false,"ExitCode":0}');
+                }
+
+                if (str_contains($command, 'docker logs')) {
+                    return new CommandResult(0, $snapshotLogs);
+                }
+            }
+
+            if (str_contains($command, 'stratum-restic-ls-')) {
+                if (str_contains($command, 'docker run -d')) {
+                    return new CommandResult(0, 'ls-container-id');
+                }
+
+                if (str_contains($command, 'docker inspect')) {
+                    $lsPoll++;
+
+                    return new CommandResult(0, $lsPoll === 1 ? '{"Running":true,"ExitCode":0}' : $lsStopped);
+                }
+
+                if (str_contains($command, 'docker logs')) {
+                    return new CommandResult(0, $lsLogs);
+                }
+            }
+
+            throw new RuntimeException("Unexpected browse command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->zeroOrMoreTimes()
+        ->with(Mockery::type(Server::class));
+
+    return $executor;
+}
+
+/**
+ * Mount the browser bound to the given fixtures and a canned executor.
+ *
+ * @param  list<string>  $executed
+ * @param  array<string, string>  $overrides
+ */
+function browseComponent(Server $server, Backup $backup, array &$executed, array $overrides = []): Testable
+{
+    app()->instance(ServerExecutor::class, cannedBrowseExecutor($executed, $overrides));
+
+    return Livewire::test(FileBrowser::class, [
+        'serverId' => $server->id,
+        'backupId' => $backup->id,
+    ]);
+}
+
+/**
+ * @param  list<string>  $executed
+ */
+function browseLsExecuted(array $executed): bool
+{
+    foreach ($executed as $command) {
+        if (str_contains($command, 'restic/restic') && str_contains($command, ' ls ')) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+beforeEach(function (): void {
+    Config::set([
+        'backup.staging_dir' => '/var/tmp/stratum',
+        'backup.poll_interval_ms' => 1,
+        'restore.browse_poll_interval_ms' => 1,
+        'restore.browse_timeout_seconds' => 30,
+        'restore.browse_max_entries' => 1000,
+        'restore.browse_max_output_bytes' => 2097152,
+        'restore.browse_max_selected' => 50,
+    ]);
+
+    $this->user = User::factory()->create();
+    $this->server = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Home']);
+    $this->destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'driver' => 's3',
+        'bucket' => 'my-bucket',
+        'region' => 'us-east-1',
+    ]);
+    $this->backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'abc123',
+    ]);
+
+    $this->actingAs($this->user);
+});
+
+it('forbids a non-owner with a 403 before any host command', function (): void {
+    $intruder = User::factory()->create();
+    $this->actingAs($intruder);
+
+    $executed = [];
+
+    Livewire::test(FileBrowser::class, [
+        'serverId' => $this->server->id,
+        'backupId' => $this->backup->id,
+    ])
+        ->call('browseDirectory', '/')
+        ->assertForbidden();
+
+    expect($executed)->toBeEmpty();
+});
+
+it('fails closed on a forged directory with no listDirectory execution', function (string $forged): void {
+    $executed = [];
+    $component = browseComponent($this->server, $this->backup, $executed, [
+        'ls_logs' => FILE_BROWSER_LS_FIXTURE,
+    ]);
+
+    $component->call('browseDirectory', $forged);
+
+    expect($component->get('error'))->not->toBeNull()
+        ->and($component->get('listing')['entries'])->toBeEmpty()
+        ->and(browseLsExecuted($executed))->toBeFalse();
+})->with([
+    'relative path' => 'data',
+    'dot-dot segment' => '/data/../etc',
+    'outside snapshot roots' => '/etc',
+]);
+
+it('refuses an over-cap per-path selection server-side and shows a message', function (): void {
+    Config::set('restore.browse_max_selected', 1);
+
+    $executed = [];
+    $component = browseComponent($this->server, $this->backup, $executed, [
+        'ls_logs' => FILE_BROWSER_LS_FIXTURE,
+    ]);
+
+    $component->call('browseDirectory', '/data');
+    $component->call('toggleSelection', '/data/file.txt');
+    $component->call('toggleSelection', '/data/dir1');
+
+    expect($component->get('selectedPaths'))->toBe(['/data/file.txt']);
+    $component->assertDispatched('toast', variant: 'error');
+});
+
+it('refuses a select-all that would breach the cap instead of trimming it', function (): void {
+    Config::set('restore.browse_max_selected', 2);
+
+    $executed = [];
+    $component = browseComponent($this->server, $this->backup, $executed, [
+        'ls_logs' => FILE_BROWSER_LS_FIXTURE,
+    ]);
+
+    $component->call('browseDirectory', '/data');
+    $component->call('toggleSelectAll');
+
+    expect($component->get('selectedPaths'))->toBe([]);
+    $component->assertDispatched('toast', variant: 'error');
+});
+
+it('keeps selections across directories, summaries them, and clears on demand', function (): void {
+    $executed = [];
+    $component = browseComponent($this->server, $this->backup, $executed, [
+        'ls_logs' => FILE_BROWSER_LS_FIXTURE,
+    ]);
+
+    $component->call('browseDirectory', '/data');
+    $component->call('toggleSelection', '/data/file.txt');
+    $component->call('browseDirectory', '/data/dir1');
+    $component->call('toggleSelection', '/data/dir1');
+
+    expect($component->get('selectedPaths'))->toBe(['/data/file.txt', '/data/dir1']);
+    $component->assertSee('2 paths selected');
+
+    $component->call('clearSelection');
+
+    expect($component->get('selectedPaths'))->toBe([]);
+});
+
+it('renders the truncated notice when the listing is cut at the cap', function (): void {
+    Config::set('restore.browse_max_entries', 2);
+
+    $executed = [];
+    $component = browseComponent($this->server, $this->backup, $executed, [
+        'ls_logs' => FILE_BROWSER_LS_FIXTURE,
+    ]);
+
+    $component->call('browseDirectory', '/data');
+
+    expect($component->get('listing')['truncated'])->toBeTrue()
+        ->and($component->get('listing')['entries'])->toHaveCount(2);
+
+    $component->assertSee('Listing truncated');
+});
+
+it('renders the empty state for an empty directory (distinct from an error)', function (): void {
+    $executed = [];
+    $component = browseComponent($this->server, $this->backup, $executed, [
+        'ls_logs' => FILE_BROWSER_EMPTY_FIXTURE,
+    ]);
+
+    $component->call('browseDirectory', '/data');
+
+    expect($component->get('listing')['entries'])->toBeEmpty()
+        ->and($component->get('hasListed'))->toBeTrue()
+        ->and($component->get('error'))->toBeNull();
+
+    $component->assertSee('This directory is empty');
+});
+
+it('renders directories with the null sigma and files with their size', function (): void {
+    $executed = [];
+    $component = browseComponent($this->server, $this->backup, $executed, [
+        'ls_logs' => FILE_BROWSER_LS_FIXTURE,
+    ]);
+
+    $component->call('browseDirectory', '/data');
+
+    $fileEntry = collect($component->get('listing')['entries'])->firstWhere('type', 'file');
+    $dirEntry = collect($component->get('listing')['entries'])->firstWhere('type', 'dir');
+
+    expect($fileEntry['size'])->toBe(10)
+        ->and($dirEntry['size'])->toBeNull()
+        ->and($component->instance()->formatSize($dirEntry['size']))->toBe('—')
+        ->and($component->instance()->formatSize(1536))->toBe('1.5 KB');
+
+    $component->assertSee('—')
+        ->assertDontSee('0 B');
+});
+
+it('shows a friendly busy toast when the repository is locked', function (): void {
+    $executed = [];
+    $component = browseComponent($this->server, $this->backup, $executed, [
+        'ls_stopped' => '{"Running":false,"ExitCode":11}',
+        'ls_logs' => '{"message_type":"exit_error","code":11,"message":"unable to create lock in backend: repository is already locked exclusively by PID 1 on deadbeef by root (UID 0, GID 0)"}',
+    ]);
+
+    $component->call('browseDirectory', '/data');
+
+    $component->assertDispatched('toast', variant: 'error', text: 'Repository busy — try again shortly');
+    expect($component->get('error'))->toBeNull();
+});
+
+it('shows a friendly timeout toast when the listing exceeds the browse budget', function (): void {
+    Config::set('restore.browse_timeout_seconds', 1);
+
+    $executed = [];
+    $component = browseComponent($this->server, $this->backup, $executed, [
+        // Never stops → the poll loop runs out the browse budget.
+        'ls_stopped' => '{"Running":true,"ExitCode":0}',
+        'ls_logs' => '',
+    ]);
+
+    $component->call('browseDirectory', '/data');
+
+    $component->assertDispatched('toast', variant: 'error', text: 'Listing timed out — please try again');
+});
