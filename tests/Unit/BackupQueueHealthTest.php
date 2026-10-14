@@ -3,7 +3,7 @@
 use App\Support\BackupQueueHealth;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
 use Illuminate\Redis\Connections\Connection;
-use RedisException;
+
 use Tests\TestCase;
 
 uses(TestCase::class);
@@ -26,14 +26,14 @@ test('a PING that answers reads as online', function (): void {
 
 test('an unreachable redis reads as offline instead of throwing', function (): void {
     $redis = Mockery::mock(RedisFactory::class);
-    $redis->shouldReceive('connection')->andThrow(new RedisException('Connection refused'));
+    $redis->shouldReceive('connection')->andThrow(new \RedisException('Connection refused'));
 
     expect((new BackupQueueHealth($redis, 'default'))->online())->toBeFalse();
 });
 
 test('a connection that breaks mid-PING reads as offline', function (): void {
     $connection = Mockery::mock(Connection::class);
-    $connection->shouldReceive('command')->with('ping')->andThrow(new RedisException('read error on connection'));
+    $connection->shouldReceive('command')->with('ping')->andThrow(new \RedisException('read error on connection'));
 
     $redis = Mockery::mock(RedisFactory::class);
     $redis->shouldReceive('connection')->andReturn($connection);
