@@ -10,6 +10,7 @@ use App\Models\Server;
 use App\Models\User;
 use App\Services\Backup\ResticLsParser;
 use App\Services\Backup\ResticRepositoryBusyException;
+use App\Services\RemoteContainerProbe;
 use App\Services\Restore\SnapshotBrowser;
 use Illuminate\Support\Facades\Config;
 use Livewire\Features\SupportTesting\Testable;
@@ -120,6 +121,16 @@ function cannedBrowseExecutor(array &$executed, array $overrides = []): ServerEx
  */
 function browseComponent(Server $server, Backup $backup, array &$executed, array $overrides = []): Testable
 {
+    // Ensure RemoteContainerProbe is loaded so PollOptions class is defined
+    // (TargetHostResticBrowser::snapshotRoots directly instantiates PollOptions
+    // before ResticWrapper loads RemoteContainerProbe)
+    if (class_exists(RemoteContainerProbe::class, false)) {
+        // Already loaded
+    } else {
+        // Trigger autoload by resolving from container
+        app(RemoteContainerProbe::class);
+    }
+
     app()->instance(ServerExecutor::class, cannedBrowseExecutor($executed, $overrides));
 
     return Livewire::test(FileBrowser::class, [
