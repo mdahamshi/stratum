@@ -204,3 +204,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-15 task-152 E2E rot repair: two stale restic command literals in E2E tests expect unquoted snapshot ids (db4723c)
 - 2026-10-15 task-153 Browse modal: full-coverage scrim lock + viewport-centered loading indicator (adb3c15)
 - 2026-10-16 task-154 Extract the shared in-flight ops indicator component and retrofit the two existing surfaces (f4facb5)
+- 2026-10-16 task-155 Restore page keeps the server selected after Start restore, with a live in-flight history row (05e8a47)
