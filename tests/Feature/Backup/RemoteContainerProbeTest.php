@@ -298,26 +298,116 @@ it('handles malformed json from docker inspect gracefully', function (): void {
         ->and($result->health_status)->toBe('exited');
 });
 
-it('heartbeat is called before each poll iteration', function (): void {
+it('instant-exit container returns on first inspect without initial usleep', function (): void {
+    config(['backup.poll_interval_ms' => 2000]);
+    Carbon::setTestNow(now());
+
+    $server = Server::factory()->create();
+    $executed = [];
+
+    // Container exits instantly - only one inspect response with Running=false
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'inspect_sequence' => [
+            '{"Running":false,"ExitCode":0}',
+        ],
+    ]);
+
+    $probe = new RemoteContainerProbe($executor);
+    $start = microtime(true);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine true', PollOptions::simple());
+    $elapsedMs = (microtime(true) - $start) * 1000;
+
+    expect($result->timed_out)->toBeFalse()
+        ->and($result->exit_code)->toBe(0)
+        ->and($elapsedMs)->toBeLessThan(900); // Old behavior: >=2000ms due to initial usleep
+
+    $inspectCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker inspect --format') && str_contains($c, '{{json .State}}'));
+    expect($inspectCmds)->toHaveCount(1);
+});
+
+it('TimeoutException on first inspect retries after usleep interval', function (): void {
+    config(['backup.poll_interval_ms' => 250]);
+    Carbon::setTestNow(now());
+
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $callCount = 0;
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, &$callCount): CommandResult {
+            $executed[] = $command;
+
+            if (str_contains($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'docker run -d')) {
+                return new CommandResult(0, 'container-id');
+            }
+
+            if (str_contains($command, 'docker inspect --format')) {
+                $callCount++;
+                if ($callCount === 1) {
+                    throw new TimeoutException('SSH read timeout');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes();
+
+    $probe = new RemoteContainerProbe($executor);
+    $start = microtime(true);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::simple());
+    $elapsedMs = (microtime(true) - $start) * 1000;
+
+    expect($result->timed_out)->toBeFalse()
+        ->and($result->exit_code)->toBe(0)
+        ->and($callCount)->toBeGreaterThanOrEqual(2)
+        ->and($elapsedMs)->toBeGreaterThanOrEqual(250);
+});
+
+it('heartbeat count equals inspect count on instant-exit container', function (): void {
     $server = Server::factory()->create();
     $executed = [];
 
     $heartbeatCalls = 0;
     $backup = Backup::factory()->create(['server_id' => $server->id, 'status' => BackupStatus::RUNNING]);
 
-    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
-        'inspect_sequence' => [
-            '{"Running":true,"ExitCode":0}',
-            '{"Running":true,"ExitCode":0}',
-            '{"Running":false,"ExitCode":0}',
-        ],
-    ]);
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_contains($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'docker run -d')) {
+                return new CommandResult(0, 'container-id');
+            }
+
+            if (str_contains($command, 'docker inspect --format')) {
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes();
 
     $probe = new RemoteContainerProbe($executor);
-    $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::forBackup($backup->getKey()));
+    $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine true', new PollOptions(
+        heartbeat: function () use (&$heartbeatCalls) {
+            $heartbeatCalls++;
+        }
+    ));
 
-    // Heartbeat should have been called (we can't easily assert count, but it should not error)
-    expect(true)->toBeTrue();
+    $inspectCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker inspect --format') && str_contains($c, '{{json .State}}'));
+    expect($heartbeatCalls)->toBe(1)
+        ->and($inspectCmds)->toHaveCount(1);
 });
 
 it('health check poll returns healthy immediately without waiting for exit', function (): void {

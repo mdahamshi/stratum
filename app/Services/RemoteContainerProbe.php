@@ -120,8 +120,6 @@ class RemoteContainerProbe
                 return ContainerPollResult::timedOut($lastState);
             }
 
-            usleep($pollIntervalMs * 1000);
-
             // Heartbeat: touch the row's updated_at before the round trip
             if ($options->heartbeat !== null) {
                 ($options->heartbeat)();
@@ -131,6 +129,9 @@ class RemoteContainerProbe
                 $result = $this->executor->execute($server, "docker inspect --format '{{json .State}}' {$containerName}");
             } catch (TimeoutException) {
                 // Session dropped, executor will reconnect on next call
+                // Retry after usleep - no tight reconnect loop
+                usleep($pollIntervalMs * 1000);
+
                 continue;
             }
 
@@ -154,10 +155,12 @@ class RemoteContainerProbe
                 }
 
                 // Still starting or running — keep polling
-                continue;
+                // Fall through to usleep before next iteration
             }
 
             // No health check or health check disabled — wait for container to exit
+            // usleep before next iteration
+            usleep($pollIntervalMs * 1000);
         }
     }
 }
