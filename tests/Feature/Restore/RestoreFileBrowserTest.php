@@ -488,3 +488,14 @@ it('control_plane: shows a friendly timeout toast when the listing times out', f
 
     $component->assertDispatched('toast', variant: 'error', text: 'Listing timed out — please try again');
 });
+
+it('breadcrumb nav has loading spinner and disabled crumbs scoped to browse/navigate actions', function (): void {
+    $browserCalls = [];
+    $component = browseComponentControlPlane($this->server, $this->backup, $browserCalls);
+
+    $component->call('browseDirectory', '/data');
+
+    $component->assertSee('data-test="browse-crumb-loading"', escape: false);
+    $component->assertSee('wire:loading.class', escape: false);
+    $component->assertSee('wire:target="browseDirectory,navigateToBreadcrumb,navigateToRoot"', escape: false);
+});

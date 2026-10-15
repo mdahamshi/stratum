@@ -1,6 +1,11 @@
 <div class="w-full">
     {{-- Breadcrumb: one crumb per click, current level is not a link --}}
-    <nav class="mb-4 flex flex-wrap items-center gap-1 text-sm" aria-label="{{ __('Directory breadcrumb') }}">
+    <nav
+        class="mb-4 flex flex-wrap items-center gap-1 text-sm"
+        aria-label="{{ __('Directory breadcrumb') }}"
+        wire:loading.class="opacity-50 pointer-events-none"
+        wire:target="browseDirectory,navigateToBreadcrumb,navigateToRoot"
+    >
         @foreach ($this->breadcrumbs as $index => $crumb)
             @if ($index > 0)
                 <flux:icon.chevron-right class="size-4 text-zinc-400 dark:text-zinc-500" aria-hidden="true" />
@@ -14,11 +19,24 @@
                     wire:click="navigateToBreadcrumb(@js($crumb['path']))"
                     class="rounded px-1 py-0.5 text-zinc-600 transition-colors hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
                     aria-label="{{ __('Navigate to :name', ['name' => $crumb['name']]) }}"
+                    wire:loading.attr="disabled"
+                    wire:target="browseDirectory,navigateToBreadcrumb,navigateToRoot"
                 >
                     {{ $crumb['name'] }}
                 </button>
             @endif
         @endforeach
+
+        {{-- Inline spinner visible only during browse/navigate actions --}}
+        <span
+            wire:loading
+            wire:target="browseDirectory,navigateToBreadcrumb,navigateToRoot"
+            class="ml-2 flex items-center"
+            data-test="browse-crumb-loading"
+            aria-hidden="true"
+        >
+            <flux:icon.arrow-path class="size-4 animate-spin text-blue-600 dark:text-blue-400" />
+        </span>
     </nav>
 
     {{-- Truncated flag: name the cap so the notice is actionable --}}
