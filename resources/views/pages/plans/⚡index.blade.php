@@ -142,6 +142,24 @@ new #[Title('Backup Plans')] class extends Component
             ->first();
     }
 
+    /**
+     * The newest in-flight backup (QUEUED or RUNNING) for the authenticated user's servers.
+     *
+     * Mirrors the tenancy scoping from recentRestores in resources/views/pages/restores/⚡create.blade.php
+     * (user-visible data rides plan.server.user_id).
+     *
+     * @return Backup|null
+     */
+    #[Computed]
+    public function runningBackup(): ?Backup
+    {
+        return Backup::whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
+            ->whereHas('plan.server', fn ($q) => $q->where('user_id', Auth::id()))
+            ->with('plan.server', 'destination')
+            ->latest('id')
+            ->first();
+    }
+
     #[Computed]
     public function skippedDbDumps(BackupPlan $plan): Collection
     {
@@ -490,6 +508,21 @@ new #[Title('Backup Plans')] class extends Component
             <flux:heading level="1" class="mb-2">{{ __('Backup Plans') }}</flux:heading>
             <flux:subheading>{{ __('Per-server latest backup plan manifest with policy breakdown') }}</flux:subheading>
         </div>
+    </div>
+
+    {{-- In-flight backup indicator (live polling) --}}
+    <div wire:poll.3s>
+        @if ($this->runningBackup)
+            <x-ops.in-flight
+                variant="card"
+                :label="__('Backup :status for :server → :destination', ['status' => $this->runningBackup->status->label(), 'server' => $this->runningBackup->plan->server->name, 'destination' => $this->runningBackup->destination->name])"
+                :badgeLabel="$this->runningBackup->status->label()"
+                :badgeColor="$this->runningBackup->status->badgeColor()"
+                data-test="in-flight-backup"
+            >
+                {{ __('refreshing live') }}
+            </x-ops.in-flight>
+        @endif
     </div>
 
     @forelse ($this->servers as $server)

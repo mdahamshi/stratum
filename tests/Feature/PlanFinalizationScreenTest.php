@@ -1048,3 +1048,75 @@ it('shows warning banner in finalize modal when server has no resolvable preferr
     expect($plan->refresh()->finalized_at)->not->toBeNull();
     expect($plan->refresh()->blocked_reason)->toBeNull();
 });
+
+// ===== In-Flight Backup Indicator Tests =====
+
+test('in-flight indicator renders when a QUEUED backup exists for the user', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    app(PlanFinalization::class)->finalize($plan);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'driver' => 's3',
+        'bucket' => 'my-bucket',
+        'region' => 'us-east-1',
+        'name' => 'Test Destination',
+    ]);
+
+    // Create a QUEUED backup
+    $queuedBackup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->assertSee('data-test="in-flight-backup"', false)
+        ->assertSee($this->server->name)
+        ->assertSee('Queued')
+        ->assertSee('Test Destination')
+        ->assertSee('refreshing live');
+});
+
+test('in-flight indicator renders nothing when no backup is in flight', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->assertDontSee('data-test="in-flight-backup"', false)
+        ->assertDontSee('refreshing live');
+});
