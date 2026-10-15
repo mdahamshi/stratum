@@ -206,3 +206,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-16 task-154 Extract the shared in-flight ops indicator component and retrofit the two existing surfaces (f4facb5)
 - 2026-10-16 task-155 Restore page keeps the server selected after Start restore, with a live in-flight history row (05e8a47)
 - 2026-10-16 task-156 Plans page: live in-flight indicator after Run backup now (d98e341)
+- 2026-10-16 task-157 ResticWrapper::check with a real-output parser and verbatim restic 0.19.1 fixtures (a9d17b3)
