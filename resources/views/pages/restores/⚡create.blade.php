@@ -15,6 +15,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\On;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -399,6 +400,7 @@ new #[Title('Restore')] class extends Component {
         $this->showBrowseModal = false;
     }
 
+    #[On('apply-selection')]
     public function applyBrowseSelection(array $paths): void
     {
         $server = Server::query()
@@ -771,7 +773,6 @@ new #[Title('Restore')] class extends Component {
                     :serverId="$this->selectedServer->id"
                     :backupId="$this->selectedBackup->id"
                     :selectedPaths="$this->selectedBrowsePaths"
-                    @apply-selection="applyBrowseSelection"
                 />
             @endif
         </flux:modal>

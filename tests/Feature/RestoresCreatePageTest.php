@@ -575,3 +575,56 @@ test('non-owner cannot apply browse selection (403 via authorize)', function ():
     // After 403, the component state is not returned, but the selection
     // should not have been cleared on the server (no state mutation occurred)
 });
+
+/**
+ * RED-FIRST: this test documents the bug where dispatching 'apply-selection'
+ * from the FileBrowser child component fails because the parent binds the
+ * listener as a bare method name in the template (@apply-selection="applyBrowseSelection").
+ * In Livewire 4 a bare template listener receives zero arguments; the required
+ * `array $paths` parameter cannot be resolved and the container throws
+ * BindingResolutionException. The fix is to move the listener to a #[On]
+ * attribute on the method and remove the template binding.
+ */
+test('dispatch apply-selection event from child → wizard picks up paths and closes modal', function (): void {
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('openBrowse');
+
+    expect($component->get('showBrowseModal'))->toBeTrue()
+        ->and($component->get('selectedBrowsePaths'))->toBe([]);
+
+    // Simulate the FileBrowser child dispatching 'apply-selection' with paths
+    $component->dispatch('apply-selection', paths: ['/data/a.txt', '/data/b.txt']);
+
+    // After fix: selection is applied and modal closes
+    expect($component->get('selectedBrowsePaths'))->toBe(['/data/a.txt', '/data/b.txt'])
+        ->and($component->get('showBrowseModal'))->toBeFalse()
+        ->and($component->get('hasBrowseSelection'))->toBeTrue();
+});
+
+/**
+ * RED-FIRST: forged over-cap dispatch must be refused at the wizard boundary too.
+ * The FileBrowser already caps per-toggle, but a hostile client can forge the
+ * 'apply-selection' event directly with 51+ paths. The wizard's applyBrowseSelection
+ * has its own server-side cap check (config 'restore.browse_max_selected') that
+ * must trigger via the event path as well.
+ */
+test('dispatch apply-selection with over-cap paths → wizard refuses, modal stays open, toast dispatched', function (): void {
+    Config::set('restore.browse_max_selected', 50);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('openBrowse');
+
+    // Forge an event with 51 paths (over the 50 cap)
+    $forged = array_map(fn (int $i): string => "/data/path-{$i}", range(1, 51));
+
+    $component->dispatch('apply-selection', paths: $forged);
+
+    // Selection unchanged, modal still open, error toast
+    expect($component->get('selectedBrowsePaths'))->toBe([])
+        ->and($component->get('showBrowseModal'))->toBeTrue();
+    $component->assertDispatched('toast', variant: 'error', text: 'Selection limit of 50 paths reached.');
+});
