@@ -986,7 +986,7 @@
       "file_type": "code",
       "norm_label": "containerpollresult",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L231"
+      "source_location": "L234"
     },
     {
       "id": "app_enums_mounttype_mounttype",
@@ -2286,7 +2286,7 @@
       "file_type": "code",
       "norm_label": "polloptions",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L168"
+      "source_location": "L171"
     },
     {
       "id": "app_services_remotecontainerprobe_remotecontainerprobe",
@@ -5306,7 +5306,7 @@
       "file_type": "code",
       "norm_label": ".__construct()",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L236"
+      "source_location": "L239"
     },
     {
       "id": "app_services_remotecontainerprobe_containerpollresult_exited",
@@ -5318,7 +5318,7 @@
       "file_type": "code",
       "norm_label": ".exited()",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L247"
+      "source_location": "L250"
     },
     {
       "id": "app_services_remotecontainerprobe_containerpollresult_healthy",
@@ -5330,7 +5330,7 @@
       "file_type": "code",
       "norm_label": ".healthy()",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L277"
+      "source_location": "L280"
     },
     {
       "id": "app_services_remotecontainerprobe_containerpollresult_ishealthy",
@@ -5342,7 +5342,7 @@
       "file_type": "code",
       "norm_label": ".ishealthy()",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L318"
+      "source_location": "L321"
     },
     {
       "id": "app_services_remotecontainerprobe_containerpollresult_issuccess",
@@ -5354,7 +5354,7 @@
       "file_type": "code",
       "norm_label": ".issuccess()",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L311"
+      "source_location": "L314"
     },
     {
       "id": "app_services_remotecontainerprobe_containerpollresult_launchfailed",
@@ -5366,7 +5366,7 @@
       "file_type": "code",
       "norm_label": ".launchfailed()",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L300"
+      "source_location": "L303"
     },
     {
       "id": "app_services_remotecontainerprobe_containerpollresult_timedout",
@@ -5378,7 +5378,7 @@
       "file_type": "code",
       "norm_label": ".timedout()",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L264"
+      "source_location": "L267"
     },
     {
       "id": "app_services_remotecontainerprobe_containerpollresult_unhealthy",
@@ -5390,7 +5390,7 @@
       "file_type": "code",
       "norm_label": ".unhealthy()",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L290"
+      "source_location": "L293"
     },
     {
       "id": "app_services_remotecontainerprobe_polloptions_forbackup",
@@ -5402,7 +5402,7 @@
       "file_type": "code",
       "norm_label": ".forbackup()",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L188"
+      "source_location": "L191"
     },
     {
       "id": "app_services_remotecontainerprobe_polloptions_forhealthcheck",
@@ -5414,7 +5414,7 @@
       "file_type": "code",
       "norm_label": ".forhealthcheck()",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L208"
+      "source_location": "L211"
     },
     {
       "id": "app_services_remotecontainerprobe_polloptions_forrestore",
@@ -5426,7 +5426,7 @@
       "file_type": "code",
       "norm_label": ".forrestore()",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L198"
+      "source_location": "L201"
     },
     {
       "id": "app_services_remotecontainerprobe_polloptions_simple",
@@ -5438,7 +5438,7 @@
       "file_type": "code",
       "norm_label": ".simple()",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L219"
+      "source_location": "L222"
     },
     {
       "id": "app_enums_mounttype_mounttype_label",
@@ -10442,7 +10442,7 @@
       "file_type": "code",
       "norm_label": ".__construct()",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L170"
+      "source_location": "L173"
     },
     {
       "id": "database_migrations_2026_09_01_000007_create_backup_plans_table_down",
@@ -50180,7 +50180,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L193",
+      "source_location": "L196",
       "weight": 1.0
     },
     {
@@ -50192,7 +50192,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L203",
+      "source_location": "L206",
       "weight": 1.0
     },
     {
@@ -50216,7 +50216,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L137",
+      "source_location": "L138",
       "weight": 1.0
     },
     {
@@ -57896,7 +57896,7 @@
       "confidence_score": 1.0,
       "context": "field",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L170",
+      "source_location": "L173",
       "weight": 1.0
     },
     {
@@ -95804,7 +95804,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L170",
+      "source_location": "L173",
       "weight": 1.0
     },
     {
@@ -99956,7 +99956,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L247",
+      "source_location": "L250",
       "weight": 1.0
     },
     {
@@ -99968,7 +99968,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L277",
+      "source_location": "L280",
       "weight": 1.0
     },
     {
@@ -99980,7 +99980,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L300",
+      "source_location": "L303",
       "weight": 1.0
     },
     {
@@ -99992,7 +99992,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L264",
+      "source_location": "L267",
       "weight": 1.0
     },
     {
@@ -100004,7 +100004,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L290",
+      "source_location": "L293",
       "weight": 1.0
     },
     {
@@ -100016,7 +100016,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L188",
+      "source_location": "L191",
       "weight": 1.0
     },
     {
@@ -100028,7 +100028,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L208",
+      "source_location": "L211",
       "weight": 1.0
     },
     {
@@ -100040,7 +100040,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L198",
+      "source_location": "L201",
       "weight": 1.0
     },
     {
@@ -100052,7 +100052,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L219",
+      "source_location": "L222",
       "weight": 1.0
     },
     {
@@ -103512,7 +103512,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L168",
+      "source_location": "L171",
       "weight": 1.0
     },
     {
@@ -103523,7 +103523,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L231",
+      "source_location": "L234",
       "weight": 1.0
     },
     {
@@ -119000,7 +119000,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L236",
+      "source_location": "L239",
       "weight": 1.0
     },
     {
@@ -119011,7 +119011,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L247",
+      "source_location": "L250",
       "weight": 1.0
     },
     {
@@ -119022,7 +119022,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L264",
+      "source_location": "L267",
       "weight": 1.0
     },
     {
@@ -119033,7 +119033,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L277",
+      "source_location": "L280",
       "weight": 1.0
     },
     {
@@ -119044,7 +119044,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L290",
+      "source_location": "L293",
       "weight": 1.0
     },
     {
@@ -119055,7 +119055,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L300",
+      "source_location": "L303",
       "weight": 1.0
     },
     {
@@ -119066,7 +119066,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L311",
+      "source_location": "L314",
       "weight": 1.0
     },
     {
@@ -119077,7 +119077,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L318",
+      "source_location": "L321",
       "weight": 1.0
     },
     {
@@ -119088,7 +119088,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L170",
+      "source_location": "L173",
       "weight": 1.0
     },
     {
@@ -119099,7 +119099,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L188",
+      "source_location": "L191",
       "weight": 1.0
     },
     {
@@ -119110,7 +119110,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L198",
+      "source_location": "L201",
       "weight": 1.0
     },
     {
@@ -119121,7 +119121,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L208",
+      "source_location": "L211",
       "weight": 1.0
     },
     {
@@ -119132,7 +119132,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/RemoteContainerProbe.php",
-      "source_location": "L219",
+      "source_location": "L222",
       "weight": 1.0
     },
     {
@@ -140154,5 +140154,5 @@
       "source_file": ".agents/skills/testing-best-practices/SKILL.md"
     }
   ],
-  "built_at_commit": "7007b046cfa9627a7a1b9eef31760201e139fef9"
+  "built_at_commit": "9c955cfd5f2f0d9774d71d85045232318bba0940"
 }

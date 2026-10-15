@@ -1,7 +1,7 @@
 # Graph Report - stratum  (2026-10-15)
 
 ## Corpus Check
-- 773 files · ~476,946 words
+- 773 files · ~477,279 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -10,7 +10,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `7007b046`
+- Built from commit: `9c955cfd`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1147,9 +1147,9 @@ _Questions this graph is uniquely positioned to answer:_
 - **Why does `Server` connect `Server` to `RemoteContainerProbe.php`, `ClassificationEngine`, `ShellQuote`, `ResticRepository`, `Classification`, `AuditLogger`, `ServerExecutor`, `BackupPlanItem`, `FileBrowser`, `BackupRunner.php`, `AlertEvaluator`, `Backup`, `StorageItem`, `ConnectionCheckResult`, `DailyMetricSnapshot`, `MetricsCollector`, `RecoveryScoreCalculator`, `RestoreTestRunner`, `Illuminate\Database\Eloquent\Factories\Factory`, `Illuminate\Support\Facades\Gate`, `Policy`, `RealisticWireExecutor`, `ProxmoxGuestType`, `CommandRedactor`, `LocalDockerExecutor`, `BackupPlanLatestFinalizedTest.php`, `UserSshKey`, `Illuminate\Database\Seeder`, `BackupPolicyDeclarationParser`, `Illuminate\Database\Eloquent\Model`, `DockerVolumeSizeParser`, `StorageDiscoveryService`, `BackupRunner`, `.batchFileTypes`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `WireHost`, `StorageMeasurementCollector`, `BackupPlan`, `DestinationCheckResult`, `CredentialLeakRegressionTest.php`, `MountTypeDetector`, `Illuminate\Support\Collection`, `CommandResult`, `RestoreRunner`, `User`, `Illuminate\Contracts\Queue\ShouldQueue`, `ServerDiscoveryJobTest.php`, `ResticWrapper`?**
   _High betweenness centrality (0.120) - this node is a cross-community bridge._
 - **Why does `User` connect `User` to `AuditLogger`, `ProfileValidationRules`, `Classification`, `BackupPlanItem`, `ServerExecutor`, `BackupRunner.php`, `AlertEvaluator`, `StorageItem`, `Backup`, `Illuminate\Support\Facades\Gate`, `DailyMetricSnapshot`, `Illuminate\Database\Eloquent\Factories\Factory`, `Illuminate\Support\Str`, `Policy`, `CreateNewUser`, `ProxmoxGuestType`, `BackupPlanLatestFinalizedTest.php`, `UserSshKey`, `Illuminate\Database\Seeder`, `Illuminate\Database\Eloquent\Model`, `BackupRunner`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `BackupPlan`, `AuditAction`, `Illuminate\Support\Collection`, `EmailVerificationTest.php`, `Server`, `Illuminate\Contracts\Queue\ShouldQueue`, `ServerDiscoveryJobTest.php`, `Illuminate\Http\Request`?**
-  _High betweenness centrality (0.073) - this node is a cross-community bridge._
+  _High betweenness centrality (0.075) - this node is a cross-community bridge._
 - **Why does `Laravel Fortify Development skill` connect `Laravel Fortify Development skill` to `User`?**
-  _High betweenness centrality (0.062) - this node is a cross-community bridge._
+  _High betweenness centrality (0.073) - this node is a cross-community bridge._
 - **What connects `$schema`, `docker-build-push.sh script`, `install.sh script` to the rest of the system?**
   _902 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `ClassificationEngine` be split into smaller, more focused modules?**
