@@ -453,7 +453,6 @@ new #[Title('Restore')] class extends Component {
         $this->showBrowseModal = false;
         $this->selectedBrowsePaths = [];
         $this->backupId = null;
-        $this->serverId = null;
         $this->restoreDatabases = false;
         $this->restorePersistent = true;
     }
@@ -668,27 +667,41 @@ new #[Title('Restore')] class extends Component {
                 <flux:heading size="sm">{{ __('Recent restores') }}</flux:heading>
                 <div class="mt-3" @if ($this->hasRunningRestore) wire:poll.3s @endif data-test="restore-history">
                     @forelse ($this->recentRestores as $restore)
-                        <div class="flex items-center justify-between gap-4 border-b border-zinc-100 py-2 last:border-0 dark:border-zinc-800">
-                            <div class="min-w-0">
-                                <flux:text class="font-medium">
-                                    #{{ $restore->id }} · backup #{{ $restore->backup_id }}
-                                    <flux:badge :color="$this->getStatusColor($restore->status)" class="ml-2">
-                                        {{ strtoupper($restore->status->value) }}
-                                    </flux:badge>
-                                </flux:text>
+                        @if (in_array($restore->status, [RestoreStatus::QUEUED, RestoreStatus::RUNNING]))
+                            <x-ops.in-flight
+                                variant="row"
+                                :label="'#' . $restore->id . ' · backup #' . $restore->backup_id"
+                                :badgeLabel="strtoupper($restore->status->value)"
+                                :badgeColor="$this->getStatusColor($restore->status)"
+                                data-test="restore-history-row"
+                            >
                                 <flux:text size="sm" class="block truncate font-mono text-zinc-500">
                                     {{ $restore->target_path ?? '—' }}
                                 </flux:text>
-                                @if ($restore->status === RestoreStatus::FAILED && $restore->error)
-                                    <flux:text size="sm" class="block truncate text-red-600 dark:text-red-400">
-                                        {{ $restore->error }}
+                            </x-ops.in-flight>
+                        @else
+                            <div class="flex items-center justify-between gap-4 border-b border-zinc-100 py-2 last:border-0 dark:border-zinc-800">
+                                <div class="min-w-0">
+                                    <flux:text class="font-medium">
+                                        #{{ $restore->id }} · backup #{{ $restore->backup_id }}
+                                        <flux:badge :color="$this->getStatusColor($restore->status)" class="ml-2">
+                                            {{ strtoupper($restore->status->value) }}
+                                        </flux:badge>
                                     </flux:text>
-                                @endif
+                                    <flux:text size="sm" class="block truncate font-mono text-zinc-500">
+                                        {{ $restore->target_path ?? '—' }}
+                                    </flux:text>
+                                    @if ($restore->status === RestoreStatus::FAILED && $restore->error)
+                                        <flux:text size="sm" class="block truncate text-red-600 dark:text-red-400">
+                                            {{ $restore->error }}
+                                        </flux:text>
+                                    @endif
+                                </div>
+                                <flux:text size="sm" class="shrink-0 text-zinc-500">
+                                    {{ $restore->started_at?->diffForHumans() ?? 'queued' }}
+                                </flux:text>
                             </div>
-                            <flux:text size="sm" class="shrink-0 text-zinc-500">
-                                {{ $restore->started_at?->diffForHumans() ?? 'queued' }}
-                            </flux:text>
-                        </div>
+                        @endif
                     @empty
                         <flux:text size="sm" class="text-zinc-500">{{ __('No restores for this server yet.') }}</flux:text>
                     @endforelse

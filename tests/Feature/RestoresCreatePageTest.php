@@ -246,7 +246,7 @@ test('confirmRestore: creates row, stages target path and dispatches the job', f
     ]);
 });
 
-test('confirmRestore: wizard resets after dispatch', function (): void {
+test('confirmRestore: keeps the server selected after dispatch', function (): void {
     Queue::fake();
 
     $component = Livewire::test('pages::restores.create')
@@ -256,8 +256,27 @@ test('confirmRestore: wizard resets after dispatch', function (): void {
         ->call('confirmRestore');
 
     expect($component->get('showConfirmModal'))->toBeFalse()
-        ->and($component->get('serverId'))->toBeNull()
+        ->and($component->get('serverId'))->toBe($this->server->id)
         ->and($component->get('backupId'))->toBeNull();
+});
+
+test('confirmRestore: live history row renders spinner + QUEUED badge and polling is active', function (): void {
+    Queue::fake();
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('openConfirm')
+        ->call('confirmRestore');
+
+    // The history wrapper has wire:poll.3s because hasRunningRestore is now true
+    $component->assertSee('wire:poll.3s', escape: false)
+        ->assertSee('data-test="restore-history"', escape: false);
+
+    // The QUEUED row renders the shared in-flight component (row variant)
+    $component->assertSee('data-test="restore-history-row"', escape: false)
+        ->assertSee('animate-spin', escape: false)
+        ->assertSee('QUEUED', escape: false);
 });
 
 test('D6: an active restore blocks a second one on the same server', function (): void {
