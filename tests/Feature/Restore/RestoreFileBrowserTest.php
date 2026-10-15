@@ -499,3 +499,26 @@ it('breadcrumb nav has loading spinner and disabled crumbs scoped to browse/navi
     $component->assertSee('wire:loading.class', escape: false);
     $component->assertSee('wire:target="browseDirectory,navigateToBreadcrumb,navigateToRoot"', escape: false);
 });
+
+it('loading overlay is a frosted absolute layer over the listing, not a full-swap box', function (): void {
+    $browserCalls = [];
+    $component = browseComponentControlPlane($this->server, $this->backup, $browserCalls);
+
+    $component->call('browseDirectory', '/data');
+
+    // The loading overlay must be an absolutely positioned frosted layer inside the .relative container
+    $component->assertSee('data-test="browse-loading-state"', escape: false);
+    $component->assertSee('class="absolute inset-0', escape: false);
+    $component->assertSee('bg-white/70', escape: false);
+    $component->assertSee('dark:bg-zinc-900/70', escape: false);
+    $component->assertSee('backdrop-blur-sm', escape: false);
+    $component->assertSee('wire:loading', escape: false);
+    $component->assertSee('wire:target="browseDirectory"', escape: false);
+
+    // The content wrapper must NOT have wire:loading.remove (content stays mounted)
+    $component->assertDontSee('wire:loading.remove', escape: false);
+
+    // The old full-swap bordered box classes must be gone
+    $component->assertDontSee('rounded-xl border border-zinc-200 bg-white py-16', escape: false);
+    $component->assertDontSee('dark:border-zinc-700 dark:bg-zinc-800', escape: false);
+});

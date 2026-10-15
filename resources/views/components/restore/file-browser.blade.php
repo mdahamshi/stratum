@@ -116,7 +116,7 @@
         <div
             wire:loading
             wire:target="browseDirectory"
-            class="flex flex-col items-center justify-center rounded-xl border border-zinc-200 bg-white py-16 dark:border-zinc-700 dark:bg-zinc-800"
+            class="absolute inset-0 flex flex-col items-center justify-center rounded-xl bg-white/70 dark:bg-zinc-900/70 backdrop-blur-sm"
             role="status"
             aria-live="polite"
             data-test="browse-loading-state"
@@ -125,8 +125,7 @@
             <flux:text class="mt-3 text-zinc-600 dark:text-zinc-400">{{ __('Loading directory…') }}</flux:text>
         </div>
 
-        <div wire:loading.remove wire:target="browseDirectory">
-            @if ($error === null && ! $hasListed)
+        @if ($error === null && ! $hasListed)
                 {{-- Neutral state: nothing browsed yet --}}
                 <div class="flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700" data-test="browse-initial-state">
                     <flux:icon.folder-open class="size-10 text-zinc-400 dark:text-zinc-500" aria-hidden="true" />
@@ -237,6 +236,5 @@
                     </flux:table>
                 </div>
             @endif
-        </div>
     </div>
 </div>
