@@ -190,3 +190,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-14 task-137 19f — Wizard integration: browse step, selection → include_paths, confirmation modal (dea2da7)
 - 2026-10-15 task-138 19g — Adversarial + isolation sweep over the browse/restore surface (fe53c4b)
 - 2026-10-15 task-139 Pin the restic image to the live-verified 0.19.1 tag across config, tests, rules, and env example (e70917f)
+- 2026-10-15 task-140 RemoteContainerProbe checks container state before the first poll sleep (26b3e8677030c23d1cce77cda0af314b21d08cd5)
