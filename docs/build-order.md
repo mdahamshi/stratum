@@ -197,3 +197,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-15 task-146 Diagnose-first repair: the seven failing tests + one error in RestoreFileBrowserTest are pre-existing main rot (ed8aa8e77ba75d313b1d6958ed26703b29ce7761)
 - 2026-10-15 task-144 File browser: breadcrumb bar gains a loading state and its crumbs are unclickable while a directory listing runs (dc37317c5f182989f76c71db196ca40a885e0afc)
 - 2026-10-15 task-145 File browser: replace the full-swap loading box with a frosted overlay over the still-visible content (f0bd6b9151ead0952acb6a6c748f0bc056b9d013)
+- 2026-10-15 task-147 Extract PollOptions into its own PSR-4 file; drop the fixture preload workaround; guard the autoload contract (8403e5b66f037974c96ebd0cb737376bee911795)
