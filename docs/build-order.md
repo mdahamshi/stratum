@@ -200,3 +200,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-15 task-147 Extract PollOptions into its own PSR-4 file; drop the fixture preload workaround; guard the autoload contract (8403e5b66f037974c96ebd0cb737376bee911795)
 - 2026-10-15 task-148 Log the redacted restic tail when browse listings fail (the diagnostic silence fix) (6e6ab4b07e53786b9c4d55d4fef1cc125a0c95ce)
 - 2026-10-15 task-149 Control-plane browse passes an explicit RESTIC_CACHE_DIR - no ambient HOME dependence, warm-cache bonus (5e5350f1c2afad7fdd692417fb322efaf0d4699c)
+- 2026-10-15 task-151 SQLite table-rebuild replay preserves partial index definitions (extract shared SqliteTableRebuild) (c4788bf)
