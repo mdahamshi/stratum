@@ -13,7 +13,9 @@ Before planning or editing, find the row whose globs match the file's path and r
 | tests/Support/E2E/** | .ai/rules/e2-e.md |
 | tests/Feature/Servers*Test.php, tests/Feature/** | .ai/rules/feature.md |
 | **, .env.example, AGENTS.md, .foreman/** | .ai/rules/general.md |
+| app/Jobs/**, app/Services/** | .ai/rules/jobs-services.md |
 | app/**, config/**, database/**, resources/**, routes/**, tests/**, tests/**/*.php | .ai/rules/laravel.md |
+| resources/views/pages/**, resources/views/components/**, app/Livewire/** | .ai/rules/livewire.md |
 | app/Models/**, app/Models/UserClassificationCorrection.php | .ai/rules/models.md |
 | app/Services/DiskLayout/**,app/Support/DiskLayoutDiskMapper.php,resources/views/pages/servers/** | .ai/rules/pages-servers.md |
 | resources/views/pages/** | .ai/rules/pages.md |
