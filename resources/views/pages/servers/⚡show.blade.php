@@ -654,21 +654,16 @@ new #[Title('Server')] class extends Component
 
     @if ($server->connection_status?->isActive())
         <div wire:poll.2s data-test="scan-progress">
-            <flux:card class="mt-8 p-4" data-test="scan-progress-panel">
-                <div class="flex items-center gap-3">
-                    <flux:icon.arrow-path variant="mini" class="animate-spin text-zinc-400" />
-                    <div>
-                        <flux:heading level="3" class="mb-0">
-                            {{ $server->connection_status === \App\Enums\ServerConnectionStatus::DISCOVERING
-                                ? __('Discovering storage…')
-                                : __('Connecting to host…') }}
-                        </flux:heading>
-                        <flux:text class="text-sm">
-                            {{ __('This page refreshes itself while the scan runs.') }}
-                        </flux:text>
-                    </div>
-                </div>
-            </flux:card>
+            <x-ops.in-flight
+                variant="card"
+                :label="$server->connection_status === \App\Enums\ServerConnectionStatus::DISCOVERING
+                    ? __('Discovering storage…')
+                    : __('Connecting to host…')"
+                class="mt-8"
+                data-test="scan-progress-panel"
+            >
+                {{ __('This page refreshes itself while the scan runs.') }}
+            </x-ops.in-flight>
         </div>
     @endif
 

@@ -185,39 +185,27 @@ new #[Title('Verification')] class extends Component {
     <div class="mt-6">
         @if ($this->hasInFlightVerificationRun)
             <div wire:poll.5s data-test="verification-run-progress">
-                <flux:card class="p-4" data-test="verification-run-in-flight">
-                    <div class="flex items-center justify-between gap-4">
-                        <div>
-                            <flux:heading level="3" class="mb-1">{{ __('Verification run in progress') }}</flux:heading>
-                            <flux:text class="text-zinc-500">
-                                {{ __('A restore test is currently running. This page refreshes automatically.') }}
-                            </flux:text>
-                        </div>
-                        <div class="flex items-center gap-3">
-                            <flux:icon.arrow-path variant="mini" class="animate-spin text-zinc-400" />
-                            <flux:badge :color="$this->inFlightVerificationRun->status->badgeColor()">
-                                {{ $this->inFlightVerificationRun->status->label() }}
-                            </flux:badge>
-                        </div>
-                    </div>
-                </flux:card>
+                <x-ops.in-flight
+                    variant="card"
+                    label="{{ __('Verification run in progress') }}"
+                    :badgeLabel="$this->inFlightVerificationRun->status->label()"
+                    :badgeColor="$this->inFlightVerificationRun->status->badgeColor()"
+                    data-test="verification-run-in-flight"
+                >
+                    {{ __('A restore test is currently running. This page refreshes automatically.') }}
+                </x-ops.in-flight>
             </div>
         @elseif ($this->verificationPending)
             <div wire:poll.5s="clearPendingIfStale" data-test="verification-run-pending">
-                <flux:card class="p-4" data-test="verification-run-pending-card">
-                    <div class="flex items-center justify-between gap-4">
-                        <div>
-                            <flux:heading level="3" class="mb-1">{{ __('Starting verification…') }}</flux:heading>
-                            <flux:text class="text-zinc-500">
-                                {{ __('The verification run has been queued. Waiting for it to start…') }}
-                            </flux:text>
-                        </div>
-                        <div class="flex items-center gap-3">
-                            <flux:icon.arrow-path variant="mini" class="animate-spin text-zinc-400" />
-                            <flux:badge color="zinc">{{ __('Queued') }}</flux:badge>
-                        </div>
-                    </div>
-                </flux:card>
+                <x-ops.in-flight
+                    variant="card"
+                    label="{{ __('Starting verification…') }}"
+                    badgeLabel="{{ __('Queued') }}"
+                    badgeColor="zinc"
+                    data-test="verification-run-pending-card"
+                >
+                    {{ __('The verification run has been queued. Waiting for it to start…') }}
+                </x-ops.in-flight>
             </div>
         @else
             <flux:button
