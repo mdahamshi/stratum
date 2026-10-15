@@ -181,21 +181,41 @@ class ResticWrapper
      * are built from these in PHP, never on the remote host.
      *
      * @param  array<string, string>  $env  Environment variables from ResticRepository
-     * @param  int|null  $backupId  Optional backup ID — heartbeated while polling (P1-7)
+     * @param  int|null  $backupId  Optional backup ID — heartbeated while polling (P1-7).
+     *                              Engine callers (BackupRunner, RestoreRunner, RestoreTestRunner)
+     *                              pass this to keep the backup run's heartbeat. The
+     *                              SnapshotBrowser browse path (TargetHostResticBrowser)
+     *                              passes null and supplies its own stateless PollOptions
+     *                              with no heartbeat.
+     * @param  PollOptions|null  $pollOptions  Optional poll options. When provided,
+     *                                         replaces the default PollOptions::forBackup().
+     *                                         The browse path passes browse-specific options
+     *                                         (restore.browse_timeout_seconds,
+     *                                         restore.browse_poll_interval_ms) with no heartbeat.
+     * @param  bool  $noLock  When true, adds --no-lock to the restic snapshots command.
+     *                        The browse path passes true; engine callers default to false.
      * @return list<string> Snapshot path roots.
      *
      * @throws \RuntimeException If restic snapshots fails or times out
      */
-    public function snapshotPaths(Server $server, string $snapshotId, array $env, ?int $backupId = null): array
-    {
+    public function snapshotPaths(
+        Server $server,
+        string $snapshotId,
+        array $env,
+        ?int $backupId = null,
+        ?PollOptions $pollOptions = null,
+        bool $noLock = false,
+    ): array {
         $resticImage = Config::get('backup.restic_image');
         $containerName = 'stratum-restic-snap-'.uniqid();
 
-        $cmd = $this->buildResticCommand($containerName, $env, "snapshots {$snapshotId} --json", $resticImage);
+        $lockFlag = $noLock ? ' --no-lock' : '';
+        $cmd = $this->buildResticCommand($containerName, $env, 'snapshots '.ShellQuote::quote($snapshotId)."{$lockFlag} --json", $resticImage);
 
         // Run and poll via the shared probe
+        $options = $pollOptions ?? PollOptions::forBackup($backupId ?? 0);
         try {
-            $pollResult = $this->probe->runAndPoll($server, $containerName, $cmd, PollOptions::forBackup($backupId ?? 0));
+            $pollResult = $this->probe->runAndPoll($server, $containerName, $cmd, $options);
 
             if ($pollResult->health_status === 'launch_failed') {
                 throw new \RuntimeException("Failed to launch restic snapshots container: {$pollResult->launch_error}");
@@ -232,13 +252,16 @@ class ResticWrapper
      * RESTIC_CACHE_DIR set — browse containers only, backup/restore untouched.
      *
      * @param  array<string, string>  $env  Environment variables from ResticRepository
+     * @param  bool  $noLock  When true, adds --no-lock to the restic ls command.
+     *                        The SnapshotBrowser browse path (TargetHostResticBrowser)
+     *                        passes true; engine callers (RestoreRunner) default to false.
      * @return array{entries: list<array{path: string, name: string, type: string, size: int|null, mtime: string|null}>, truncated: bool}
      *
      * @throws \InvalidArgumentException If $snapshotId is empty/blank
      * @throws ResticRepositoryBusyException If the repository is locked by another process
      * @throws \RuntimeException If restic ls fails or times out
      */
-    public function listDirectory(Server $server, string $snapshotId, string $dir, array $env): array
+    public function listDirectory(Server $server, string $snapshotId, string $dir, array $env, bool $noLock = false): array
     {
         if (trim($snapshotId) === '') {
             throw new \InvalidArgumentException('Snapshot ID must not be empty');
@@ -256,7 +279,8 @@ class ResticWrapper
         $cacheMount = '-v '.ShellQuote::quote($cacheDir).':'.ShellQuote::quote('/cache').':rw';
 
         // Build restic ls command with --json
-        $resticCmd = 'ls '.ShellQuote::quote($snapshotId).' '.ShellQuote::quote($dir).' --json';
+        $lockFlag = $noLock ? ' --no-lock' : '';
+        $resticCmd = 'ls '.ShellQuote::quote($snapshotId).' '.ShellQuote::quote($dir)."{$lockFlag} --json";
 
         // Add RESTIC_CACHE_DIR to container env
         $envWithCache = array_merge($env, ['RESTIC_CACHE_DIR' => '/cache']);

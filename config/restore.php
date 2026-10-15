@@ -99,7 +99,7 @@ return [
      * A shorter interval reduces latency for quick listings but increases SSH
      * round trips. The default balances responsiveness with connection overhead.
      */
-    'browse_poll_interval_ms' => env('RESTORE_BROWSE_POLL_INTERVAL_MS', 2000),
+    'browse_poll_interval_ms' => env('RESTORE_BROWSE_POLL_INTERVAL_MS', 300),
 
     /**
      * Maximum number of directory entries to return from restic ls.
