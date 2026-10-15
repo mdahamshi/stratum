@@ -1,8 +1,8 @@
 <?php
 
+use App\Support\Database\SqliteTableRebuild;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * Partial unique indexes for one-in-flight guards (P2-6, str-171).
@@ -19,8 +19,6 @@ use Illuminate\Support\Facades\Schema;
  */
 return new class extends Migration
 {
-    private const SQLITE_TEMP_TABLE_SUFFIX = '__stratum_partial_unique__';
-
     /**
      * Partial unique index definitions, per table.
      *
@@ -68,7 +66,17 @@ return new class extends Migration
 
         if ($driver === 'sqlite') {
             foreach ($indexes as $table => $tableIndexes) {
-                $this->rebuildSqliteTable($table, $tableIndexes);
+                $add = array_map(
+                    fn (array $index): string => sprintf(
+                        'create unique index "%s" on "%s" (%s) where %s',
+                        $index['name'],
+                        $table,
+                        implode(', ', array_map(fn (string $c) => '"'.$c.'"', $index['columns'])),
+                        $index['where'],
+                    ),
+                    $tableIndexes,
+                );
+                SqliteTableRebuild::rebuild($table, $add, [], DB::connection()->getName());
             }
 
             return;
@@ -101,7 +109,11 @@ return new class extends Migration
 
         if ($driver === 'sqlite') {
             foreach ($indexes as $table => $tableIndexes) {
-                $this->rebuildSqliteTable($table, [], $tableIndexes);
+                $remove = array_map(
+                    fn (array $index): string => sprintf('drop index "%s"', $index['name']),
+                    $tableIndexes,
+                );
+                SqliteTableRebuild::rebuild($table, [], $remove, DB::connection()->getName());
             }
 
             return;
@@ -117,80 +129,6 @@ return new class extends Migration
             foreach ($tableIndexes as $index) {
                 DB::statement(sprintf('drop index "%s"', $index['name']));
             }
-        }
-    }
-
-    /**
-     * Rebuild a SQLite table, then create/drop partial unique indexes separately.
-     *
-     * SQLite does not support partial indexes as table constraints (inside CREATE TABLE).
-     * They must be created as separate CREATE INDEX statements. So we:
-     * 1. Rebuild the table from its live DDL (unchanged, since we don't splice constraints)
-     * 2. Drop any partial unique indexes being removed (using DROP INDEX)
-     * 3. Create any partial unique indexes being added (using CREATE INDEX ... WHERE)
-     *
-     * @param  array<int, array{name: string, columns: array<int, string>, where: string}>  $add
-     * @param  array<int, array{name: string, columns: array<int, string>, where: string}>  $remove
-     */
-    private function rebuildSqliteTable(string $table, array $add = [], array $remove = []): void
-    {
-        $definition = DB::scalar("select sql from sqlite_master where type = 'table' and name = ?", [$table]);
-
-        if (! is_string($definition)) {
-            throw new RuntimeException("Cannot rebuild [{$table}]: it has no CREATE TABLE statement in sqlite_master.");
-        }
-
-        $temp = $table.self::SQLITE_TEMP_TABLE_SUFFIX;
-        $columns = implode(', ', array_map(
-            fn (string $column): string => '"'.$column.'"',
-            Schema::getColumnListing($table),
-        ));
-
-        // Capture ALL existing indexes so they replay
-        $indexes = array_values(array_filter(
-            Schema::getIndexes($table),
-            fn (array $index): bool => ! $index['primary'],
-        ));
-
-        DB::statement('pragma foreign_keys = off');
-        DB::statement('drop table if exists "'.$temp.'"');
-        DB::statement('create table "'.$temp.'" '.substr($definition, (int) strpos($definition, '(')));
-        DB::statement("insert into \"{$temp}\" ({$columns}) select {$columns} from \"{$table}\"");
-        DB::statement("drop table \"{$table}\"");
-        DB::statement("alter table \"{$temp}\" rename to \"{$table}\"");
-
-        // Replay all captured indexes (these are regular indexes, not partial)
-        foreach ($indexes as $index) {
-            DB::statement(sprintf(
-                'create %sindex "%s" on "%s" ("%s")',
-                $index['unique'] ? 'unique ' : '',
-                $index['name'],
-                $table,
-                implode('", "', $index['columns']),
-            ));
-        }
-
-        // Drop partial unique indexes being removed
-        foreach ($remove as $index) {
-            DB::statement(sprintf('drop index "%s"', $index['name']));
-        }
-
-        // Create partial unique indexes being added
-        foreach ($add as $index) {
-            $columns = implode(', ', array_map(fn (string $c) => '"'.$c.'"', $index['columns']));
-            DB::statement(sprintf(
-                'create unique index "%s" on "%s" (%s) where %s',
-                $index['name'],
-                $table,
-                $columns,
-                $index['where'],
-            ));
-        }
-
-        DB::statement('pragma foreign_keys = on');
-
-        if (DB::select('pragma foreign_key_check') !== []) {
-            throw new RuntimeException("Rebuilding [{$table}] left foreign key violations behind.");
         }
     }
 };
