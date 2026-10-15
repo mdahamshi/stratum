@@ -1,16 +1,16 @@
 # Graph Report - stratum  (2026-10-15)
 
 ## Corpus Check
-- 783 files · ~481,354 words
+- 783 files · ~481,703 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 3721 nodes · 8183 edges · 346 communities (188 shown, 70 thin omitted)
+- 3721 nodes · 8184 edges · 346 communities (188 shown, 70 thin omitted)
 - Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 246 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `1aaf608f`
+- Built from commit: `f7876c48`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1120,11 +1120,11 @@ _Questions this graph is uniquely positioned to answer:_
 - **What is the exact relationship between `Livewire 4` and `Tailwind CSS v4`?**
   _Edge tagged AMBIGUOUS (relation: conceptually_related_to) - confidence is low._
 - **Why does `Server` connect `Server` to `ServerDiscoveryJobTest.php`, `ServerPolicy.php`, `AppServiceProvider.php`, `RemoteContainerProbe`, `SshConnection`, `ServerExecutor`, `FileBrowser`, `Backup`, `AlertEvaluator`, `Restore`, `Classification`, `ConnectionCheckResult`, `MetricsCollector`, `RestoreFileBrowserTest.php`, `RestoreTestRunner`, `Illuminate\Database\Eloquent\Factories\Factory`, `Illuminate\Support\Facades\Gate`, `LiveStack`, `Illuminate\Database\Eloquent\Relations\HasMany`, `Illuminate\Support\Collection`, `RealisticWireExecutor`, `ProxmoxGuestType`, `CommandRedactor`, `CredentialLeakRegressionTest.php`, `Illuminate\Database\Seeder`, `BackupPolicyDeclarationParser`, `Illuminate\Database\Eloquent\Model`, `ControlPlaneResticBrowser`, `DockerVolumeSizeParser`, `StorageDiscoveryService`, `ResticRepository`, `.batchFileTypes`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `WireHost`, `DestinationCheckResult`, `TimeoutException`, `StorageItem`, `HostFact`, `User`, `Illuminate\Contracts\Queue\ShouldQueue`, `CommandResult`, `ControlPlaneResticBrowserTest.php`, `ShellQuote`?**
-  _High betweenness centrality (0.133) - this node is a cross-community bridge._
+  _High betweenness centrality (0.130) - this node is a cross-community bridge._
 - **Why does `Laravel Fortify Development skill` connect `Laravel Fortify Development skill` to `Detection Checklist (dimensions A-J)`?**
   _High betweenness centrality (0.054) - this node is a cross-community bridge._
-- **Why does `search-docs` connect `Detection Checklist (dimensions A-J)` to `Infer Conventions skill`, `Laravel Best Practices skill`, `Laravel Fortify Development skill`?**
-  _High betweenness centrality (0.053) - this node is a cross-community bridge._
+- **Why does `User` connect `User` to `ServerPolicy.php`, `AppServiceProvider.php`, `ProfileValidationRules`, `Backup`, `AlertEvaluator`, `Restore`, `Classification`, `Illuminate\Support\Facades\Gate`, `MetricsCollector`, `RestoreFileBrowserTest.php`, `Illuminate\Database\Eloquent\Factories\Factory`, `Illuminate\Database\Eloquent\Relations\HasMany`, `Illuminate\Support\Collection`, `CreateNewUser`, `CredentialLeakRegressionTest.php`, `Illuminate\Database\Seeder`, `Illuminate\Database\Eloquent\Model`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `Server`, `AuditAction`, `StorageItem`, `HostFact`, `ServerFactory`, `BackupDestinationPolicy`, `Illuminate\Contracts\Queue\ShouldQueue`, `Laravel Fortify Development skill`, `Illuminate\Http\Request`?**
+  _High betweenness centrality (0.052) - this node is a cross-community bridge._
 - **What connects `$schema`, `docker-build-push.sh script`, `install.sh script` to the rest of the system?**
   _902 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `ServerDiscoveryJobTest.php` be split into smaller, more focused modules?**

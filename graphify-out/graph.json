@@ -6346,7 +6346,7 @@
       "file_type": "code",
       "norm_label": "browsecomponent()",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L121"
+      "source_location": "L122"
     },
     {
       "id": "tests_feature_restore_restorefilebrowsertest_browsecomponentcontrolplane",
@@ -6358,7 +6358,7 @@
       "file_type": "code",
       "norm_label": "browsecomponentcontrolplane()",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L400"
+      "source_location": "L411"
     },
     {
       "id": "tests_feature_restore_restorefilebrowsertest_browselsexecuted",
@@ -6370,7 +6370,7 @@
       "file_type": "code",
       "norm_label": "browselsexecuted()",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L134"
+      "source_location": "L145"
     },
     {
       "id": "tests_feature_restore_restorefilebrowsertest_cannedbrowseexecutor",
@@ -6382,7 +6382,7 @@
       "file_type": "code",
       "norm_label": "cannedbrowseexecutor()",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L49"
+      "source_location": "L50"
     },
     {
       "id": "tests_feature_restore_restorefilebrowsertest_cannedcontrolplanebrowser",
@@ -6394,7 +6394,7 @@
       "file_type": "code",
       "norm_label": "cannedcontrolplanebrowser()",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L362"
+      "source_location": "L373"
     },
     {
       "id": "app_jobs_runmigrationjob_runmigrationjob_handle",
@@ -54951,7 +54951,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L123",
+      "source_location": "L134",
       "weight": 1.0
     },
     {
@@ -54963,7 +54963,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L403",
+      "source_location": "L414",
       "weight": 1.0
     },
     {
@@ -54975,7 +54975,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L66",
+      "source_location": "L67",
       "weight": 1.0
     },
     {
@@ -54987,7 +54987,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L365",
+      "source_location": "L376",
       "weight": 1.0
     },
     {
@@ -84440,7 +84440,7 @@
     },
     {
       "source": "tests_feature_restore_restorefilebrowsertest",
-      "target": "app_services_restore_snapshotbrowser_snapshotbrowser",
+      "target": "app_services_remotecontainerprobe_remotecontainerprobe",
       "relation": "imports",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -84452,7 +84452,7 @@
     },
     {
       "source": "tests_feature_restore_restorefilebrowsertest",
-      "target": "illuminate_support_facades_config",
+      "target": "app_services_restore_snapshotbrowser_snapshotbrowser",
       "relation": "imports",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -84464,7 +84464,7 @@
     },
     {
       "source": "tests_feature_restore_restorefilebrowsertest",
-      "target": "livewire_features_supporttesting_testable",
+      "target": "illuminate_support_facades_config",
       "relation": "imports",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -84476,7 +84476,7 @@
     },
     {
       "source": "tests_feature_restore_restorefilebrowsertest",
-      "target": "livewire_livewire",
+      "target": "livewire_features_supporttesting_testable",
       "relation": "imports",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -84484,6 +84484,18 @@
       "context": "import",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
       "source_location": "L16",
+      "weight": 1.0
+    },
+    {
+      "source": "tests_feature_restore_restorefilebrowsertest",
+      "target": "livewire_livewire",
+      "relation": "imports",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
+      "source_location": "L17",
       "weight": 1.0
     },
     {
@@ -99591,7 +99603,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L121",
+      "source_location": "L122",
       "weight": 1.0
     },
     {
@@ -99603,7 +99615,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L121",
+      "source_location": "L122",
       "weight": 1.0
     },
     {
@@ -99615,7 +99627,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L400",
+      "source_location": "L411",
       "weight": 1.0
     },
     {
@@ -99627,7 +99639,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L400",
+      "source_location": "L411",
       "weight": 1.0
     },
     {
@@ -102483,7 +102495,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L121",
+      "source_location": "L122",
       "weight": 1.0
     },
     {
@@ -102495,7 +102507,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L400",
+      "source_location": "L411",
       "weight": 1.0
     },
     {
@@ -103095,7 +103107,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L59",
+      "source_location": "L60",
       "weight": 1.0
     },
     {
@@ -103107,7 +103119,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L371",
+      "source_location": "L382",
       "weight": 1.0
     },
     {
@@ -113738,7 +113750,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L121",
+      "source_location": "L122",
       "weight": 1.0
     },
     {
@@ -113749,7 +113761,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L134",
+      "source_location": "L145",
       "weight": 1.0
     },
     {
@@ -113760,7 +113772,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L362",
+      "source_location": "L373",
       "weight": 1.0
     },
     {
@@ -113771,7 +113783,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L400",
+      "source_location": "L411",
       "weight": 1.0
     },
     {
@@ -113782,7 +113794,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L49",
+      "source_location": "L50",
       "weight": 1.0
     },
     {
@@ -128379,7 +128391,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L123",
+      "source_location": "L134",
       "weight": 1.0
     },
     {
@@ -128390,7 +128402,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L403",
+      "source_location": "L414",
       "weight": 1.0
     },
     {
@@ -128401,7 +128413,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L407",
+      "source_location": "L418",
       "weight": 1.0
     },
     {
@@ -128412,7 +128424,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L110",
+      "source_location": "L111",
       "weight": 1.0
     },
     {
@@ -129525,7 +129537,7 @@
       "confidence_score": 0.85,
       "context": "call",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L407",
+      "source_location": "L418",
       "weight": 1.0
     },
     {
@@ -129537,7 +129549,7 @@
       "confidence_score": 0.85,
       "context": "call",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L59",
+      "source_location": "L60",
       "weight": 1.0
     },
     {
@@ -129549,7 +129561,7 @@
       "confidence_score": 0.85,
       "context": "call",
       "source_file": "tests/Feature/Restore/RestoreFileBrowserTest.php",
-      "source_location": "L371",
+      "source_location": "L382",
       "weight": 1.0
     },
     {
@@ -143003,5 +143015,5 @@
       "source_file": ".agents/skills/testing-best-practices/SKILL.md"
     }
   ],
-  "built_at_commit": "1aaf608fe0c3b3f4f5a52fcb56cdaed90b76d955"
+  "built_at_commit": "f7876c484ee6dbf2787821ab2870a8c4511ccc79"
 }
