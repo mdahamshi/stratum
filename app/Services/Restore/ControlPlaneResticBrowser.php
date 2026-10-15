@@ -7,6 +7,7 @@ use App\Services\Backup\ResticJsonParser;
 use App\Services\Backup\ResticLsParser;
 use App\Services\Backup\ResticRepositoryBusyException;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\File;
 use RuntimeException;
 
 /**
@@ -15,6 +16,10 @@ use RuntimeException;
  *
  * Eliminates the Docker container cycle and SSH middleman used by
  * TargetHostResticBrowser.
+ *
+ * Uses an explicit RESTIC_CACHE_DIR (from restore.browse_cache_dir config)
+ * because web/container contexts have no ambient HOME for restic to locate
+ * its cache directory.
  */
 final class ControlPlaneResticBrowser implements SnapshotBrowser
 {
@@ -39,6 +44,8 @@ final class ControlPlaneResticBrowser implements SnapshotBrowser
             throw new RuntimeException('RESTIC_REPOSITORY not set in environment');
         }
 
+        $this->ensureCacheDirectory();
+
         $timeoutSeconds = (int) Config::get('restore.browse_timeout_seconds', 60);
         $maxEntries = (int) Config::get('restore.browse_max_entries', 1000);
 
@@ -49,7 +56,9 @@ final class ControlPlaneResticBrowser implements SnapshotBrowser
             '--json',
         ];
 
-        $result = $this->runWithErrorMapping($args, $env, $timeoutSeconds);
+        $envWithCache = $this->withCacheDir($env);
+
+        $result = $this->runWithErrorMapping($args, $envWithCache, $timeoutSeconds);
 
         return ResticLsParser::parseListing($result->stdout, $dir, $maxEntries);
     }
@@ -64,6 +73,8 @@ final class ControlPlaneResticBrowser implements SnapshotBrowser
             throw new RuntimeException('RESTIC_REPOSITORY not set in environment');
         }
 
+        $this->ensureCacheDirectory();
+
         $timeoutSeconds = (int) Config::get('restore.browse_timeout_seconds', 60);
 
         $args = [
@@ -73,9 +84,42 @@ final class ControlPlaneResticBrowser implements SnapshotBrowser
             '--json',
         ];
 
-        $result = $this->runWithErrorMapping($args, $env, $timeoutSeconds);
+        $envWithCache = $this->withCacheDir($env);
+
+        $result = $this->runWithErrorMapping($args, $envWithCache, $timeoutSeconds);
 
         return ResticJsonParser::parseSnapshotPaths($result->stdout);
+    }
+
+    /**
+     * Ensure the restic cache directory exists and is writable.
+     *
+     * @throws RuntimeException If the directory cannot be created or is not writable.
+     */
+    private function ensureCacheDirectory(): void
+    {
+        $cacheDir = Config::get('restore.browse_cache_dir', '/var/tmp/stratum/restic-cache');
+
+        if (! File::exists($cacheDir)) {
+            @mkdir($cacheDir, 0755, true);
+        }
+
+        if (! File::isDirectory($cacheDir) || ! is_writable($cacheDir)) {
+            throw new RuntimeException("Control-plane restic cache directory could not be prepared at {$cacheDir}");
+        }
+    }
+
+    /**
+     * Return a new env array with RESTIC_CACHE_DIR added.
+     *
+     * @param  array<string, string>  $env
+     * @return array<string, string>
+     */
+    private function withCacheDir(array $env): array
+    {
+        $cacheDir = Config::get('restore.browse_cache_dir', '/var/tmp/stratum/restic-cache');
+
+        return $env + ['RESTIC_CACHE_DIR' => $cacheDir];
     }
 
     /**

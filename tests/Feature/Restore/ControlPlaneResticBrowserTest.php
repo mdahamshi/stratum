@@ -6,6 +6,7 @@ use App\Services\Restore\ControlPlaneResticBrowser;
 use App\Services\Restore\ResticProcessResult;
 use App\Services\Restore\ResticProcessRunner;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\File;
 use Mockery;
 use RuntimeException;
 
@@ -50,20 +51,20 @@ function configureControlPlane(int $timeoutSeconds = 30, int $maxEntries = 1000)
 /**
  * Canned ResticProcessRunner for testing.
  *
- * @param  list<string>  $executedArgs
- * @param  array<string, string>  $overrides
+ * @param  list<array{args: list<string>, env: array<string, string>}>  $executedCalls
+ * @param  array<string, mixed>  $overrides
  */
-function cannedProcessRunner(array &$executedArgs, array $overrides = []): ResticProcessRunner
+function cannedProcessRunner(array &$executedCalls, array $overrides = []): ResticProcessRunner
 {
     $config = array_merge([
         'ls_result' => new ResticProcessResult(0, CONTROL_PLANE_LS_FIXTURE, ''),
         'snapshots_result' => new ResticProcessResult(0, CONTROL_PLANE_SNAPSHOT_FIXTURE, ''),
     ], $overrides);
 
-    return Mockery::mock(ResticProcessRunner::class, function ($mock) use ($config, &$executedArgs) {
+    return Mockery::mock(ResticProcessRunner::class, function ($mock) use ($config, &$executedCalls) {
         $mock->shouldReceive('run')
-            ->andReturnUsing(function (array $args, array $env, int $timeout) use ($config, &$executedArgs) {
-                $executedArgs[] = $args;
+            ->andReturnUsing(function (array $args, array $env, int $timeout) use ($config, &$executedCalls) {
+                $executedCalls[] = ['args' => $args, 'env' => $env];
 
                 if (in_array('ls', $args)) {
                     return $config['ls_result'];
@@ -105,8 +106,8 @@ beforeEach(function (): void {
 });
 
 it('listDirectory runs restic with --no-lock, -r, snapshot, dir, --json and returns parsed entries', function (): void {
-    $executedArgs = [];
-    $runner = cannedProcessRunner($executedArgs);
+    $executedCalls = [];
+    $runner = cannedProcessRunner($executedCalls);
     $browser = new ControlPlaneResticBrowser($runner);
 
     $result = $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneEnv());
@@ -121,8 +122,8 @@ it('listDirectory runs restic with --no-lock, -r, snapshot, dir, --json and retu
         ]);
 
     // Assert full arg array passed to runner
-    $lsArgs = collect($executedArgs)->first(fn (array $a) => in_array('ls', $a));
-    expect($lsArgs)->toBe([
+    $lsCall = collect($executedCalls)->first(fn (array $c) => in_array('ls', $c['args']));
+    expect($lsCall['args'])->toBe([
         '--no-lock',
         '-r', 's3:test-bucket/repo',
         'ls', 'a08a0e4a', '/data',
@@ -130,7 +131,7 @@ it('listDirectory runs restic with --no-lock, -r, snapshot, dir, --json and retu
     ]);
 
     // Credentials never appear in args passed to the runner seam (env-only)
-    foreach ($lsArgs as $arg) {
+    foreach ($lsCall['args'] as $arg) {
         foreach (controlPlaneFixtureSecrets() as $secret) {
             expect($arg)->not->toContain($secret);
         }
@@ -138,16 +139,16 @@ it('listDirectory runs restic with --no-lock, -r, snapshot, dir, --json and retu
 });
 
 it('snapshotRoots runs restic with --no-lock, -r, snapshot, --json and returns parsed paths', function (): void {
-    $executedArgs = [];
-    $runner = cannedProcessRunner($executedArgs);
+    $executedCalls = [];
+    $runner = cannedProcessRunner($executedCalls);
     $browser = new ControlPlaneResticBrowser($runner);
 
     $roots = $browser->snapshotRoots($this->server, 'a08a0e4a', controlPlaneEnv());
 
     expect($roots)->toBe(['/srv/jellyfin', '/var/tmp/stratum/1/2/dumps']);
 
-    $snapArgs = collect($executedArgs)->first(fn (array $a) => in_array('snapshots', $a));
-    expect($snapArgs)->toBe([
+    $snapCall = collect($executedCalls)->first(fn (array $c) => in_array('snapshots', $c['args']));
+    expect($snapCall['args'])->toBe([
         '--no-lock',
         '-r', 's3:test-bucket/repo',
         'snapshots', 'a08a0e4a',
@@ -155,7 +156,7 @@ it('snapshotRoots runs restic with --no-lock, -r, snapshot, --json and returns p
     ]);
 
     // Credentials never appear in args passed to the runner seam (env-only)
-    foreach ($snapArgs as $arg) {
+    foreach ($snapCall['args'] as $arg) {
         foreach (controlPlaneFixtureSecrets() as $secret) {
             expect($arg)->not->toContain($secret);
         }
@@ -244,8 +245,8 @@ it('throws when RESTIC_REPOSITORY is missing from env', function (): void {
 it('caps entries at browse_max_entries and reports truncated via ResticLsParser', function (): void {
     configureControlPlane(maxEntries: 2);
 
-    $executedArgs = [];
-    $runner = cannedProcessRunner($executedArgs);
+    $executedCalls = [];
+    $runner = cannedProcessRunner($executedCalls);
     $browser = new ControlPlaneResticBrowser($runner);
 
     $result = $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneEnv());
@@ -253,4 +254,96 @@ it('caps entries at browse_max_entries and reports truncated via ResticLsParser'
     expect($result['truncated'])->toBeTrue()
         ->and($result['entries'])->toHaveCount(2)
         ->and(array_column($result['entries'], 'path'))->toBe(['/data/file.txt', '/data/dir1']);
+});
+
+describe('RESTIC_CACHE_DIR handling', function (): void {
+    beforeEach(function (): void {
+        configureControlPlane();
+        $this->server = Server::factory()->create();
+    });
+
+    it('listDirectory passes RESTIC_CACHE_DIR from config in the runner env', function (): void {
+        $cacheDir = sys_get_temp_dir().'/stratum-test-cache-'.bin2hex(random_bytes(8));
+        Config::set('restore.browse_cache_dir', $cacheDir);
+
+        $executedCalls = [];
+        $runner = cannedProcessRunner($executedCalls);
+        $browser = new ControlPlaneResticBrowser($runner);
+
+        $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneEnv());
+
+        $lsCall = collect($executedCalls)->first(fn (array $c) => in_array('ls', $c['args']));
+        expect($lsCall['env'])->toHaveKey('RESTIC_CACHE_DIR')
+            ->and($lsCall['env']['RESTIC_CACHE_DIR'])->toBe($cacheDir);
+    });
+
+    it('snapshotRoots passes RESTIC_CACHE_DIR from config in the runner env', function (): void {
+        $cacheDir = sys_get_temp_dir().'/stratum-test-cache-'.bin2hex(random_bytes(8));
+        Config::set('restore.browse_cache_dir', $cacheDir);
+
+        $executedCalls = [];
+        $runner = cannedProcessRunner($executedCalls);
+        $browser = new ControlPlaneResticBrowser($runner);
+
+        $browser->snapshotRoots($this->server, 'a08a0e4a', controlPlaneEnv());
+
+        $snapCall = collect($executedCalls)->first(fn (array $c) => in_array('snapshots', $c['args']));
+        expect($snapCall['env'])->toHaveKey('RESTIC_CACHE_DIR')
+            ->and($snapCall['env']['RESTIC_CACHE_DIR'])->toBe($cacheDir);
+    });
+
+    it('creates the cache directory if it does not exist before calling the runner', function (): void {
+        $cacheDir = sys_get_temp_dir().'/stratum-test-cache-'.bin2hex(random_bytes(8));
+        Config::set('restore.browse_cache_dir', $cacheDir);
+
+        // Ensure it doesn't exist
+        if (File::exists($cacheDir)) {
+            File::deleteDirectory($cacheDir);
+        }
+        expect(File::exists($cacheDir))->toBeFalse();
+
+        $executedCalls = [];
+        $runner = cannedProcessRunner($executedCalls);
+        $browser = new ControlPlaneResticBrowser($runner);
+
+        $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneEnv());
+
+        // Directory should now exist and be writable
+        expect(File::exists($cacheDir))->toBeTrue()
+            ->and(File::isDirectory($cacheDir))->toBeTrue()
+            ->and(is_writable($cacheDir))->toBeTrue()
+            // Runner should have been called
+            ->and($executedCalls)->toHaveCount(1);
+
+        // Cleanup
+        File::deleteDirectory($cacheDir);
+    });
+
+    it('fails closed with RuntimeException if cache directory cannot be created (parent unwritable)', function (): void {
+        $baseDir = sys_get_temp_dir().'/stratum-test-unwritable-'.bin2hex(random_bytes(4));
+        $cacheDir = $baseDir.'/cache';
+        Config::set('restore.browse_cache_dir', $cacheDir);
+
+        // Create base dir and make it unwritable
+        File::makeDirectory($baseDir, 0500, true);
+        expect(is_writable($baseDir))->toBeFalse();
+
+        $executedCalls = [];
+        $runner = cannedProcessRunner($executedCalls);
+        $browser = new ControlPlaneResticBrowser($runner);
+
+        try {
+            $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneEnv());
+            $this->fail('Expected RuntimeException');
+        } catch (RuntimeException $e) {
+            expect($e->getMessage())->toContain('Control-plane restic cache directory could not be prepared')
+                ->and($e->getMessage())->toContain($cacheDir)
+                // Runner should NOT have been called
+                ->and($executedCalls)->toHaveCount(0);
+        } finally {
+            // Restore permissions for cleanup
+            @chmod($baseDir, 0755);
+            File::deleteDirectory($baseDir);
+        }
+    });
 });

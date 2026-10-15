@@ -132,6 +132,17 @@ return [
     'browse_max_selected' => env('RESTORE_BROWSE_MAX_SELECTED', 50),
 
     /**
+     * Local restic cache directory for control-plane browse (`RESTORE_BROWSE_CACHE_DIR`).
+     *
+     * This is restic's local cache location for ControlPlaneResticBrowser (mirrors
+     * the RESTORE_BASE_DIR convention). Web and containerized contexts have no
+     * usable ambient HOME, so restic cannot locate a cache directory otherwise.
+     * A fixed directory also keeps the cache warm across browse clicks, which is
+     * the latency point of the browse UX.
+     */
+    'browse_cache_dir' => env('RESTORE_BROWSE_CACHE_DIR', '/var/tmp/stratum/restic-cache'),
+
+    /**
      * Browse runtime selector (`RESTORE_BROWSE_RUNTIME`).
      *
      * Determines where `restic ls` and `restic snapshots` execute:
