@@ -1,0 +1,71 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Backup;
+use App\Models\Restore;
+use Closure;
+use Illuminate\Support\Facades\Config;
+
+/**
+ * Configuration options for the poll loop.
+ */
+class PollOptions
+{
+    public function __construct(
+        /** Maximum run time in seconds. Default: backup.max_run_seconds (7200) */
+        public ?int $maxRunSeconds = null,
+
+        /** Poll interval in milliseconds. Default: backup.poll_interval_ms (5000) */
+        public ?int $pollIntervalMs = null,
+
+        /** Optional heartbeat callable. Called before each poll iteration. */
+        public ?Closure $heartbeat = null,
+
+        /** Whether to check container health status (HEALTHCHECK). Default: false */
+        public bool $checkHealth = false,
+
+        /** Whether to kill the container on timeout. Default: true */
+        public bool $killOnTimeout = true,
+    ) {}
+
+    /** Default options for backup/restic operations (heartbeats backup row). */
+    public static function forBackup(int $backupId): self
+    {
+        return new self(
+            maxRunSeconds: Config::get('backup.max_run_seconds'),
+            pollIntervalMs: Config::get('backup.poll_interval_ms'),
+            heartbeat: fn () => Backup::whereKey($backupId)->update(['updated_at' => now()]),
+        );
+    }
+
+    /** Default options for restore operations (heartbeats restore row). */
+    public static function forRestore(int $restoreId): self
+    {
+        return new self(
+            maxRunSeconds: Config::get('backup.max_run_seconds'),
+            pollIntervalMs: Config::get('backup.poll_interval_ms'),
+            heartbeat: fn () => Restore::whereKey($restoreId)->update(['updated_at' => now()]),
+        );
+    }
+
+    /** Options for health-check polling (RestoreTestRunner). */
+    public static function forHealthCheck(?int $timeoutSeconds = null, ?int $pollIntervalMs = null): self
+    {
+        return new self(
+            maxRunSeconds: $timeoutSeconds ?? Config::get('verification.health_check_timeout_seconds'),
+            pollIntervalMs: $pollIntervalMs ?? Config::get('verification.poll_interval_ms'),
+            checkHealth: true,
+            killOnTimeout: false, // RestoreTestRunner doesn't kill on timeout, just returns timeout status
+        );
+    }
+
+    /** Options for simple polling without heartbeat or health check. */
+    public static function simple(?int $timeoutSeconds = null, ?int $pollIntervalMs = null): self
+    {
+        return new self(
+            maxRunSeconds: $timeoutSeconds ?? Config::get('backup.max_run_seconds'),
+            pollIntervalMs: $pollIntervalMs ?? Config::get('backup.poll_interval_ms'),
+        );
+    }
+}
