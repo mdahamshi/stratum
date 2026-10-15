@@ -13,6 +13,7 @@ use Carbon\Carbon;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -173,9 +174,15 @@ final class FileBrowser extends Component
         try {
             $this->cachedRoots = app(SnapshotBrowser::class)
                 ->snapshotRoots($backup->server, $snapshotId, $env);
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
             // A listing can't run without proven roots — fail closed.
             $this->cachedRoots = [];
+
+            Log::error('FileBrowser: roots failed', [
+                'backup_id' => $backup->id,
+                'snapshot_id' => $snapshotId,
+                'error' => $e->getMessage(),
+            ]);
         }
 
         return $this->cachedRoots;
@@ -281,11 +288,25 @@ final class FileBrowser extends Component
                 $this->error = 'Failed to list directory.';
                 $this->listing = ['entries' => [], 'truncated' => false];
                 $this->hasListed = false;
+
+                Log::error('FileBrowser: browseDirectory failed', [
+                    'backup_id' => $backup->id,
+                    'snapshot_id' => $backup->snapshot_id,
+                    'directory' => $validatedDir,
+                    'error' => $e->getMessage(),
+                ]);
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
             $this->error = 'An unexpected error occurred.';
             $this->listing = ['entries' => [], 'truncated' => false];
             $this->hasListed = false;
+
+            Log::error('FileBrowser: browseDirectory failed', [
+                'backup_id' => $backup->id,
+                'snapshot_id' => $backup->snapshot_id,
+                'directory' => $validatedDir,
+                'error' => $e->getMessage(),
+            ]);
         }
     }
 

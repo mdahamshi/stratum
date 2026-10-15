@@ -12,6 +12,7 @@ use App\Services\Backup\ResticLsParser;
 use App\Services\Backup\ResticRepositoryBusyException;
 use App\Services\Restore\SnapshotBrowser;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Log;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
@@ -510,4 +511,64 @@ it('loading overlay is a frosted absolute layer over the listing, not a full-swa
     // The old full-swap bordered box classes must be gone
     $component->assertDontSee('rounded-xl border border-zinc-200 bg-white py-16', escape: false);
     $component->assertDontSee('dark:border-zinc-700 dark:bg-zinc-800', escape: false);
+});
+
+it('control_plane: logs browse failure with snapshot and directory context when listDirectory throws non-timeout RuntimeException', function (): void {
+    Log::spy();
+
+    $browserCalls = [];
+    $component = browseComponentControlPlane($this->server, $this->backup, $browserCalls, [
+        'list_exception' => new RuntimeException('restic ls failed with exit code 1: Fatal: unable to open repository: repository does not exist'),
+    ]);
+
+    $component->call('browseDirectory', '/data');
+
+    Log::shouldHaveReceived('error')
+        ->once()
+        ->with('FileBrowser: browseDirectory failed', Mockery::on(function (array $context): bool {
+            return $context['backup_id'] === $this->backup->id
+                && $context['snapshot_id'] === $this->backup->snapshot_id
+                && $context['directory'] === '/data'
+                && str_contains($context['error'], 'restic ls failed with exit code 1');
+        }));
+});
+
+it('control_plane: logs roots failure with snapshot context when snapshotRoots throws', function (): void {
+    Log::spy();
+
+    $browserCalls = [];
+    $component = browseComponentControlPlane($this->server, $this->backup, $browserCalls, [
+        'roots_exception' => new RuntimeException('restic ls failed with exit code 1: Fatal: repository does not exist'),
+    ]);
+
+    // Access the roots computed property to trigger the exception
+    $roots = $component->get('roots');
+
+    Log::shouldHaveReceived('error')
+        ->once()
+        ->with('FileBrowser: roots failed', Mockery::on(function (array $context): bool {
+            return $context['backup_id'] === $this->backup->id
+                && $context['snapshot_id'] === $this->backup->snapshot_id
+                && str_contains($context['error'], 'restic ls failed with exit code 1');
+        }));
+});
+
+it('control_plane: logs unexpected Throwable in browseDirectory with context', function (): void {
+    Log::spy();
+
+    $browserCalls = [];
+    $component = browseComponentControlPlane($this->server, $this->backup, $browserCalls, [
+        'list_exception' => new Exception('Some unexpected error'),
+    ]);
+
+    $component->call('browseDirectory', '/data');
+
+    Log::shouldHaveReceived('error')
+        ->once()
+        ->with('FileBrowser: browseDirectory failed', Mockery::on(function (array $context): bool {
+            return $context['backup_id'] === $this->backup->id
+                && $context['snapshot_id'] === $this->backup->snapshot_id
+                && $context['directory'] === '/data'
+                && $context['error'] === 'Some unexpected error';
+        }));
 });
