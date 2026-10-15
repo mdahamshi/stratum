@@ -202,3 +202,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-15 task-149 Control-plane browse passes an explicit RESTIC_CACHE_DIR - no ambient HOME dependence, warm-cache bonus (5e5350f1c2afad7fdd692417fb322efaf0d4699c)
 - 2026-10-15 task-151 SQLite table-rebuild replay preserves partial index definitions (extract shared SqliteTableRebuild) (c4788bf)
 - 2026-10-15 task-152 E2E rot repair: two stale restic command literals in E2E tests expect unquoted snapshot ids (db4723c)
+- 2026-10-15 task-153 Browse modal: full-coverage scrim lock + viewport-centered loading indicator (adb3c15)
