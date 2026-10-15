@@ -12,7 +12,7 @@ click); browse containers mount a persistent host restic cache
 (`{backup.staging_dir}/restic-cache` via `RESTIC_CACHE_DIR`) so repeat clicks reuse
 downloaded index data. Numbering: foreman task ids (task-132…task-138), umbrella
 `restore-browser`. Read: AGENTS.md, docs/backup-model.md §2 (D1–D7) + §4,
-docs/ui-foundations.md, .ai/rules/restore.md + backup-engine.md + general.md.
+docs/ui-foundations.md, .ai/rules/restore.md + backup-engine.md + general.md. (Amended 2026-10-15 — control-plane browse runtime; see the Amendments section.)
 
 - [x] **19a — `ResticLsParser`** (task-132): pure parser for `restic ls --json` —
       snapshot header skipped, node lines → entries (path/name/type/size/mtime),
@@ -63,3 +63,28 @@ docs/ui-foundations.md, .ai/rules/restore.md + backup-engine.md + general.md.
   override.
 - Lower per-click overhead (persistent container / native restic): REJECTED by user
   decision 2026-10-14 — revisit only as Go-agent evidence (roadmap deferred list).
+
+### Amendments (2026-10-15)
+
+`RESTORE_BROWSE_RUNTIME` (config key `browse_runtime`) selects the browse runtime: the
+value `target` keeps the phase-19 runtime built in 19b (SSH + detached restic-ls container
+against the pinned `restic/restic:0.19.1` image); any other value, including unknown junk,
+runs `ControlPlaneResticBrowser`, which spawns restic as a plain local process on the
+control plane through `SymfonyResticProcessRunner` (no docker-run per browse, no SSH),
+backed by the `SnapshotBrowser` seam with adapters `TargetHostResticBrowser` and
+`ControlPlaneResticBrowser` and zero `ServerExecutor::execute` calls in control-plane mode;
+the config default is `control_plane` and `.env.example` annotates the selector. There is no click-time fallback: the runtime is fixed at configuration time and a listing never switches modes in flight. The
+control-plane spawn is context-proofed: restic receives an explicit `RESTIC_CACHE_DIR` built
+from config `browse_cache_dir` (env `RESTORE_BROWSE_CACHE_DIR`, default `/var/tmp/stratum/restic-cache`);
+the directory is prepared fail-closed before each restic call; this removes the
+ambient-HOME dependence discovered on dev hosts and keeps the restic index cache warm
+across browse clicks, carrying the phase-header cache-mount intent to the control-plane
+path. Browse restic reads pass `--no-lock` and poll with a dedicated browse `PollOptions` at
+`browse_poll_interval_ms` default 300 (300ms), decoupled from `backup.poll_interval_ms`.
+The 2026-10-14 Deferred bullet 'Lower per-click overhead (persistent container / native
+restic)' is not reopened — it rejected target-host approaches; control-plane mode runs
+restic on the control plane, where the packaged image ships its own restic 0.19.1
+(`Dockerfile` installs it with inline SHA256SUMS verification), runtime selection is
+configuration, and `target` mode stays exactly as built in 19b; the 'revisit only as Go-agent
+evidence' clause stands. Point readers to `docs/build-order.md` Accepted-work ledger rows
+for the full task list (task-140, task-141, task-142, task-143, task-144, task-145, task-146, task-147, task-148, task-149 - runtime + browse UX polish + test-rot repair + cache fix; one sentence, no per-task narrative).
