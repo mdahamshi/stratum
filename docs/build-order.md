@@ -194,3 +194,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-15 task-141 Control-plane restic browse runtime behind RESTORE_BROWSE_RUNTIME (new SnapshotBrowser seam) (42bac691bb123b20eb5bc6ad211e849e47250269)
 - 2026-10-15 task-142 Target-mode browse polish: browse PollOptions on the roots preflight, 300ms default interval, --no-lock on browse restic reads (87fe1d28977a14077996835f4f9f1a94fb390b01)
 - 2026-10-15 task-143 Restore wizard: move the apply-selection listener from the bare template binding to #[On] so the paths array actually arrives (363a933de0fef1102686ae446b9ccdd94caed0a3)
+- 2026-10-15 task-146 Diagnose-first repair: the seven failing tests + one error in RestoreFileBrowserTest are pre-existing main rot (ed8aa8e77ba75d313b1d6958ed26703b29ce7761)
