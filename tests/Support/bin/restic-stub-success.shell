@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Stub restic that emits the T1-verified snapshot JSON and exits 0
+cat <<'EOF'
+[{"time":"2026-10-14T13:03:15.566626164Z","paths":["/srv/jellyfin","/var/tmp/stratum/1/2/dumps"],"hostname":"c996a526677f","username":"root","program_version":"restic 0.19.1","id":"a08a0e4a5e461c66acc4f60682bd1ea5da7b26f45caa70464a96558f13560760","short_id":"a08a0e4a","message_type":"snapshot","struct_type":"snapshot"}]
+EOF
+exit 0

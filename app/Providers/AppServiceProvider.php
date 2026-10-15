@@ -41,6 +41,11 @@ use App\Policies\UserSshKeyPolicy;
 use App\Policies\VerificationRunPolicy;
 use App\Services\Classification\CuratedRuleMatcher;
 use App\Services\DuePlanScheduler;
+use App\Services\Restore\ControlPlaneResticBrowser;
+use App\Services\Restore\ResticProcessRunner;
+use App\Services\Restore\SnapshotBrowser;
+use App\Services\Restore\SymfonyResticProcessRunner;
+use App\Services\Restore\TargetHostResticBrowser;
 use App\Services\SshConnection;
 use App\Services\SshKeyGenerator;
 use App\Services\SshServerExecutor;
@@ -103,6 +108,21 @@ class AppServiceProvider extends ServiceProvider
             $this->app->make(RedisFactory::class),
             (string) config('queue.connections.redis-long.connection', 'default'),
         ));
+
+        // Restic process runner — control-plane seam for the local restic binary.
+        $this->app->singleton(ResticProcessRunner::class, SymfonyResticProcessRunner::class);
+
+        // Snapshot browser: 'target' uses the target-host Docker container path;
+        // ANY other value (including 'control_plane' and unknown junk) resolves
+        // to the control-plane local restic binary — unknown values fail toward
+        // the documented default, mirroring the repo's env-key fall-through convention.
+        $this->app->bind(SnapshotBrowser::class, function (): SnapshotBrowser {
+            $runtime = (string) config('restore.browse_runtime', 'control_plane');
+
+            return $runtime === 'target'
+                ? new TargetHostResticBrowser(app(ServerExecutor::class))
+                : new ControlPlaneResticBrowser(app(ResticProcessRunner::class));
+        });
     }
 
     /**

@@ -130,4 +130,22 @@ return [
      * so a hostile client cannot inflate a restore with thousands of paths.
      */
     'browse_max_selected' => env('RESTORE_BROWSE_MAX_SELECTED', 50),
+
+    /**
+     * Browse runtime selector (`RESTORE_BROWSE_RUNTIME`).
+     *
+     * Determines where `restic ls` and `restic snapshots` execute:
+     *
+     * - 'target'      → TargetHostResticBrowser: runs restic in a throwaway Docker
+     *                   container on the target host via SSH (legacy behavior).
+     * - 'control_plane' (default) → ControlPlaneResticBrowser: runs the local
+     *                   restic binary (pinned 0.19.1) on the control plane, talking
+     *                   directly to the backup bucket. No container, no SSH.
+     *
+     * ANY value other than 'target' (including 'control_plane', unknown junk,
+     * or an empty string) resolves to ControlPlaneResticBrowser — unknown values
+     * fail toward the documented default, mirroring the repo's env-key
+     * fall-through convention.
+     */
+    'browse_runtime' => env('RESTORE_BROWSE_RUNTIME', 'control_plane'),
 ];

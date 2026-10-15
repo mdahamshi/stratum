@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Stub restic that emits the 0.19.1 exclusive-lock error and exits 11
+cat >&2 <<'EOF'
+{"message_type":"exit_error","code":11,"message":"unable to create lock in backend: repository is already locked exclusively by PID 1 on deadbeef by root (UID 0, GID 0)\nlock was created at 2026-10-14 14:10:59 (854.593339ms ago)\nstorage ID ac431e3d\nthe `unlock` command can be used to remove stale locks"}
+EOF
+exit 11

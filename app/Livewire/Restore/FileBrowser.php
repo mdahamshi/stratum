@@ -2,13 +2,12 @@
 
 namespace App\Livewire\Restore;
 
-use App\Contracts\ServerExecutor;
 use App\Enums\BackupStatus;
 use App\Models\Backup;
 use App\Models\Server;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticRepositoryBusyException;
-use App\Services\Backup\ResticWrapper;
+use App\Services\Restore\SnapshotBrowser;
 use App\Support\ByteSize;
 use Carbon\Carbon;
 use Illuminate\Contracts\View\View;
@@ -172,8 +171,8 @@ final class FileBrowser extends Component
         $this->authorize('view', $backup);
 
         try {
-            $this->cachedRoots = (new ResticWrapper(app(ServerExecutor::class)))
-                ->snapshotPaths($backup->server, $snapshotId, $env);
+            $this->cachedRoots = app(SnapshotBrowser::class)
+                ->snapshotRoots($backup->server, $snapshotId, $env);
         } catch (\Throwable) {
             // A listing can't run without proven roots — fail closed.
             $this->cachedRoots = [];
@@ -265,7 +264,7 @@ final class FileBrowser extends Component
         $this->error = null;
 
         try {
-            $result = (new ResticWrapper(app(ServerExecutor::class)))
+            $result = app(SnapshotBrowser::class)
                 ->listDirectory($server, $backup->snapshot_id, $validatedDir, $this->env);
 
             $this->listing = $result;

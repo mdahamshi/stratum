@@ -8,6 +8,9 @@ use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\Server;
 use App\Models\User;
+use App\Services\Backup\ResticLsParser;
+use App\Services\Backup\ResticRepositoryBusyException;
+use App\Services\Restore\SnapshotBrowser;
 use Illuminate\Support\Facades\Config;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
@@ -148,6 +151,7 @@ beforeEach(function (): void {
         'restore.browse_max_entries' => 1000,
         'restore.browse_max_output_bytes' => 2097152,
         'restore.browse_max_selected' => 50,
+        'restore.browse_runtime' => 'target',
     ]);
 
     $this->user = User::factory()->create();
@@ -323,6 +327,150 @@ it('shows a friendly timeout toast when the listing exceeds the browse budget', 
         // Never stops → the poll loop runs out the browse budget.
         'ls_stopped' => '{"Running":true,"ExitCode":0}',
         'ls_logs' => '',
+    ]);
+
+    $component->call('browseDirectory', '/data');
+
+    $component->assertDispatched('toast', variant: 'error', text: 'Listing timed out — please try again');
+});
+
+// ---------------------------------------------------------------------------
+// control_plane mode tests — bind a canned SnapshotBrowser and assert ZERO
+// ServerExecutor::execute invocations.
+// ---------------------------------------------------------------------------
+
+const CONTROL_PLANE_LS_FIXTURE = <<<'JSON'
+{"time":"2026-10-14T13:03:15.566626164Z","tree":"c4fd2b61e41001101b8a044214f5a9302d5a7c49aaafba77737744acfea01655","paths":["/data"],"hostname":"c996a526677f","username":"root","program_version":"restic 0.19.1","summary":{"backup_start":"2026-10-14T13:03:15.566626164Z","backup_end":"2026-10-14T13:03:16.300845223Z","files_new":4,"files_changed":0,"files_unmodified":0,"dirs_new":4,"dirs_changed":0,"dirs_unmodified":0,"data_blobs":4,"tree_blobs":5,"data_added":2651,"data_added_packed":2010,"total_files_processed":4,"total_bytes_processed":52},"id":"a08a0e4a5e461c66acc4f60682bd1ea5da7b26f45caa70464a96558f13560760","short_id":"a08a0e4a","message_type":"snapshot","struct_type":"snapshot"}
+{"name":"data","type":"dir","path":"/data","uid":1000,"gid":1000,"mode":2147484157,"permissions":"drwxrwxr-x","mtime":"2026-10-14T13:03:08.934543969Z","atime":"2026-10-14T13:03:08.934543969Z","ctime":"2026-10-14T13:03:08.934543969Z","inode":15414507,"message_type":"node","struct_type":"node"}
+{"name":"file.txt","type":"file","path":"/data/file.txt","uid":1000,"gid":1000,"size":10,"mode":436,"permissions":"-rw-rw-r--","mtime":"2026-10-07T22:54:29.074790526Z","atime":"2026-10-07T22:54:29.074790526Z","ctime":"2026-10-07T22:54:29.074790526Z","inode":15414508,"message_type":"node","struct_type":"node"}
+{"name":"dir1","type":"dir","path":"/data/dir1","uid":1000,"gid":1000,"mode":2147484157,"permissions":"drwxrwxr-x","mtime":"2026-10-14T13:03:08.934543969Z","atime":"2026-10-14T13:03:08.934543969Z","ctime":"2026-10-14T13:03:08.934543969Z","inode":21611505,"message_type":"node","struct_type":"node"}
+{"name":"dir2","type":"dir","path":"/data/dir2","uid":1000,"gid":1000,"mode":2147484157,"permissions":"drwxrwxr-x","mtime":"2026-10-14T13:03:08.93501472Z","atime":"2026-10-14T13:03:08.93501472Z","ctime":"2026-10-14T13:03:08.93501472Z","inode":21611507,"message_type":"node","struct_type":"node"}
+JSON;
+
+const CONTROL_PLANE_SNAPSHOT_FIXTURE = <<<'JSON'
+[{"time":"2026-10-14T13:03:15.566626164Z","paths":["/data"],"hostname":"c996a526677f","username":"root","program_version":"restic 0.19.1","id":"a08a0e4a5e461c66acc4f60682bd1ea5da7b26f45caa70464a96558f13560760","short_id":"a08a0e4a","message_type":"snapshot","struct_type":"snapshot"}]
+JSON;
+
+const CONTROL_PLANE_BUSY_FIXTURE = '{"message_type":"exit_error","code":11,"message":"unable to create lock in backend: repository is already locked exclusively by PID 1 on deadbeef by root (UID 0, GID 0)"}';
+
+/**
+ * Canned SnapshotBrowser for control_plane mode tests.
+ *
+ * @param  list<string>  $browserCalls  Records method calls for assertion
+ * @param  array<string, mixed>  $overrides
+ */
+function cannedControlPlaneBrowser(array &$browserCalls, array $overrides = []): SnapshotBrowser
+{
+    $config = array_merge([
+        'list_result' => ResticLsParser::parseListing(CONTROL_PLANE_LS_FIXTURE, '/data', 1000),
+        'roots_result' => ['/data'],
+        'list_exception' => null,
+        'roots_exception' => null,
+    ], $overrides);
+
+    return Mockery::mock(SnapshotBrowser::class, function ($mock) use ($config, &$browserCalls) {
+        $mock->shouldReceive('listDirectory')
+            ->andReturnUsing(function ($server, $snapshotId, $dir, $env) use ($config, &$browserCalls) {
+                $browserCalls[] = ['listDirectory', $server, $snapshotId, $dir, $env];
+                if ($config['list_exception'] !== null) {
+                    throw $config['list_exception'];
+                }
+
+                return $config['list_result'];
+            });
+
+        $mock->shouldReceive('snapshotRoots')
+            ->andReturnUsing(function ($server, $snapshotId, $env) use ($config, &$browserCalls) {
+                $browserCalls[] = ['snapshotRoots', $server, $snapshotId, $env];
+                if ($config['roots_exception'] !== null) {
+                    throw $config['roots_exception'];
+                }
+
+                return $config['roots_result'];
+            });
+    });
+}
+
+/**
+ * Mount the browser in control_plane mode with a canned SnapshotBrowser.
+ *
+ * @param  list<string>  $browserCalls
+ * @param  array<string, mixed>  $overrides
+ */
+function browseComponentControlPlane(Server $server, Backup $backup, array &$browserCalls, array $overrides = []): Testable
+{
+    Config::set('restore.browse_runtime', 'control_plane');
+    app()->instance(SnapshotBrowser::class, cannedControlPlaneBrowser($browserCalls, $overrides));
+
+    // Ensure ServerExecutor is NOT called by binding a spy that fails if used
+    $executed = [];
+    app()->instance(ServerExecutor::class, Mockery::mock(ServerExecutor::class, function ($mock) use (&$executed) {
+        $mock->shouldReceive('execute')
+            ->andReturnUsing(function ($server, $command) use (&$executed) {
+                $executed[] = $command;
+                throw new RuntimeException("ServerExecutor::execute MUST NOT be called in control_plane mode: {$command}");
+            });
+        $mock->shouldReceive('disconnect')->zeroOrMoreTimes();
+    }));
+
+    return Livewire::test(FileBrowser::class, [
+        'serverId' => $server->id,
+        'backupId' => $backup->id,
+    ]);
+}
+
+it('control_plane: browseDirectory renders expected entries with ZERO ServerExecutor::execute calls', function (): void {
+    $browserCalls = [];
+    $component = browseComponentControlPlane($this->server, $this->backup, $browserCalls);
+
+    $component->call('browseDirectory', '/data');
+
+    expect($component->get('listing')['entries'])->toHaveCount(3)
+        ->and(array_column($component->get('listing')['entries'], 'path'))
+        ->toBe(['/data/file.txt', '/data/dir1', '/data/dir2'])
+        ->and($component->get('listing')['truncated'])->toBeFalse()
+        ->and($component->get('hasListed'))->toBeTrue()
+        ->and($component->get('error'))->toBeNull();
+
+    // Assert the browser was called correctly (roots() calls snapshotRoots, then browseDirectory calls listDirectory)
+    expect($browserCalls)->toHaveCount(2)
+        ->and($browserCalls[0][0])->toBe('snapshotRoots')
+        ->and($browserCalls[1][0])->toBe('listDirectory')
+        ->and($browserCalls[1][2])->toBe('abc123')
+        ->and($browserCalls[1][3])->toBe('/data');
+});
+
+it('control_plane: roots() returns snapshot roots with ZERO ServerExecutor::execute calls', function (): void {
+    $browserCalls = [];
+    $component = browseComponentControlPlane($this->server, $this->backup, $browserCalls);
+
+    // Access the roots computed property
+    $roots = $component->get('roots');
+
+    expect($roots)->toBe(['/data']);
+
+    // Assert the browser was called correctly
+    expect($browserCalls)->toHaveCount(1)
+        ->and($browserCalls[0][0])->toBe('snapshotRoots')
+        ->and($browserCalls[0][2])->toBe('abc123');
+});
+
+it('control_plane: shows a friendly busy toast when the repository is locked', function (): void {
+    $browserCalls = [];
+    $component = browseComponentControlPlane($this->server, $this->backup, $browserCalls, [
+        'list_exception' => new ResticRepositoryBusyException,
+    ]);
+
+    $component->call('browseDirectory', '/data');
+
+    $component->assertDispatched('toast', variant: 'error', text: 'Repository busy — try again shortly');
+    expect($component->get('error'))->toBeNull();
+});
+
+it('control_plane: shows a friendly timeout toast when the listing times out', function (): void {
+    $browserCalls = [];
+    $component = browseComponentControlPlane($this->server, $this->backup, $browserCalls, [
+        'list_exception' => new RuntimeException('restic ls timed out after 30s'),
     ]);
 
     $component->call('browseDirectory', '/data');

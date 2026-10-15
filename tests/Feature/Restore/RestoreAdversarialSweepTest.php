@@ -211,6 +211,7 @@ function advBrowseConfiguration(): void
         'restore.browse_max_output_bytes' => 2097152,
         'restore.browse_max_selected' => 50,
         'restore.base_dir' => '/var/tmp/test-restores',
+        'restore.browse_runtime' => 'target',
     ]);
 }
 
