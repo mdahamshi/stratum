@@ -455,6 +455,82 @@ class ResticWrapper
     }
 
     /**
+     * Run restic check --read-data to verify repository integrity.
+     *
+     * @param  array<string, string>  $env  Environment variables from ResticRepository
+     * @param  int|null  $backupId  Optional backup ID — heartbeated while polling (P1-7).
+     *                              Passed by callers within a backup run to keep the
+     *                              run's heartbeat alive during the check.
+     * @param  string|null  $subsetPercent  Optional subset percentage (e.g., "10" for 10%)
+     *                                      Adds --read-data-subset=<percent>% for egress-cost control.
+     *                                      No current caller uses this; it exists for future use.
+     * @return ResticCheckResult Parsed check result with pass/fail and damaged token IDs.
+     *
+     * @throws \RuntimeException If check fails to launch, times out, or exits non-zero
+     */
+    public function check(
+        Server $server,
+        array $env,
+        ?int $backupId = null,
+        ?string $subsetPercent = null,
+    ): ResticCheckResult {
+        $resticImage = Config::get('backup.restic_image');
+        $containerName = 'stratum-restic-check-'.uniqid();
+
+        // Build restic check command
+        $resticCmd = 'check --read-data';
+        if ($subsetPercent !== null) {
+            $resticCmd .= " --read-data-subset={$subsetPercent}%";
+        }
+
+        // Ensure restic cache directory exists on host (owned by SSH user, not root)
+        // This mirrors the pattern from listDirectory() for cache handling (task-149)
+        $stagingDir = Config::get('backup.staging_dir');
+        $cacheDir = rtrim($stagingDir, '/').'/restic-cache';
+        $this->executor->execute($server, 'mkdir -p '.ShellQuote::quote($cacheDir));
+
+        // Build volume mount for cache directory
+        $cacheMount = '-v '.ShellQuote::quote($cacheDir).':'.ShellQuote::quote('/cache').':rw';
+
+        // Add RESTIC_CACHE_DIR to container env
+        $envWithCache = array_merge($env, ['RESTIC_CACHE_DIR' => '/cache']);
+
+        $cmd = $this->buildResticCommand($containerName, $envWithCache, $resticCmd, $resticImage, $cacheMount);
+
+        // Run and poll via the shared probe
+        $options = $backupId !== null ? PollOptions::forBackup($backupId) : PollOptions::simple();
+
+        try {
+            $pollResult = $this->probe->runAndPoll($server, $containerName, $cmd, $options);
+
+            if ($pollResult->health_status === 'launch_failed') {
+                throw new \RuntimeException("Failed to launch restic check container: {$pollResult->launch_error}");
+            }
+
+            // Get logs for parsing
+            $logsResult = $this->executor->execute($server, "docker logs {$containerName} 2>&1");
+            $rawLogs = $logsResult->stdout;
+
+            if ($pollResult->timed_out) {
+                throw new \RuntimeException('Restic check timed out after max run time');
+            }
+
+            // Parse the plain-text output (check has no --json mode)
+            $result = ResticCheckOutputParser::parse($rawLogs, $pollResult->exit_code);
+
+            if ($pollResult->exit_code !== 0 && ! $result->passed) {
+                // For failed checks, include the error tail for context
+                $errorTail = ResticJsonParser::tailErrorOutput($rawLogs);
+                throw new \RuntimeException("Restic check failed with exit code {$pollResult->exit_code}: {$errorTail}");
+            }
+
+            return $result;
+        } finally {
+            $this->probe->cleanupContainer($server, $containerName);
+        }
+    }
+
+    /**
      * Build the docker run command for restic.
      *
      * @param  array<string, string>  $env
