@@ -1,4 +1,13 @@
-<div class="w-full">
+<div class="w-full relative" wire:loading.class="opacity-50 pointer-events-none" wire:target="browseDirectory,navigateToBreadcrumb,navigateToRoot">
+    {{-- Full-coverage frosted scrim over the entire browser --}}
+    <div
+        wire:loading
+        wire:target="browseDirectory,navigateToBreadcrumb,navigateToRoot"
+        class="absolute inset-0 bg-white/70 dark:bg-zinc-900/70 backdrop-blur-sm pointer-events-auto"
+        data-test="browse-loading-state"
+        aria-hidden="true"
+    ></div>
+
     {{-- Breadcrumb: one crumb per click, current level is not a link --}}
     <nav
         class="mb-4 flex flex-wrap items-center gap-1 text-sm"
@@ -26,17 +35,6 @@
                 </button>
             @endif
         @endforeach
-
-        {{-- Inline spinner visible only during browse/navigate actions --}}
-        <span
-            wire:loading
-            wire:target="browseDirectory,navigateToBreadcrumb,navigateToRoot"
-            class="ml-2 flex items-center"
-            data-test="browse-crumb-loading"
-            aria-hidden="true"
-        >
-            <flux:icon.arrow-path class="size-4 animate-spin text-blue-600 dark:text-blue-400" />
-        </span>
     </nav>
 
     {{-- Truncated flag: name the cap so the notice is actionable --}}
@@ -112,19 +110,6 @@
 
     {{-- Listing panel --}}
     <div class="relative">
-        {{-- Loading state while the browse action runs --}}
-        <div
-            wire:loading
-            wire:target="browseDirectory"
-            class="absolute inset-0 flex flex-col items-center justify-center rounded-xl bg-white/70 dark:bg-zinc-900/70 backdrop-blur-sm"
-            role="status"
-            aria-live="polite"
-            data-test="browse-loading-state"
-        >
-            <flux:icon.arrow-path class="size-8 animate-spin text-blue-600 dark:text-blue-400" aria-hidden="true" />
-            <flux:text class="mt-3 text-zinc-600 dark:text-zinc-400">{{ __('Loading directory…') }}</flux:text>
-        </div>
-
         @if ($error === null && ! $hasListed)
                 {{-- Neutral state: nothing browsed yet --}}
                 <div class="flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700" data-test="browse-initial-state">
@@ -236,5 +221,19 @@
                     </flux:table>
                 </div>
             @endif
+    </div>
+
+    {{-- Viewport-centered loading indicator chip --}}
+    <div
+        wire:loading
+        wire:target="browseDirectory,navigateToBreadcrumb,navigateToRoot"
+        class="fixed inset-0 flex items-center justify-center pointer-events-none z-[99]"
+        aria-live="polite"
+        aria-hidden="false"
+    >
+        <div class="flex flex-col items-center gap-3 rounded-lg bg-white px-6 py-4 shadow-xl ring-1 ring-zinc-900/10 dark:bg-zinc-800 dark:ring-white/10">
+            <flux:icon.arrow-path class="size-8 animate-spin text-blue-600 dark:text-blue-400" aria-hidden="true" />
+            <flux:text class="text-zinc-900 dark:text-zinc-100">{{ __('Loading directory…') }}</flux:text>
+        </div>
     </div>
 </div>

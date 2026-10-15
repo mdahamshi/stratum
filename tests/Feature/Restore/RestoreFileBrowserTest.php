@@ -479,33 +479,52 @@ it('control_plane: shows a friendly timeout toast when the listing times out', f
     $component->assertDispatched('toast', variant: 'error', text: 'Listing timed out — please try again');
 });
 
-it('breadcrumb nav has loading spinner and disabled crumbs scoped to browse/navigate actions', function (): void {
+it('locks the whole browse body behind the triple-target root while navigation runs', function (): void {
     $browserCalls = [];
     $component = browseComponentControlPlane($this->server, $this->backup, $browserCalls);
 
     $component->call('browseDirectory', '/data');
 
-    $component->assertSee('data-test="browse-crumb-loading"', escape: false);
-    $component->assertSee('wire:loading.class', escape: false);
+    // One wire:target triple scopes the lock to the three navigation actions.
     $component->assertSee('wire:target="browseDirectory,navigateToBreadcrumb,navigateToRoot"', escape: false);
+
+    // The root container itself dims and blocks pointer events for that triple.
+    $component->assertSee('class="w-full relative" wire:loading.class="opacity-50 pointer-events-none"', escape: false);
+
+    // The breadcrumb nav keeps its own disabled-and-dimmed treatment (subsumed by the root lock).
+    $component->assertSee('wire:loading.attr="disabled"', escape: false);
+
+    // The inline crumb spinner is gone: the root lock subsumes it.
+    $component->assertDontSee('browse-crumb-loading', escape: false);
+
+    // Loading never swaps content out of the DOM.
+    $component->assertDontSee('wire:loading.remove', escape: false);
 });
 
-it('loading overlay is a frosted absolute layer over the listing, not a full-swap box', function (): void {
+it('covers the full body with one frosted scrim and floats a centered chip above it', function (): void {
     $browserCalls = [];
     $component = browseComponentControlPlane($this->server, $this->backup, $browserCalls);
 
     $component->call('browseDirectory', '/data');
 
-    // The loading overlay must be an absolutely positioned frosted layer inside the .relative container
+    // The scrim spans the whole browser body, is frosted, and eats clicks instead of
+    // letting them fall through to the dimmed content beneath.
     $component->assertSee('data-test="browse-loading-state"', escape: false);
-    $component->assertSee('class="absolute inset-0', escape: false);
-    $component->assertSee('bg-white/70', escape: false);
-    $component->assertSee('dark:bg-zinc-900/70', escape: false);
-    $component->assertSee('backdrop-blur-sm', escape: false);
-    $component->assertSee('wire:loading', escape: false);
-    $component->assertSee('wire:target="browseDirectory"', escape: false);
+    $component->assertSee('class="absolute inset-0 bg-white/70 dark:bg-zinc-900/70 backdrop-blur-sm pointer-events-auto"', escape: false);
 
-    // The content wrapper must NOT have wire:loading.remove (content stays mounted)
+    // Both layers are scoped to the same navigation triple as the root lock.
+    $component->assertSee('wire:target="browseDirectory,navigateToBreadcrumb,navigateToRoot"', escape: false);
+
+    // One viewport-centered indicator chip floats above the disabled content: it never
+    // swallows clicks, sits above the modal panel, and announces itself politely.
+    $component->assertSee('class="fixed inset-0 flex items-center justify-center pointer-events-none z-[99]"', escape: false);
+    $component->assertSee('aria-live="polite"', escape: false);
+    $component->assertSee('Loading directory…', escape: false);
+
+    // The listing-panel-only wire:target scope is gone.
+    $component->assertDontSee('wire:target="browseDirectory"', escape: false);
+
+    // Content stays mounted — no full-swap wire:loading.remove anywhere.
     $component->assertDontSee('wire:loading.remove', escape: false);
 
     // The old full-swap bordered box classes must be gone
