@@ -208,3 +208,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-16 task-156 Plans page: live in-flight indicator after Run backup now (d98e341)
 - 2026-10-16 task-157 ResticWrapper::check with a real-output parser and verbatim restic 0.19.1 fixtures (a9d17b3)
 - 2026-10-16 task-158 IntegrityRunner: the real INTEGRITY verification kind behind RunVerificationJob (5ae132d)
+- 2026-10-16 task-159 Execution alerts service with restore failure/completion alerts wired into RestoreRunner (da62c87)
