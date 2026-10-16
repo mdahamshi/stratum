@@ -3,6 +3,7 @@
 namespace App\Services\Restore;
 
 use App\Contracts\ServerExecutor;
+use App\Enums\AlertType;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\RestoreStatus;
@@ -10,6 +11,7 @@ use App\Enums\RestoreTreeKind;
 use App\Models\Backup;
 use App\Models\Restore;
 use App\Models\Server;
+use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
 use App\Services\Backup\ResticJsonParser;
 use App\Services\Backup\ResticRepository;
@@ -74,6 +76,7 @@ class RestoreRunner
         protected ResticWrapper $resticWrapper,
         protected RestoreTreeRetention $retention,
         protected AuditLogger $audit,
+        protected ExecutionAlerts $alerts = new ExecutionAlerts,
     ) {}
 
     /**
@@ -346,9 +349,10 @@ class RestoreRunner
             $includesList = $includes;
             $this->resticWrapper->restore($executionServer, $backup->snapshot_id, $target, $env, $includesList, $restore->getKey());
 
+            $completedAt = now();
             $restore->update([
                 'status' => RestoreStatus::COMPLETED,
-                'completed_at' => now(),
+                'completed_at' => $completedAt,
                 'error' => null,
             ]);
 
@@ -367,14 +371,22 @@ class RestoreRunner
                 ],
                 $sourceServer->user_id,
             );
+
+            $startedAt = $restore->started_at;
+            $durationSeconds = $startedAt ? (int) $completedAt->diffInSeconds($startedAt, true) : null;
+            $this->alerts->completion($restore, 'Restore completed', [
+                'duration_seconds' => $durationSeconds,
+                'target_path' => $target,
+            ]);
         } catch (\Throwable $e) {
             // Same scrubbed tail the FAILED row stores, so the audit row and
             // the restore row can never disagree about what went wrong.
             $error = ResticJsonParser::tailErrorOutput($e->getMessage());
 
+            $failedAt = now();
             $restore->update([
                 'status' => RestoreStatus::FAILED,
-                'completed_at' => now(),
+                'completed_at' => $failedAt,
                 'error' => $error,
             ]);
 
@@ -393,6 +405,11 @@ class RestoreRunner
                 ],
                 $sourceServer->user_id,
             );
+
+            $this->alerts->failure(AlertType::RESTORE_FAILED, $restore, 'Restore failed', [
+                'error' => $error,
+                'target_path' => $target,
+            ]);
 
             throw $e;
         } finally {
