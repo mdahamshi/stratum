@@ -3,18 +3,36 @@
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Enums\AlertType;
+use App\Enums\BackupStatus;
 use App\Enums\RestoreStatus;
+use App\Enums\VerificationRunKind;
+use App\Enums\VerificationRunStatus;
+use App\Jobs\RunVerificationJob;
 use App\Models\Alert;
+use App\Models\Backup;
+use App\Models\BackupDestination;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Models\User;
+use App\Models\VerificationRun;
 use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
+use App\Services\Backup\BackupRunner;
+use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreRunner;
 use App\Services\Restore\RestoreTreeRetention;
+use App\Services\Verification\IntegrityRunner;
+use App\Services\Verification\RecoveryScoreCalculator;
+use App\Services\Verification\RestoreSafetyChecker;
+use App\Services\Verification\RestoreTestRunner;
+use App\Services\Verification\ScratchRetentionSweeper;
+use App\Services\Verification\StaleInFlightVerificationReaper;
+use App\Services\Verification\VerificationRunLifecycle;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Log;
+use Tests\Support\ResticCheckFixtures;
 
 /**
  * Self-contained canned ServerExecutor for restore runs (same dispatch shape as
@@ -242,4 +260,327 @@ it('the alerts index page shows the RESTORE_FAILED label for a seeded row', func
         ->assertOk()
         ->assertSee('Restore Failed')
         ->assertSee('Restore failed #123');
+});
+
+/**
+ * Canned ServerExecutor for a backup run that dies at the restic backup step
+ * (same dispatch shape as tests/Feature/BackupRunnerTest.php's
+ * cannedBackupExecutor, kept local so this file runs green on its own). The
+ * init probe answers "repo exists" (exit 0, init skipped) and the backup
+ * container exits 1 with a restic error tail.
+ */
+function cannedExecutionAlertBackupExecutor(Server $server, array &$executed): ServerExecutor
+{
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'docker ps -q')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restic-')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'docker run -d') && str_contains($command, 'stratum-restic-init-')) {
+                return new CommandResult(0, 'probe-container-id');
+            }
+
+            if (str_contains($command, 'docker run -d') && str_contains($command, 'backup --json')) {
+                return new CommandResult(0, 'backup-container-id');
+            }
+
+            if (str_contains($command, 'docker inspect') && str_contains($command, 'stratum-restic-init-')) {
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            if (str_contains($command, 'docker inspect') && str_contains($command, 'stratum-restic-')) {
+                static $resticPoll = 0;
+                $resticPoll++;
+
+                return new CommandResult(0, $resticPoll === 1
+                    ? '{"Running":true,"ExitCode":0}'
+                    : '{"Running":false,"ExitCode":1}');
+            }
+
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
+                return new CommandResult(0, "Fatal: repository does not exist\n");
+            }
+
+            if (str_starts_with($command, 'rm -rf')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes()->with(Mockery::type(Server::class));
+
+    return $executor;
+}
+
+/**
+ * Canned ServerExecutor for the restic-check container lifecycle (same dispatch
+ * shape as tests/Feature/Verification/IntegrityRunnerTest.php's
+ * cannedIntegrityExecutor, kept local so this file runs green on its own).
+ *
+ * @param  array{check_exit_code?: int, check_logs?: string}  $overrides
+ */
+function cannedExecutionAlertIntegrityExecutor(Server $server, array &$executed, array $overrides = []): ServerExecutor
+{
+    $exitCode = $overrides['check_exit_code'] ?? 0;
+    $logs = $overrides['check_logs'] ?? ResticCheckFixtures::CLEAN;
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, $exitCode, $logs): CommandResult {
+            $executed[] = $command;
+
+            if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restic-check-')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'mkdir -p')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'docker run -d') && str_contains($command, 'stratum-restic-check-')) {
+                return new CommandResult(0, 'check-container-id');
+            }
+
+            if (str_contains($command, 'docker inspect') && str_contains($command, 'stratum-restic-check-')) {
+                return new CommandResult(0, '{"Running":false,"ExitCode":'.$exitCode.'}');
+            }
+
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-check-')) {
+                return new CommandResult(0, $logs);
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes()->with(Mockery::type(Server::class));
+
+    return $executor;
+}
+
+/**
+ * Build a fully wired IntegrityRunner over the canned executor (real wrapper,
+ * real calculator) — the local twin of IntegrityRunnerTest's makeIntegrityRunner.
+ *
+ * @param  array{check_exit_code?: int, check_logs?: string}  $overrides
+ */
+function makeExecutionAlertIntegrityRunner(Server $server, array &$executed, array $overrides = []): IntegrityRunner
+{
+    $executor = cannedExecutionAlertIntegrityExecutor($server, $executed, $overrides);
+
+    return new IntegrityRunner(
+        $executor,
+        new ResticRepository,
+        new ResticWrapper($executor),
+        makeCalculator(),
+        app(AuditLogger::class),
+    );
+}
+
+it('a FAILED backup run writes exactly one BACKUP_FAILED alert with the scrubbed error context', function (): void {
+    config([
+        'backup.poll_interval_ms' => 10,
+        'backup.max_run_seconds' => 10,
+    ]);
+
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $executed = [];
+    $executor = cannedExecutionAlertBackupExecutor($server, $executed);
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    expect(fn () => $runner->run($server, $destination, $plan))
+        ->toThrow(RuntimeException::class);
+
+    $backup = Backup::sole();
+    expect($backup->status)->toBe(BackupStatus::FAILED);
+
+    $alerts = Alert::where('alert_type', AlertType::BACKUP_FAILED)->get();
+    expect($alerts)->toHaveCount(1);
+
+    $alert = $alerts->first();
+    expect($alert->server_id)->toBe($server->id)
+        ->and($alert->message)->toContain('#'.$backup->id)
+        ->and($alert->context['run_id'])->toBe($backup->id)
+        ->and($alert->context['run_class'])->toBe(Backup::class)
+        ->and($alert->context['plan_id'])->toBe($plan->id)
+        ->and($alert->context['destination_id'])->toBe($destination->id)
+        ->and($alert->context['error'])->toContain('exit code 1')
+        ->and($alert->context['error'])->toContain('Fatal: repository does not exist');
+});
+
+it('a DAMAGED integrity check writes one VERIFICATION_FAILED alert with the damaged-pack count', function (): void {
+    config([
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'repository' => 'test/repo',
+        'repository_password' => 'password123',
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'abc123',
+    ]);
+    $run = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::INTEGRITY,
+        'status' => VerificationRunStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    $executed = [];
+    makeExecutionAlertIntegrityRunner($server, $executed, [
+        'check_logs' => ResticCheckFixtures::DAMAGED,
+        'check_exit_code' => 1,
+    ])->run($run);
+
+    expect($run->refresh()->status)->toBe(VerificationRunStatus::FAILED);
+
+    $alerts = Alert::where('alert_type', AlertType::VERIFICATION_FAILED)->get();
+    expect($alerts)->toHaveCount(1);
+
+    $alert = $alerts->first();
+    expect($alert->server_id)->toBe($server->id)
+        ->and($alert->message)->toContain('#'.$run->id)
+        ->and($alert->context['run_id'])->toBe($run->id)
+        ->and($alert->context['run_class'])->toBe(VerificationRun::class)
+        ->and($alert->context['packs_missing_count'])->toBe(count($run->results['packs_missing']))
+        ->and($alert->context['packs_missing_count'])->toBeGreaterThan(0)
+        ->and($alert->context['errors'])->toBe($run->results['errors']);
+});
+
+it('a failing restore_test verification through the job writes one VERIFICATION_FAILED alert', function (): void {
+    config([
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+        'verification.health_check_timeout_seconds' => 300,
+    ]);
+
+    [$server, , , , $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed, [
+        'health_inspects' => [
+            ['stdout' => '{"Running":true,"Health":{"Status":"unhealthy"}}'],
+        ],
+    ]);
+
+    (new RunVerificationJob($run->id))->handle(
+        $runner,
+        Mockery::mock(IntegrityRunner::class),
+        app(RecoveryScoreCalculator::class),
+        app(StaleInFlightVerificationReaper::class),
+        app(AuditLogger::class),
+        app(VerificationRunLifecycle::class),
+    );
+
+    expect($run->refresh()->status)->toBe(VerificationRunStatus::FAILED);
+
+    $alerts = Alert::where('alert_type', AlertType::VERIFICATION_FAILED)->get();
+    expect($alerts)->toHaveCount(1);
+
+    $alert = $alerts->first();
+    expect($alert->server_id)->toBe($server->id)
+        ->and($alert->message)->toContain('#'.$run->id)
+        ->and($alert->context['run_id'])->toBe($run->id)
+        ->and($alert->context['run_class'])->toBe(VerificationRun::class)
+        ->and($alert->context['health_check'])->toBe('unhealthy');
+});
+
+it('a runner write and a lifecycle write for the same run still land exactly one alert row (dedup key)', function (): void {
+    config([
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    [$server, , , , $run] = createRestoreTestFixtures();
+
+    $spy = new class extends ExecutionAlerts
+    {
+        /** @var list<array{type: AlertType, run_class: class-string, run_id: int}> */
+        public array $calls = [];
+
+        public function failure(AlertType $type, Model $run, string $message, array $context = []): ?Alert
+        {
+            $this->calls[] = ['type' => $type, 'run_class' => $run::class, 'run_id' => $run->getKey()];
+
+            return parent::failure($type, $run, $message, $context);
+        }
+    };
+
+    // The container-built lifecycle must see the same spy: it is the second
+    // writer for this run (RunVerificationJob catch → handleFailure).
+    app()->instance(ExecutionAlerts::class, $spy);
+
+    $executed = [];
+    $executor = jobCannedRestoreTestExecutor($server, $executed, ['free_bytes' => 0]);
+
+    $runner = new RestoreTestRunner(
+        $executor,
+        new ResticRepository,
+        new ResticWrapper($executor),
+        new RestoreSafetyChecker,
+        new ScratchRetentionSweeper($executor),
+        new RestoreTreeRetention($executor),
+        app(AuditLogger::class),
+        makeCalculator(),
+        null,
+        $spy,
+    );
+
+    $throwingCalculator = Mockery::mock(RecoveryScoreCalculator::class);
+    $throwingCalculator->shouldReceive('calculate')
+        ->once()
+        ->andThrow(new RuntimeException('score calculation exploded'));
+
+    // The runner writes FAILED first (fail() helper — insufficient scratch
+    // space), then the job's score calculation throws and the lifecycle
+    // terminalizes the same row again: two writers, one dedup key, one row.
+    expect(fn () => (new RunVerificationJob($run->id))->handle(
+        $runner,
+        Mockery::mock(IntegrityRunner::class),
+        $throwingCalculator,
+        app(StaleInFlightVerificationReaper::class),
+        app(AuditLogger::class),
+        app(VerificationRunLifecycle::class),
+    ))->toThrow(RuntimeException::class, 'score calculation exploded');
+
+    expect($run->refresh()->status)->toBe(VerificationRunStatus::FAILED);
+
+    // Both writers attempted an alert…
+    $verificationFailures = array_values(array_filter(
+        $spy->calls,
+        fn (array $call): bool => $call['type'] === AlertType::VERIFICATION_FAILED,
+    ));
+    expect($verificationFailures)->toHaveCount(2);
+
+    // …and the dedup key collapsed them into a single row.
+    expect(Alert::where('alert_type', AlertType::VERIFICATION_FAILED)->count())->toBe(1);
 });

@@ -3,6 +3,7 @@
 namespace App\Services\Verification;
 
 use App\Contracts\ServerExecutor;
+use App\Enums\AlertType;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\LxcMountOutcome;
@@ -14,6 +15,7 @@ use App\Models\Backup;
 use App\Models\DiskLayoutAdvisory;
 use App\Models\Server;
 use App\Models\VerificationRun;
+use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
@@ -61,6 +63,7 @@ class RestoreTestRunner
         protected AuditLogger $audit,
         protected RecoveryScoreCalculator $scoreCalculator,
         protected ?RemoteContainerProbe $probe = null,
+        protected ExecutionAlerts $alerts = new ExecutionAlerts,
     ) {
         $this->probe = $probe ?? new RemoteContainerProbe($executor);
     }
@@ -172,6 +175,12 @@ class RestoreTestRunner
                 $server->user_id,
             );
 
+            if (! $passed) {
+                $this->alerts->failure(AlertType::VERIFICATION_FAILED, $run, 'Verification failed', [
+                    'health_check' => $healthStatus,
+                ]);
+            }
+
             // Restore-safety integration
             $this->handleRestoreSafety($run, $server, $backup, $snapshotPaths, $passed);
 
@@ -199,6 +208,10 @@ class RestoreTestRunner
                 ],
                 $server->user_id,
             );
+
+            $this->alerts->failure(AlertType::VERIFICATION_FAILED, $run, 'Verification failed', [
+                'error' => $e->getMessage(),
+            ]);
         } finally {
             $this->probe->cleanupContainer($server, $scratchContainer);
             $this->cleanupScratchTarget($server, $run, $target);
@@ -377,6 +390,10 @@ class RestoreTestRunner
             ],
             $server->user_id,
         );
+
+        $this->alerts->failure(AlertType::VERIFICATION_FAILED, $run, 'Verification failed', [
+            'error' => $message,
+        ]);
     }
 
     /**

@@ -3,10 +3,12 @@
 namespace App\Services\Verification;
 
 use App\Contracts\ServerExecutor;
+use App\Enums\AlertType;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\VerificationRunStatus;
 use App\Models\VerificationRun;
+use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
 use App\Services\Backup\ResticCheckResult;
 use App\Services\Backup\ResticRepository;
@@ -49,6 +51,7 @@ class IntegrityRunner
         protected ResticWrapper $resticWrapper,
         protected RecoveryScoreCalculator $scoreCalculator,
         protected AuditLogger $audit,
+        protected ExecutionAlerts $alerts = new ExecutionAlerts,
     ) {}
 
     /**
@@ -114,6 +117,14 @@ class IntegrityRunner
                 ],
                 $server->user_id,
             );
+
+            if (! $passed) {
+                $this->alerts->failure(AlertType::VERIFICATION_FAILED, $run, 'Verification failed', [
+                    'passed' => false,
+                    'errors' => $result->errorsCount,
+                    'packs_missing_count' => count($packsMissing),
+                ]);
+            }
         } finally {
             $this->executor->disconnect($server);
         }
@@ -153,6 +164,10 @@ class IntegrityRunner
             ],
             $server->user_id,
         );
+
+        $this->alerts->failure(AlertType::VERIFICATION_FAILED, $run, 'Verification failed', [
+            'error' => $message,
+        ]);
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace App\Services\Backup;
 
 use App\Contracts\ServerExecutor;
+use App\Enums\AlertType;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
@@ -11,6 +12,7 @@ use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\Server;
 use App\Notifications\BackupCompletedWithSkipsNotification;
+use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
 use App\Support\ShellQuote;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -31,6 +33,11 @@ use Illuminate\Support\Facades\Config;
  * sequence it was. Rows the orphan sweep marks FAILED (older RUNNING or
  * QUEUED backups — see StaleInFlightBackupReaper) are NOT audited: that sweep
  * is a maintenance pass over other runs, not this run's outcome.
+ *
+ * Alerting: the FAILURE status write also emits a BACKUP_FAILED execution
+ * alert (ExecutionAlerts, dedup-keyed per backup row) carrying the same
+ * scrubbed tail — operator-facing, beside the audit row. The COMPLETED path
+ * emits nothing.
  */
 class BackupRunner
 {
@@ -44,6 +51,7 @@ class BackupRunner
         // constructing with five arguments; production resolves it from the
         // container on first use (see reaper()).
         protected ?StaleInFlightBackupReaper $reaper = null,
+        protected ExecutionAlerts $alerts = new ExecutionAlerts,
     ) {}
 
     /**
@@ -220,6 +228,14 @@ class BackupRunner
                     ],
                     $server->user_id,
                 );
+
+                // Same scrubbed tail, alert-formatted: the FAILED audit row and
+                // the operator-facing alert can never disagree about the error.
+                $this->alerts->failure(AlertType::BACKUP_FAILED, $backup, 'Backup failed', [
+                    'error' => $error,
+                    'plan_id' => $plan->getKey(),
+                    'destination_id' => $destination->getKey(),
+                ]);
             }
 
             throw $e;

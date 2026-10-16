@@ -2,11 +2,13 @@
 
 namespace App\Services\Verification;
 
+use App\Enums\AlertType;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\VerificationRunStatus;
 use App\Models\Server;
 use App\Models\VerificationRun;
+use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Log;
@@ -18,6 +20,8 @@ use Illuminate\Support\Facades\Log;
  */
 class VerificationRunLifecycle
 {
+    public function __construct(protected ExecutionAlerts $alerts = new ExecutionAlerts) {}
+
     /**
      * Adopt a QUEUED run: flip to RUNNING with started_at.
      *
@@ -101,6 +105,10 @@ class VerificationRunLifecycle
      *   - QUEUED with started_at=null: pre-adoption guard throw — do NOT mark FAILED
      *
      * Always logs the error via Log::error (same as the original inline path).
+     * When the run ends (or remains) FAILED, emits a VERIFICATION_FAILED alert
+     * (dedup-keyed per verification run row) carrying the observed error. The
+     * emit is guarded so the path that merely re-reads an already-FAILED run
+     * never duplicates an alert.
      */
     public function handleFailure(
         VerificationRun $run,
@@ -141,6 +149,16 @@ class VerificationRunLifecycle
                 // do not mark FAILED (fall through to below log)
             }
             // if ($freshRun->status === VerificationRunStatus::FAILED): keep error tail, no-op
+        }
+
+        // Emit a VERIFICATION_FAILED alert only if the run ended in FAILED. Re-read
+        // fresh to detect a no-op branch (already FAILED) and to ensure we never
+        // emit when the pre-adoption guard path applies.
+        $observed = VerificationRun::whereKey($run->getKey())->first();
+        if ($observed !== null && $observed->status === VerificationRunStatus::FAILED) {
+            $this->alerts->failure(AlertType::VERIFICATION_FAILED, $observed, 'Verification failed', [
+                'error' => $e->getMessage(),
+            ]);
         }
 
         Log::error('Verification run failed', [
