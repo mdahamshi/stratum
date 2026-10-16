@@ -9,6 +9,7 @@ use App\Models\RecoveryScore;
 use App\Models\Server;
 use App\Models\VerificationRun;
 use App\Services\AuditLogger;
+use App\Services\Verification\IntegrityRunner;
 use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\RestoreTestRunner;
 use App\Services\Verification\StaleInFlightVerificationReaper;
@@ -126,6 +127,7 @@ it('refuses to adopt a row that is not QUEUED', function (): void {
 
     expect(fn () => (new RunVerificationJob($run->id))->handle(
         $runner,
+        Mockery::mock(IntegrityRunner::class),
         app(RecoveryScoreCalculator::class),
         app(StaleInFlightVerificationReaper::class),
         app(AuditLogger::class),
@@ -133,7 +135,7 @@ it('refuses to adopt a row that is not QUEUED', function (): void {
     ))->toThrow(InvalidArgumentException::class);
 });
 
-it('terminalizes an INTEGRITY run instead of driving the restore-test path for it', function (): void {
+it('routes an INTEGRITY run through IntegrityRunner, never the restore-test path', function (): void {
     $server = Server::factory()->create();
 
     $run = VerificationRun::create([
@@ -142,28 +144,32 @@ it('terminalizes an INTEGRITY run instead of driving the restore-test path for i
         'status' => VerificationRunStatus::QUEUED,
     ]);
 
-    // Strict mock: the restore path must not run for an integrity row —
-    // verification-model.md §1 keeps the cheap checksum pass separate from the
-    // expensive scratch restore, so routing it here would burn a full snapshot
-    // restore per tick and write restore-test results into an integrity row.
-    $runner = Mockery::mock(RestoreTestRunner::class);
-    $runner->shouldNotReceive('run');
+    // The restore path must not run for an integrity row — verification-model.md
+    // §1 keeps the cheap checksum pass separate from the expensive scratch
+    // restore, so routing it here would burn a full snapshot restore per tick.
+    $restore = Mockery::mock(RestoreTestRunner::class);
+    $restore->shouldNotReceive('run');
+
+    // The integrity path IS the runner for this kind. The strict mock proves the
+    // dispatch reached it after the row was adopted.
+    $integrity = Mockery::mock(IntegrityRunner::class);
+    $integrity->shouldReceive('run')
+        ->once()
+        ->with(Mockery::on(fn (VerificationRun $r): bool => $r->getKey() === $run->getKey()));
 
     (new RunVerificationJob($run->id))->handle(
-        $runner,
+        $restore,
+        $integrity,
         app(RecoveryScoreCalculator::class),
         app(StaleInFlightVerificationReaper::class),
         app(AuditLogger::class),
         app(VerificationRunLifecycle::class),
     );
 
-    $run->refresh();
-
-    // Terminal rather than left QUEUED: isDue() refuses while any QUEUED/RUNNING
-    // row exists, so a row nothing can execute would self-block that cadence.
-    expect($run->status)->toBe(VerificationRunStatus::FAILED)
-        ->and($run->completed_at)->not->toBeNull()
-        ->and($run->results['error'])->toContain('no integrity runner is implemented');
+    // Adopted (QUEUED → RUNNING) before the runner ran, and no Recovery Score
+    // recalculation for INTEGRITY.
+    expect($run->refresh()->status)->toBe(VerificationRunStatus::RUNNING)
+        ->and(RecoveryScore::where('server_id', $server->id)->count())->toBe(0);
 });
 
 it('routes onto the redis-long connection and verification queue with a bounded try/timeout', function (): void {

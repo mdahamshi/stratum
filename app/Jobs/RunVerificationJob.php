@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Enums\VerificationRunKind;
 use App\Models\VerificationRun;
 use App\Services\AuditLogger;
+use App\Services\Verification\IntegrityRunner;
 use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\RestoreTestRunner;
 use App\Services\Verification\StaleInFlightVerificationReaper;
@@ -51,6 +52,7 @@ class RunVerificationJob implements ShouldQueue
 
     public function handle(
         RestoreTestRunner $restoreTestRunner,
+        IntegrityRunner $integrityRunner,
         RecoveryScoreCalculator $calculator,
         StaleInFlightVerificationReaper $reaper,
         AuditLogger $audit,
@@ -59,19 +61,6 @@ class RunVerificationJob implements ShouldQueue
         $verificationRun = VerificationRun::findOrFail($this->verificationRunId);
         $server = $verificationRun->server;
         $kind = $verificationRun->kind;
-
-        // Only RESTORE_TEST has a runner. `verification-model.md` §1 keeps the
-        // cheap integrity check ("does the backup survive a checksum pass")
-        // separate from the expensive scratch restore, so an INTEGRITY row must
-        // NOT be driven through RestoreTestRunner — that would burn a full
-        // snapshot restore per tick and write restore-test results into a row
-        // labelled integrity. Terminalize it instead, so `isDue()` is not
-        // self-blocked by a row nothing can ever execute.
-        if ($kind !== VerificationRunKind::RESTORE_TEST) {
-            $lifecycle->terminalizeUnsupportedKind($verificationRun);
-
-            return;
-        }
 
         // Reap orphaned QUEUED/RUNNING runs for this (server, kind) BEFORE the
         // adoption guard — a stranded row would otherwise refuse the very run
@@ -88,10 +77,18 @@ class RunVerificationJob implements ShouldQueue
         }
 
         try {
-            $restoreTestRunner->run($verificationRun);
+            match ($kind) {
+                VerificationRunKind::RESTORE_TEST => $restoreTestRunner->run($verificationRun),
+                VerificationRunKind::INTEGRITY => $integrityRunner->run($verificationRun),
+                default => $lifecycle->terminalizeUnsupportedKind($verificationRun),
+            };
 
-            // Refresh Recovery Score after the run finishes
-            $calculator->calculate($server);
+            // Refresh Recovery Score after RESTORE_TEST runs only.
+            // INTEGRITY runs do not recalculate the Recovery Score — the
+            // calculator keeps its restore-test-only wiring (verification-model.md §2).
+            if ($kind === VerificationRunKind::RESTORE_TEST) {
+                $calculator->calculate($server);
+            }
         } catch (\Throwable $e) {
             // Single failure-handling path:
             // - We always have a handed-off row (verificationRunId is required).

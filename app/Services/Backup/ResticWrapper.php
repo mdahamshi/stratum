@@ -465,8 +465,11 @@ class ResticWrapper
      *                                      Adds --read-data-subset=<percent>% for egress-cost control.
      *                                      No current caller uses this; it exists for future use.
      * @return ResticCheckResult Parsed check result with pass/fail and damaged token IDs.
+     *                           Returns the result object for both passed and failed
+     *                           repository checks (exit code != 0 with errors); throws
+     *                           only for operator failures (launch_failed, timed_out).
      *
-     * @throws \RuntimeException If check fails to launch, times out, or exits non-zero
+     * @throws \RuntimeException If check fails to launch (launch_failed) or times out
      */
     public function check(
         Server $server,
@@ -518,12 +521,10 @@ class ResticWrapper
             // Parse the plain-text output (check has no --json mode)
             $result = ResticCheckOutputParser::parse($rawLogs, $pollResult->exit_code);
 
-            if ($pollResult->exit_code !== 0 && ! $result->passed) {
-                // For failed checks, include the error tail for context
-                $errorTail = ResticJsonParser::tailErrorOutput($rawLogs);
-                throw new \RuntimeException("Restic check failed with exit code {$pollResult->exit_code}: {$errorTail}");
-            }
-
+            // Return the result object for both passed and failed repository checks.
+            // Only operator failures (launch_failed, timed_out) throw above.
+            // A legitimate failed check (damaged packs, etc.) returns result->passed = false
+            // with damagedTokenIds populated.
             return $result;
         } finally {
             $this->probe->cleanupContainer($server, $containerName);

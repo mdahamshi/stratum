@@ -57,7 +57,7 @@ class VerificationRunLifecycle
     }
 
     /**
-     * Terminalize a run whose kind has no runner implemented yet.
+     * Terminalize a run whose kind has no runner implemented.
      *
      * Terminal rather than left QUEUED on purpose: `VerificationCadence::isDue()`
      * refuses while any QUEUED/RUNNING row exists for the (server, kind) pair, so
@@ -66,6 +66,10 @@ class VerificationRunLifecycle
      * row, so the capability gap shows up in the run history instead of silently
      * freezing the plan. No audit row: this is a capability gap in the engine,
      * not an outcome this job attempted.
+     *
+     * As of task-158, INTEGRITY has a dedicated runner (IntegrityRunner). This
+     * method remains for genuinely unsupported kinds (e.g., future kinds added
+     * to the enum without a corresponding runner implementation).
      */
     public function terminalizeUnsupportedKind(VerificationRun $run): void
     {
@@ -75,7 +79,7 @@ class VerificationRunLifecycle
             'status' => VerificationRunStatus::FAILED,
             'completed_at' => now(),
             'results' => [
-                'error' => "no {$kind->value} runner is implemented yet — row retained as a record only",
+                'error' => "no {$kind->value} runner is implemented — row retained as a record only",
             ],
         ]);
 
