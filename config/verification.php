@@ -6,7 +6,7 @@ return [
      *
      * @see verification-model.md §6
      */
-    'integrity_interval_minutes' => env('VERIFICATION_INTEGRITY_INTERVAL_MINUTES', 360),
+    'integrity_interval_minutes' => env('VERIFICATION_INTEGRITY_INTERVAL_MINUTES', 10080),
 
     /**
      * Interval in minutes between full verified-restore tests (scratch-container restore).

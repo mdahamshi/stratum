@@ -65,11 +65,14 @@ class VerificationRunLifecycle
      *
      * Terminal rather than left QUEUED on purpose: `VerificationCadence::isDue()`
      * refuses while any QUEUED/RUNNING row exists for the (server, kind) pair, so
-     * a row nothing can execute would self-block that cadence forever. FAILED is
-     * also what the cadence treats as retryable — the next tick creates a fresh
-     * row, so the capability gap shows up in the run history instead of silently
-     * freezing the plan. No audit row: this is a capability gap in the engine,
-     * not an outcome this job attempted.
+     * a row nothing can execute would self-block that cadence forever. A terminal
+     * run of any outcome — PASSED or FAILED — inside the cadence window
+     * suppresses the next tick for that kind, so this FAILED row also holds the
+     * cadence for its interval instead of being re-read every tick. After the
+     * window elapses the next tick creates a fresh row, so the capability gap
+     * shows up in the run history instead of silently freezing the plan. No audit
+     * row: this is a capability gap in the engine, not an outcome this job
+     * attempted.
      *
      * As of task-158, INTEGRITY has a dedicated runner (IntegrityRunner). This
      * method remains for genuinely unsupported kinds (e.g., future kinds added

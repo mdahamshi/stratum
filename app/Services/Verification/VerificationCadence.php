@@ -62,10 +62,14 @@ class VerificationCadence
         // Check for completed run within the interval window
         $windowStart = $now->copy()->subMinutes($intervalMinutes);
 
+        // A terminal run of either outcome suppresses the next tick for this
+        // kind; a cheap-interval gate must not turn a persistent failure into
+        // an hourly full-repo re-read. QUEUED/RUNNING are handled by the
+        // in-flight guard above.
         $recentCompleted = VerificationRun::query()
             ->where('server_id', $plan->server_id)
             ->where('kind', $kind)
-            ->where('status', VerificationRunStatus::PASSED)
+            ->whereIn('status', [VerificationRunStatus::PASSED, VerificationRunStatus::FAILED])
             ->where('completed_at', '>=', $windowStart)
             ->where('completed_at', '<=', $now)
             ->exists();

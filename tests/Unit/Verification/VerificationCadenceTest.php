@@ -26,7 +26,7 @@ describe('interval resolution', function (): void {
         ]);
 
         expect($this->cadence->integrityIntervalMinutes($plan))
-            ->toBe(config('verification.integrity_interval_minutes', 360));
+            ->toBe(10080);
     });
 
     it('returns config default when plan override is null for restore test interval', function (): void {
@@ -235,7 +235,7 @@ describe('isDue', function (): void {
             ->toBeTrue();
     });
 
-    it('does not consider FAILED runs as blocking', function (): void {
+    it('returns false when completed FAILED run exists within integrity interval', function (): void {
         $plan = BackupPlan::factory()->create([
             'server_id' => $this->server->id,
             'finalized_at' => now()->subDay(),
@@ -249,6 +249,26 @@ describe('isDue', function (): void {
             'kind' => VerificationRunKind::INTEGRITY,
             'status' => VerificationRunStatus::FAILED,
             'completed_at' => now()->subMinutes(180),
+        ]);
+
+        expect($this->cadence->isDue($plan, VerificationRunKind::INTEGRITY))
+            ->toBeFalse();
+    });
+
+    it('returns true when completed FAILED run is older than integrity interval', function (): void {
+        $plan = BackupPlan::factory()->create([
+            'server_id' => $this->server->id,
+            'finalized_at' => now()->subDay(),
+            'blocked_reason' => null,
+            'verification_enabled' => true,
+            'verification_integrity_interval_minutes' => 360,
+        ]);
+
+        VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::INTEGRITY,
+            'status' => VerificationRunStatus::FAILED,
+            'completed_at' => now()->subMinutes(480),
         ]);
 
         expect($this->cadence->isDue($plan, VerificationRunKind::INTEGRITY))
