@@ -72,6 +72,14 @@ final class ResticCheckOutputParser
 
         $errorsCount = count($errorLines);
 
+        // Bounded, scrubbed tail of the matched error lines: the run row must be
+        // diagnosable without ever persisting raw remote output or a credential.
+        // Same redaction seam (ADR-0001) every other persisted error tail uses.
+        $sampleErrorLines = [];
+        foreach (array_slice($errorLines, 0, 5) as $errorLine) {
+            $sampleErrorLines[] = ResticJsonParser::tailErrorOutput($errorLine);
+        }
+
         // Extract token IDs from all lines (not just error lines)
         // Matches both:
         //   pack e38faf06059f974090e0f094d6146173970e3ffdb94f418f8c71ebebe4c9fe59: does not exist
@@ -126,6 +134,6 @@ final class ResticCheckOutputParser
             return ResticCheckResult::passed();
         }
 
-        return ResticCheckResult::failed($errorsCount, $tokenIds);
+        return ResticCheckResult::failed($errorsCount, $tokenIds, $sampleErrorLines);
     }
 }

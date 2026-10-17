@@ -245,6 +245,21 @@ it('maps an S3-incident failed check to a FAILED run carrying every damaged pack
         ->and($run->results['packs_missing'])->toContain('1234567890');
 });
 
+it('carries the scrubbed sample error lines on a DAMAGED run results', function (): void {
+    [$server, , , $run] = createIntegrityFixtures();
+
+    $executed = [];
+    makeIntegrityRunner($server, $executed, [
+        'check_logs' => ResticCheckFixtures::DAMAGED,
+        'check_exit_code' => 1,
+    ])->run($run);
+
+    $run->refresh();
+
+    expect($run->results['sample_errors'])->toBeArray()->not->toBeEmpty()
+        ->and(collect($run->results['sample_errors'])->contains(fn ($l) => str_contains($l, 'Load(')))->toBeTrue();
+});
+
 it('FAILED when no completed restorable backup exists', function (): void {
     [$server, , $backup, $run] = createIntegrityFixtures();
     $backup->update(['status' => BackupStatus::RUNNING]);

@@ -41,6 +41,7 @@ use App\Services\Backup\ResticWrapper;
  *   - checked_at: ISO timestamp
  *   - errors: int
  *   - packs_missing: list<string>
+ *   - sample_errors: list<string>  Bounded, scrubbed tail of matched error lines
  *   - summary: short restic summary/tail
  */
 class IntegrityRunner
@@ -97,6 +98,7 @@ class IntegrityRunner
                     'checked_at' => now()->toIso8601String(),
                     'errors' => $result->errorsCount,
                     'packs_missing' => $packsMissing,
+                    'sample_errors' => $result->sampleErrorLines,
                     'summary' => $this->buildSummary($result),
                 ],
             ]);
@@ -145,6 +147,7 @@ class IntegrityRunner
                 'checked_at' => now()->toIso8601String(),
                 'errors' => 0,
                 'packs_missing' => [],
+                'sample_errors' => [],
                 'summary' => $message,
             ], $detail),
         ]);

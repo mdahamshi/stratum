@@ -4,6 +4,7 @@ namespace Tests\Unit\Backup;
 
 use App\Services\Backup\ResticCheckOutputParser;
 use App\Services\Backup\ResticCheckResult;
+use App\Services\Backup\ResticJsonParser;
 use Tests\Support\ResticCheckFixtures;
 use Tests\TestCase;
 
@@ -143,6 +144,34 @@ OUT;
 
         $this->assertContains('df905a51b5', $result->damagedTokenIds());
         $this->assertNotContains('DF905A51B5', $result->damagedTokenIds());
+    }
+
+    public function test_parse_damaged_output_carries_bounded_scrubbed_sample_error_lines(): void
+    {
+        $result = ResticCheckOutputParser::parse(ResticCheckFixtures::DAMAGED, 1);
+
+        $samples = $result->sampleErrorLines;
+
+        // Bounded: at most the first 5 matched error lines, and there is at least one.
+        $this->assertNotEmpty($samples);
+        $this->assertLessThanOrEqual(5, count($samples));
+
+        // Already scrubbed: each stored line is a fixed point of the redaction seam,
+        // so no credential survives and no raw output is persisted verbatim.
+        foreach ($samples as $line) {
+            $this->assertSame($line, ResticJsonParser::tailErrorOutput($line));
+        }
+
+        // The Fatal summary shape is part of the diagnosable tail.
+        $this->assertStringContainsString('Fatal: repository contains errors', implode("\n", $samples));
+    }
+
+    public function test_parse_clean_output_has_no_sample_error_lines(): void
+    {
+        $result = ResticCheckOutputParser::parse(ResticCheckFixtures::CLEAN, 0);
+
+        $this->assertTrue($result->passed);
+        $this->assertSame([], $result->sampleErrorLines);
     }
 
     public function test_parse_result_object_immutable(): void
