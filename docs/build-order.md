@@ -210,3 +210,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-16 task-158 IntegrityRunner: the real INTEGRITY verification kind behind RunVerificationJob (5ae132d)
 - 2026-10-16 task-159 Execution alerts service with restore failure/completion alerts wired into RestoreRunner (da62c87)
 - 2026-10-16 task-160 Wire backup and verification failure alerts into the runner/lifecycle terminalization sites (e4418ea)
+- 2026-10-17 task-161 ResticCheckResult carries a bounded scrubbed error-line tail; IntegrityRunner persists it in results (fc81a5a)
