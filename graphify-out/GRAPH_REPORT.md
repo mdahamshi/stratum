@@ -1,7 +1,7 @@
 # Graph Report - stratum  (2026-10-17)
 
 ## Corpus Check
-- 799 files · ~490,021 words
+- 799 files · ~490,171 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -10,7 +10,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `0604c61a`
+- Built from commit: `89d384be`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1104,11 +1104,11 @@ _Questions this graph is uniquely positioned to answer:_
 - **What is the exact relationship between `Livewire 4` and `Tailwind CSS v4`?**
   _Edge tagged AMBIGUOUS (relation: conceptually_related_to) - confidence is low._
 - **Why does `Server` connect `Server` to `User`, `Illuminate\Foundation\Testing\RefreshDatabase`, `CleanupOldBackupsJob`, `Illuminate\Database\Eloquent\Relations\HasMany`, `MetricsCollector`, `ControlPlaneResticBrowser`, `CreateBackupJob`, `FileBrowser`, `RestoreRunner`, `Backup`, `TestCase.php`, `Illuminate\Support\Collection`, `ResticWrapper`, `Classification`, `SshConnection`, `RestoreSafetyCheckerTest.php`, `StorageItemFactory`, `BackupPlanBuilder`, `RealisticWireExecutor`, `BackupPlanFactory`, `.probe`, `ClassificationEngine`, `Illuminate\Contracts\Queue\ShouldQueue`, `RestoreFactory`, `Illuminate\Database\Eloquent\Factories\Factory`, `Illuminate\Database\Seeder`, `VerificationRunFactory`, `AppServiceProvider.php`, `ServerExecutor`, `StorageDiscoveryService`, `VerificationRun`, `Illuminate\Database\Eloquent\Model`, `BackupPlan`, `WireHost`, `ControlPlaneResticBrowserTest.php`, `AuditLogger`, `DestinationCheckResult`, `SymfonyResticProcessRunner`, `ServerConnectionStatus`, `StorageItem`, `HostFact`, `ProxmoxGuestType`, `DiskLayoutAdvisory`, `Alert`, `BackupPlanSkippedNotification`, `AlertFactory.php`, `CommandResult`, `Pest.php`?**
-  _High betweenness centrality (0.123) - this node is a cross-community bridge._
+  _High betweenness centrality (0.121) - this node is a cross-community bridge._
 - **Why does `Laravel Fortify Development skill` connect `Laravel Fortify Development skill` to `TestCase.php`?**
-  _High betweenness centrality (0.079) - this node is a cross-community bridge._
-- **Why does `search-docs` connect `Laravel Fortify Development skill` to `Detection Checklist (dimensions A-J)`, `Infer Conventions skill`, `Laravel Best Practices skill`?**
   _High betweenness centrality (0.077) - this node is a cross-community bridge._
+- **Why does `search-docs` connect `Laravel Fortify Development skill` to `Detection Checklist (dimensions A-J)`, `Infer Conventions skill`, `Laravel Best Practices skill`?**
+  _High betweenness centrality (0.076) - this node is a cross-community bridge._
 - **What connects `$schema`, `docker-build-push.sh script`, `install.sh script` to the rest of the system?**
   _905 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `User` be split into smaller, more focused modules?**

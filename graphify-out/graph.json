@@ -15653,7 +15653,7 @@
       "file_type": "code",
       "norm_label": ".dueplans()",
       "source_file": "app/Services/Verification/VerificationCadence.php",
-      "source_location": "L84"
+      "source_location": "L88"
     },
     {
       "id": "app_services_verification_verificationcadence_verificationcadence_integrityintervalminutes",
@@ -17273,7 +17273,7 @@
       "file_type": "code",
       "norm_label": ".handlefailure()",
       "source_file": "app/Services/Verification/VerificationRunLifecycle.php",
-      "source_location": "L113"
+      "source_location": "L116"
     },
     {
       "id": "app_services_verification_verificationrunlifecycle_verificationrunlifecycle_recordfailureaudit",
@@ -17285,7 +17285,7 @@
       "file_type": "code",
       "norm_label": ".recordfailureaudit()",
       "source_file": "app/Services/Verification/VerificationRunLifecycle.php",
-      "source_location": "L170"
+      "source_location": "L173"
     },
     {
       "id": "app_services_verification_verificationrunlifecycle_verificationrunlifecycle_terminalizeunsupportedkind",
@@ -17297,7 +17297,7 @@
       "file_type": "code",
       "norm_label": ".terminalizeunsupportedkind()",
       "source_file": "app/Services/Verification/VerificationRunLifecycle.php",
-      "source_location": "L78"
+      "source_location": "L81"
     },
     {
       "id": "tests_feature_alerts_executionalertstest_cannedexecutionalertbackupexecutor",
@@ -53993,7 +53993,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/Verification/VerificationCadence.php",
-      "source_location": "L100",
+      "source_location": "L104",
       "weight": 1.0
     },
     {
@@ -54005,7 +54005,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/Verification/VerificationCadence.php",
-      "source_location": "L120",
+      "source_location": "L124",
       "weight": 1.0
     },
     {
@@ -54017,7 +54017,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/Verification/VerificationCadence.php",
-      "source_location": "L93",
+      "source_location": "L97",
       "weight": 1.0
     },
     {
@@ -54077,7 +54077,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/Verification/VerificationRunLifecycle.php",
-      "source_location": "L119",
+      "source_location": "L122",
       "weight": 1.0
     },
     {
@@ -54089,7 +54089,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "app/Services/Verification/VerificationRunLifecycle.php",
-      "source_location": "L132",
+      "source_location": "L135",
       "weight": 1.0
     },
     {
@@ -102329,7 +102329,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/Verification/VerificationCadence.php",
-      "source_location": "L84",
+      "source_location": "L88",
       "weight": 1.0
     },
     {
@@ -102341,7 +102341,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/Verification/VerificationCadence.php",
-      "source_location": "L84",
+      "source_location": "L88",
       "weight": 1.0
     },
     {
@@ -102437,7 +102437,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/Verification/VerificationRunLifecycle.php",
-      "source_location": "L113",
+      "source_location": "L116",
       "weight": 1.0
     },
     {
@@ -102449,7 +102449,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/Verification/VerificationRunLifecycle.php",
-      "source_location": "L113",
+      "source_location": "L116",
       "weight": 1.0
     },
     {
@@ -102461,7 +102461,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/Verification/VerificationRunLifecycle.php",
-      "source_location": "L113",
+      "source_location": "L116",
       "weight": 1.0
     },
     {
@@ -102473,7 +102473,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/Verification/VerificationRunLifecycle.php",
-      "source_location": "L170",
+      "source_location": "L173",
       "weight": 1.0
     },
     {
@@ -102485,7 +102485,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/Verification/VerificationRunLifecycle.php",
-      "source_location": "L170",
+      "source_location": "L173",
       "weight": 1.0
     },
     {
@@ -102497,7 +102497,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/Verification/VerificationRunLifecycle.php",
-      "source_location": "L170",
+      "source_location": "L173",
       "weight": 1.0
     },
     {
@@ -102509,7 +102509,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/Verification/VerificationRunLifecycle.php",
-      "source_location": "L78",
+      "source_location": "L81",
       "weight": 1.0
     },
     {
@@ -103625,7 +103625,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "app/Services/Verification/VerificationRunLifecycle.php",
-      "source_location": "L179",
+      "source_location": "L182",
       "weight": 1.0
     },
     {
@@ -105377,7 +105377,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "app/Services/Verification/VerificationCadence.php",
-      "source_location": "L84",
+      "source_location": "L88",
       "weight": 1.0
     },
     {
@@ -126971,7 +126971,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/Verification/VerificationCadence.php",
-      "source_location": "L84",
+      "source_location": "L88",
       "weight": 1.0
     },
     {
@@ -126982,7 +126982,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/Verification/VerificationRunLifecycle.php",
-      "source_location": "L113",
+      "source_location": "L116",
       "weight": 1.0
     },
     {
@@ -126993,7 +126993,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/Verification/VerificationRunLifecycle.php",
-      "source_location": "L170",
+      "source_location": "L173",
       "weight": 1.0
     },
     {
@@ -127026,7 +127026,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Services/Verification/VerificationRunLifecycle.php",
-      "source_location": "L78",
+      "source_location": "L81",
       "weight": 1.0
     },
     {
@@ -147174,5 +147174,5 @@
       "source_file": ".agents/skills/testing-best-practices/SKILL.md"
     }
   ],
-  "built_at_commit": "0604c61a6d11f0cb67ff9134e2f495888319bc4a"
+  "built_at_commit": "89d384be3f4a5ac745cd26da02ec43bb01ea600b"
 }
