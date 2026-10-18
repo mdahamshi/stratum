@@ -11,6 +11,7 @@ use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\Server;
 use App\Services\AuditLogger;
+use App\Services\Backup\BackupRunDeleter;
 use App\Services\Backup\DestinationConnectionTester;
 use App\Support\ByteSize;
 use Flux\Flux;
@@ -52,6 +53,10 @@ new #[Title('Backup Destinations')] class extends Component
     public $editingDestination = null;
 
     public $deletingDestination = null;
+
+    public $showDeleteRunModal = false;
+
+    public $deletingBackup = null;
 
     public $name = '';
 
@@ -391,6 +396,36 @@ new #[Title('Backup Destinations')] class extends Component
         $this->dispatch('toast', text: 'Backup destination deleted', variant: 'success');
         $this->showDeleteModal = false;
         $this->deletingDestination = null;
+    }
+
+    public function confirmDeleteRun(Backup $backup): void
+    {
+        $this->authorize('delete', $backup);
+        $this->deletingBackup = $backup;
+        $this->showDeleteRunModal = true;
+    }
+
+    public function deleteRun(AuditLogger $audit): void
+    {
+        $backup = $this->deletingBackup;
+
+        $this->authorize('delete', $backup);
+
+        $deleter = app(BackupRunDeleter::class);
+        $deleter->delete($backup);
+
+        Flux::toast(
+            text: 'Backup run deleted',
+            variant: 'success'
+        );
+        $this->showDeleteRunModal = false;
+        $this->deletingBackup = null;
+    }
+
+    public function closeDeleteRunModal(): void
+    {
+        $this->showDeleteRunModal = false;
+        $this->deletingBackup = null;
     }
 
     /**
@@ -826,6 +861,7 @@ new #[Title('Backup Destinations')] class extends Component
                         <flux:table.column>{{ __('Completed') }}</flux:table.column>
                         <flux:table.column>{{ __('Snapshot ID') }}</flux:table.column>
                         <flux:table.column align="end">{{ __('Details') }}</flux:table.column>
+                        <flux:table.column align="end">{{ __('Actions') }}</flux:table.column>
                     </flux:table.columns>
 
                     <flux:table.rows>
@@ -857,28 +893,46 @@ new #[Title('Backup Destinations')] class extends Component
                                         {{ $backup->snapshot_id ? substr($backup->snapshot_id, 0, 12).'...' : '—' }}
                                     </span>
                                 </flux:table.cell>
-                                <flux:table.cell align="end">
-                                    {{-- `.stop` so the button is the only handler that fires: without
-                                         it the click would also bubble to the row-level wire:click
-                                         above and toggleDetails would run twice, collapsing the row. --}}
-                                    <flux:button
-                                        variant="ghost"
-                                        size="xs"
-                                        icon="chevron-down"
-                                        wire:click.stop="toggleDetails({{ $backup->id }})"
-                                        data-test="toggle-details-{{ $backup->id }}"
-                                    >
-                                        {{ __('Details') }}
-                                    </flux:button>
-                                </flux:table.cell>
-                            </flux:table.row>
+<flux:table.cell align="end">
+                                     {{-- `.stop` so the button is the only handler that fires: without
+                                          it the click would also bubble to the row-level wire:click
+                                          above and toggleDetails would run twice, collapsing the row. --}}
+                                     <flux:button
+                                         variant="ghost"
+                                         size="xs"
+                                         icon="chevron-down"
+                                         wire:click.stop="toggleDetails({{ $backup->id }})"
+                                         data-test="toggle-details-{{ $backup->id }}"
+                                     >
+                                         {{ __('Details') }}
+                                     </flux:button>
+                                 </flux:table.cell>
+                                 <flux:table.cell align="end">
+                                     @php
+                                         $isInFlight = $backup->status === \App\Enums\BackupStatus::QUEUED
+                                             || $backup->status === \App\Enums\BackupStatus::RUNNING;
+                                     @endphp
+                                     @if (! $isInFlight)
+                                         <flux:button
+                                             variant="ghost"
+                                             size="xs"
+                                             color="danger"
+                                             icon="trash"
+                                             wire:click.stop="confirmDeleteRun({{ $backup->id }})"
+                                             data-test="delete-run-{{ $backup->id }}"
+                                         >
+                                             {{ __('Delete') }}
+                                         </flux:button>
+                                     @endif
+                                 </flux:table.cell>
+                             </flux:table.row>
 
                             {{-- Expandable Details Row. wire:show takes a client-side JS
                                  expression (Livewire 4 evaluates it in the Alpine scope), so it
                                  has to read the reactive property off $wire — a bare
                                  $expandedBackupId is not in scope and throws, hiding the row. --}}
                             <tr wire:show="$wire.expandedBackupId === {{ $backup->id }}" class="bg-zinc-50 dark:bg-zinc-800/50">
-                                <td colspan="9" class="px-4 py-4">
+                                <td colspan="10" class="px-4 py-4">
                                     <div class="space-y-4">
                                         @php
                                             $dbDumps = $this->getDbDumpStatus($backup);
@@ -1004,4 +1058,56 @@ new #[Title('Backup Destinations')] class extends Component
             {{ $this->backupHistory->links() }}
         @endif
     @endif
+
+    {{-- Delete Run Modal --}}
+    <flux:modal name="delete-run" wire:model="showDeleteRunModal" @close="closeDeleteRunModal" class="max-w-md">
+        <form wire:submit="deleteRun" class="space-y-6">
+            <div>
+                <flux:heading size="lg">{{ __('Delete backup run?') }}</flux:heading>
+                <flux:subheading>
+                    {{ __('Are you sure you want to delete this backup run? This action cannot be undone.') }}
+                </flux:subheading>
+            </div>
+
+            @if ($deletingBackup)
+                <div class="space-y-3 text-sm">
+                    <div>
+                        <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Server') }}: </span>
+                        <span>{{ $deletingBackup->server?->name ?? '—' }}</span>
+                    </div>
+                    <div>
+                        <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Destination') }}: </span>
+                        <span>{{ $deletingBackup->destination?->name ?? '—' }}</span>
+                    </div>
+                    <div>
+                        <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Snapshot ID') }}: </span>
+                        <span class="font-mono">{{ $deletingBackup->snapshot_id ? substr($deletingBackup->snapshot_id, 0, 12) : '—' }}</span>
+                    </div>
+                    <div>
+                        <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Started') }}: </span>
+                        <span>{{ $deletingBackup->started_at?->diffForHumans() ?? '—' }}</span>
+                    </div>
+                    <div>
+                        <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Restore records to be deleted') }}: </span>
+                        <span>{{ $deletingBackup->restores()->count() }}</span>
+                    </div>
+                </div>
+                <div class="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 ring-1 ring-amber-200 dark:ring-amber-900">
+                    <flux:text class="text-sm text-amber-700 dark:text-amber-300">
+                        {{ __('Deleting a run removes Stratum\'s record only. The snapshot in the remote repository is untouched.') }}
+                    </flux:text>
+                </div>
+            @endif
+
+            <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                <flux:modal.close>
+                    <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
+                </flux:modal.close>
+
+                <flux:button variant="danger" type="submit" loading="deleteRun" data-test="confirm-delete-run">
+                    {{ __('Delete') }}
+                </flux:button>
+            </div>
+        </form>
+    </flux:modal>
 </section>

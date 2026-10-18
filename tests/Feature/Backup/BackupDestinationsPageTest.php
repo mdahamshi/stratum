@@ -3,11 +3,14 @@
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
+use App\Enums\RestoreStatus;
 use App\Enums\ServerConnectionStatus;
 use App\Models\Backup;
 use App\Models\BackupDestination;
+use App\Models\Restore;
 use App\Models\Server;
 use App\Models\User;
+use App\Services\Backup\BackupRunDeleter;
 use App\Services\Backup\DestinationCheckResult;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -686,4 +689,162 @@ it('resets repositoryPassword on edit', function (): void {
         ->set('repositoryPassword', 'temporary-value')
         ->call('edit', $destination)
         ->assertSet('repositoryPassword', '');
+});
+
+it('deletes a completed run and its restores', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $backup = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'abc123def456',
+        'started_at' => now()->subHour(),
+        'completed_at' => now()->subMinutes(30),
+    ]);
+
+    Restore::factory()->count(2)->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    expect(Backup::find($backup->id))->not->toBeNull()
+        ->and(Restore::where('backup_id', $backup->id)->count())->toBe(2);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->call('confirmDeleteRun', $backup)
+        ->assertSet('showDeleteRunModal', true)
+        ->assertSee('abc123def456')
+        ->assertSee('2')
+        ->call('deleteRun')
+        ->assertSet('showDeleteRunModal', false)
+        ->assertDispatched('toast-show', fn ($name, $params) => ($params['dataset']['variant'] ?? null) === 'success');
+
+    expect(Backup::find($backup->id))->toBeNull()
+        ->and(Restore::where('backup_id', $backup->id)->count())->toBe(0);
+
+    // Audit log assertion
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::BACKUP_RUN->value,
+        'resource_type' => Backup::class,
+        'resource_id' => $backup->id,
+        'result' => AuditResult::SUCCESS->value,
+    ]);
+});
+
+it('refuses to delete an in-flight run', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination1 = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server1 = Server::factory()->create(['user_id' => $user->id]);
+
+    $destination2 = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server2 = Server::factory()->create(['user_id' => $user->id]);
+
+    $queuedBackup = Backup::factory()->create([
+        'destination_id' => $destination1->id,
+        'server_id' => $server1->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    $runningBackup = Backup::factory()->create([
+        'destination_id' => $destination2->id,
+        'server_id' => $server2->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now()->subMinutes(5),
+        'completed_at' => null,
+    ]);
+
+    // QUEUED run: no delete button rendered
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertDontSeeHtml("data-test=\"delete-run-{$queuedBackup->id}\"");
+
+    // RUNNING run: no delete button rendered
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertDontSeeHtml("data-test=\"delete-run-{$runningBackup->id}\"");
+
+    // Service also refuses if called directly
+    $deleter = app(BackupRunDeleter::class);
+
+    try {
+        $deleter->delete($queuedBackup);
+    } catch (RuntimeException $e) {
+        // Expected
+    }
+    expect(Backup::find($queuedBackup->id))->not->toBeNull();
+
+    try {
+        $deleter->delete($runningBackup);
+    } catch (RuntimeException $e) {
+        // Expected
+    }
+    expect(Backup::find($runningBackup->id))->not->toBeNull();
+});
+
+it('renders the note and restore count in the delete run modal', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id, 'name' => 'Test Dest']);
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Test Server']);
+
+    $backup = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'abc123def456789',
+        'started_at' => now()->subHour(),
+        'completed_at' => now()->subMinutes(30),
+    ]);
+
+    Restore::factory()->count(3)->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->call('confirmDeleteRun', $backup);
+
+    $component->assertSee('Test Server')
+        ->assertSee('Test Dest')
+        ->assertSee('abc123def456')
+        ->assertSee('3')
+        ->assertSee("Deleting a run removes Stratum's record only. The snapshot in the remote repository is untouched.");
+});
+
+it('forbids deleting a run on another user server', function (): void {
+    $user = User::factory()->create();
+    $otherUser = User::factory()->create();
+    $this->actingAs($user);
+
+    $otherDestination = BackupDestination::factory()->create(['user_id' => $otherUser->id]);
+    $otherServer = Server::factory()->create(['user_id' => $otherUser->id]);
+
+    $backup = Backup::factory()->create([
+        'destination_id' => $otherDestination->id,
+        'server_id' => $otherServer->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'abc123',
+        'started_at' => now()->subHour(),
+        'completed_at' => now()->subMinutes(30),
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->call('confirmDeleteRun', $backup)
+        ->assertForbidden();
 });
