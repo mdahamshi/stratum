@@ -216,3 +216,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-18 task-164 Restore test boots the owning app's live runtime shape; still-running counts as pass; verification-model doc amended (1db89a0)
 - 2026-10-18 task-165 Capture application runtime env at discovery; restore test boots with the captured env (afafe57)
 - 2026-10-18 task-166 Backup runs refresh the captured runtime env (best-effort, never-throw) (2981d16)
+- 2026-10-18 task-167 Per-run backup delete: BackupRunDeleter service + Run History delete action with informed confirm modal (5686f39)
