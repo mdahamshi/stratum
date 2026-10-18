@@ -221,3 +221,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-18 task-169 Destination delete: consent checkbox commits live so the disabled submit actually re-enables (8ee220a)
 - 2026-10-18 task-170 Destination delete re-validates at submit time and surfaces failure as a toast, never a 500 (2d16b33)
 - 2026-10-19 task-174 ApplicationFactory gains a runtime_env default — unblocks the 6 red RestoreTestRunner tests (7830141)
+- 2026-10-19 task-175 InFlightReaper::forceFail stamps the row's original start time, not now() — reaped rows stop self-blocking the cadence (6eaa9df)
