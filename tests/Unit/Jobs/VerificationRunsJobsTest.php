@@ -163,7 +163,7 @@ describe('CreateIntegrityVerificationRunsJob', function (): void {
             'server_id' => $this->server->id,
             'kind' => VerificationRunKind::INTEGRITY,
             'status' => VerificationRunStatus::PASSED,
-            'completed_at' => now()->subMinutes(480),
+            'completed_at' => now()->subMinutes(10081),
         ]);
 
         $job = new CreateIntegrityVerificationRunsJob($this->user->id);
