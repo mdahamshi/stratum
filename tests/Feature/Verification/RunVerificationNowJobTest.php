@@ -1,5 +1,7 @@
 <?php
 
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\VerificationRunKind;
@@ -11,13 +13,75 @@ use App\Models\RecoveryScore;
 use App\Models\Server;
 use App\Models\VerificationRun;
 use App\Services\AuditLogger;
+use App\Services\Backup\ResticCheckResult;
+use App\Services\Backup\ResticRepository;
+use App\Services\Backup\ResticWrapper;
 use App\Services\Verification\IntegrityRunner;
 use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\RestoreTestRunner;
 use App\Services\Verification\StaleInFlightVerificationReaper;
+use App\Services\Verification\VerificationCadence;
 use App\Services\Verification\VerificationRunLifecycle;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Queue;
+
+/**
+ * Build a fully wired IntegrityRunner with a canned executor that returns
+ * a passing restic check result.
+ *
+ * @param  array{check_result?: ResticCheckResult}  $overrides
+ */
+function jobMakeIntegrityRunner(Server $server, array &$executed, array $overrides = []): IntegrityRunner
+{
+    $checkResult = $overrides['check_result'] ?? ResticCheckResult::passed();
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    // Build a restic check plain-text output that passes the parser
+    $passedOutput = "using repository restic repo\n".
+                    "created 2024-01-01 12:00:00\n".
+                    "check repository\n".
+                    "no errors were found\n";
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, $passedOutput): CommandResult {
+            $executed[] = $command;
+
+            // mkdir -p for restic cache directory
+            if (str_starts_with($command, 'mkdir -p')) {
+                return new CommandResult(0, '');
+            }
+
+            // restic check --read-data launch
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'check') && str_contains($command, '--read-data')) {
+                return new CommandResult(0, 'check-container-id');
+            }
+
+            // docker inspect for check container
+            if (str_contains($command, 'docker inspect') && str_contains($command, 'stratum-restic-check-')) {
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            // docker logs for check container - return plain text restic output
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-check-')) {
+                return new CommandResult(0, $passedOutput);
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->zeroOrMoreTimes()
+        ->with(Mockery::type(Server::class));
+
+    return new IntegrityRunner(
+        $executor,
+        new ResticRepository,
+        new ResticWrapper($executor),
+        new RecoveryScoreCalculator(app(VerificationCadence::class)),
+        app(AuditLogger::class),
+    );
+}
 
 /**
  * Feature tests for RunVerificationNowJob — the on-demand trigger.
@@ -61,6 +125,23 @@ it('consumes the verification queue: the dispatched RunVerificationJob runs and 
         ->and(RecoveryScore::where('server_id', $server->id)->latest()->first())->not->toBeNull();
 });
 
+it('consumes the verification queue for INTEGRITY kind: the dispatched RunVerificationJob runs and the row reaches a terminal status', function (): void {
+    [$server] = jobCreateServerFixtures();
+
+    $executed = [];
+    app()->instance(IntegrityRunner::class, jobMakeIntegrityRunner($server, $executed));
+
+    (new RunVerificationNowJob($server->id, VerificationRunKind::INTEGRITY))->handle(app(StaleInFlightVerificationReaper::class));
+
+    $run = VerificationRun::where('kind', VerificationRunKind::INTEGRITY)->sole();
+
+    expect($run->kind)->toBe(VerificationRunKind::INTEGRITY)
+        ->and($run->status)->toBe(VerificationRunStatus::PASSED)
+        ->and($run->started_at)->not->toBeNull()
+        ->and($run->completed_at)->not->toBeNull()
+        ->and(RecoveryScore::where('server_id', $server->id)->exists())->toBeFalse();
+});
+
 it('routes RunVerificationJob onto the redis-long connection and verification queue', function (): void {
     Queue::fake();
 
@@ -93,6 +174,22 @@ it('creates a QUEUED RESTORE_TEST run for the server and dispatches that exact r
         ->and($run->status)->toBe(VerificationRunStatus::QUEUED)
         // Create-QUEUED-before-dispatch (docs/adr/0001): the handed-over id IS
         // the row the runner adopts, so a lost job still leaves a visible record.
+        ->and(Queue::pushed(RunVerificationJob::class)[0]->verificationRunId)->toBe($run->id);
+});
+
+it('creates a QUEUED INTEGRITY run for the server and dispatches that exact row', function (): void {
+    Queue::fake();
+    [$server] = jobCreateServerFixtures();
+
+    (new RunVerificationNowJob($server->id, VerificationRunKind::INTEGRITY))->handle(app(StaleInFlightVerificationReaper::class));
+
+    $run = VerificationRun::where('server_id', $server->id)
+        ->where('kind', VerificationRunKind::INTEGRITY)
+        ->first();
+
+    expect($run)->not->toBeNull()
+        ->and($run->status)->toBe(VerificationRunStatus::QUEUED)
+        ->and($run->kind)->toBe(VerificationRunKind::INTEGRITY)
         ->and(Queue::pushed(RunVerificationJob::class)[0]->verificationRunId)->toBe($run->id);
 });
 

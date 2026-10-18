@@ -22,6 +22,7 @@ new #[Title('Verification')] class extends Component {
     public Server $server;
 
     public bool $verificationPending = false;
+    public bool $integrityPending = false;
 
     public function mount(Server $server): void
     {
@@ -52,7 +53,28 @@ new #[Title('Verification')] class extends Component {
     }
 
     /**
-     * Trigger an on-demand verification run.
+     * Get the in-flight INTEGRITY run for this server, if any.
+     */
+    #[Computed]
+    public function inFlightIntegrityRun(): ?VerificationRun
+    {
+        return $this->server->verificationRuns()
+            ->where('kind', VerificationRunKind::INTEGRITY)
+            ->whereIn('status', [VerificationRunStatus::QUEUED, VerificationRunStatus::RUNNING])
+            ->first();
+    }
+
+    /**
+     * Check if there's an in-flight INTEGRITY run for this server.
+     */
+    #[Computed]
+    public function hasInFlightIntegrityRun(): bool
+    {
+        return $this->inFlightIntegrityRun !== null;
+    }
+
+    /**
+     * Trigger an on-demand RESTORE_TEST verification run.
      */
     public function runVerificationNow(AuditLogger $audit): void
     {
@@ -80,27 +102,64 @@ new #[Title('Verification')] class extends Component {
     }
 
     /**
+     * Trigger an on-demand INTEGRITY verification run.
+     */
+    public function runIntegrityCheckNow(AuditLogger $audit): void
+    {
+        $this->authorize('update', $this->server);
+
+        if ($this->hasInFlightIntegrityRun) {
+            Flux::toast(variant: 'info', text: __('An integrity check is already in progress.'));
+
+            return;
+        }
+
+        RunVerificationNowJob::dispatch($this->server->id, VerificationRunKind::INTEGRITY);
+
+        $audit->record(
+            AuditAction::VERIFICATION_RUN_NOW,
+            AuditResult::SUCCESS,
+            Server::class,
+            $this->server->id,
+            $this->server->name,
+            ['server_id' => $this->server->id, 'kind' => 'integrity']
+        );
+
+        $this->integrityPending = true;
+        Flux::toast(variant: 'success', text: __('Integrity check started. This page updates automatically.'));
+    }
+
+    /**
      * Clear the pending flag if no run materializes within a bounded window
      * (same stale-window thinking as isScanActive()).
+     * Clears each pending flag independently when its own kind shows in-flight.
      */
     public function clearPendingIfStale(): void
     {
-        if (! $this->verificationPending) {
-            return;
-        }
+        if ($this->verificationPending) {
+            if ($this->hasInFlightVerificationRun) {
+                // Run has appeared — let the in-flight card take over
+                $this->verificationPending = false;
 
-        if ($this->hasInFlightVerificationRun) {
-            // Run has appeared — let the in-flight card take over
+                return;
+            }
+
+            // No run has materialized yet — the job creates the run row synchronously
+            // in handle(), so by the first poll (5s) it has either started (handled
+            // above) or the queue is slow or down. Show the button again so the user
+            // can retry; the job-level concurrency guard keeps a re-click safe.
             $this->verificationPending = false;
-
-            return;
         }
 
-        // No run has materialized yet — the job creates the run row synchronously
-        // in handle(), so by the first poll (5s) it has either started (handled
-        // above) or the queue is slow or down. Show the button again so the user
-        // can retry; the job-level concurrency guard keeps a re-click safe.
-        $this->verificationPending = false;
+        if ($this->integrityPending) {
+            if ($this->hasInFlightIntegrityRun) {
+                $this->integrityPending = false;
+
+                return;
+            }
+
+            $this->integrityPending = false;
+        }
     }
 
     /**
@@ -215,7 +274,46 @@ new #[Title('Verification')] class extends Component {
                 data-test="run-verification-now"
                 icon="play"
             >
-                {{ __('Run verification now') }}
+                {{ __('Run restore test now') }}
+            </flux:button>
+        @endif
+    </div>
+
+    {{-- Run Integrity Check Now Trigger --}}
+    <div class="mt-6">
+        @if ($this->hasInFlightIntegrityRun)
+            <div wire:poll.5s data-test="integrity-run-progress">
+                <x-ops.in-flight
+                    variant="card"
+                    label="{{ __('Integrity check in progress') }}"
+                    :badgeLabel="$this->inFlightIntegrityRun->status->label()"
+                    :badgeColor="$this->inFlightIntegrityRun->status->badgeColor()"
+                    data-test="integrity-run-in-flight"
+                >
+                    {{ __('An integrity check is currently running. This page refreshes automatically.') }}
+                </x-ops.in-flight>
+            </div>
+        @elseif ($this->integrityPending)
+            <div wire:poll.5s="clearPendingIfStale" data-test="integrity-run-pending">
+                <x-ops.in-flight
+                    variant="card"
+                    label="{{ __('Starting integrity check…') }}"
+                    badgeLabel="{{ __('Queued') }}"
+                    badgeColor="zinc"
+                    data-test="integrity-run-pending-card"
+                >
+                    {{ __('The integrity check has been queued. Waiting for it to start…') }}
+                </x-ops.in-flight>
+            </div>
+        @else
+            <flux:button
+                wire:click="runIntegrityCheckNow"
+                loading="runIntegrityCheckNow"
+                variant="primary"
+                data-test="run-integrity-now"
+                icon="play"
+            >
+                {{ __('Run integrity check now') }}
             </flux:button>
         @endif
     </div>

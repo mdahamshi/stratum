@@ -16,11 +16,11 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 
 /**
- * On-demand verified restore test — the trigger half only.
+ * On-demand verification trigger — the trigger half only.
  *
- * Creates a QUEUED RESTORE_TEST row and dispatches RunVerificationJob, which is
- * the single entry point that actually executes a verification run (the scheduled
- * creation jobs dispatch it too). Create-QUEUED-before-dispatch per
+ * Creates a QUEUED row for the given kind and dispatches RunVerificationJob, which
+ * is the single entry point that actually executes a verification run (the
+ * scheduled creation jobs dispatch it too). Create-QUEUED-before-dispatch per
  * docs/adr/0001: the run is visible in history even if no worker ever picks it up.
  */
 class RunVerificationNowJob implements ShouldQueue
@@ -39,6 +39,7 @@ class RunVerificationNowJob implements ShouldQueue
 
     public function __construct(
         public int $serverId,
+        public VerificationRunKind $kind = VerificationRunKind::RESTORE_TEST,
     ) {
         $this->onConnection('redis-long');
         $this->onQueue('verification');
@@ -52,38 +53,40 @@ class RunVerificationNowJob implements ShouldQueue
         // (lost job) or a dead RUNNING row would otherwise refuse this very
         // dispatch, and RunVerificationJob's own reaper never gets the chance to
         // clear it — the refusal happens out here, before that job ever runs.
-        $reaper->reap($server, VerificationRunKind::RESTORE_TEST);
+        $reaper->reap($server, $this->kind);
 
-        // Concurrency guard: no-op when a RESTORE_TEST run is already QUEUED or RUNNING
+        // Concurrency guard: no-op when a run of this kind is already QUEUED or RUNNING
         $inFlightRun = VerificationRun::query()
             ->where('server_id', $server->getKey())
-            ->where('kind', VerificationRunKind::RESTORE_TEST)
+            ->where('kind', $this->kind)
             ->whereIn('status', [VerificationRunStatus::QUEUED, VerificationRunStatus::RUNNING])
             ->first();
 
         if ($inFlightRun !== null) {
-            Log::warning('RunVerificationNowJob skipped: restore test already in progress', [
+            Log::warning('RunVerificationNowJob skipped: {:kind} already in progress', [
                 'server_id' => $server->getKey(),
                 'existing_run_id' => $inFlightRun->getKey(),
                 'existing_status' => $inFlightRun->status->value,
+                'kind' => $this->kind->value,
             ]);
 
             return;
         }
 
-        // Create QUEUED RESTORE_TEST run.
+        // Create QUEUED run.
         // Catch unique violation from the partial unique index — if a concurrent
         // request already created a QUEUED/RUNNING row for this (server, kind),
         // silently no-op (same as the application-level guard above).
         try {
             $run = VerificationRun::create([
                 'server_id' => $server->getKey(),
-                'kind' => VerificationRunKind::RESTORE_TEST,
+                'kind' => $this->kind,
                 'status' => VerificationRunStatus::QUEUED,
             ]);
         } catch (UniqueConstraintViolationException $e) {
-            Log::warning('RunVerificationNowJob skipped: restore test already in progress (race)', [
+            Log::warning('RunVerificationNowJob skipped: {:kind} already in progress (race)', [
                 'server_id' => $server->getKey(),
+                'kind' => $this->kind->value,
             ]);
 
             return;

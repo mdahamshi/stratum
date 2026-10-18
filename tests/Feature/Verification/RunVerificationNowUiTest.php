@@ -5,6 +5,7 @@ use App\Enums\AuditResult;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
 use App\Jobs\RunVerificationNowJob;
+use App\Models\AuditLog;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\VerificationRun;
@@ -41,6 +42,45 @@ it('owner trigger dispatches RunVerificationNowJob and page polls for the run', 
         'resource_label' => $server->name,
         'result' => AuditResult::SUCCESS->value,
     ]);
+});
+
+it('owner trigger dispatches RunVerificationNowJob with INTEGRITY kind and page polls for the run', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    Queue::fake();
+
+    Livewire::actingAs($user)
+        ->test('pages::servers.verification', ['server' => $server])
+        ->call('runIntegrityCheckNow')
+        ->assertSet('integrityPending', true)
+        ->assertSeeHtml('data-test="integrity-run-pending"')
+        ->assertSeeHtml('wire:poll.5s="clearPendingIfStale"');
+
+    Queue::assertPushed(RunVerificationNowJob::class, function ($job) use ($server) {
+        return $job->serverId === $server->id
+            && $job->kind === VerificationRunKind::INTEGRITY
+            && $job->connection === 'redis-long'
+            && $job->queue === 'verification';
+    });
+
+    // Assert audit log entry includes kind
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::VERIFICATION_RUN_NOW->value,
+        'resource_type' => 'App\Models\Server',
+        'resource_id' => $server->id,
+        'resource_label' => $server->name,
+        'result' => AuditResult::SUCCESS->value,
+    ]);
+
+    // Verify context includes kind
+    $auditLog = AuditLog::where('user_id', $user->id)
+        ->where('action', AuditAction::VERIFICATION_RUN_NOW->value)
+        ->where('resource_id', $server->id)
+        ->latest()->first();
+    expect($auditLog->context['kind'])->toBe('integrity');
+    expect($auditLog->context['server_id'])->toBe($server->id);
 });
 
 it('non-owner cannot access the verification page (403)', function (): void {
@@ -89,6 +129,47 @@ it('trigger while a run is RUNNING is a no-op (no second dispatch)', function ()
     Livewire::actingAs($user)
         ->test('pages::servers.verification', ['server' => $server])
         ->call('runVerificationNow');
+
+    Queue::assertNotPushed(RunVerificationNowJob::class);
+});
+
+it('trigger while an INTEGRITY run is QUEUED is a no-op (no second dispatch)', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    // Pre-create a QUEUED INTEGRITY run
+    VerificationRun::create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::INTEGRITY,
+        'status' => VerificationRunStatus::QUEUED,
+    ]);
+
+    Queue::fake();
+
+    Livewire::actingAs($user)
+        ->test('pages::servers.verification', ['server' => $server])
+        ->call('runIntegrityCheckNow');
+
+    Queue::assertNotPushed(RunVerificationNowJob::class);
+});
+
+it('trigger while an INTEGRITY run is RUNNING is a no-op (no second dispatch)', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    // Pre-create a RUNNING INTEGRITY run
+    VerificationRun::create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::INTEGRITY,
+        'status' => VerificationRunStatus::RUNNING,
+        'started_at' => now(),
+    ]);
+
+    Queue::fake();
+
+    Livewire::actingAs($user)
+        ->test('pages::servers.verification', ['server' => $server])
+        ->call('runIntegrityCheckNow');
 
     Queue::assertNotPushed(RunVerificationNowJob::class);
 });
