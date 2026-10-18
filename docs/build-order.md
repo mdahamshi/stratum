@@ -213,3 +213,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-17 task-161 ResticCheckResult carries a bounded scrubbed error-line tail; IntegrityRunner persists it in results (fc81a5a)
 - 2026-10-17 task-162 Verification cadence suppresses per kind on any terminal run inside the window; integrity default to weekly (542940b)
 - 2026-10-18 task-163 On-demand integrity check: RunVerificationNowJob takes a kind; verification page gains a Run-integrity-check-now trigger (004ef39)
+- 2026-10-18 task-164 Restore test boots the owning app's live runtime shape; still-running counts as pass; verification-model doc amended (1db89a0)
