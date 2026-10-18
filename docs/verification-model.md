@@ -21,7 +21,7 @@ Tear down covers the scratch **data**, not just the container: a verified restor
 
 The subject of the verified restore test is the owning application of the largest PERSISTENT docker-volume storage item on the server — the application whose data is most critical to prove recoverable. If no such item exists, the test falls back to the first application with an image.
 
-The scratch container boots with the owning application's runtime environment captured at discovery time, refreshed by each discovery scan, and mounts each of the owning application's storage items that have a non-null `host_path` present in the restored tree, mapping the host-side path to its container-side `mount_path`.
+The scratch container boots with the owning application's runtime environment captured at discovery time, refreshed by each discovery scan AND each backup run (best-effort), and mounts each of the owning application's storage items that have a non-null `host_path` present in the restored tree, mapping the host-side path to its container-side `mount_path`.
 
 The verdict counts a container still running at the end of the test window as a passing boot proof — this covers images without a `HEALTHCHECK` that simply run their entrypoint and stay up. A test passes if the probe reports healthy, if the container is still running when the window ends (timeout with `killOnTimeout=false` or no-healthcheck running state), or if it exited 0 without a healthcheck. It fails on unhealthy, nonzero exit, or launch failure.
 

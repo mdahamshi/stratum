@@ -7,6 +7,7 @@ use App\Enums\AlertType;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
+use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
@@ -14,9 +15,11 @@ use App\Models\Server;
 use App\Notifications\BackupCompletedWithSkipsNotification;
 use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
+use App\Services\StorageDiscovery\ContainerMountParser;
 use App\Support\ShellQuote;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Orchestrates the full backup run: guard → row → plan check → dumps → restic → manifest.
@@ -113,8 +116,11 @@ class BackupRunner
 
             $stagingDir = $this->buildStagingDir($server->getKey(), $backup->getKey());
 
-            // Get included paths from plan items
+            // Get included paths from plan items (includes path-boundary guard)
             $includedPaths = $this->getIncludedPaths($plan);
+
+            // Refresh captured runtime envs (best-effort, never throws)
+            $this->refreshCapturedRuntimeEnvs($server);
 
             // Detect database containers
             $databases = $this->detectDatabases($server);
@@ -416,6 +422,65 @@ class BackupRunner
         }
 
         return DatabaseContainerDetector::detect($inspectResult->stdout);
+    }
+
+    /**
+     * Refresh the captured runtime_env for applications on the server.
+     *
+     * Runs `docker ps -q` then `docker inspect --format '{{json .}}'` over the IDs,
+     * parses with ContainerMountParser, and updates each Application by
+     * (server_id, container_name) with the parsed env list.
+     *
+     * Best-effort, never-throw: any failure is logged as a warning without env
+     * values and the method returns silently — a failed refresh must never fail
+     * a backup.
+     */
+    private function refreshCapturedRuntimeEnvs(Server $server): void
+    {
+        try {
+            $psResult = $this->executor->execute($server, 'docker ps -q');
+
+            if ($psResult->failed() || trim($psResult->stdout) === '') {
+                return;
+            }
+
+            $containerIds = array_filter(preg_split('/\s+/', trim($psResult->stdout)) ?: []);
+            if (empty($containerIds)) {
+                return;
+            }
+
+            $inspectResult = $this->executor->execute(
+                $server,
+                "docker inspect --format '{{json .}}' ".implode(' ', $containerIds)
+            );
+
+            if ($inspectResult->failed()) {
+                return;
+            }
+
+            $containers = ContainerMountParser::parse($inspectResult->stdout);
+
+            foreach ($containers as $container) {
+                $containerName = $container['container_name'];
+                if ($containerName === '') {
+                    continue;
+                }
+
+                $env = $container['env'];
+
+                // Only update existing Application rows (discovery owns creation).
+                // Skip silently if no matching row exists — unknown containers do not
+                // create stub applications.
+                Application::where('server_id', $server->getKey())
+                    ->where('container_name', $containerName)
+                    ->update(['runtime_env' => $env]);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Failed to refresh captured runtime environments', [
+                'server_id' => $server->getKey(),
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**

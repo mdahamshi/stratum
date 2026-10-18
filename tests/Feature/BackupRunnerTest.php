@@ -3215,3 +3215,399 @@ it('path-boundary negative: /srv/data vs /srv/database share a plain prefix but 
     expect($backupCmd)->toContain("'/srv/data'")
         ->and($backupCmd)->toContain("'/srv/database'");
 });
+
+it('backup run refreshes captured runtime_env from docker inspect', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // Pre-create an Application with old runtime_env
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'postgres',
+        'runtime_env' => ['OLD_VAR=old_value'],
+    ]);
+
+    // docker ps -q returns two containers (known + unknown), docker inspect returns NEW env for both
+    $config = [
+        'docker_ps' => "a1b2c3d4e5f6\nunknown123\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret","NEW_VAR=new_value"]},"HostConfig":{"NetworkMode":"bridge"}}
+{"Id":"unknown123","Name":"/unknown-container","Config":{"Hostname":"unknown","Image":"nginx:latest","Labels":{},"Env":["NGINX_VAR=nginx_value"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+    ];
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED);
+
+    // The known Application's runtime_env should be updated to the NEW env from inspect
+    $app->refresh();
+    expect($app->runtime_env)->toContain('POSTGRES_USER=postgres')
+        ->and($app->runtime_env)->toContain('POSTGRES_DB=test')
+        ->and($app->runtime_env)->toContain('POSTGRES_PASSWORD=secret')
+        ->and($app->runtime_env)->toContain('NEW_VAR=new_value')
+        ->and($app->runtime_env)->not->toContain('OLD_VAR=old_value');
+
+    // The unknown container must NOT create a new Application row (discovery owns creation)
+    $unknownApp = Application::where('server_id', $server->id)
+        ->where('container_name', 'unknown-container')
+        ->first();
+    expect($unknownApp)->toBeNull();
+});
+
+it('backup run completes successfully even when refresh docker ps fails', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // Pre-create an Application with existing runtime_env
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'postgres',
+        'runtime_env' => ['EXISTING_VAR=existing_value'],
+    ]);
+
+    // docker ps -q fails on first call (refresh), succeeds on second (detectDatabases)
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $psCalls = 0;
+    $inspectCalls = 0;
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, &$psCalls, &$inspectCalls): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'docker ps -q')) {
+                $psCalls++;
+                // First call (refresh) FAILS, second call (detectDatabases) succeeds
+                if ($psCalls === 1) {
+                    return new CommandResult(1, 'permission denied');
+                }
+
+                return new CommandResult(0, "a1b2c3d4e5f6\n");
+            }
+
+            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
+                $inspectCalls++;
+
+                // Both refresh (if ps succeeded) and detectDatabases call inspect
+                // Since refresh ps failed, refresh won't call inspect
+                // This is the detectDatabases call
+                return new CommandResult(0, <<<'JSON'
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON);
+            }
+
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
+                return new CommandResult(0, 'probe-container-id');
+            }
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
+                return new CommandResult(0, '');
+            }
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
+                return new CommandResult(0, 'container-id-123');
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-init-')) {
+                static $initPoll = 0;
+                $initPoll++;
+                if ($initPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+                if ($initPoll === 2) {
+                    return new CommandResult(0, '{"Running":false,"ExitCode":1}');
+                }
+                if ($initPoll === 3) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                return new CommandResult(0, 'snapshots-container-id');
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
+                static $snapPoll = 0;
+                $snapPoll++;
+                if ($snapPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, '[]');
+            }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
+                return new CommandResult(0, <<<'JSON'
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
+JSON
+                );
+            }
+            if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
+                return new CommandResult(0, '');
+            }
+            if (str_contains($command, 'docker rm -f stratum-restic-')) {
+                return new CommandResult(0, '');
+            }
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+            if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
+                return new CommandResult(0, 'dump-container-id');
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-dump-')) {
+                static $dumpPoll = 0;
+                $dumpPoll++;
+                if ($dumpPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-dump-')) {
+                return new CommandResult(0, '');
+            }
+            if (str_contains($command, 'test -f') && str_contains($command, '.dump')) {
+                return new CommandResult(0, "OK\n");
+            }
+            if (str_contains($command, 'docker rm -f stratum-dump-')) {
+                return new CommandResult(0, '');
+            }
+            // integrity check containers (stratum-integrity-) — pg_restore --list sidecar
+            if (str_starts_with($command, 'docker rm -f stratum-integrity-')) {
+                return new CommandResult(0, '');
+            }
+            if (str_starts_with($command, 'docker run -d --name stratum-integrity-')) {
+                return new CommandResult(0, 'integrity-container-id');
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-integrity-')) {
+                static $integrityPoll = 0;
+                $integrityPoll++;
+                if ($integrityPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-integrity-')) {
+                return new CommandResult(0, '');
+            }
+            // docker inspect --format '{{json .State}}' for restic container state polling
+            if (str_starts_with($command, "docker inspect --format '{{json .State}}'")) {
+                static $resticStatePoll = 0;
+                $resticStatePoll++;
+                if ($resticStatePoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            if (str_contains($command, 'docker kill')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    // Backup should complete successfully despite refresh failure
+    expect($backup->status)->toBe(BackupStatus::COMPLETED);
+
+    // The Application's runtime_env should remain UNCHANGED (old value preserved)
+    $app->refresh();
+    expect($app->runtime_env)->toContain('EXISTING_VAR=existing_value');
+});
+
+it('backup run completes successfully even when refresh docker inspect fails', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // Pre-create an Application with existing runtime_env
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'postgres',
+        'runtime_env' => ['EXISTING_VAR=existing_value'],
+    ]);
+
+    // docker ps -q succeeds, but docker inspect fails on first call (refresh)
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $psCalls = 0;
+    $inspectCalls = 0;
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, &$psCalls, &$inspectCalls): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'docker ps -q')) {
+                $psCalls++;
+
+                // Both refresh and detectDatabases call docker ps -q - both succeed
+                return new CommandResult(0, "a1b2c3d4e5f6\n");
+            }
+
+            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
+                $inspectCalls++;
+                // First call (refresh) FAILS, second call (detectDatabases) succeeds
+                if ($inspectCalls === 1) {
+                    return new CommandResult(1, 'inspect failed');
+                }
+
+                return new CommandResult(0, <<<'JSON'
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON);
+            }
+
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
+                return new CommandResult(0, 'probe-container-id');
+            }
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
+                return new CommandResult(0, '');
+            }
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
+                return new CommandResult(0, 'container-id-123');
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-init-')) {
+                static $initPoll = 0;
+                $initPoll++;
+                if ($initPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+                if ($initPoll === 2) {
+                    return new CommandResult(0, '{"Running":false,"ExitCode":1}');
+                }
+                if ($initPoll === 3) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                return new CommandResult(0, 'snapshots-container-id');
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
+                static $snapPoll = 0;
+                $snapPoll++;
+                if ($snapPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, '[]');
+            }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
+                return new CommandResult(0, <<<'JSON'
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
+JSON
+                );
+            }
+            if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
+                return new CommandResult(0, '');
+            }
+            if (str_contains($command, 'docker rm -f stratum-restic-')) {
+                return new CommandResult(0, '');
+            }
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+            if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
+                return new CommandResult(0, 'dump-container-id');
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-dump-')) {
+                static $dumpPoll = 0;
+                $dumpPoll++;
+                if ($dumpPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-dump-')) {
+                return new CommandResult(0, '');
+            }
+            if (str_contains($command, 'test -f') && str_contains($command, '.dump')) {
+                return new CommandResult(0, "OK\n");
+            }
+            if (str_contains($command, 'docker rm -f stratum-dump-')) {
+                return new CommandResult(0, '');
+            }
+            // integrity check containers (stratum-integrity-) — pg_restore --list sidecar
+            if (str_starts_with($command, 'docker rm -f stratum-integrity-')) {
+                return new CommandResult(0, '');
+            }
+            if (str_starts_with($command, 'docker run -d --name stratum-integrity-')) {
+                return new CommandResult(0, 'integrity-container-id');
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-integrity-')) {
+                static $integrityPoll = 0;
+                $integrityPoll++;
+                if ($integrityPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-integrity-')) {
+                return new CommandResult(0, '');
+            }
+            // docker inspect --format '{{json .State}}' for restic container state polling
+            if (str_starts_with($command, "docker inspect --format '{{json .State}}'")) {
+                static $resticStatePoll = 0;
+                $resticStatePoll++;
+                if ($resticStatePoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            if (str_contains($command, 'docker kill')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    // Backup should complete successfully despite refresh failure
+    expect($backup->status)->toBe(BackupStatus::COMPLETED);
+
+    // The Application's runtime_env should remain UNCHANGED (old value preserved)
+    $app->refresh();
+    expect($app->runtime_env)->toContain('EXISTING_VAR=existing_value');
+});
