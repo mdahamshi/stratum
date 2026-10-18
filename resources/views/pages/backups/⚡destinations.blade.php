@@ -896,7 +896,7 @@ new #[Title('Backup Destinations')] class extends Component
                         <div class="flex items-center gap-2">
                             <input
                                 type="checkbox"
-                                wire:model="consentDeleteDestination"
+                                wire:model.live="consentDeleteDestination"
                                 id="consent-delete-destination"
                                 class="h-4 w-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500"
                                 data-test="consent-delete-destination"

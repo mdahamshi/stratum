@@ -1120,3 +1120,72 @@ it('renders backup count, restore count, and note in the delete modal for a dest
         ->assertSeeHtml('data-test="consent-delete-destination"')
         ->assertSee('I understand this deletes Stratum records only and cannot be undone.');
 });
+
+it('renders consent checkbox with wire:model.live binding for reactivity', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Destination With Runs',
+    ]);
+
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Test Server',
+    ]);
+
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap1',
+        'started_at' => now()->subDay(),
+        'completed_at' => now()->subDay()->addMinutes(30),
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('confirmDelete', $destination);
+
+    // The consent checkbox must use wire:model.live for reactivity
+    // so ticking it commits the state and re-renders the disabled button
+    $component->assertSeeHtml('wire:model.live="consentDeleteDestination"');
+});
+
+it('re-enables delete button when consent checkbox is ticked and disables when unticked', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Destination With Runs',
+    ]);
+
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Test Server',
+    ]);
+
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap1',
+        'started_at' => now()->subDay(),
+        'completed_at' => now()->subDay()->addMinutes(30),
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('confirmDelete', $destination);
+
+    // Initially consent is false, button should be disabled
+    $component->assertSeeHtml('data-test="confirm-delete-destination" disabled');
+
+    // Tick the consent checkbox - button should be enabled (no disabled attribute)
+    $component->set('consentDeleteDestination', true)
+        ->assertDontSeeHtml('data-test="confirm-delete-destination" disabled');
+
+    // Untick the consent checkbox - button should be disabled again
+    $component->set('consentDeleteDestination', false)
+        ->assertSeeHtml('data-test="confirm-delete-destination" disabled');
+});
