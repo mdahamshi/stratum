@@ -670,6 +670,7 @@ it('selects the correct backup with nulls-last ordering: newer COMPLETED wins ov
     $application = Application::factory()->create([
         'server_id' => $server->id,
         'image' => 'lscr.io/linuxserver/jellyfin:latest',
+        'runtime_env' => ['PUID=1000', 'PGID=1000', 'TZ=Etc/UTC'],
     ]);
 
     // Older COMPLETED backup (should NOT be selected)
@@ -751,6 +752,7 @@ it('selects the older COMPLETED backup when the newer COMPLETED has no snapshot_
     $application = Application::factory()->create([
         'server_id' => $server->id,
         'image' => 'lscr.io/linuxserver/jellyfin:latest',
+        'runtime_env' => ['PUID=1000', 'PGID=1000', 'TZ=Etc/UTC'],
     ]);
 
     // Newer COMPLETED backup WITHOUT snapshot_id (should be skipped due to restorableOnly=true)
@@ -840,6 +842,7 @@ it('selects the owning app by largest PERSISTENT docker-volume storage item, not
         'server_id' => $server->id,
         'image' => 'lscr.io/linuxserver/jellyfin:latest',
         'container_name' => 'jellyfin',
+        'runtime_env' => ['PUID=1000', 'PGID=1000', 'TZ=Etc/UTC'],
     ]);
     StorageItem::factory()->create([
         'server_id' => $server->id,
@@ -864,6 +867,7 @@ it('selects the owning app by largest PERSISTENT docker-volume storage item, not
         'server_id' => $server->id,
         'image' => 'postgres:16',
         'container_name' => 'coolify-db',
+        'runtime_env' => ['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data'],
     ]);
     $pgStorageItem = StorageItem::factory()->create([
         'server_id' => $server->id,
@@ -894,7 +898,7 @@ it('selects the owning app by largest PERSISTENT docker-volume storage item, not
 
     $executed = [];
     $runner = makeRestoreTestRunner($server, $executed, [
-        'env_inspect' => json_encode(['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data']),
+        'snapshot_paths' => ['/srv/jellyfin', '/var/lib/postgresql/data', '/var/tmp/stratum/1/1/dumps'],
     ]);
     $runner->run($run);
 
@@ -909,9 +913,14 @@ it('selects the owning app by largest PERSISTENT docker-volume storage item, not
     expect($runCmds->first())->not->toContain('lscr.io/linuxserver/jellyfin:latest');
 });
 
-it('boot command carries inspected env and host_path-to-mount_path volume mapping', function (): void {
+it('boot command carries captured env from application record and host_path-to-mount_path volume mapping', function (): void {
     config(['verification.health_check_timeout_seconds' => 300]);
     [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    // Update the application with additional env vars for this test
+    $application->update([
+        'runtime_env' => ['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data', 'CUSTOM_VAR=test'],
+    ]);
 
     // Add another storage item with host_path for the same app
     $storageItem2 = StorageItem::factory()->create([
@@ -934,7 +943,6 @@ it('boot command carries inspected env and host_path-to-mount_path volume mappin
 
     $executed = [];
     $runner = makeRestoreTestRunner($server, $executed, [
-        'env_inspect' => json_encode(['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data', 'CUSTOM_VAR=test']),
         'snapshot_paths' => ['/srv/jellyfin', '/var/lib/postgresql/data', '/cache', '/var/tmp/stratum/1/1/dumps'],
     ]);
     $runner->run($run);
@@ -946,7 +954,7 @@ it('boot command carries inspected env and host_path-to-mount_path volume mappin
     $runCmd = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
     expect($runCmd)->not->toBeNull();
 
-    // Check that env vars from docker inspect are passed as -e flags
+    // Check that env vars from captured runtime_env are passed as -e flags
     expect($runCmd)->toContain('-e \'POSTGRES_PASSWORD=secret\'');
     expect($runCmd)->toContain('-e \'PGDATA=/var/lib/postgresql/data\'');
     expect($runCmd)->toContain('-e \'CUSTOM_VAR=test\'');
@@ -957,6 +965,10 @@ it('boot command carries inspected env and host_path-to-mount_path volume mappin
 
     // The cache volume should also be mounted since its mount_path /cache is in snapshot_paths
     expect($runCmd)->toContain("-v '/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}/var/lib/docker/volumes/jellyfin-cache/_data':'/cache'");
+
+    // Verify no docker inspect for container env was issued
+    $envInspectCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker inspect --format') && str_contains($c, '.Config.Env'));
+    expect($envInspectCmds)->toHaveCount(0);
 });
 
 it('unhealthy container still fails', function (): void {
@@ -981,116 +993,22 @@ it('unhealthy container still fails', function (): void {
     expect($rmCmds)->toHaveCount(2);
 });
 
-it('container not found on host fails with explicit message', function (): void {
+it('missing captured runtime environment fails with explicit message', function (): void {
     config(['verification.health_check_timeout_seconds' => 300]);
     [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
 
-    // The fixture creates an app with container_name 'jellyfin' and a factory-generated name
+    // The fixture creates an app with a name and runtime_env
+    // Remove the runtime_env to simulate missing captured environment
+    $application->update(['runtime_env' => null]);
     $appName = $application->name;
-    $containerName = $application->container_name;
 
-    // Override the executor to fail on the env inspect command (container not found)
+    // Use the canned executor (which no longer expects docker inspect for env)
     $executed = [];
-    $executor = Mockery::mock(ServerExecutor::class);
-    $snapPollCount = 0;
-    $restorePollCount = 0;
-    $envInspectCalled = false;
-
-    $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use (&$executed, &$snapPollCount, &$restorePollCount, &$envInspectCalled, $containerName): CommandResult {
-            $executed[] = $command;
-
-            // docker rm -f stratum-restic-snap-* (pre-cleanup)
-            if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restic-snap-')) {
-                return new CommandResult(0, '');
-            }
-
-            // restic snapshots launch
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
-                return new CommandResult(0, 'snap-container-id');
-            }
-
-            // docker inspect for snapshots container
-            if (str_contains($command, 'docker inspect') && str_contains($command, 'stratum-restic-snap-')) {
-                $snapPollCount++;
-                if ($snapPollCount === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-
-            // docker logs for snapshots container
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
-                return new CommandResult(0, json_encode([['id' => 'abc123', 'paths' => ['/srv/jellyfin', '/var/lib/postgresql/data', '/var/tmp/stratum/1/1/dumps']]]));
-            }
-
-            // docker rm -f stratum-restic-restore-* (pre-cleanup)
-            if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restic-restore-')) {
-                return new CommandResult(0, '');
-            }
-
-            // restic restore launch
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'restore') && str_contains($command, '--target')) {
-                return new CommandResult(0, 'restore-container-id');
-            }
-
-            // docker inspect for restore container
-            if (str_contains($command, 'docker inspect') && str_contains($command, 'stratum-restic-restore-')) {
-                $restorePollCount++;
-                if ($restorePollCount === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-
-            // docker logs for restore container
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-restore-')) {
-                return new CommandResult(0, 'restore finished');
-            }
-
-            // docker rm -f stratum-restore-test-* (pre-cleanup)
-            if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restore-test-')) {
-                return new CommandResult(0, '');
-            }
-
-            // docker inspect for container env - FAIL (container not found)
-            if (str_contains($command, 'docker inspect --format') && str_contains($command, '.Config.Env')) {
-                if ($envInspectCalled) {
-                    throw new RuntimeException("Unexpected repeated env inspect command: {$command}");
-                }
-                $envInspectCalled = true;
-
-                return new CommandResult(1, '', 'Error: No such object: '.$containerName);
-            }
-
-            // df -Pk free-space probe
-            if (str_contains($command, 'df -Pk')) {
-                return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 104857600      22% /\n");
-            }
-
-            throw new RuntimeException("Unexpected command: {$command}");
-        });
-    $executor->shouldReceive('disconnect')
-        ->zeroOrMoreTimes()
-        ->with(Mockery::type(Server::class));
-
-    $runner = new RestoreTestRunner(
-        $executor,
-        new ResticRepository,
-        new ResticWrapper($executor),
-        new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
-        app(AuditLogger::class),
-        makeCalculator(),
-    );
-
+    $runner = makeRestoreTestRunner($server, $executed);
     $runner->run($run);
 
     $run->refresh();
 
     expect($run->status)->toBe(VerificationRunStatus::FAILED)
-        ->and($run->results['error'])->toContain("Owning app {$appName} container {$containerName} not found on host");
+        ->and($run->results['error'])->toContain("Owning app {$appName} has no captured runtime environment — run discovery, then re-run the restore test");
 });

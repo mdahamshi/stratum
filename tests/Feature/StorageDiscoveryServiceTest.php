@@ -299,9 +299,9 @@ $paths = [
 $dockerPs = "e5b2f9c0a1d4\n9d81b4a2c7e0\n3c44a6e1b92f\n";
 
 $inspectOutput = <<<'TXT'
-{"Id":"e5b2f9c0a1d4","Name":"/jellyfin","Config":{"Hostname":"jellyfin","Image":"lscr.io/linuxserver/jellyfin:latest","Labels":{"com.docker.compose.project":"media","com.docker.compose.service":"jellyfin"}},"Mounts":[{"Type":"volume","Name":"jellyfin_config","Source":"/var/lib/docker/volumes/jellyfin_config/_data","Destination":"/config","Driver":"local","Mode":"","RW":true,"Propagation":""},{"Type":"volume","Name":"jellyfin_cache","Source":"/var/lib/docker/volumes/jellyfin_cache/_data","Destination":"/cache","Driver":"local","Mode":"","RW":true,"Propagation":""},{"Type":"bind","Name":"","Source":"/mnt/media/jellyfin","Destination":"/media","Mode":"","RW":true,"Propagation":"rprivate"}]}
-{"Id":"9d81b4a2c7e0","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16-alpine","Labels":{}},"Mounts":[{"Type":"volume","Name":"pgdata","Source":"/var/lib/docker/volumes/pgdata/_data","Destination":"/var/lib/postgresql/data","Driver":"local","Mode":"","RW":true,"Propagation":""},{"Type":"bind","Name":"","Source":"/dev/shm","Destination":"/dev/shm","Mode":"","RW":true,"Propagation":"rprivate"}]}
-{"Id":"3c44a6e1b92f","Name":"/transcode-worker","Config":{"Hostname":"transcode-worker","Image":"ghcr.io/home/ffmpeg-worker:release","Labels":{"com.docker.stack.namespace":"jobs"}},"Mounts":[{"Type":"tmpfs","Name":"","Source":"","Destination":"/scratch","Mode":"rw","RW":true,"Propagation":""},{"Type":"tmpfs","Name":"","Source":"","Destination":"/tmp","Mode":"rw","RW":true,"Propagation":""}]}
+{"Id":"e5b2f9c0a1d4","Name":"/jellyfin","Config":{"Hostname":"jellyfin","Image":"lscr.io/linuxserver/jellyfin:latest","Labels":{"com.docker.compose.project":"media","com.docker.compose.service":"jellyfin"},"Env":["PUID=1000","PGID=1000","TZ=Etc/UTC"]},"Mounts":[{"Type":"volume","Name":"jellyfin_config","Source":"/var/lib/docker/volumes/jellyfin_config/_data","Destination":"/config","Driver":"local","Mode":"","RW":true,"Propagation":""},{"Type":"volume","Name":"jellyfin_cache","Source":"/var/lib/docker/volumes/jellyfin_cache/_data","Destination":"/cache","Driver":"local","Mode":"","RW":true,"Propagation":""},{"Type":"bind","Name":"","Source":"/mnt/media/jellyfin","Destination":"/media","Mode":"","RW":true,"Propagation":"rprivate"}]}
+{"Id":"9d81b4a2c7e0","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16-alpine","Labels":{},"Env":["POSTGRES_PASSWORD=secret","PGDATA=/var/lib/postgresql/data"]},"Mounts":[{"Type":"volume","Name":"pgdata","Source":"/var/lib/docker/volumes/pgdata/_data","Destination":"/var/lib/postgresql/data","Driver":"local","Mode":"","RW":true,"Propagation":""},{"Type":"bind","Name":"","Source":"/dev/shm","Destination":"/dev/shm","Mode":"","RW":true,"Propagation":"rprivate"}]}
+{"Id":"3c44a6e1b92f","Name":"/transcode-worker","Config":{"Hostname":"transcode-worker","Image":"ghcr.io/home/ffmpeg-worker:release","Labels":{"com.docker.stack.namespace":"jobs"},"Env":[]},"Mounts":[{"Type":"tmpfs","Name":"","Source":"","Destination":"/scratch","Mode":"rw","RW":true,"Propagation":""},{"Type":"tmpfs","Name":"","Source":"","Destination":"/dev/shm","Mode":"rw","RW":true,"Propagation":""}]}
 TXT;
 
 $dfOutput = <<<'TXT'
@@ -469,6 +469,38 @@ it('discovers applications and storage items end to end', function () use ($path
         ->and($scratch->size_unresolved_reason)->toBe(SizeUnresolvedReason::TMPFS);
 
     expect(StorageItem::where('server_id', $this->server->id)->count())->toBe(7);
+});
+
+it('upserts captured runtime_env on the Application record', function () use ($paths, $dockerPs, $inspectOutput, $dfOutput, $tmpfsFindmnt): void {
+    HostFact::factory()->create([
+        'server_id' => $this->server->id,
+        'disk_layout' => ['lsblk' => [], 'findmnt' => $tmpfsFindmnt, 'df' => []],
+    ]);
+
+    $sizes = [
+        $paths['media'] => "10737418240\t{$paths['media']}\n",
+    ];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed,
+    );
+
+    (new StorageDiscoveryService($executor))->discover($this->server);
+
+    $jellyfin = Application::where('server_id', $this->server->id)->where('container_name', 'jellyfin')->firstOrFail();
+    $postgres = Application::where('server_id', $this->server->id)->where('container_name', 'postgres')->firstOrFail();
+    $worker = Application::where('server_id', $this->server->id)->where('container_name', 'transcode-worker')->firstOrFail();
+
+    // jellyfin has Env in the inspect fixture
+    expect($jellyfin->runtime_env)->toBe(['PUID=1000', 'PGID=1000', 'TZ=Etc/UTC'])
+        // postgres has Env in the inspect fixture
+        ->and($postgres->runtime_env)->toBe(['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data'])
+        // transcode-worker has empty Env in the inspect fixture
+        ->and($worker->runtime_env)->toBe([]);
 });
 
 it('never du/find on tmpfs mounts, which have no host-side data', function () use ($paths, $dockerPs, $inspectOutput, $dfOutput, $tmpfsFindmnt): void {

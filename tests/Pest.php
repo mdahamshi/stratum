@@ -108,7 +108,7 @@ function bindProbeTester(DestinationCheckResult $result, array &$calls): MockInt
  * process-global in Pest, but only once that file has been loaded — so a helper
  * that a sibling file depends on breaks whenever either file is run on its own.
  *
- * @param  array{snapshot_paths?: list<string>, snapshot_logs?: string, health_inspects?: list<array{stdout: string}>, health_timeout?: bool, free_bytes?: int|null, sweep_listing?: string, env_inspect?: string}  $overrides
+ * @param  array{snapshot_paths?: list<string>, snapshot_logs?: string, health_inspects?: list<array{stdout: string}>, health_timeout?: bool, free_bytes?: int|null, sweep_listing?: string}  $overrides
  */
 function jobCannedRestoreTestExecutor(
     Server $server,
@@ -131,18 +131,14 @@ function jobCannedRestoreTestExecutor(
     // Newline-separated paths the retention sweep's `find` reports as expired.
     $sweepListing = $overrides['sweep_listing'] ?? '';
 
-    // docker inspect --format '{{json .Config.Env}}' <container_name> response
-    $envInspect = $overrides['env_inspect'] ?? json_encode(['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data']);
-
     $healthCallCount = 0;
     $restorePollCount = 0;
     $snapPollCount = 0;
-    $envInspectCalled = false;
 
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $freeBytes, $sweepListing, &$healthCallCount, &$restorePollCount, &$snapPollCount, $envInspect, &$envInspectCalled): CommandResult {
+        ->andReturnUsing(function ($srv, $command) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $freeBytes, $sweepListing, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
             $executed[] = $command;
 
             // --- Restic snapshots container lifecycle ---
@@ -204,16 +200,6 @@ function jobCannedRestoreTestExecutor(
             // docker rm -f stratum-restore-test-* (pre-cleanup and final cleanup)
             if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restore-test-')) {
                 return new CommandResult(0, '');
-            }
-
-            // docker inspect for container env (live container env capture)
-            if (str_contains($command, 'docker inspect --format') && str_contains($command, '.Config.Env')) {
-                if ($envInspectCalled) {
-                    throw new RuntimeException("Unexpected repeated env inspect command: {$command}");
-                }
-                $envInspectCalled = true;
-
-                return new CommandResult(0, $envInspect);
             }
 
             // docker run -d --name stratum-restore-test-* (launch scratch)
@@ -446,6 +432,7 @@ function createRestoreTestFixtures(): array
         'server_id' => $server->id,
         'image' => 'lscr.io/linuxserver/jellyfin:latest',
         'container_name' => 'jellyfin',
+        'runtime_env' => ['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data'],
     ]);
 
     // Create a storage item with PERSISTENT classification and docker_volume_name

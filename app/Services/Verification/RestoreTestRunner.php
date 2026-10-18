@@ -273,9 +273,9 @@ class RestoreTestRunner
     /**
      * Build the docker run command for the scratch container.
      *
-     * Uses the subject app's live runtime env (via docker inspect of container_name)
-     * and mounts the subject app's storage items that have a non-null host_path
-     * present in the restored tree.
+     * Uses the subject app's captured runtime environment (from Application.runtime_env,
+     * captured at discovery time) and mounts the subject app's storage items that have
+     * a non-null host_path present in the restored tree.
      *
      * @param  list<string>  $snapshotPaths
      */
@@ -286,8 +286,8 @@ class RestoreTestRunner
         string $target,
         array $snapshotPaths
     ): string {
-        // Get the live container's env via docker inspect
-        $envVars = $this->getLiveContainerEnv($server, $application);
+        // Get the captured runtime env from the application record
+        $envVars = $this->getCapturedRuntimeEnv($application);
 
         // Build volume mounts for storage items with host_path in the restored tree
         $volumeMounts = $this->buildVolumeMounts($server, $application, $target, $snapshotPaths);
@@ -311,43 +311,24 @@ class RestoreTestRunner
     }
 
     /**
-     * Get the live container's environment variables via docker inspect.
+     * Get the captured runtime environment from the application record.
      *
      * @return list<string> Array of KEY=VALUE strings
      *
-     * @throws \RuntimeException If the container does not exist on the host
+     * @throws \RuntimeException If the application has no captured runtime environment
      */
-    private function getLiveContainerEnv(Server $server, Application $application): array
+    private function getCapturedRuntimeEnv(Application $application): array
     {
-        $containerName = $application->container_name;
+        /** @var list<string>|null $runtimeEnv */
+        $runtimeEnv = $application->runtime_env;
 
-        if (empty($containerName)) {
+        if (empty($runtimeEnv)) {
             throw new \RuntimeException(
-                "Owning application {$application->name} has no container_name — cannot inspect live env"
+                "Owning app {$application->name} has no captured runtime environment — run discovery, then re-run the restore test"
             );
         }
 
-        $result = $this->executor->execute($server, "docker inspect --format '{{json .Config.Env}}' {$containerName}");
-
-        if ($result->failed()) {
-            throw new \RuntimeException(
-                "Owning app {$application->name} container {$containerName} not found on host — start it and run the restore test again"
-            );
-        }
-
-        $envJson = trim($result->stdout);
-
-        if ($envJson === '' || $envJson === 'null' || $envJson === '[]') {
-            return [];
-        }
-
-        $envArray = json_decode($envJson, true);
-
-        if (! is_array($envArray)) {
-            return [];
-        }
-
-        return array_values(array_filter($envArray, 'is_string'));
+        return $runtimeEnv;
     }
 
     /**

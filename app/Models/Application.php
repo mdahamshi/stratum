@@ -17,11 +17,12 @@ use Illuminate\Support\Carbon;
  * @property string $name
  * @property string|null $container_name
  * @property string|null $image
+ * @property string|null $runtime_env
  * @property array<string, mixed>|null $metadata
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['server_id', 'slug', 'name', 'container_name', 'image', 'metadata'])]
+#[Fillable(['server_id', 'slug', 'name', 'container_name', 'image', 'metadata', 'runtime_env'])]
 class Application extends Model
 {
     /** @use HasFactory<ApplicationFactory> */
@@ -48,6 +49,7 @@ class Application extends Model
     {
         return [
             'metadata' => 'array',
+            'runtime_env' => 'array',
         ];
     }
 }

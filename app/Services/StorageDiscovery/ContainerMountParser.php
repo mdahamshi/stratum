@@ -8,8 +8,9 @@ namespace App\Services\StorageDiscovery;
  *
  * Docker prints one minified JSON document per line (one per container). Only
  * the discovery-relevant subset is kept: the container name, image, image
- * labels, and the mount list. Storage discovery records facts; it makes no
- * judgment about which mount matters or what any of them contain.
+ * labels, the mount list, and the runtime environment. Storage discovery records
+ * facts; it makes no judgment about which mount matters or what any of them
+ * contain.
  *
  * A normalized mount captures how Docker actually represents the attachment:
  *   - volume mount   -> Type "volume", Name (named volume), Source (host
@@ -25,7 +26,8 @@ class ContainerMountParser
      *   image: string,
      *   slug: string,
      *   labels: array<string, string>,
-     *   mounts: list<array{type: string, name: string, source: string, destination: string}>
+     *   mounts: list<array{type: string, name: string, source: string, destination: string}>,
+     *   env: list<string>
      * }>
      */
     public static function parse(string $rawInspectOutput): array
@@ -47,6 +49,7 @@ class ContainerMountParser
             $image = (string) ($config['Image'] ?? '');
             $labels = self::normalizeLabels($config['Labels'] ?? []);
             $containerName = ltrim((string) ($data['Name'] ?? ''), '/');
+            $env = self::normalizeEnv($config['Env'] ?? []);
 
             $mounts = [];
 
@@ -69,6 +72,7 @@ class ContainerMountParser
                 'slug' => self::imageSlug($image),
                 'labels' => $labels,
                 'mounts' => $mounts,
+                'env' => $env,
             ];
         }
 
@@ -109,5 +113,17 @@ class ContainerMountParser
         }
 
         return $normalized;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function normalizeEnv(mixed $env): array
+    {
+        if (! is_array($env)) {
+            return [];
+        }
+
+        return array_values(array_filter($env, 'is_string'));
     }
 }

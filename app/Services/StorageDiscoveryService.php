@@ -231,6 +231,7 @@ class StorageDiscoveryService
                     'name' => self::humanize($container['slug'] !== '' ? $container['slug'] : $container['container_name']),
                     'image' => $container['image'],
                     'metadata' => ['labels' => $container['labels']],
+                    'runtime_env' => $container['env'],
                 ],
             );
 
