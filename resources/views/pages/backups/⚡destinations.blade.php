@@ -17,6 +17,7 @@ use App\Support\ByteSize;
 use Flux\Flux;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -53,6 +54,17 @@ new #[Title('Backup Destinations')] class extends Component
     public $editingDestination = null;
 
     public $deletingDestination = null;
+
+    public $backupCountForDelete = 0;
+
+    public $restoreCountForDelete = 0;
+
+    public $hasInFlightBackups = false;
+
+    /** @var list<string> */
+    public $serversWithPreferredDestination = [];
+
+    public $consentDeleteDestination = false;
 
     public $showDeleteRunModal = false;
 
@@ -206,8 +218,8 @@ new #[Title('Backup Destinations')] class extends Component
                         ->orWhere('snapshot_id', 'like', "%{$this->historySearch}%");
                 });
             })
-            // NULLs last for the same reason as latestBackupSummary(): a QUEUED
-            // row has no started_at and must not sort to the top on Postgres.
+            // A QUEUED row has NULL started_at and Postgres orders NULLs FIRST
+            // on a DESC sort, so a run that never started would sort as most recent.
             ->orderByRaw('started_at desc nulls last, id desc');
 
         return $query->paginate($this->historyPerPage);
@@ -347,55 +359,134 @@ new #[Title('Backup Destinations')] class extends Component
     {
         $this->authorize('delete', $destination);
         $this->deletingDestination = $destination;
+
+        $this->backupCountForDelete = $destination->backups()->count();
+        $this->restoreCountForDelete = $destination->backups()->with('restores')->get()->sum(fn ($b) => $b->restores()->count());
+        $this->hasInFlightBackups = $destination->backups()
+            ->whereIn('status', [BackupStatus::QUEUED->value, BackupStatus::RUNNING->value])
+            ->exists();
+        $this->serversWithPreferredDestination = Server::query()
+            ->where('user_id', Auth::id())
+            ->where('preferred_backup_destination_id', $destination->id)
+            ->pluck('name')
+            ->all();
+
+        $this->consentDeleteDestination = false;
         $this->showDeleteModal = true;
     }
 
+    /**
+     * Delete a backup destination.
+     *
+     * If the destination has no backup runs, it is deleted immediately (legacy
+     * flow). If it has runs, the modal presents the backup-run count, the total
+     * restore records that will cascade, and the explicit note that only
+     * Stratum's records are removed — nothing in the remote repository is
+     * deleted. The user must tick a consent checkbox before the submit button
+     * enables.
+     *
+     * The delete refuses (toast, no deletion) when:
+     *  - any server has this destination as preferred_backup_destination_id
+     *    (the toast names those servers so the user can re-point them first), or
+     *  - any in-flight backup (QUEUED or RUNNING) references the destination.
+     *
+     * Otherwise, inside one DB::transaction: every backup of the destination is
+     * deleted through BackupRunDeleter::delete() (which cascades its restores),
+     * then the destination itself is deleted, and the action is audit-logged
+     * with the deleted backup and restore counts.
+     */
     public function delete(AuditLogger $audit): void
     {
         $destination = $this->deletingDestination;
 
         $this->authorize('delete', $destination);
 
-        // backups.destination_id is restrictOnDelete, so a destination that
-        // has run history is not the user's to delete — without this pre-check
-        // the FK turns their confirmation into a 500. Name the blockers and
-        // keep the modal open; nothing was deleted.
-        $backupCount = $destination->backups()->count();
+        if ($this->serversWithPreferredDestination !== []) {
+            $serverNames = implode(', ', $this->serversWithPreferredDestination);
 
-        if ($backupCount > 0) {
             $audit->record(
                 AuditAction::DESTINATION_DELETE,
                 AuditResult::FAILURE,
                 BackupDestination::class,
                 $destination->id,
                 $destination->name,
-                ['backup_count' => $backupCount]
+                ['blocked_by_servers' => $this->serversWithPreferredDestination]
             );
 
             Flux::toast(
                 variant: 'danger',
-                text: __('This destination cannot be deleted: :count backup run(s) reference it (most recent: :summary).', [
-                    'count' => $backupCount,
-                    'summary' => $this->latestBackupSummary($destination),
+                text: __('This destination cannot be deleted: it is the preferred backup destination for server(s) :names. Re-point them first.', [
+                    'names' => $serverNames,
                 ])
             );
 
             return;
         }
 
-        $destination->delete();
+        if ($this->hasInFlightBackups) {
+            $audit->record(
+                AuditAction::DESTINATION_DELETE,
+                AuditResult::FAILURE,
+                BackupDestination::class,
+                $destination->id,
+                $destination->name,
+                ['blocked_by_in_flight' => true]
+            );
 
-        $audit->record(
-            AuditAction::DESTINATION_DELETE,
-            AuditResult::SUCCESS,
-            BackupDestination::class,
-            $destination->id,
-            $destination->name
-        );
+            Flux::toast(
+                variant: 'danger',
+                text: __('This destination cannot be deleted: it has in-flight backup run(s) (QUEUED or RUNNING). Wait for them to complete or delete those runs first.')
+            );
+
+            return;
+        }
+
+        if ($this->backupCountForDelete > 0 && ! $this->consentDeleteDestination) {
+            Flux::toast(
+                variant: 'danger',
+                text: __('You must confirm that you understand this action deletes Stratum records only.')
+            );
+
+            return;
+        }
+
+        DB::transaction(function () use ($destination, $audit): void {
+            $backupIds = $destination->backups()->pluck('id')->all();
+
+            foreach ($backupIds as $backupId) {
+                $backup = Backup::find($backupId);
+                if ($backup) {
+                    $deleter = app(BackupRunDeleter::class);
+                    $deleter->delete($backup);
+                }
+            }
+
+            $deletedBackupCount = $this->backupCountForDelete;
+            $deletedRestoreCount = $this->restoreCountForDelete;
+
+            $destination->delete();
+
+            $audit->record(
+                AuditAction::DESTINATION_DELETE,
+                AuditResult::SUCCESS,
+                BackupDestination::class,
+                $destination->id,
+                $destination->name,
+                [
+                    'deleted_backup_count' => $deletedBackupCount,
+                    'deleted_restore_count' => $deletedRestoreCount,
+                ]
+            );
+        });
 
         $this->dispatch('toast', text: 'Backup destination deleted', variant: 'success');
         $this->showDeleteModal = false;
         $this->deletingDestination = null;
+        $this->backupCountForDelete = 0;
+        $this->restoreCountForDelete = 0;
+        $this->hasInFlightBackups = false;
+        $this->serversWithPreferredDestination = [];
+        $this->consentDeleteDestination = false;
     }
 
     public function confirmDeleteRun(Backup $backup): void
@@ -426,35 +517,6 @@ new #[Title('Backup Destinations')] class extends Component
     {
         $this->showDeleteRunModal = false;
         $this->deletingBackup = null;
-    }
-
-    /**
-     * The most recent run against a destination, as the blocked-delete toast
-     * reads it back: which server, and when.
-     *
-     * Only ever called with a known non-zero backup count, so the `—` is a
-     * guard against the race where the rows vanish between the count and here
-     * — not an expected reading.
-     *
-     * The ordering is spelled out rather than left to `latest('started_at')`
-     * because a QUEUED run has a NULL started_at, and Postgres orders NULLs
-     * FIRST on a DESC: a run that never started would be named "most recent".
-     */
-    private function latestBackupSummary(BackupDestination $destination): string
-    {
-        $latest = $destination->backups()
-            ->with('server')
-            ->orderByRaw('started_at desc nulls last, id desc')
-            ->first();
-
-        if (! $latest instanceof Backup) {
-            return '—';
-        }
-
-        return __(':server, :when', [
-            'server' => $latest->server?->name ?? __('unknown server'),
-            'when' => $latest->started_at?->diffForHumans() ?? __('unknown time'),
-        ]);
     }
 
     /**
@@ -537,6 +599,11 @@ new #[Title('Backup Destinations')] class extends Component
     {
         $this->showDeleteModal = false;
         $this->deletingDestination = null;
+        $this->backupCountForDelete = 0;
+        $this->restoreCountForDelete = 0;
+        $this->hasInFlightBackups = false;
+        $this->serversWithPreferredDestination = [];
+        $this->consentDeleteDestination = false;
     }
 
     private function resetForm(): void
@@ -811,12 +878,42 @@ new #[Title('Backup Destinations')] class extends Component
                     </flux:subheading>
                 </div>
 
+                @if ($backupCountForDelete > 0)
+                    <div class="space-y-3 text-sm">
+                        <div>
+                            <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Backup runs to be deleted') }}: </span>
+                            <span>{{ $backupCountForDelete }}</span>
+                        </div>
+                        <div>
+                            <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Restore records to be deleted') }}: </span>
+                            <span>{{ $restoreCountForDelete }}</span>
+                        </div>
+                        <div class="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 ring-1 ring-amber-200 dark:ring-amber-900">
+                            <flux:text class="text-sm text-amber-700 dark:text-amber-300">
+                                {{ __('Deleting a destination removes Stratum\'s records only. Nothing in the remote repository is deleted.') }}
+                            </flux:text>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <input
+                                type="checkbox"
+                                wire:model="consentDeleteDestination"
+                                id="consent-delete-destination"
+                                class="h-4 w-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500"
+                                data-test="consent-delete-destination"
+                            >
+                            <label for="consent-delete-destination" class="text-sm text-zinc-700 dark:text-zinc-300">
+                                {{ __('I understand this deletes Stratum records only and cannot be undone.') }}
+                            </label>
+                        </div>
+                    </div>
+                @endif
+
                 <div class="flex justify-end space-x-2 rtl:space-x-reverse">
                     <flux:modal.close>
                         <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
                     </flux:modal.close>
 
-                    <flux:button variant="danger" type="submit" loading="delete" data-test="confirm-delete-destination">
+                    <flux:button variant="danger" type="submit" loading="delete" data-test="confirm-delete-destination" :disabled="$backupCountForDelete > 0 && !$consentDeleteDestination">
                         {{ __('Delete') }}
                     </flux:button>
                 </div>

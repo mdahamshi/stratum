@@ -319,7 +319,7 @@ it('deletes a destination', function (): void {
     ]);
 });
 
-it('blocks deleting a destination that backup runs reference', function (): void {
+it('blocks deleting a destination that has in-flight backup runs', function (): void {
     $user = User::factory()->create();
     $this->actingAs($user);
 
@@ -375,18 +375,13 @@ it('blocks deleting a destination that backup runs reference', function (): void
         ->call('confirmDelete', $destination)
         ->assertSet('showDeleteModal', true)
         ->call('delete')
-        // The count and the most-recent summary both belong in the toast.
+        // The toast must name the in-flight run as the blocker.
         ->assertDispatched('toast-show', function ($name, $params): bool {
             $text = $params['slots']['text'] ?? '';
 
             return ($params['dataset']['variant'] ?? null) === 'danger'
-                // The count as a phrase, not a bare digit — '3' also matches
-                // inside '13'.
-                && str_contains($text, '5 backup run(s) reference it')
-                // The summary must name the most recent *started* run.
-                && str_contains($text, 'Proxmox Primary')
-                // A run that never started is not the most recent one.
-                && ! str_contains($text, 'Queued Host');
+                && str_contains($text, 'in-flight backup run')
+                && str_contains($text, 'QUEUED or RUNNING');
         })
         // The confirm modal stays open: nothing was deleted, so the user is
         // still looking at the thing they asked to delete.
@@ -847,4 +842,281 @@ it('forbids deleting a run on another user server', function (): void {
         ->call('setActiveTab', 'history')
         ->call('confirmDeleteRun', $backup)
         ->assertForbidden();
+});
+
+it('deletes a destination with runs and restores after consent', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Destination With History',
+    ]);
+
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Test Server',
+    ]);
+
+    // Two completed backups
+    $backup1 = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap1',
+        'started_at' => now()->subDays(2),
+        'completed_at' => now()->subDays(2)->addMinutes(30),
+    ]);
+
+    $backup2 = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap2',
+        'started_at' => now()->subDay(),
+        'completed_at' => now()->subDay()->addMinutes(30),
+    ]);
+
+    // One restore on the first backup
+    Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup1->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    expect(Backup::where('destination_id', $destination->id)->count())->toBe(2)
+        ->and(Restore::whereIn('backup_id', [$backup1->id, $backup2->id])->count())->toBe(1);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('confirmDelete', $destination)
+        ->assertSet('showDeleteModal', true)
+        ->assertSee('2') // backup count
+        ->assertSee('1') // restore count
+        ->assertSee("Deleting a destination removes Stratum's records only. Nothing in the remote repository is deleted.")
+        ->assertSeeHtml('data-test="consent-delete-destination"')
+        // Consent checkbox must be ticked before submit enables
+        ->set('consentDeleteDestination', true)
+        ->call('delete')
+        ->assertSet('showDeleteModal', false);
+
+    expect(BackupDestination::find($destination->id))->toBeNull()
+        ->and(Backup::where('destination_id', $destination->id)->count())->toBe(0)
+        ->and(Restore::whereIn('backup_id', [$backup1->id, $backup2->id])->count())->toBe(0);
+
+    // Audit log with counts
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::DESTINATION_DELETE->value,
+        'resource_type' => BackupDestination::class,
+        'resource_id' => $destination->id,
+        'resource_label' => 'Destination With History',
+        'result' => AuditResult::SUCCESS->value,
+    ]);
+});
+
+it('refuses deleting a destination when a server has it as preferred backup destination', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Preferred Destination',
+    ]);
+
+    $server1 = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Web Server',
+    ]);
+
+    $server2 = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'DB Server',
+    ]);
+
+    // Server1 has this destination as preferred
+    $server1->update(['preferred_backup_destination_id' => $destination->id]);
+
+    // Add a completed backup so the destination has history
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'server_id' => $server1->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap1',
+        'started_at' => now()->subDay(),
+        'completed_at' => now()->subDay()->addMinutes(30),
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('confirmDelete', $destination)
+        ->assertSet('showDeleteModal', true)
+        ->call('delete')
+        ->assertDispatched('toast-show', function ($name, $params): bool {
+            $text = $params['slots']['text'] ?? '';
+
+            return ($params['dataset']['variant'] ?? null) === 'danger'
+                && str_contains($text, 'preferred backup destination for server')
+                && str_contains($text, 'Web Server')
+                && ! str_contains($text, 'DB Server');
+        })
+        ->assertSet('showDeleteModal', true);
+
+    // Destination and history survive
+    expect(BackupDestination::find($destination->id))->not->toBeNull()
+        ->and(Backup::where('destination_id', $destination->id)->count())->toBe(1);
+
+    // Audit log as FAILURE
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::DESTINATION_DELETE->value,
+        'resource_type' => BackupDestination::class,
+        'resource_id' => $destination->id,
+        'resource_label' => 'Preferred Destination',
+        'result' => AuditResult::FAILURE->value,
+    ]);
+});
+
+it('refuses deleting a destination with in-flight backup runs', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'In-Flight Destination',
+    ]);
+
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Active Server',
+    ]);
+
+    // Completed backup (should not block on its own)
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap1',
+        'started_at' => now()->subDay(),
+        'completed_at' => now()->subDay()->addMinutes(30),
+    ]);
+
+    // QUEUED backup - this should block
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('confirmDelete', $destination)
+        ->assertSet('showDeleteModal', true)
+        ->call('delete')
+        ->assertDispatched('toast-show', function ($name, $params): bool {
+            $text = $params['slots']['text'] ?? '';
+
+            return ($params['dataset']['variant'] ?? null) === 'danger'
+                && str_contains($text, 'in-flight backup run')
+                && str_contains($text, 'QUEUED or RUNNING');
+        })
+        ->assertSet('showDeleteModal', true);
+
+    // Nothing deleted
+    expect(BackupDestination::find($destination->id))->not->toBeNull()
+        ->and(Backup::where('destination_id', $destination->id)->count())->toBe(2);
+
+    // Audit log as FAILURE
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::DESTINATION_DELETE->value,
+        'resource_type' => BackupDestination::class,
+        'resource_id' => $destination->id,
+        'resource_label' => 'In-Flight Destination',
+        'result' => AuditResult::FAILURE->value,
+    ]);
+});
+
+it('deletes a run-free destination with the unchanged flow (no consent checkbox)', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Empty Destination',
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('confirmDelete', $destination)
+        ->assertSet('showDeleteModal', true)
+        ->assertDontSee("Deleting a destination removes Stratum's records only")
+        ->assertDontSeeHtml('data-test="consent-delete-destination"')
+        ->call('delete')
+        ->assertSet('showDeleteModal', false);
+
+    expect(BackupDestination::find($destination->id))->toBeNull();
+
+    // Audit log with zero counts
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::DESTINATION_DELETE->value,
+        'resource_type' => BackupDestination::class,
+        'resource_id' => $destination->id,
+        'resource_label' => 'Empty Destination',
+        'result' => AuditResult::SUCCESS->value,
+    ]);
+});
+
+it('renders backup count, restore count, and note in the delete modal for a destination with runs', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Destination With Runs',
+    ]);
+
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Test Server',
+    ]);
+
+    $backup1 = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap1',
+        'started_at' => now()->subDay(),
+        'completed_at' => now()->subDay()->addMinutes(30),
+    ]);
+
+    $backup2 = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap2',
+        'started_at' => now()->subHours(2),
+        'completed_at' => now()->subHours(2)->addMinutes(30),
+    ]);
+
+    Restore::factory()->count(3)->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup1->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    Restore::factory()->count(2)->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup2->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('confirmDelete', $destination);
+
+    // Modal shows both counts and the note
+    $component->assertSee('2') // backup count
+        ->assertSee('5') // total restore count (3 + 2)
+        ->assertSee("Deleting a destination removes Stratum's records only. Nothing in the remote repository is deleted.")
+        ->assertSeeHtml('data-test="consent-delete-destination"')
+        ->assertSee('I understand this deletes Stratum records only and cannot be undone.');
 });
