@@ -390,6 +390,18 @@ new #[Title('Backup Destinations')] class extends Component
      *    (the toast names those servers so the user can re-point them first), or
      *  - any in-flight backup (QUEUED or RUNNING) references the destination.
      *
+     * Re-validation: at submit time we re-query both conditions fresh from the
+     * database, because a backup could start or a server could be re-pointed
+     * between opening the modal and clicking Delete. If either check now blocks,
+     * we audit-log FAILURE with the same context keys, show the existing danger
+     * toasts, and return with the modal open.
+     *
+     * Backstop: the DB::transaction is wrapped in a try/catch for RuntimeException.
+     * BackupRunDeleter throws RuntimeException for in-flight backups; if one
+     * sneaks through the pre-check (race), we catch it, audit-log FAILURE with
+     * {'blocked_by_in_flight': true}, show the in-flight toast, and return with
+     * the modal open. Anything that is not a RuntimeException still bubbles.
+     *
      * Otherwise, inside one DB::transaction: every backup of the destination is
      * deleted through BackupRunDeleter::delete() (which cascades its restores),
      * then the destination itself is deleted, and the action is audit-logged
@@ -401,8 +413,15 @@ new #[Title('Backup Destinations')] class extends Component
 
         $this->authorize('delete', $destination);
 
-        if ($this->serversWithPreferredDestination !== []) {
-            $serverNames = implode(', ', $this->serversWithPreferredDestination);
+        // Re-validate: fresh query for servers that now have this destination as preferred
+        $serversWithPreferredDestination = Server::query()
+            ->where('user_id', Auth::id())
+            ->where('preferred_backup_destination_id', $destination->id)
+            ->pluck('name')
+            ->all();
+
+        if ($serversWithPreferredDestination !== []) {
+            $serverNames = implode(', ', $serversWithPreferredDestination);
 
             $audit->record(
                 AuditAction::DESTINATION_DELETE,
@@ -410,7 +429,7 @@ new #[Title('Backup Destinations')] class extends Component
                 BackupDestination::class,
                 $destination->id,
                 $destination->name,
-                ['blocked_by_servers' => $this->serversWithPreferredDestination]
+                ['blocked_by_servers' => $serversWithPreferredDestination]
             );
 
             Flux::toast(
@@ -423,7 +442,12 @@ new #[Title('Backup Destinations')] class extends Component
             return;
         }
 
-        if ($this->hasInFlightBackups) {
+        // Re-validate: fresh query for in-flight backups (QUEUED or RUNNING)
+        $hasInFlightBackups = $destination->backups()
+            ->whereIn('status', [BackupStatus::QUEUED->value, BackupStatus::RUNNING->value])
+            ->exists();
+
+        if ($hasInFlightBackups) {
             $audit->record(
                 AuditAction::DESTINATION_DELETE,
                 AuditResult::FAILURE,
@@ -450,34 +474,52 @@ new #[Title('Backup Destinations')] class extends Component
             return;
         }
 
-        DB::transaction(function () use ($destination, $audit): void {
-            $backupIds = $destination->backups()->pluck('id')->all();
+        try {
+            DB::transaction(function () use ($destination, $audit): void {
+                $backupIds = $destination->backups()->pluck('id')->all();
 
-            foreach ($backupIds as $backupId) {
-                $backup = Backup::find($backupId);
-                if ($backup) {
-                    $deleter = app(BackupRunDeleter::class);
-                    $deleter->delete($backup);
+                foreach ($backupIds as $backupId) {
+                    $backup = Backup::find($backupId);
+                    if ($backup) {
+                        $deleter = app(BackupRunDeleter::class);
+                        $deleter->delete($backup);
+                    }
                 }
-            }
 
-            $deletedBackupCount = $this->backupCountForDelete;
-            $deletedRestoreCount = $this->restoreCountForDelete;
+                $deletedBackupCount = $this->backupCountForDelete;
+                $deletedRestoreCount = $this->restoreCountForDelete;
 
-            $destination->delete();
+                $destination->delete();
 
+                $audit->record(
+                    AuditAction::DESTINATION_DELETE,
+                    AuditResult::SUCCESS,
+                    BackupDestination::class,
+                    $destination->id,
+                    $destination->name,
+                    [
+                        'deleted_backup_count' => $deletedBackupCount,
+                        'deleted_restore_count' => $deletedRestoreCount,
+                    ]
+                );
+            });
+        } catch (RuntimeException $e) {
             $audit->record(
                 AuditAction::DESTINATION_DELETE,
-                AuditResult::SUCCESS,
+                AuditResult::FAILURE,
                 BackupDestination::class,
                 $destination->id,
                 $destination->name,
-                [
-                    'deleted_backup_count' => $deletedBackupCount,
-                    'deleted_restore_count' => $deletedRestoreCount,
-                ]
+                ['blocked_by_in_flight' => true]
             );
-        });
+
+            Flux::toast(
+                variant: 'danger',
+                text: __('This destination cannot be deleted: it has in-flight backup run(s) (QUEUED or RUNNING). Wait for them to complete or delete those runs first.')
+            );
+
+            return;
+        }
 
         $this->dispatch('toast', text: 'Backup destination deleted', variant: 'success');
         $this->showDeleteModal = false;

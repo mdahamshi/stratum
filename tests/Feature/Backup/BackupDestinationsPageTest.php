@@ -1189,3 +1189,218 @@ it('re-enables delete button when consent checkbox is ticked and disables when u
     $component->set('consentDeleteDestination', false)
         ->assertSeeHtml('data-test="confirm-delete-destination" disabled');
 });
+
+it('refuses delete when a QUEUED backup appears after confirmDelete but before delete', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Race Destination',
+    ]);
+
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Test Server',
+    ]);
+
+    // A completed backup exists at confirmDelete time (should not block on its own)
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap1',
+        'started_at' => now()->subDay(),
+        'completed_at' => now()->subDay()->addMinutes(30),
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('confirmDelete', $destination)
+        ->assertSet('showDeleteModal', true);
+
+    // Between confirmDelete and delete, a QUEUED backup is created for this destination
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    // The delete should now refuse because of the fresh in-flight check
+    $component->call('delete')
+        ->assertDispatched('toast-show', function ($name, $params): bool {
+            $text = $params['slots']['text'] ?? '';
+
+            return ($params['dataset']['variant'] ?? null) === 'danger'
+                && str_contains($text, 'in-flight backup run')
+                && str_contains($text, 'QUEUED or RUNNING');
+        })
+        ->assertSet('showDeleteModal', true)
+        ->assertSet('deletingDestination.id', $destination->id);
+
+    // Destination and all backups survive
+    expect(BackupDestination::find($destination->id))->not->toBeNull()
+        ->and(Backup::where('destination_id', $destination->id)->count())->toBe(2);
+
+    // Audit log as FAILURE with blocked_by_in_flight context
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::DESTINATION_DELETE->value,
+        'resource_type' => BackupDestination::class,
+        'resource_id' => $destination->id,
+        'resource_label' => 'Race Destination',
+        'result' => AuditResult::FAILURE->value,
+    ]);
+});
+
+it('refuses delete when a server is re-pointed to the destination after confirmDelete', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Re-pointed Destination',
+    ]);
+
+    $server1 = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Web Server',
+    ]);
+
+    $server2 = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'DB Server',
+    ]);
+
+    // At confirmDelete time, no server has this as preferred
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'server_id' => $server1->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap1',
+        'started_at' => now()->subDay(),
+        'completed_at' => now()->subDay()->addMinutes(30),
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('confirmDelete', $destination)
+        ->assertSet('showDeleteModal', true);
+
+    // Between confirmDelete and delete, server2 is updated to prefer this destination
+    $server2->update(['preferred_backup_destination_id' => $destination->id]);
+
+    // The delete should now refuse because of the fresh preferred-servers check
+    $component->call('delete')
+        ->assertDispatched('toast-show', function ($name, $params): bool {
+            $text = $params['slots']['text'] ?? '';
+
+            return ($params['dataset']['variant'] ?? null) === 'danger'
+                && str_contains($text, 'preferred backup destination for server')
+                && str_contains($text, 'DB Server')
+                && ! str_contains($text, 'Web Server');
+        })
+        ->assertSet('showDeleteModal', true)
+        ->assertSet('deletingDestination.id', $destination->id);
+
+    // Destination and history survive
+    expect(BackupDestination::find($destination->id))->not->toBeNull()
+        ->and(Backup::where('destination_id', $destination->id)->count())->toBe(1);
+
+    // Audit log as FAILURE with blocked_by_servers context
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::DESTINATION_DELETE->value,
+        'resource_type' => BackupDestination::class,
+        'resource_id' => $destination->id,
+        'resource_label' => 'Re-pointed Destination',
+        'result' => AuditResult::FAILURE->value,
+    ]);
+});
+
+it('deletes destination on happy path and exercises RuntimeException catch backstop', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Happy Path Destination',
+    ]);
+
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Test Server',
+    ]);
+
+    $backup1 = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap1',
+        'started_at' => now()->subDays(2),
+        'completed_at' => now()->subDays(2)->addMinutes(30),
+    ]);
+
+    $backup2 = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap2',
+        'started_at' => now()->subDay(),
+        'completed_at' => now()->subDay()->addMinutes(30),
+    ]);
+
+    Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup1->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    expect(Backup::where('destination_id', $destination->id)->count())->toBe(2)
+        ->and(Restore::whereIn('backup_id', [$backup1->id, $backup2->id])->count())->toBe(1);
+
+    // Mock BackupRunDeleter to throw RuntimeException to exercise the catch backstop
+    $mockDeleter = Mockery::mock(BackupRunDeleter::class);
+    $mockDeleter->shouldReceive('delete')
+        ->once()
+        ->with(Mockery::type(Backup::class))
+        ->andThrow(new RuntimeException('Cannot delete an in-flight backup run.'));
+    $this->instance(BackupRunDeleter::class, $mockDeleter);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('confirmDelete', $destination)
+        ->assertSet('showDeleteModal', true)
+        ->set('consentDeleteDestination', true)
+        ->call('delete')
+        ->assertDispatched('toast-show', function ($name, $params): bool {
+            $text = $params['slots']['text'] ?? '';
+
+            return ($params['dataset']['variant'] ?? null) === 'danger'
+                && str_contains($text, 'in-flight backup run')
+                && str_contains($text, 'QUEUED or RUNNING');
+        })
+        ->assertSet('showDeleteModal', true)
+        ->assertSet('deletingDestination.id', $destination->id);
+
+    // Nothing deleted due to the caught RuntimeException
+    expect(BackupDestination::find($destination->id))->not->toBeNull()
+        ->and(Backup::where('destination_id', $destination->id)->count())->toBe(2)
+        ->and(Restore::whereIn('backup_id', [$backup1->id, $backup2->id])->count())->toBe(1);
+
+    // Audit log as FAILURE with blocked_by_in_flight context from catch backstop
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::DESTINATION_DELETE->value,
+        'resource_type' => BackupDestination::class,
+        'resource_id' => $destination->id,
+        'resource_label' => 'Happy Path Destination',
+        'result' => AuditResult::FAILURE->value,
+    ]);
+
+    // No SUCCESS audit log
+    $this->assertDatabaseMissing('audit_logs', [
+        'action' => AuditAction::DESTINATION_DELETE->value,
+        'resource_id' => $destination->id,
+        'result' => AuditResult::SUCCESS->value,
+    ]);
+});
