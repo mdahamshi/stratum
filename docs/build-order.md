@@ -223,3 +223,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-19 task-174 ApplicationFactory gains a runtime_env default — unblocks the 6 red RestoreTestRunner tests (7830141)
 - 2026-10-19 task-175 InFlightReaper::forceFail stamps the row's original start time, not now() — reaped rows stop self-blocking the cadence (6eaa9df)
 - 2026-10-19 task-176 PlanLatestBackupOrderingTest: capture the nulls-last query, not the running-backup query (573855b)
+- 2026-10-19 task-177 VerificationRunsJobsTest:177 fixture moves the seeded PASSED run outside the cadence window (b4af22d)
