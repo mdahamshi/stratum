@@ -6,6 +6,7 @@ use BackedEnum;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 
 /**
  * The one orphan-row sweep shared by every in-flight pipeline.
@@ -47,6 +48,11 @@ use Illuminate\Database\Eloquent\Model;
  *
  * Reaped rows are NOT audited: this is a maintenance pass over OTHER runs, not
  * this run's outcome.
+ *
+ * @property-read string $status
+ * @property-read Carbon|null $created_at
+ * @property-read Carbon|null $started_at
+ * @property-read Carbon|null $updated_at
  */
 class InFlightReaper
 {
@@ -106,6 +112,10 @@ class InFlightReaper
 
     /**
      * Flip a stranded row to FAILED with the domain's error note.
+     *
+     * Reaped rows carry their original start time so cadence windows and
+     * displays read them truthfully: QUEUED rows use created_at, RUNNING rows
+     * use started_at (fallback updated_at).
      */
     private function forceFail(
         Model $row,
@@ -114,9 +124,17 @@ class InFlightReaper
         bool $errorFieldHoldsJson,
         string $note,
     ): void {
+        $status = $row->getAttribute('status');
+        $statusValue = $status instanceof BackedEnum ? $status->value : $status;
+        $originalStart = match ((string) $statusValue) {
+            'queued' => $row->getAttribute('created_at'),
+            'running' => $row->getAttribute('started_at') ?? $row->getAttribute('updated_at'),
+            default => $row->getAttribute('created_at'),
+        };
+
         $attributes = [
             'status' => $failedStatus,
-            'completed_at' => now(),
+            'completed_at' => $originalStart,
         ];
 
         if ($errorFieldHoldsJson) {

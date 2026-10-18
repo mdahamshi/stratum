@@ -25,11 +25,13 @@ it('force-fails a RUNNING row whose updated_at is older than the threshold', fun
     $server = Server::factory()->create();
     $destination = BackupDestination::factory()->create();
 
+    $startedAt = now()->subSeconds(5);
+
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
         'destination_id' => $destination->id,
         'status' => BackupStatus::RUNNING,
-        'started_at' => now()->subSeconds(5),
+        'started_at' => $startedAt,
         'updated_at' => now()->subSeconds(5), // stale heartbeat
         'completed_at' => null,
         'manifest' => ['existing' => 'kept'],
@@ -41,7 +43,9 @@ it('force-fails a RUNNING row whose updated_at is older than the threshold', fun
 
     expect($reaped)->toBe(1)
         ->and($backup->status)->toBe(BackupStatus::FAILED)
-        ->and($backup->completed_at)->not->toBeNull()
+        // Reaped rows carry their ORIGINAL start time, not the reap moment,
+        // so cadence windows and displays read them truthfully.
+        ->and($backup->completed_at->getTimestamp())->toBe($startedAt->getTimestamp())
         ->and($backup->manifest)->toBe([
             'existing' => 'kept',
             'error' => 'orphaned run — process died mid-poll; auto-reaped',
@@ -70,6 +74,7 @@ it('force-fails a QUEUED row whose created_at is older than the threshold', func
 
     expect($reaped)->toBe(1)
         ->and($backup->status)->toBe(BackupStatus::FAILED)
+        ->and($backup->completed_at->getTimestamp())->toBe($backup->created_at->getTimestamp())
         ->and($backup->manifest['error'])->toBe('queued run never picked up — reaped');
 });
 

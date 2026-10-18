@@ -40,10 +40,13 @@ it('flips a stale RUNNING row to FAILED and writes the note into the domain erro
     $server = Server::factory()->create();
     $destination = BackupDestination::factory()->create();
 
+    $startedAt = now()->subSeconds(5);
+
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
         'destination_id' => $destination->id,
         'status' => BackupStatus::RUNNING,
+        'started_at' => $startedAt,
         'updated_at' => now()->subSeconds(5), // stale heartbeat
         'manifest' => ['existing' => 'kept'],
     ]);
@@ -51,6 +54,7 @@ it('flips a stale RUNNING row to FAILED and writes the note into the domain erro
     $restore = Restore::factory()->create([
         'server_id' => $server->id,
         'status' => RestoreStatus::RUNNING,
+        'started_at' => $startedAt,
         'updated_at' => now()->subSeconds(5),
     ]);
 
@@ -58,6 +62,7 @@ it('flips a stale RUNNING row to FAILED and writes the note into the domain erro
         'server_id' => $server->id,
         'kind' => VerificationRunKind::RESTORE_TEST,
         'status' => VerificationRunStatus::RUNNING,
+        'started_at' => $startedAt,
         'updated_at' => now()->subSeconds(5),
         'results' => ['existing' => 'kept'],
     ]);
@@ -109,9 +114,11 @@ it('flips a stale RUNNING row to FAILED and writes the note into the domain erro
         ->and($reapedRuns)->toBe(1);
 
     // JSON error field: pre-existing keys are preserved, the note is merged in.
+    // completed_at carries the row's ORIGINAL start time (not the reap moment)
+    // so cadence windows read reaped rows truthfully.
     $backup->refresh();
     expect($backup->status)->toBe(BackupStatus::FAILED)
-        ->and($backup->completed_at)->not->toBeNull()
+        ->and($backup->completed_at->getTimestamp())->toBe($startedAt->getTimestamp())
         ->and($backup->manifest)->toBe([
             'existing' => 'kept',
             'error' => 'orphaned run — process died mid-run; auto-reaped',
@@ -120,12 +127,12 @@ it('flips a stale RUNNING row to FAILED and writes the note into the domain erro
     // Plain string error field.
     $restore->refresh();
     expect($restore->status)->toBe(RestoreStatus::FAILED)
-        ->and($restore->completed_at)->not->toBeNull()
+        ->and($restore->completed_at->getTimestamp())->toBe($startedAt->getTimestamp())
         ->and($restore->error)->toBe('orphaned run — process died mid-run; auto-reaped');
 
     $run->refresh();
     expect($run->status)->toBe(VerificationRunStatus::FAILED)
-        ->and($run->completed_at)->not->toBeNull()
+        ->and($run->completed_at->getTimestamp())->toBe($startedAt->getTimestamp())
         ->and($run->results)->toBe([
             'existing' => 'kept',
             'error' => 'orphaned run — process died mid-run; auto-reaped',
@@ -179,7 +186,8 @@ it('reaps a stale QUEUED row on created_at even when its heartbeat is fresh', fu
         'completed_at' => null,
         'updated_at' => now(), // fresh, but IGNORED for the QUEUED arm
     ]);
-    $staleQueued->forceFill(['created_at' => now()->subSeconds(5)])->saveQuietly();
+    $queuedAt = now()->subSeconds(5);
+    $staleQueued->forceFill(['created_at' => $queuedAt])->saveQuietly();
 
     $reaped = app(InFlightReaper::class)->reap(
         scope: fn () => Restore::query()->executingOn($server),
@@ -195,6 +203,7 @@ it('reaps a stale QUEUED row on created_at even when its heartbeat is fresh', fu
 
     expect($reaped)->toBe(1)
         ->and($staleQueued->fresh()->status)->toBe(RestoreStatus::FAILED)
+        ->and($staleQueued->fresh()->completed_at->getTimestamp())->toBe($queuedAt->getTimestamp())
         ->and($staleQueued->fresh()->error)->toBe('queued run never picked up — reaped');
 });
 
@@ -264,4 +273,42 @@ it('follows the fallback budget only when the reap threshold key is unset', func
 
     expect($reap())->toBe(1)
         ->and($live->fresh()->status)->toBe(VerificationRunStatus::FAILED);
+});
+
+it('falls back to updated_at for completed_at when a RUNNING row has no started_at', function (): void {
+    $server = Server::factory()->create();
+
+    // A legacy RUNNING row can have a null started_at; the reap timestamp must
+    // still be the row's own last-known time (the updated_at heartbeat), never
+    // now() — a reaped tombstone must not sit inside the cadence's fresh window.
+    $heartbeat = now()->subSeconds(5);
+
+    $orphan = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::RUNNING,
+        'started_at' => null,
+        'updated_at' => $heartbeat, // stale heartbeat
+        'completed_at' => null,
+    ]);
+
+    $reaped = app(InFlightReaper::class)->reap(
+        scope: fn () => VerificationRun::query()
+            ->where('server_id', $server->getKey())
+            ->where('kind', VerificationRunKind::RESTORE_TEST),
+        runningStatus: VerificationRunStatus::RUNNING,
+        queuedStatus: VerificationRunStatus::QUEUED,
+        failedStatus: VerificationRunStatus::FAILED,
+        heartbeatColumn: 'updated_at',
+        errorField: 'results',
+        errorFieldHoldsJson: true,
+        thresholdKey: 'verification.reap_threshold_seconds',
+        fallbackKey: 'verification.max_run_seconds',
+    );
+
+    $orphan->refresh();
+
+    expect($reaped)->toBe(1)
+        ->and($orphan->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($orphan->completed_at->getTimestamp())->toBe($heartbeat->getTimestamp());
 });

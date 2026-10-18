@@ -40,11 +40,15 @@ afterEach(function (): void {
 it('force-fails a RUNNING row whose updated_at heartbeat is older than the threshold', function (): void {
     $server = Server::factory()->create();
 
+    // started_at and updated_at deliberately DIFFER: completed_at must come
+    // from started_at (the original start), not the heartbeat, and not now().
+    $startedAt = now()->subSeconds(8);
+
     $run = VerificationRun::factory()->create([
         'server_id' => $server->id,
         'kind' => VerificationRunKind::RESTORE_TEST,
         'status' => VerificationRunStatus::RUNNING,
-        'started_at' => now()->subSeconds(5),
+        'started_at' => $startedAt,
         'updated_at' => now()->subSeconds(5), // stale heartbeat
         'completed_at' => null,
     ]);
@@ -56,7 +60,9 @@ it('force-fails a RUNNING row whose updated_at heartbeat is older than the thres
 
     expect($reaped)->toBe(1)
         ->and($run->status)->toBe(VerificationRunStatus::FAILED)
-        ->and($run->completed_at)->not->toBeNull()
+        // Reaped rows carry their ORIGINAL start time so cadence windows and
+        // displays read them truthfully — never the reap moment.
+        ->and($run->completed_at->getTimestamp())->toBe($startedAt->getTimestamp())
         ->and($run->results['error'])->toBe('orphaned run — process died mid-run; auto-reaped');
 });
 
@@ -105,6 +111,7 @@ it('force-fails a QUEUED row whose created_at is older than the threshold', func
 
     expect($reaped)->toBe(1)
         ->and($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->completed_at->getTimestamp())->toBe($run->created_at->getTimestamp())
         ->and($run->results['error'])->toBe('queued run never picked up — reaped');
 });
 

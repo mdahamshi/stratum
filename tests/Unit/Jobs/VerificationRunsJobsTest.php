@@ -398,6 +398,10 @@ describe('CreateRestoreTestVerificationRunsJob', function (): void {
         // `isDue()` refuses while any QUEUED/RUNNING row exists for the
         // (server, kind) pair, and that refusal happens out here — so without a
         // reap at this gate the server never gets another tick, ever.
+        // Set a short restore test interval so the reaped row's original created_at
+        // (3 hours ago) falls outside the window, proving the cadence unblocks.
+        $this->plan->update(['verification_restore_interval_minutes' => 60]);
+
         $stranded = VerificationRun::factory()->create([
             'server_id' => $this->server->id,
             'kind' => VerificationRunKind::RESTORE_TEST,

@@ -23,10 +23,12 @@ afterEach(function (): void {
 it('force-fails a RUNNING row whose updated_at is older than the threshold', function (): void {
     $server = Server::factory()->create();
 
+    $startedAt = now()->subSeconds(5);
+
     $restore = Restore::factory()->create([
         'server_id' => $server->id,
         'status' => RestoreStatus::RUNNING,
-        'started_at' => now()->subSeconds(5),
+        'started_at' => $startedAt,
         'updated_at' => now()->subSeconds(5), // stale heartbeat
         'completed_at' => null,
     ]);
@@ -37,7 +39,8 @@ it('force-fails a RUNNING row whose updated_at is older than the threshold', fun
 
     expect($reaped)->toBe(1)
         ->and($restore->status)->toBe(RestoreStatus::FAILED)
-        ->and($restore->completed_at)->not->toBeNull()
+        // Reaped rows carry their ORIGINAL start time, not the reap moment.
+        ->and($restore->completed_at->getTimestamp())->toBe($startedAt->getTimestamp())
         ->and($restore->error)->toBe('orphaned run — process died mid-run; auto-reaped');
 });
 
@@ -61,6 +64,7 @@ it('force-fails a QUEUED row whose created_at is older than the threshold', func
 
     expect($reaped)->toBe(1)
         ->and($restore->status)->toBe(RestoreStatus::FAILED)
+        ->and($restore->completed_at->getTimestamp())->toBe($restore->created_at->getTimestamp())
         ->and($restore->error)->toBe('queued run never picked up — reaped');
 });
 
