@@ -219,3 +219,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-18 task-167 Per-run backup delete: BackupRunDeleter service + Run History delete action with informed confirm modal (5686f39)
 - 2026-10-18 task-168 Destination delete cascades run history explicitly behind informed consent (b0c38af)
 - 2026-10-18 task-169 Destination delete: consent checkbox commits live so the disabled submit actually re-enables (8ee220a)
+- 2026-10-18 task-170 Destination delete re-validates at submit time and surfaces failure as a toast, never a 500 (2d16b33)
