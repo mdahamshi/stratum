@@ -58,12 +58,17 @@ it('generates SQL with nulls last ordering for latestBackup', function (): void 
     DB::disableQueryLog();
 
     // Find the backups query with ordering (SQLite uses double quotes, not backticks)
+    // The runningBackup query also touches "backups" with ORDER BY, but lacks the
+    // nulls-last clause and filters via EXISTS subqueries. The latestBackup query
+    // uses "plan_id" = ? directly and includes "started_at desc nulls last".
     $capturedSql = null;
     foreach ($queries as $query) {
         $sql = $query['query'];
         if (str_contains($sql, '"backups"') && str_contains($sql, 'order by')) {
-            $capturedSql = $sql;
-            break;
+            if (str_contains($sql, 'started_at desc nulls last') || str_contains($sql, '"plan_id" = ?')) {
+                $capturedSql = $sql;
+                break;
+            }
         }
     }
 
