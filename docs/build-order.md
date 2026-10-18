@@ -215,3 +215,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-18 task-163 On-demand integrity check: RunVerificationNowJob takes a kind; verification page gains a Run-integrity-check-now trigger (004ef39)
 - 2026-10-18 task-164 Restore test boots the owning app's live runtime shape; still-running counts as pass; verification-model doc amended (1db89a0)
 - 2026-10-18 task-165 Capture application runtime env at discovery; restore test boots with the captured env (afafe57)
+- 2026-10-18 task-166 Backup runs refresh the captured runtime env (best-effort, never-throw) (2981d16)
