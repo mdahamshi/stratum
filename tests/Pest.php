@@ -47,9 +47,11 @@ expect()->extend('toBeOne', function () {
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Enums\BackupStatus;
+use App\Enums\DataNature;
 use App\Enums\MountType;
 use App\Enums\Policy;
 use App\Enums\RestoreStatus;
+use App\Enums\Tier;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
 use App\Models\Application;
@@ -57,6 +59,7 @@ use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
+use App\Models\Classification;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Models\StorageItem;
@@ -105,14 +108,14 @@ function bindProbeTester(DestinationCheckResult $result, array &$calls): MockInt
  * process-global in Pest, but only once that file has been loaded — so a helper
  * that a sibling file depends on breaks whenever either file is run on its own.
  *
- * @param  array{snapshot_paths?: list<string>, snapshot_logs?: string, health_inspects?: list<array{stdout: string}>, health_timeout?: bool, free_bytes?: int|null, sweep_listing?: string}  $overrides
+ * @param  array{snapshot_paths?: list<string>, snapshot_logs?: string, health_inspects?: list<array{stdout: string}>, health_timeout?: bool, free_bytes?: int|null, sweep_listing?: string, env_inspect?: string}  $overrides
  */
 function jobCannedRestoreTestExecutor(
     Server $server,
     array &$executed,
     array $overrides = [],
 ): ServerExecutor {
-    $snapshotPaths = $overrides['snapshot_paths'] ?? ['/srv/jellyfin', '/var/tmp/stratum/1/1/dumps'];
+    $snapshotPaths = $overrides['snapshot_paths'] ?? ['/srv/jellyfin', '/var/lib/postgresql/data', '/var/tmp/stratum/1/1/dumps'];
     $snapshotLogs = $overrides['snapshot_logs'] ?? json_encode([['id' => 'abc123', 'paths' => $snapshotPaths]]);
 
     $healthInspects = $overrides['health_inspects'] ?? [
@@ -128,14 +131,18 @@ function jobCannedRestoreTestExecutor(
     // Newline-separated paths the retention sweep's `find` reports as expired.
     $sweepListing = $overrides['sweep_listing'] ?? '';
 
+    // docker inspect --format '{{json .Config.Env}}' <container_name> response
+    $envInspect = $overrides['env_inspect'] ?? json_encode(['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data']);
+
     $healthCallCount = 0;
     $restorePollCount = 0;
     $snapPollCount = 0;
+    $envInspectCalled = false;
 
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $freeBytes, $sweepListing, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
+        ->andReturnUsing(function ($srv, $command) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $freeBytes, $sweepListing, &$healthCallCount, &$restorePollCount, &$snapPollCount, $envInspect, &$envInspectCalled): CommandResult {
             $executed[] = $command;
 
             // --- Restic snapshots container lifecycle ---
@@ -197,6 +204,16 @@ function jobCannedRestoreTestExecutor(
             // docker rm -f stratum-restore-test-* (pre-cleanup and final cleanup)
             if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restore-test-')) {
                 return new CommandResult(0, '');
+            }
+
+            // docker inspect for container env (live container env capture)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, '.Config.Env')) {
+                if ($envInspectCalled) {
+                    throw new RuntimeException("Unexpected repeated env inspect command: {$command}");
+                }
+                $envInspectCalled = true;
+
+                return new CommandResult(0, $envInspect);
             }
 
             // docker run -d --name stratum-restore-test-* (launch scratch)
@@ -428,7 +445,30 @@ function createRestoreTestFixtures(): array
     $application = Application::factory()->create([
         'server_id' => $server->id,
         'image' => 'lscr.io/linuxserver/jellyfin:latest',
+        'container_name' => 'jellyfin',
     ]);
+
+    // Create a storage item with PERSISTENT classification and docker_volume_name
+    // to make it the owning app for the restore test
+    $storageItem = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'name' => 'jellyfin-db',
+        'mount_path' => '/var/lib/postgresql/data',
+        'host_path' => '/var/lib/docker/volumes/jellyfin-db/_data',
+        'docker_volume_name' => 'jellyfin-db',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 1024 * 1024 * 1024, // 1GB
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $storageItem->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+        'reason' => 'CONFIDENT via curated rule: postgresql:/var/lib/postgresql/data',
+    ]);
+
     $run = VerificationRun::factory()->create([
         'server_id' => $server->id,
         'kind' => VerificationRunKind::RESTORE_TEST,

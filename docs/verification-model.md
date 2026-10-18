@@ -19,6 +19,12 @@ Keep these separate internally even though they roll into one score — a backup
 
 Tear down covers the scratch **data**, not just the container: a verified restore test materialises a second full copy of the snapshot on the host, so leaving it behind would leak a complete backup per run. A passing test deletes its tree; a failing one keeps it briefly (`restore.scratch_failed_retention_days`, default 7) so the failure stays inspectable, and a retention sweep reaps whatever ages out. The scratch container is booted with no network and hard memory/CPU caps — it exists to prove the data boots, never to serve traffic or be able to take the host down with it. Before a single byte is written, the free space on the scratch base dir's filesystem is checked against the snapshot size plus a configured floor, so an impossible restore fails immediately with the numbers instead of dying halfway through a full disk.
 
+The subject of the verified restore test is the owning application of the largest PERSISTENT docker-volume storage item on the server — the application whose data is most critical to prove recoverable. If no such item exists, the test falls back to the first application with an image.
+
+The scratch container boots with the owning application's live container environment (captured via `docker inspect` of the application's `container_name`, reading the `Config.Env` array) and mounts each of the owning application's storage items that have a non-null `host_path` present in the restored tree, mapping the host-side path to its container-side `mount_path`.
+
+The verdict counts a container still running at the end of the test window as a passing boot proof — this covers images without a `HEALTHCHECK` that simply run their entrypoint and stay up. A test passes if the probe reports healthy, if the container is still running when the window ends (timeout with `killOnTimeout=false` or no-healthcheck running state), or if it exited 0 without a healthcheck. It fails on unhealthy, nonzero exit, or launch failure.
+
 ## 2. Recovery Score components
 
 | Component | Weight | Pass condition | Applies to |

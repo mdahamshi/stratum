@@ -6,19 +6,24 @@ use App\Contracts\ServerExecutor;
 use App\Enums\AlertType;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
+use App\Enums\DataNature;
 use App\Enums\LxcMountOutcome;
 use App\Enums\RestoreSafetyResult;
 use App\Enums\RestoreTreeKind;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
+use App\Models\Application;
 use App\Models\Backup;
+use App\Models\Classification;
 use App\Models\DiskLayoutAdvisory;
 use App\Models\Server;
+use App\Models\StorageItem;
 use App\Models\VerificationRun;
 use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
+use App\Services\ContainerPollResult;
 use App\Services\PollOptions;
 use App\Services\RemoteContainerProbe;
 use App\Services\Restore\RestoreTreeRetention;
@@ -91,7 +96,7 @@ class RestoreTestRunner
             return;
         }
 
-        $application = $server->applications()->first();
+        $application = $this->selectSubjectApplication($server);
 
         if ($application === null || $application->image === null) {
             $this->fail($run, 'No application with image found on server');
@@ -134,10 +139,7 @@ class RestoreTestRunner
             $this->resticWrapper->restore($server, $backup->snapshot_id, $target, $env);
 
             // Step 2: spin up scratch container from application image and poll health
-            $cmd = "docker run -d --name {$scratchContainer}"
-                .$this->scratchIsolationFlags()
-                .' -v '.ShellQuote::quote($target).':'.ShellQuote::quote($target)
-                .' '.$application->image;
+            $cmd = $this->buildScratchContainerCommand($server, $application, $scratchContainer, $target, $snapshotPaths);
 
             // Run and poll via the shared probe (handles pre-cleanup, launch, poll, post-cleanup)
             $pollResult = $this->probe->runAndPoll($server, $scratchContainer, $cmd, PollOptions::forHealthCheck());
@@ -146,8 +148,7 @@ class RestoreTestRunner
 
             // Step 5: record result
             $healthStatus = $pollResult->health_status;
-            $passed = $healthStatus === 'healthy'
-                || ($pollResult->exit_code === 0 && in_array($healthStatus, ['exited', 'no_healthcheck'], true));
+            $passed = $this->isRestoreTestPassed($pollResult);
 
             $run->update([
                 'status' => $passed ? VerificationRunStatus::PASSED : VerificationRunStatus::FAILED,
@@ -217,6 +218,217 @@ class RestoreTestRunner
             $this->cleanupScratchTarget($server, $run, $target);
             $this->executor->disconnect($server);
         }
+    }
+
+    /**
+     * Select the subject application for the restore test.
+     *
+     * Among the server's storage items whose latest classification has
+     * data_nature PERSISTENT and whose docker_volume_name is non-null,
+     * take the item with the largest size_bytes (unmeasured items count as 0).
+     * The subject application is that item's application.
+     *
+     * If no such item exists, fall back to the first application with an image.
+     */
+    private function selectSubjectApplication(Server $server): ?Application
+    {
+        $storageItems = StorageItem::where('server_id', $server->getKey())
+            ->whereNotNull('docker_volume_name')
+            ->whereHas('application')
+            ->with(['application', 'classifications' => function ($query) {
+                $query->latest('created_at');
+            }])
+            ->get();
+
+        $bestItem = null;
+        $bestSize = -1;
+
+        foreach ($storageItems as $item) {
+            $latestClassification = $item->classifications->first();
+
+            if ($latestClassification === null) {
+                continue;
+            }
+
+            if ($latestClassification->data_nature !== DataNature::PERSISTENT) {
+                continue;
+            }
+
+            $size = $item->size_bytes ?? 0;
+
+            if ($size > $bestSize) {
+                $bestSize = $size;
+                $bestItem = $item;
+            }
+        }
+
+        if ($bestItem !== null && $bestItem->application !== null) {
+            return $bestItem->application;
+        }
+
+        // Legacy fallback: first application with an image
+        return $server->applications()->whereNotNull('image')->first();
+    }
+
+    /**
+     * Build the docker run command for the scratch container.
+     *
+     * Uses the subject app's live runtime env (via docker inspect of container_name)
+     * and mounts the subject app's storage items that have a non-null host_path
+     * present in the restored tree.
+     *
+     * @param  list<string>  $snapshotPaths
+     */
+    private function buildScratchContainerCommand(
+        Server $server,
+        Application $application,
+        string $scratchContainer,
+        string $target,
+        array $snapshotPaths
+    ): string {
+        // Get the live container's env via docker inspect
+        $envVars = $this->getLiveContainerEnv($server, $application);
+
+        // Build volume mounts for storage items with host_path in the restored tree
+        $volumeMounts = $this->buildVolumeMounts($server, $application, $target, $snapshotPaths);
+
+        $envFlags = '';
+        foreach ($envVars as $envVar) {
+            $envFlags .= ' -e '.ShellQuote::quote($envVar);
+        }
+
+        $mountFlags = '';
+        foreach ($volumeMounts as $mount) {
+            $mountFlags .= ' -v '.ShellQuote::quote($mount['source']).':'.ShellQuote::quote($mount['target']);
+        }
+
+        return "docker run -d --name {$scratchContainer}"
+            .$this->scratchIsolationFlags()
+            .$envFlags
+            .$mountFlags
+            .' -v '.ShellQuote::quote($target).':'.ShellQuote::quote($target)
+            .' '.$application->image;
+    }
+
+    /**
+     * Get the live container's environment variables via docker inspect.
+     *
+     * @return list<string> Array of KEY=VALUE strings
+     *
+     * @throws \RuntimeException If the container does not exist on the host
+     */
+    private function getLiveContainerEnv(Server $server, Application $application): array
+    {
+        $containerName = $application->container_name;
+
+        if (empty($containerName)) {
+            throw new \RuntimeException(
+                "Owning application {$application->name} has no container_name — cannot inspect live env"
+            );
+        }
+
+        $result = $this->executor->execute($server, "docker inspect --format '{{json .Config.Env}}' {$containerName}");
+
+        if ($result->failed()) {
+            throw new \RuntimeException(
+                "Owning app {$application->name} container {$containerName} not found on host — start it and run the restore test again"
+            );
+        }
+
+        $envJson = trim($result->stdout);
+
+        if ($envJson === '' || $envJson === 'null' || $envJson === '[]') {
+            return [];
+        }
+
+        $envArray = json_decode($envJson, true);
+
+        if (! is_array($envArray)) {
+            return [];
+        }
+
+        return array_values(array_filter($envArray, 'is_string'));
+    }
+
+    /**
+     * Build volume mounts for storage items with host_path present in the restored tree.
+     *
+     * @param  list<string>  $snapshotPaths
+     * @return list<array{source: string, target: string}>
+     */
+    private function buildVolumeMounts(
+        Server $server,
+        Application $application,
+        string $target,
+        array $snapshotPaths
+    ): array {
+        $storageItems = StorageItem::where('application_id', $application->getKey())
+            ->whereNotNull('host_path')
+            ->get();
+
+        $mounts = [];
+
+        foreach ($storageItems as $item) {
+            // Query filters whereNotNull('host_path'), and mount_path is non-nullable per model
+            $hostPathInTarget = $target.$item->host_path;
+
+            // Check if this host_path is present in the restored snapshot paths
+            $presentInRestore = false;
+            foreach ($snapshotPaths as $snapshotPath) {
+                // The snapshot path should be the mount_path, which maps to the host_path in the target
+                if (str_starts_with($hostPathInTarget, $target.$snapshotPath)
+                    || str_starts_with($target.$snapshotPath, $hostPathInTarget)
+                    || $item->mount_path === $snapshotPath) {
+                    $presentInRestore = true;
+                    break;
+                }
+            }
+
+            if ($presentInRestore) {
+                $mounts[] = [
+                    'source' => $hostPathInTarget,
+                    'target' => $item->mount_path,
+                ];
+            }
+        }
+
+        return $mounts;
+    }
+
+    /**
+     * Determine if the restore test passed based on the probe result.
+     *
+     * Passed = probe healthy, OR container still running when window ended
+     * (timeout with killOnTimeout false, or no-healthcheck running states),
+     * OR exited 0 without a healthcheck.
+     *
+     * Failed = unhealthy, exited nonzero, launch_failed.
+     */
+    private function isRestoreTestPassed(ContainerPollResult $pollResult): bool
+    {
+        $healthStatus = $pollResult->health_status;
+
+        // Explicit healthy
+        if ($healthStatus === 'healthy') {
+            return true;
+        }
+
+        // Still running at window end (timeout with killOnTimeout=false, or no healthcheck running)
+        if ($pollResult->timed_out && $pollResult->state['running'] === true) {
+            // Check if it's a no-healthcheck running state or a timeout without kill
+            $hasHealthCheck = $pollResult->state['health'] !== null;
+
+            if (! $hasHealthCheck || $pollResult->state['health']['status'] === 'starting') {
+                return true;
+            }
+        }
+
+        // Exited 0 without a healthcheck
+        if ($pollResult->exit_code === 0 && in_array($healthStatus, ['exited', 'no_healthcheck'], true)) {
+            return true;
+        }
+
+        return false;
     }
 
     /**
