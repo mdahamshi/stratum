@@ -26,6 +26,7 @@ class ApplicationFactory extends Factory
             'name' => ucfirst($slug),
             'container_name' => str_replace('_', '-', $slug).'-web',
             'image' => 'lscr.io/linuxserver/'.$slug.':latest',
+            'runtime_env' => ['APP_ENV=production', 'DB_HOST=postgres'],
             'metadata' => [
                 'labels' => ['backup' => 'daily'],
             ],
