@@ -169,7 +169,7 @@ new #[Title('Audit Log')] class extends Component {
             @endif
         </flux:card>
 
-        <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-200 dark:ring-zinc-800">
+        <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
             <flux:table>
                 <flux:table.columns>
                     <flux:table.column>{{ __('User') }}</flux:table.column>
