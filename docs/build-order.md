@@ -227,3 +227,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-19 task-178 Prod compose variant: GHCR image refs for Coolify promotes; dev compose stays build-based (cdc3ed8)
 - 2026-10-19 task-179 Coolify zero-config env: SERVICE_* magic vars + baked defaults in both composes (2aac1a6019293c756433ad021f80b4dc00588aa6)
 - 2026-10-19 task-180 Coolify compatibility: non-empty entrypoints, defaulted APP_PORT, runbook round-trip notes (0a45ea3f302ec92ed9ced1735ade90c96a3638dc)
+- 2026-10-19 task-181 Remove published ports from Coolify path; local port mapping moves to docker-compose.override.yml (5fae2c8088fd8434d1a3f2a2fd08c6f37aecfc71)
