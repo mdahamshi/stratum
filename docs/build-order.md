@@ -225,3 +225,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-19 task-176 PlanLatestBackupOrderingTest: capture the nulls-last query, not the running-backup query (573855b)
 - 2026-10-19 task-177 VerificationRunsJobsTest:177 fixture moves the seeded PASSED run outside the cadence window (b4af22d)
 - 2026-10-19 task-178 Prod compose variant: GHCR image refs for Coolify promotes; dev compose stays build-based (cdc3ed8)
+- 2026-10-19 task-179 Coolify zero-config env: SERVICE_* magic vars + baked defaults in both composes (2aac1a6019293c756433ad021f80b4dc00588aa6)
