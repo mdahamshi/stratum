@@ -64,8 +64,9 @@ services:
   horizon:
     image: ghcr.io/${GHCR_REPO}:${STRATUM_TAG:-latest}
     restart: unless-stopped
-    entrypoint: []
-    command: ["php", "artisan", "horizon"]
+    entrypoint: ["php"]
+    command: ["artisan", "horizon"]
+    # entrypoint is a non-empty list because Coolify's Symfony Yaml re-dump turns [] into {} which fails docker compose schema validation
     environment: *app-environment
     depends_on:
       postgres:
@@ -82,8 +83,9 @@ services:
   scheduler:
     image: ghcr.io/${GHCR_REPO}:${STRATUM_TAG:-latest}
     restart: unless-stopped
-    entrypoint: []
-    command: ["php", "artisan", "schedule:work"]
+    entrypoint: ["php"]
+    command: ["artisan", "schedule:work"]
+    # entrypoint is a non-empty list because Coolify's Symfony Yaml re-dump turns [] into {} which fails docker compose schema validation
     environment: *app-environment
     depends_on:
       postgres:

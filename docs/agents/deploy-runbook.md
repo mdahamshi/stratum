@@ -15,6 +15,9 @@ The Jenkins pipeline ends after the GHCR push. Deploy is a **deliberate manual p
   1. Any `${VAR:-default}` can be overridden from Coolify's env UI.
   2. `APP_URL` fallback — if the generated `SERVICE_URL` value lacks a scheme in your Coolify version, set `APP_URL` explicitly in Coolify env.
   3. One-time local `.env` sync for existing docker-stack users — copy the new `.env.example` `SERVICE_*` block and fill real local values, otherwise the next local `docker compose up` loses DB auth against the existing volume.
+  4. **Entrypoint round-trip:** Never write an empty list (`entrypoint: []`) in a Coolify-deployed compose — Coolify's Symfony Yaml re-dump turns `[]` into `{}` and docker compose validation fails with 'must be a null'. Use non-empty forms like `entrypoint: ["php"]` with `command: ["artisan", "horizon"]` (concatenates to the identical `php artisan horizon` exec).
+  5. **Benign build-time SERVICE_URL warnings:** Build-time warnings of the form 'The "SERVICE_URL_APP_8080" variable is not set' during the build phase are benign: Coolify's build-time env carries only base-form `SERVICE_URL` vars; the full set including port-suffixed pairs is injected into the runtime env used by `compose up`, and generated values persist across deployments.
+  6. **Domain configuration:** `SERVICE_URL_APP_8080` is generated only when the resource has a domain configured (or a wildcard domain is set on the server) — configure the domain on the app service in Coolify; if `APP_URL` resolves blank, set `APP_URL` explicitly per the fallback note above.
 
 ### Steady-state (GHCR promote)
 

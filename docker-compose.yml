@@ -3,7 +3,8 @@
 # One image (built by the 15b Dockerfile: php-fpm + nginx) run as three roles:
 # the web `app`, `horizon`, and the `scheduler`, backed by `redis` and `postgres`.
 # Command overrides select the role; the image's s6 web stack is bypassed for the
-# worker roles via `entrypoint: []` (see the Dockerfile's command-selection note).
+# worker roles via `entrypoint: ["php"]` (non-empty list because Coolify's Symfony
+# Yaml re-dump turns [] into {} which fails docker compose schema validation).
 #
 # Environment acquisition: Coolify generates SERVICE_* values per resource and
 # stores them across redeploys. ${VAR:-default} values mirror .env.example.
@@ -46,7 +47,7 @@ services:
     restart: unless-stopped
     environment: *app-environment
     ports:
-      - "${APP_PORT}:8080"
+      - "${APP_PORT:-8080}:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -65,8 +66,9 @@ services:
       dockerfile: Dockerfile
     image: stratum:latest
     restart: unless-stopped
-    entrypoint: []
-    command: ["php", "artisan", "horizon"]
+    entrypoint: ["php"]
+    command: ["artisan", "horizon"]
+    # entrypoint is a non-empty list because Coolify's Symfony Yaml re-dump turns [] into {} which fails docker compose schema validation
     environment: *app-environment
     depends_on:
       postgres:
@@ -86,8 +88,9 @@ services:
       dockerfile: Dockerfile
     image: stratum:latest
     restart: unless-stopped
-    entrypoint: []
-    command: ["php", "artisan", "schedule:work"]
+    entrypoint: ["php"]
+    command: ["artisan", "schedule:work"]
+    # entrypoint is a non-empty list because Coolify's Symfony Yaml re-dump turns [] into {} which fails docker compose schema validation
     environment: *app-environment
     depends_on:
       postgres:
