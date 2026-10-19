@@ -4,10 +4,23 @@
 
 The Jenkins pipeline ends after the GHCR push. Deploy is a **deliberate manual promote**, not an auto-deploy on merge. Two paths:
 
-- **Jenkins input step**: The pipeline pauses and waits for a human to click "Continue" in the Jenkins UI.
-- **Deliberate Coolify redeploy**: An operator triggers a manual Coolify redeploy via the web UI or API.
+### First-rehearsal (Docker Compose resource + build-on-host)
 
-In both cases, the Coolify webhook is called, Coolify pulls `:latest` from GHCR and swaps containers. No auto-deploy on merge.
+- Coolify resource type: **Docker Compose** pointing at `docker-compose.yml` in the repo.
+- Coolify builds the image on the host (no GHCR credentials needed).
+- No `GHCR_REPO` or `STRATUM_TAG` env vars required in Coolify.
+- Operator triggers deploy via Coolify UI/webhook; Coolify runs `docker compose build` and swaps containers.
+- Env vars the operator must set in Coolify: all from `.env.example` **except** `DB_HOST`/`REDIS_HOST` (those are compose network aliases `postgres`/`redis`).
+
+### Steady-state (GHCR promote)
+
+- Coolify resource type: **Docker Compose** pointing at `docker-compose.prod.yml` in the repo.
+- Jenkins `docker-build-push.sh` pushes `:latest` and `:<short-sha>` to `ghcr.io/${GHCR_REPO}`.
+- Operator sets `STRATUM_TAG` in Coolify env vars to the short SHA of the audited build (promote) or the previous SHA (rollback).
+- Coolify webhook pulls the tagged image and swaps containers.
+- Env vars the operator must set in Coolify: the first-rehearsal list **plus** `GHCR_REPO` and `STRATUM_TAG`.
+
+In both cases, no auto-deploy on merge — a human clicks.
 
 ## 15g — Migrations on Deploy
 

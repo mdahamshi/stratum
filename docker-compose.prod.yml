@@ -1,0 +1,123 @@
+# Stratum full-stack compose — production variant (Coolify deployment unit).
+#
+# This file differs from docker-compose.yml ONLY in image acquisition:
+# - docker-compose.yml (dev): build stanzas, local stratum:latest tag
+# - docker-compose.prod.yml (prod): ghcr.io/${GHCR_REPO}:${STRATUM_TAG:-latest}, NO build key
+#
+# The dev file is the source of truth for the environment variable list (x-app-environment
+# anchor). This file copies that anchor verbatim; two files by design, no YAML include.
+#
+# Operator promote: Jenkins pushes :latest + :<short-sha> to GHCR; operator sets
+# STRATUM_TAG to the short SHA of the audited build in Coolify env vars; webhook pulls
+# and swaps. Rollback: set STRATUM_TAG to the previous SHA.
+#
+# The compose_config_prod gate validates every interpolated variable resolves from
+# .env.example:
+#   docker compose -f docker-compose.prod.yml --env-file .env.example config --quiet
+
+name: stratum
+
+x-app-environment: &app-environment
+  APP_NAME: ${APP_NAME}
+  APP_ENV: ${APP_ENV}
+  APP_KEY: ${APP_KEY}
+  APP_DEBUG: ${APP_DEBUG}
+  APP_URL: ${APP_URL}
+  LOG_CHANNEL: ${LOG_CHANNEL}
+  LOG_STACK: ${LOG_STACK}
+  LOG_LEVEL: ${LOG_LEVEL}
+  DB_CONNECTION: ${DB_CONNECTION}
+  DB_HOST: postgres
+  DB_PORT: ${DB_PORT}
+  DB_DATABASE: ${DB_DATABASE}
+  DB_USERNAME: ${DB_USERNAME}
+  DB_PASSWORD: ${DB_PASSWORD}
+  SESSION_DRIVER: ${SESSION_DRIVER}
+  CACHE_STORE: ${CACHE_STORE}
+  QUEUE_CONNECTION: ${QUEUE_CONNECTION}
+  REDIS_CLIENT: ${REDIS_CLIENT}
+  REDIS_HOST: redis
+  REDIS_PORT: ${REDIS_PORT}
+  REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+services:
+  app:
+    image: ghcr.io/${GHCR_REPO}:${STRATUM_TAG:-latest}
+    restart: unless-stopped
+    environment: *app-environment
+    ports:
+      - "${APP_PORT}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://localhost:8080/up"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  horizon:
+    image: ghcr.io/${GHCR_REPO}:${STRATUM_TAG:-latest}
+    restart: unless-stopped
+    entrypoint: []
+    command: ["php", "artisan", "horizon"]
+    environment: *app-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f '[a]rtisan horizon' > /dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  scheduler:
+    image: ghcr.io/${GHCR_REPO}:${STRATUM_TAG:-latest}
+    restart: unless-stopped
+    entrypoint: []
+    command: ["php", "artisan", "schedule:work"]
+    environment: *app-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f '[a]rtisan schedule:work' > /dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_DATABASE}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres-data:
