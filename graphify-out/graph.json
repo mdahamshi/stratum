@@ -21839,7 +21839,7 @@
       "node_kind": "heading",
       "norm_label": "15g \u2014 migrations on deploy",
       "source_file": "docs/agents/deploy-runbook.md",
-      "source_location": "L25"
+      "source_location": "L29"
     },
     {
       "id": "docs_agents_deploy_runbook_15g_operator_setup_items",
@@ -21851,7 +21851,7 @@
       "node_kind": "heading",
       "norm_label": "15g \u2014 operator setup items",
       "source_file": "docs/agents/deploy-runbook.md",
-      "source_location": "L44"
+      "source_location": "L48"
     },
     {
       "id": "docs_agents_deploy_runbook_15g_rollback",
@@ -21863,7 +21863,7 @@
       "node_kind": "heading",
       "norm_label": "15g \u2014 rollback",
       "source_file": "docs/agents/deploy-runbook.md",
-      "source_location": "L35"
+      "source_location": "L39"
     },
     {
       "id": "docs_agents_deploy_runbook_deploy_runbook",
@@ -21899,7 +21899,7 @@
       "node_kind": "heading",
       "norm_label": "steady-state (ghcr promote)",
       "source_file": "docs/agents/deploy-runbook.md",
-      "source_location": "L15"
+      "source_location": "L19"
     },
     {
       "id": "docs_agents_deploy_runbook_what_runs_where",
@@ -21911,7 +21911,7 @@
       "node_kind": "heading",
       "norm_label": "what runs where",
       "source_file": "docs/agents/deploy-runbook.md",
-      "source_location": "L53"
+      "source_location": "L57"
     },
     {
       "id": "app_services_backup_resticcheckoutputparser",
@@ -113624,7 +113624,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "docs/agents/deploy-runbook.md",
-      "source_location": "L15",
+      "source_location": "L19",
       "weight": 1.0
     },
     {
@@ -113646,7 +113646,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "docs/agents/deploy-runbook.md",
-      "source_location": "L25",
+      "source_location": "L29",
       "weight": 1.0
     },
     {
@@ -113668,7 +113668,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "docs/agents/deploy-runbook.md",
-      "source_location": "L35",
+      "source_location": "L39",
       "weight": 1.0
     },
     {
@@ -113679,7 +113679,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "docs/agents/deploy-runbook.md",
-      "source_location": "L44",
+      "source_location": "L48",
       "weight": 1.0
     },
     {
@@ -113690,7 +113690,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "docs/agents/deploy-runbook.md",
-      "source_location": "L53",
+      "source_location": "L57",
       "weight": 1.0
     },
     {
@@ -148590,5 +148590,5 @@
       "source_file": ".agents/skills/testing-best-practices/SKILL.md"
     }
   ],
-  "built_at_commit": "c5edf550a65d2e786f41e5c4d5fcf2764b303313"
+  "built_at_commit": "07b5b02bd2d1083d6769c01d79c4d7e905b07c08"
 }
