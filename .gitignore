@@ -66,8 +66,7 @@ id_rsa*
 /storage/ssh-keys/*
 !/storage/ssh-keys/.gitkeep
 
-# Local Docker Compose overrides
-docker-compose.override.yml
+
 
 # Serena MCP local project state (regenerated on access)
 /.serena/

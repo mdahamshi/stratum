@@ -1,0 +1,9 @@
+# Local-only port publishing for the app service. Auto-loaded by bare
+# `docker compose up` (no -f), never loaded by Coolify's explicit
+# `-f docker-compose.yml` invocation — Coolify routes via its proxy
+# (Domains) instead, and published host ports bypass the proxy and block
+# rolling replacement there.
+services:
+  app:
+    ports:
+      - "${APP_PORT:-8000}:8080"

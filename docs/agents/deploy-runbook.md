@@ -18,6 +18,7 @@ The Jenkins pipeline ends after the GHCR push. Deploy is a **deliberate manual p
   4. **Entrypoint round-trip:** Never write an empty list (`entrypoint: []`) in a Coolify-deployed compose — Coolify's Symfony Yaml re-dump turns `[]` into `{}` and docker compose validation fails with 'must be a null'. Use non-empty forms like `entrypoint: ["php"]` with `command: ["artisan", "horizon"]` (concatenates to the identical `php artisan horizon` exec).
   5. **Benign build-time SERVICE_URL warnings:** Build-time warnings of the form 'The "SERVICE_URL_APP_8080" variable is not set' during the build phase are benign: Coolify's build-time env carries only base-form `SERVICE_URL` vars; the full set including port-suffixed pairs is injected into the runtime env used by `compose up`, and generated values persist across deployments.
   6. **Domain configuration:** `SERVICE_URL_APP_8080` is generated only when the resource has a domain configured (or a wildcard domain is set on the server) — configure the domain on the app service in Coolify; if `APP_URL` resolves blank, set `APP_URL` explicitly per the fallback note above.
+   7. **No published ports in the Coolify path:** Routing goes through the proxy via the Domains config on the app service with internal port 8080; the local port mapping lives in `docker-compose.override.yml`, which bare `docker compose up` auto-loads and Coolify's explicit `-f` invocation ignores.
 
 ### Steady-state (GHCR promote)
 
