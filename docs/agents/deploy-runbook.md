@@ -18,7 +18,8 @@ The Jenkins pipeline ends after the GHCR push. Deploy is a **deliberate manual p
   4. **Entrypoint round-trip:** Never write an empty list (`entrypoint: []`) in a Coolify-deployed compose — Coolify's Symfony Yaml re-dump turns `[]` into `{}` and docker compose validation fails with 'must be a null'. Use non-empty forms like `entrypoint: ["php"]` with `command: ["artisan", "horizon"]` (concatenates to the identical `php artisan horizon` exec).
   5. **Benign build-time SERVICE_URL warnings:** Build-time warnings of the form 'The "SERVICE_URL_APP_8080" variable is not set' during the build phase are benign: Coolify's build-time env carries only base-form `SERVICE_URL` vars; the full set including port-suffixed pairs is injected into the runtime env used by `compose up`, and generated values persist across deployments.
   6. **Domain configuration:** `SERVICE_URL_APP_8080` is generated only when the resource has a domain configured (or a wildcard domain is set on the server) — configure the domain on the app service in Coolify; if `APP_URL` resolves blank, set `APP_URL` explicitly per the fallback note above.
-   7. **No published ports in the Coolify path:** Routing goes through the proxy via the Domains config on the app service with internal port 8080; the local port mapping lives in `docker-compose.override.yml`, which bare `docker compose up` auto-loads and Coolify's explicit `-f` invocation ignores.
+  7. **No published ports in the Coolify path:** Routing goes through the proxy via the Domains config on the app service with internal port 8080; the local port mapping lives in `docker-compose.override.yml`, which bare `docker compose up` auto-loads and Coolify's explicit `-f` invocation ignores.
+  8. **Migrations are a one-shot compose service (`migrate`)** that runs `php artisan migrate --force` once per stack-up; `app`, `horizon` and `scheduler` start only after it completes successfully, so a failed migration blocks startup instead of producing 500s; no release-command field entry is needed in Coolify.
 
 ### Steady-state (GHCR promote)
 
@@ -32,13 +33,14 @@ In both cases, no auto-deploy on merge — a human clicks.
 
 ## 15g — Migrations on Deploy
 
-The Coolify **pre-deployment/deploy command** runs:
+Migrations run via a **one-shot compose service** (`migrate`) defined in both `docker-compose.yml` and `docker-compose.prod.yml`. The service:
 
-```bash
-php artisan migrate --force
-```
+- Runs `php artisan migrate --force` exactly once per stack-up
+- Has `restart: "no"` so it never retries on failure
+- Depends on `postgres` being healthy
+- Carries `exclude_from_hc: true` (Coolify's documented field for one-shot services)
 
-**Before** the container swap. This is critical: running migrations inside the container entrypoint (at boot, alongside web + Horizon + scheduler) would cause a race condition — multiple concurrent migrations attempting to lock tables at the same time. By running it as a pre-deploy command on the host before the new container starts, only one migration instance runs at a time, against the shared PostgreSQL instance.
+All three app roles (`app`, `horizon`, `scheduler`) depend on `migrate` with `condition: service_completed_successfully`. This guarantees migrations complete before any role starts — a failed migration blocks the entire stack instead of producing 500s on web routes. No Coolify release-command field entry is needed.
 
 ## 15g — Rollback
 

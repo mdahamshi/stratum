@@ -51,6 +51,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://localhost:8080/up"]
       interval: 30s
@@ -73,6 +75,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "pgrep -f '[a]rtisan horizon' > /dev/null"]
       interval: 30s
@@ -95,12 +99,29 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "pgrep -f '[a]rtisan schedule:work' > /dev/null"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 40s
+
+  # one-shot release step — migrates once per stack-up; app roles start only after it completes successfully
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: stratum:latest
+    restart: "no"
+    entrypoint: ["php"]
+    command: ["artisan", "migrate", "--force"]
+    environment: *app-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+    exclude_from_hc: true
 
   redis:
     image: redis:7-alpine
