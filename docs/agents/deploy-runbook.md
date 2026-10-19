@@ -10,7 +10,11 @@ The Jenkins pipeline ends after the GHCR push. Deploy is a **deliberate manual p
 - Coolify builds the image on the host (no GHCR credentials needed).
 - No `GHCR_REPO` or `STRATUM_TAG` env vars required in Coolify.
 - Operator triggers deploy via Coolify UI/webhook; Coolify runs `docker compose build` and swaps containers.
-- Env vars the operator must set in Coolify: all from `.env.example` **except** `DB_HOST`/`REDIS_HOST` (those are compose network aliases `postgres`/`redis`).
+- **Zero-config first boot:** Coolify generates the domain (`SERVICE_URL_APP_8080`), `APP_KEY` (`SERVICE_REALBASE64_32_APPKEY`), and DB/Redis passwords (`SERVICE_PASSWORD_64_*`); nothing hand-typed.
+- **Notes:**
+  1. Any `${VAR:-default}` can be overridden from Coolify's env UI.
+  2. `APP_URL` fallback — if the generated `SERVICE_URL` value lacks a scheme in your Coolify version, set `APP_URL` explicitly in Coolify env.
+  3. One-time local `.env` sync for existing docker-stack users — copy the new `.env.example` `SERVICE_*` block and fill real local values, otherwise the next local `docker compose up` loses DB auth against the existing volume.
 
 ### Steady-state (GHCR promote)
 

@@ -7,6 +7,10 @@
 # The dev file is the source of truth for the environment variable list (x-app-environment
 # anchor). This file copies that anchor verbatim; two files by design, no YAML include.
 #
+# Environment acquisition: Coolify generates SERVICE_* values per resource and
+# stores them across redeploys. ${VAR:-default} values mirror .env.example.
+# Local docker-stack runs carry local values in the .env SERVICE_* lines.
+#
 # Operator promote: Jenkins pushes :latest + :<short-sha> to GHCR; operator sets
 # STRATUM_TAG to the short SHA of the audited build in Coolify env vars; webhook pulls
 # and swaps. Rollback: set STRATUM_TAG to the previous SHA.
@@ -18,35 +22,33 @@
 name: stratum
 
 x-app-environment: &app-environment
-  APP_NAME: ${APP_NAME}
-  APP_ENV: ${APP_ENV}
-  APP_KEY: ${APP_KEY}
-  APP_DEBUG: ${APP_DEBUG}
-  APP_URL: ${APP_URL}
-  LOG_CHANNEL: ${LOG_CHANNEL}
-  LOG_STACK: ${LOG_STACK}
-  LOG_LEVEL: ${LOG_LEVEL}
-  DB_CONNECTION: ${DB_CONNECTION}
+  APP_NAME: ${APP_NAME:-Stratum}
+  APP_ENV: ${APP_ENV:-production}
+  APP_KEY: base64:${SERVICE_REALBASE64_32_APPKEY}
+  APP_DEBUG: ${APP_DEBUG:-false}
+  APP_URL: ${SERVICE_URL_APP_8080}
+  LOG_CHANNEL: ${LOG_CHANNEL:-stack}
+  LOG_STACK: ${LOG_STACK:-single}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DB_CONNECTION: ${DB_CONNECTION:-pgsql}
   DB_HOST: postgres
-  DB_PORT: ${DB_PORT}
-  DB_DATABASE: ${DB_DATABASE}
-  DB_USERNAME: ${DB_USERNAME}
-  DB_PASSWORD: ${DB_PASSWORD}
-  SESSION_DRIVER: ${SESSION_DRIVER}
-  CACHE_STORE: ${CACHE_STORE}
-  QUEUE_CONNECTION: ${QUEUE_CONNECTION}
-  REDIS_CLIENT: ${REDIS_CLIENT}
+  DB_PORT: ${DB_PORT:-5432}
+  DB_DATABASE: ${DB_DATABASE:-laravel}
+  DB_USERNAME: ${DB_USERNAME:-postgres}
+  DB_PASSWORD: ${SERVICE_PASSWORD_64_POSTGRES}
+  SESSION_DRIVER: ${SESSION_DRIVER:-database}
+  CACHE_STORE: ${CACHE_STORE:-database}
+  QUEUE_CONNECTION: ${QUEUE_CONNECTION:-redis}
+  REDIS_CLIENT: ${REDIS_CLIENT:-phpredis}
   REDIS_HOST: redis
-  REDIS_PORT: ${REDIS_PORT}
-  REDIS_PASSWORD: ${REDIS_PASSWORD}
+  REDIS_PORT: ${REDIS_PORT:-6379}
+  REDIS_PASSWORD: ${SERVICE_PASSWORD_64_REDIS}
 
 services:
   app:
     image: ghcr.io/${GHCR_REPO}:${STRATUM_TAG:-latest}
     restart: unless-stopped
     environment: *app-environment
-    ports:
-      - "${APP_PORT}:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -98,6 +100,7 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${SERVICE_PASSWORD_64_REDIS}"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -108,13 +111,13 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${DB_DATABASE}
-      POSTGRES_USER: ${DB_USERNAME}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_DATABASE:-laravel}
+      POSTGRES_USER: ${DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_64_POSTGRES}
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_DATABASE}"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-postgres} -d ${DB_DATABASE:-laravel}"]
       interval: 10s
       timeout: 5s
       retries: 5
