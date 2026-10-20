@@ -37,7 +37,7 @@ class RecoveryScoreCalculator
             ->first();
     }
 
-    protected function latestCompletedVerificationRun(Server $server, VerificationRunKind $kind, VerificationRunStatus $status): ?VerificationRun
+    public function latestCompletedVerificationRun(Server $server, VerificationRunKind $kind, VerificationRunStatus $status): ?VerificationRun
     {
         return VerificationRun::query()
             ->where('server_id', $server->id)
@@ -200,7 +200,7 @@ class RecoveryScoreCalculator
         return $restoreSafetyRun->status === VerificationRunStatus::PASSED ? 10 : 0;
     }
 
-    protected function latestCompletedRestoreTest(Server $server): ?VerificationRun
+    public function latestCompletedRestoreTest(Server $server): ?VerificationRun
     {
         return $this->latestCompletedVerificationRun(
             $server,
