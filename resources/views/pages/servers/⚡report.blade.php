@@ -5,7 +5,10 @@ use App\Enums\AuditResult;
 use App\Models\Report;
 use App\Models\Server;
 use App\Services\AuditLogger;
+use App\Services\Reports\ReportExporter;
 use Flux\Flux;
+use Illuminate\Support\Js;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -56,6 +59,80 @@ new #[Title('Report')] class extends Component {
         $this->redirectRoute('servers.verification', [$this->server], navigate: true);
     }
 
+    public function downloadHtml(ReportExporter $exporter, AuditLogger $audit)
+    {
+        $this->authorize('view', $this->report);
+
+        $reportId = $this->report->id;
+        $serverId = $this->server->id;
+        $serverName = $this->server->name;
+
+        $audit->record(
+            AuditAction::REPORT_EXPORTED,
+            AuditResult::SUCCESS,
+            Report::class,
+            $reportId,
+            "HTML export of {$serverName}",
+            ['format' => 'html', 'server_id' => $serverId]
+        );
+
+        $filename = 'stratum-' . Str::slug($serverName) . '-' . $this->report->created_at->format('Y-m-d.Hi') . '.html';
+
+        return response()->streamDownload(
+            fn () => print($exporter->html($this->report)),
+            $filename,
+            ['Content-Type' => 'text/html; charset=UTF-8']
+        );
+    }
+
+    public function downloadJson(ReportExporter $exporter, AuditLogger $audit)
+    {
+        $this->authorize('view', $this->report);
+
+        $reportId = $this->report->id;
+        $serverId = $this->server->id;
+        $serverName = $this->server->name;
+
+        $audit->record(
+            AuditAction::REPORT_EXPORTED,
+            AuditResult::SUCCESS,
+            Report::class,
+            $reportId,
+            "JSON export of {$serverName}",
+            ['format' => 'json', 'server_id' => $serverId]
+        );
+
+        $filename = 'stratum-' . Str::slug($serverName) . '-' . $this->report->created_at->format('Y-m-d.Hi') . '.json';
+
+        return response()->streamDownload(
+            fn () => print($exporter->json($this->report)),
+            $filename,
+            ['Content-Type' => 'application/json; charset=UTF-8']
+        );
+    }
+
+    public function copyMarkdown(ReportExporter $exporter, AuditLogger $audit)
+    {
+        $this->authorize('view', $this->report);
+
+        $reportId = $this->report->id;
+        $serverId = $this->server->id;
+        $serverName = $this->server->name;
+
+        $audit->record(
+            AuditAction::REPORT_EXPORTED,
+            AuditResult::SUCCESS,
+            Report::class,
+            $reportId,
+            "Markdown export of {$serverName}",
+            ['format' => 'markdown', 'server_id' => $serverId]
+        );
+
+        $markdown = $exporter->markdown($this->report);
+
+        return $this->js("navigator.clipboard.writeText(" . Js::from($markdown) . ").then(() => { window.dispatchEvent(new CustomEvent('report-markdown-copied')); });");
+    }
+
     public function closeDeleteModal(): void
     {
         $this->showDeleteModal = false;
@@ -104,6 +181,19 @@ new #[Title('Report')] class extends Component {
             @if ($this->stratumVersion !== null)
                 <flux:badge variant="outline" class="text-xs">{{ $this->stratumVersion }}</flux:badge>
             @endif
+            <flux:button variant="outline" wire:click="downloadHtml" data-test="download-html">
+                <flux:icon name="arrow-down-tray" variant="mini" />
+                {{ __('Download HTML') }}
+            </flux:button>
+            <flux:button variant="outline" wire:click="downloadJson" data-test="download-json">
+                <flux:icon name="arrow-down-tray" variant="mini" />
+                {{ __('Download JSON') }}
+            </flux:button>
+            <flux:button variant="outline" wire:click="copyMarkdown" data-test="copy-markdown" x-on:report-markdown-copied.window="copied = true; setTimeout(() => copied = false, 2000)" x-data="{ copied: false }">
+                <flux:icon name="clipboard-document" variant="mini" />
+                <span x-show="!copied">{{ __('Copy Markdown') }}</span>
+                <span x-show="copied" class="text-emerald-600 dark:text-emerald-400">{{ __('Copied') }}</span>
+            </flux:button>
             <flux:modal.trigger name="confirm-report-delete">
                 <flux:button variant="danger" data-test="delete-report-trigger">
                     <flux:icon.trash variant="mini" />

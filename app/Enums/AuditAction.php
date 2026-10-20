@@ -38,6 +38,7 @@ enum AuditAction: string
 
     case REPORT_GENERATED = 'report.generated';
     case REPORT_DELETED = 'report.deleted';
+    case REPORT_EXPORTED = 'report.exported';
 
     case AUTH_LOGIN = 'auth.login';
     case AUTH_LOGOUT = 'auth.logout';
@@ -66,6 +67,7 @@ enum AuditAction: string
             self::ADVISORY_REGENERATE => 'Advisory Regenerate',
             self::REPORT_GENERATED => 'Report Generated',
             self::REPORT_DELETED => 'Report Deleted',
+            self::REPORT_EXPORTED => 'Report Exported',
             self::AUTH_LOGIN => 'Auth Login',
             self::AUTH_LOGOUT => 'Auth Logout',
             self::AUTH_LOGIN_FAILED => 'Auth Login Failed',
