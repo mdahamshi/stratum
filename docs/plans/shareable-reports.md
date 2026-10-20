@@ -167,7 +167,7 @@ measured values render, unavailable markers render, generate action
 (audit-logged, redirect, no side effects), delete flow (auth, audit),
 latest-report link.
 
-**C — Exports** `blocked_by: B`
+**C — Exports** `blocked_by: B` — **LANDED 2026-10-20 (task-187, 4 runs; commit 6de780c)**
 Three renderers over the same payload: self-contained HTML download (inline
 CSS, offline-usable), sanitized JSON download (payload + metadata), copyable
 Markdown summary via the house copy-button pattern. Export actions audit-logged.
