@@ -231,3 +231,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-19 task-183 SSH keys table: add px-4 to table wrapper (match app-wide table padding) (da09d86)
 - 2026-10-19 task-182 One-shot migrate service: migrations run on every deploy, all roles gated on completion (eeb06b3798a5598d11324bc84ab06fbec6f67ff2)
 - 2026-10-19 task-184 Normalize settings table wrappers to the app's majority ring pair (a8e79f7)
+- 2026-10-20 task-185 Shareable reports A — snapshot core: reports table, Report model + policy, config/stratum.php, ReportSnapshotBuilder (c1501ed)
