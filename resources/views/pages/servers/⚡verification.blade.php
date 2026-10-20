@@ -9,9 +9,13 @@ use App\Jobs\RunVerificationNowJob;
 use App\Models\BackupPlan;
 use App\Models\DiskLayoutAdvisory;
 use App\Models\RecoveryScore;
+use App\Models\Report;
 use App\Models\Server;
 use App\Models\VerificationRun;
 use App\Services\AuditLogger;
+use App\Services\Reports\ReportSnapshotBuilder;
+use App\Services\Verification\RecoveryScoreCalculator;
+use App\Services\Verification\VerificationCadence;
 use Flux\Flux;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
@@ -214,6 +218,40 @@ new #[Title('Verification')] class extends Component {
             ->latest('finalized_at')
             ->first();
     }
+
+    /**
+     * Latest report for the server.
+     */
+    #[Computed]
+    public function latestReport(): ?Report
+    {
+        return $this->server->reports()->latest('created_at')->first();
+    }
+
+    /**
+     * Generate a new report snapshot.
+     */
+    public function generateReport(
+        AuditLogger $audit,
+        ReportSnapshotBuilder $builder
+    ): void {
+        $this->authorize('update', $this->server);
+
+        $report = $builder->build($this->server);
+
+        $audit->record(
+            AuditAction::REPORT_GENERATED,
+            AuditResult::SUCCESS,
+            Report::class,
+            $report->id,
+            "Report generated at {$report->created_at->toIso8601String()}",
+            ['server_id' => $this->server->id]
+        );
+
+        Flux::toast(variant: 'success', text: __('Report generated.'));
+
+        $this->redirectRoute('servers.report', [$this->server, $report], navigate: true);
+    }
 };
 ?>
 
@@ -230,13 +268,34 @@ new #[Title('Verification')] class extends Component {
     {{-- Recovery Score Card --}}
     <div class="mt-8">
         @if ($this->score)
-            <x-recovery-score-card :score="$this->score" :plan="$this->latestPlan" />
+            <x-recovery-score-card :score="$this->score" :plan="$this->latestPlan" :latestReport="$this->latestReport" :server="$this->server" />
         @else
             <flux:card class="p-6 text-center" data-test="empty-score">
                 <flux:icon.information-circle variant="mini" class="mx-auto text-zinc-400 mb-2" />
                 <flux:heading level="3" class="mb-1">{{ __('No Recovery Score available') }}</flux:heading>
                 <flux:text class="text-zinc-500">{{ __('Run a verification to generate a score.') }}</flux:text>
             </flux:card>
+
+            {{-- Report Actions (only when no score) --}}
+            <div class="mt-6">
+                @if ($this->latestReport)
+                    <div class="mb-3">
+                        <flux:link :href="route('servers.report', [$server, $this->latestReport])" data-test="latest-report-link">
+                            <flux:icon.document-text variant="mini" class="me-1" />
+                            {{ __('Latest report: :time', ['time' => $this->latestReport->created_at->diffForHumans()]) }}
+                        </flux:link>
+                    </div>
+                @endif
+                <flux:button
+                    wire:click="generateReport"
+                    loading="generateReport"
+                    variant="primary"
+                    data-test="generate-report"
+                    icon="document-arrow-down"
+                >
+                    {{ __('Generate report') }}
+                </flux:button>
+            </div>
         @endif
     </div>
 

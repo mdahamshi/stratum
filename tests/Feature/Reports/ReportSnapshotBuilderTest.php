@@ -3,22 +3,11 @@
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Enums\BackupStatus;
-use App\Enums\DataNature;
-use App\Enums\Policy;
-use App\Enums\Tier;
-use App\Enums\VerificationRunKind;
-use App\Enums\VerificationRunStatus;
-use App\Models\Application;
 use App\Models\Backup;
-use App\Models\BackupPlan;
-use App\Models\BackupPlanItem;
-use App\Models\Classification;
 use App\Models\RecoveryScore;
 use App\Models\Report;
 use App\Models\Server;
-use App\Models\StorageItem;
 use App\Models\User;
-use App\Models\VerificationRun;
 use App\Services\Reports\ReportSnapshotBuilder;
 use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\VerificationCadence;
@@ -35,99 +24,6 @@ beforeEach(function (): void {
     $this->cadence = app(VerificationCadence::class);
     $this->builder = new ReportSnapshotBuilder($this->calculator, $this->cadence);
 });
-
-function createFullFixture(Server $server): void
-{
-    $application = Application::factory()->create(['server_id' => $server->id]);
-
-    $persistentItem = StorageItem::factory()->forApplication($application, 'persistent_data', '/var/lib/persistent')->create([
-        'host_path' => '/var/lib/persistent',
-    ]);
-    $persistentClassification = Classification::factory()->create([
-        'storage_item_id' => $persistentItem->id,
-        'data_nature' => DataNature::PERSISTENT,
-        'tier' => Tier::EXPLICIT,
-    ]);
-
-    $derivedItem = StorageItem::factory()->forApplication($application, 'derived_data', '/var/lib/derived')->create([
-        'host_path' => '/var/lib/derived',
-    ]);
-    $derivedClassification = Classification::factory()->create([
-        'storage_item_id' => $derivedItem->id,
-        'data_nature' => DataNature::DERIVED,
-        'tier' => Tier::CONFIDENT,
-    ]);
-
-    $unresolvedItem = StorageItem::factory()->forApplication($application, 'unresolved_data', '/var/lib/unresolved')->create([
-        'host_path' => '/var/lib/unresolved',
-    ]);
-    $unresolvedClassification = Classification::factory()->create([
-        'storage_item_id' => $unresolvedItem->id,
-        'data_nature' => DataNature::UNRESOLVED,
-        'tier' => Tier::UNKNOWN,
-    ]);
-
-    $plan = BackupPlan::factory()->create([
-        'server_id' => $server->id,
-        'finalized_at' => now()->subDay(),
-        'blocked_reason' => null,
-    ]);
-
-    BackupPlanItem::factory()->create([
-        'plan_id' => $plan->id,
-        'storage_item_id' => $persistentItem->id,
-        'classification_id' => $persistentClassification->id,
-        'policy' => Policy::REQUIRED,
-    ]);
-
-    BackupPlanItem::factory()->create([
-        'plan_id' => $plan->id,
-        'storage_item_id' => $derivedItem->id,
-        'classification_id' => $derivedClassification->id,
-        'policy' => Policy::EXCLUDE,
-    ]);
-
-    $backup = Backup::factory()->create([
-        'server_id' => $server->id,
-        'plan_id' => $plan->id,
-        'status' => BackupStatus::COMPLETED,
-        'completed_at' => now()->subHour(),
-        'manifest' => [
-            'db_dumps' => [['status' => 'ok']],
-            'snapshot' => ['bytes_added' => 1024, 'total_bytes' => 2048],
-            'snapshot_paths' => ['/var/lib/persistent'],
-        ],
-    ]);
-
-    $restoreTest = VerificationRun::factory()->create([
-        'server_id' => $server->id,
-        'kind' => VerificationRunKind::RESTORE_TEST,
-        'status' => VerificationRunStatus::PASSED,
-        'started_at' => now()->subHour()->subMinutes(30),
-        'completed_at' => now()->subHour(),
-        'rto_seconds' => 1800,
-    ]);
-
-    RecoveryScore::factory()->create([
-        'server_id' => $server->id,
-        'verification_run_id' => $restoreTest->id,
-        'backup_completed_score' => 20,
-        'db_dump_integrity_score' => 20,
-        'persistent_volumes_score' => 20,
-        'derived_excluded_score' => 10,
-        'restore_safety_score' => 10,
-        'verified_restore_score' => 20,
-        'staleness_capped' => false,
-        'unknown_data_penalty' => 0,
-        'total' => 100,
-        'calculated_at' => now(),
-    ]);
-}
-
-function createMinimalFixture(Server $server): void
-{
-    // No RecoveryScore row - tests omission of score key
-}
 
 describe('ReportSnapshotBuilder', function (): void {
     it('allowlist key-set: payload top-level and nested key sets equal the contract exactly', function (): void {

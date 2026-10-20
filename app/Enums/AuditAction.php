@@ -36,6 +36,9 @@ enum AuditAction: string
     case ADVISORY_CONFIRM_RUN = 'advisory.confirm_run';
     case ADVISORY_REGENERATE = 'advisory.regenerate';
 
+    case REPORT_GENERATED = 'report.generated';
+    case REPORT_DELETED = 'report.deleted';
+
     case AUTH_LOGIN = 'auth.login';
     case AUTH_LOGOUT = 'auth.logout';
     case AUTH_LOGIN_FAILED = 'auth.login_failed';
@@ -61,6 +64,8 @@ enum AuditAction: string
             self::VERIFICATION_RUN => 'Verification Run',
             self::ADVISORY_CONFIRM_RUN => 'Advisory Confirm Run',
             self::ADVISORY_REGENERATE => 'Advisory Regenerate',
+            self::REPORT_GENERATED => 'Report Generated',
+            self::REPORT_DELETED => 'Report Deleted',
             self::AUTH_LOGIN => 'Auth Login',
             self::AUTH_LOGOUT => 'Auth Logout',
             self::AUTH_LOGIN_FAILED => 'Auth Login Failed',

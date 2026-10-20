@@ -1,6 +1,8 @@
 @props([
     'score',
     'plan' => null,
+    'latestReport' => null,
+    'server' => null,
 ])
 
 @php
@@ -89,6 +91,30 @@
         <div class="mt-4 flex items-center justify-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
             <flux:icon.clock variant="mini" />
             <span>{{ __('RTO :rto', ['rto' => $rtoFormatted]) }}</span>
+        </div>
+    @endif
+
+    {{-- Report Actions --}}
+    @if ($server !== null)
+        <div class="mt-6 pt-4 border-t border-zinc-200 dark:border-zinc-700">
+            @if ($latestReport !== null)
+                <div class="mb-3">
+                    <flux:link :href="route('servers.report', [$server, $latestReport])" data-test="latest-report-link" class="text-sm">
+                        <flux:icon.document-text variant="mini" class="me-1" />
+                        {{ __('Latest report: :time', ['time' => $latestReport->created_at->diffForHumans()]) }}
+                    </flux:link>
+                </div>
+            @endif
+            <flux:button
+                wire:click="generateReport"
+                loading="generateReport"
+                variant="primary"
+                data-test="generate-report"
+                icon="document-arrow-down"
+                class="w-full"
+            >
+                {{ __('Generate report') }}
+            </flux:button>
         </div>
     @endif
 </div>

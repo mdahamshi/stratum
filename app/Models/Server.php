@@ -137,6 +137,12 @@ class Server extends Model
         return $this->hasMany(DailyMetricSnapshot::class);
     }
 
+    /** @return HasMany<Report, $this> */
+    public function reports(): HasMany
+    {
+        return $this->hasMany(Report::class);
+    }
+
     /**
      * Get the attributes that should be cast.
      *
