@@ -147,11 +147,25 @@ assert where convention dictates). Routing: `tdd`.
 
 **B — Preview page** `blocked_by: A`
 Livewire page `servers/{server}/reports/{report}` (`pages::servers.report`),
-rendering the exact payload; "Generate report" action on the verification
-page's score card; list of past reports on the same surface. Authorization:
-owner-only via policy; foreign ids 404. Tests:
-`tests/Feature/Reports/ReportPreviewPageTest.php` — authorization, measured
-values render, unavailable markers render, generate action audit-logged.
+rendering the exact payload. Authorization: owner-only via policy; foreign
+ids 404. Locked 2026-10-20 (grilling rounds 1–3, user-ratified):
+- "Generate report" on the verification page's score card — synchronous
+  `ReportSnapshotBuilder::build()`, audit-logged, redirect to the new report.
+- Verification page shows the LATEST report only (single read-only link with
+  a generated-at label); no list, no pagination; older reports are
+  direct-URL only.
+- Preview header: server name + generated-at + `stratum_version` when set;
+  body renders the frozen payload only.
+- Unavailable markers: omitted score → "No score yet"; other omitted keys →
+  "Not measured". Never a 0, never a blank.
+- Delete on the preview page: plain confirm modal (no consent checkbox — the
+  artifact is regenerable), inline Volt action (delete + audit-log + redirect
+  to the verification page), no deleter service.
+- ReportFactory default payload becomes contract-valid with `score` omitted.
+Tests: `tests/Feature/Reports/ReportPreviewPageTest.php` — authorization,
+measured values render, unavailable markers render, generate action
+(audit-logged, redirect, no side effects), delete flow (auth, audit),
+latest-report link.
 
 **C — Exports** `blocked_by: B`
 Three renderers over the same payload: self-contained HTML download (inline
