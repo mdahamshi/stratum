@@ -62,8 +62,10 @@ Schema::create('reports', function (Blueprint $table) {
 - `created_at` is the labeled report generation time; no duplicate
   `generated_at` column.
 - One new config file `config/stratum.php` with `'version' => null` (fill when
-  a release constant exists) and `'attribution_url' => ''` (attribution link
-  omitted when empty). Both read at build time only.
+  a release constant exists) and `'attribution_url'` (attribution link
+  rendered when non-empty; defaulted to `https://stratum.io` by the 2026-10-21
+  polish round, task-190, env-overridable per deployment). Both read at build
+  time only.
 - Section D (deferred) would add `report_share_links`: `id`, `report_id`
   (cascade), `token` (40+ char high-entropy, unique), `revoked_at` nullable,
   `expires_at` nullable, `timestamps`. Not built in alpha.
