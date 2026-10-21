@@ -183,6 +183,15 @@ public route serving a render of the frozen payload only. Tests: revocation,
 token entropy/uniqueness, guests get only the snapshot, no authorization
 bypass for underlying resources, rate limiting.
 
+**UI redesign — LANDED 2026-10-21 (task-188 + task-189; commits 1e255e4 / d48c14e)**
+User-ratified editorial redesign of the preview page and both presentation
+exports: focal recovery status with four evidence states (Restore verified /
+Not yet verified / Verification failed / No score yet), plain-language coverage
+copy, `--color-report-blue-*` tokens scoped to report surfaces, `@media print`
+rules (preview via app.css, export via inline stylesheet), attribution footer
+(omitted while `attribution_url` is empty). Payload contract (v1) unchanged;
+JSON export unchanged; Section D untouched.
+
 ## Open items for the user (non-blocking for A)
 
 - Attribution link target: `config/stratum.php` `attribution_url` landed in
