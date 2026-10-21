@@ -240,3 +240,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-21 task-191 Backup Now 500 on Postgres: replace raw SAVEPOINT guard with DB::transaction in the plans-page action (d3b5b60)
 - 2026-10-21 task-192 Storvanta brand doc: brand-core + token-mapping restructure; website copy split out; rules + index wired (65ae124)
 - 2026-10-21 task-193 Storvanta brand assets into the app: logo seam swap + favicon trio (90ef4bb)
+- 2026-10-21 task-196 Horizon: add the '*' wildcard environment so an unknown APP_ENV provisions the six supervisors (bc920bb)
