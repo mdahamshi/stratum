@@ -341,29 +341,25 @@ new #[Title('Backup Plans')] class extends Component
             return;
         }
 
-        // Create the row QUEUED *before* dispatching so the run is visible in the
-        // history tab even if no worker ever picks the job up. The runner adopts
-        // this row (flips it to RUNNING) rather than creating a second one.
-        // Catch unique violation from the partial unique index — if a concurrent
-        // request already created a QUEUED/RUNNING row, show the same error
-        // the application-level guard shows.
-        $pdo = DB::connection()->getPdo();
-        $pdo->exec('SAVEPOINT backup_create_guard');
+        // DB::transaction opens a real transaction at level 0 (production) and
+        // issues its own savepoints when nested inside an outer or harness
+        // transaction, so the unique-violation catch is safe at any transaction
+        // level.
         try {
-            $backup = Backup::create([
-                'server_id' => $plan->server_id,
-                'plan_id' => $plan->id,
-                'destination_id' => $destination->id,
-                'status' => BackupStatus::QUEUED,
-                'started_at' => null,
-                'manifest' => [
-                    'db_dumps' => [],
-                    'snapshot' => null,
-                ],
-            ]);
-            $pdo->exec('RELEASE SAVEPOINT backup_create_guard');
+            $backup = DB::transaction(function () use ($plan, $destination): Backup {
+                return Backup::create([
+                    'server_id' => $plan->server_id,
+                    'plan_id' => $plan->id,
+                    'destination_id' => $destination->id,
+                    'status' => BackupStatus::QUEUED,
+                    'started_at' => null,
+                    'manifest' => [
+                        'db_dumps' => [],
+                        'snapshot' => null,
+                    ],
+                ]);
+            });
         } catch (UniqueConstraintViolationException $e) {
-            $pdo->exec('ROLLBACK TO SAVEPOINT backup_create_guard');
             $this->dispatch('toast', text: 'A backup is already queued or running for this server and destination', variant: 'error');
 
             return;
