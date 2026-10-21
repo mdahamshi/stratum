@@ -543,7 +543,7 @@
                         $derived = $coverage['derived'] ?? 0;
                         $unresolved = $coverage['unresolved'] ?? 0;
                     @endphp
-                    <div class="coverage-grid">
+                    <dl class="coverage-grid">
                         <div class="coverage-item persistent">
                             <dt class="coverage-label">Persistent <span class="coverage-count">({{ $persistent }})</span></dt>
                             <dd class="coverage-desc">Protected data — included in backup</dd>
@@ -556,7 +556,7 @@
                             <dt class="coverage-label">Unresolved <span class="coverage-count">({{ $unresolved }})</span></dt>
                             <dd class="coverage-desc">Needs review — classification could not determine data nature</dd>
                         </div>
-                    </div>
+                    </dl>
                 </section>
             @endif
 
@@ -608,16 +608,42 @@
             @endif
 
             {{-- Limitations --}}
-            @if (isset($payload['limitations']) && is_array($payload['limitations']) && count($payload['limitations']) > 0)
+            @php
+                $hasLimitations = isset($payload['limitations']) && is_array($payload['limitations']) && count($payload['limitations']) > 0;
+                $hasDivergence = isset($payload['latest_backup']) && isset($payload['coverage']) && ($payload['coverage']['derived'] ?? 0) > 0;
+                $divergenceMessage = null;
+                if ($hasDivergence) {
+                    $derivedCount = $payload['coverage']['derived'];
+                    if (isset($payload['derived_exclusion'])) {
+                        $excludedCount = $payload['derived_exclusion']['count'] ?? 0;
+                        if ($excludedCount < $derivedCount) {
+                            $stillPresent = $derivedCount - $excludedCount;
+                            $divergenceMessage = "{$stillPresent} of {$derivedCount} derived-classified paths were still present in the latest backup snapshot — needs review";
+                        }
+                    } else {
+                        $divergenceMessage = 'Derived exclusion could not be confirmed against the latest snapshot — needs review';
+                    }
+                }
+                $showLimitations = $hasLimitations || $divergenceMessage !== null;
+            @endphp
+            @if ($showLimitations)
                 <section aria-labelledby="limitations-heading">
                     <h2 id="limitations-heading" class="section-title">Limitations</h2>
                     <ul class="limitations-list">
-                        @foreach ($payload['limitations'] as $limitation)
+                        @if ($hasLimitations)
+                            @foreach ($payload['limitations'] as $limitation)
+                                <li class="limitation-item">
+                                    <svg class="limitation-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                                    <span>{{ __($limitation) }}</span>
+                                </li>
+                            @endforeach
+                        @endif
+                        @if ($divergenceMessage !== null)
                             <li class="limitation-item">
                                 <svg class="limitation-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
-                                <span>{{ __($limitation) }}</span>
+                                <span>{{ $divergenceMessage }}</span>
                             </li>
-                        @endforeach
+                        @endif
                     </ul>
                 </section>
             @endif

@@ -14,6 +14,7 @@ use App\Models\Backup;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
 use App\Models\Classification;
+use App\Models\RecoveryScore;
 use App\Models\Report;
 use App\Models\Server;
 use App\Models\StorageItem;
@@ -401,6 +402,96 @@ describe('Report Preview Page', function (): void {
                 ->assertSee('https://example.com/attribution');
 
             Config::set('stratum.attribution_url', '');
+        });
+    });
+
+    describe('Snapshot-divergence limitations', function (): void {
+        it('renders N-of-M limitation when derived_exclusion count < coverage.derived', function (): void {
+            $server = Server::factory()->create(['user_id' => $this->user->id]);
+            [$report, $payload] = createDivergenceFixture(
+                $server,
+                derivedCount: 2,
+                snapshotPaths: ['/var/lib/persistent_0', '/var/lib/derived0'],
+                withBackup: true,
+                withRestoreTest: true,
+                persistentCount: 1
+            );
+
+            // Verify payload structure
+            expect($payload['coverage']['derived'])->toBe(2);
+            expect($payload['derived_exclusion']['count'])->toBe(1);
+            expect($payload['derived_exclusion']['count'])->toBeLessThan($payload['coverage']['derived']);
+
+            Livewire::actingAs($this->user)
+                ->test('pages::servers.report', ['server' => $server, 'report' => $report])
+                ->assertStatus(200)
+                ->assertSee('1 of 2 derived-classified paths were still present in the latest backup snapshot — needs review');
+        });
+
+        it('renders "could not be confirmed" limitation when derived_exclusion absent but coverage.derived > 0', function (): void {
+            $server = Server::factory()->create(['user_id' => $this->user->id]);
+            [$report, $payload] = createDivergenceFixture(
+                $server,
+                derivedCount: 1,
+                snapshotPaths: ['/var/lib/persistent_0', '/var/lib/derived0'],
+                withBackup: true,
+                withRestoreTest: true,
+                persistentCount: 1
+            );
+
+            // Verify payload structure: derived_exclusion is absent
+            expect($payload['coverage']['derived'])->toBe(1);
+            expect($payload)->not->toHaveKey('derived_exclusion');
+
+            Livewire::actingAs($this->user)
+                ->test('pages::servers.report', ['server' => $server, 'report' => $report])
+                ->assertStatus(200)
+                ->assertSee('Derived exclusion could not be confirmed against the latest snapshot — needs review');
+        });
+
+        it('renders no divergence limitation when no latest_backup', function (): void {
+            $server = Server::factory()->create(['user_id' => $this->user->id]);
+            [$report, $payload] = createDivergenceFixture(
+                $server,
+                derivedCount: 1,
+                snapshotPaths: [],
+                withBackup: false,
+                withRestoreTest: false,
+                persistentCount: 0
+            );
+
+            // Verify payload structure
+            expect($payload['coverage']['derived'])->toBe(1);
+            expect($payload)->not->toHaveKey('latest_backup');
+            expect($payload)->not->toHaveKey('derived_exclusion');
+
+            Livewire::actingAs($this->user)
+                ->test('pages::servers.report', ['server' => $server, 'report' => $report])
+                ->assertStatus(200)
+                ->assertDontSee('derived-classified paths were still present')
+                ->assertDontSee('could not be confirmed');
+        });
+
+        it('renders no divergence limitation when coverage.derived === 0', function (): void {
+            $server = Server::factory()->create(['user_id' => $this->user->id]);
+            [$report, $payload] = createDivergenceFixture(
+                $server,
+                derivedCount: 0,
+                snapshotPaths: ['/var/lib/persistent_0'],
+                withBackup: true,
+                withRestoreTest: true,
+                persistentCount: 1
+            );
+
+            // Verify payload structure
+            expect($payload['coverage']['derived'])->toBe(0);
+            expect($payload)->toHaveKey('latest_backup');
+
+            Livewire::actingAs($this->user)
+                ->test('pages::servers.report', ['server' => $server, 'report' => $report])
+                ->assertStatus(200)
+                ->assertDontSee('derived-classified paths were still present')
+                ->assertDontSee('could not be confirmed');
         });
     });
 });

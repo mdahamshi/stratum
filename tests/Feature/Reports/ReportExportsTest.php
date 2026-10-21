@@ -36,6 +36,7 @@ describe('ReportExporter', function (): void {
         createFullFixture($this->server);
         $report = $this->builder->build($this->server);
 
+        Config::set('stratum.attribution_url', '');
         $html = $this->exporter->html($report);
 
         // Self-containment assertions
@@ -54,6 +55,16 @@ describe('ReportExporter', function (): void {
         expect($html)->toContain('What is protected'); // coverage section
         expect($html)->toContain('Needs review'); // unresolved coverage
         expect($html)->toContain('regenerable data'); // derived rationale
+    });
+
+    it('html(): renders no external references when attribution_url is empty', function (): void {
+        createFullFixture($this->server);
+        $report = $this->builder->build($this->server);
+
+        Config::set('stratum.attribution_url', '');
+        $html = $this->exporter->html($report);
+
+        expect($html)->not->toMatch('/https?:\/\//');
     });
 
     it('html(): renders "No score yet" when payload has no score', function (): void {
@@ -148,7 +159,7 @@ describe('ReportExporter', function (): void {
         expect($markdown)->toContain('### Restore Test');
         expect($markdown)->toContain('### Latest Backup');
         expect($markdown)->toContain('### Database Dump Integrity');
-        expect($markdown)->toContain('## What Is Protected');
+        expect($markdown)->toContain('## What is protected');
         expect($markdown)->toContain('## Verification Evidence');
         expect($markdown)->toContain('## Storage');
         expect($markdown)->toContain('## Limitations');
@@ -173,6 +184,176 @@ describe('ReportExporter', function (): void {
 
         expect($markdown)->toContain('No score yet');
         expect($markdown)->toContain('Status: No score yet');
+    });
+
+    describe('Snapshot-divergence limitations', function (): void {
+        it('markdown(): renders N-of-M limitation when derived_exclusion count < coverage.derived', function (): void {
+            $server = Server::factory()->create(['user_id' => $this->user->id]);
+            [$report, $payload] = createDivergenceFixture(
+                $server,
+                derivedCount: 2,
+                snapshotPaths: ['/var/lib/persistent_0', '/var/lib/derived0'],
+                withBackup: true,
+                withRestoreTest: true,
+                persistentCount: 1
+            );
+
+            // Verify payload structure
+            expect($payload['coverage']['derived'])->toBe(2);
+            expect($payload['derived_exclusion']['count'])->toBe(1);
+            expect($payload['derived_exclusion']['count'])->toBeLessThan($payload['coverage']['derived']);
+
+            $markdown = $this->exporter->markdown($report);
+
+            // Should render: "1 of 2 derived-classified paths were still present in the latest backup snapshot — needs review"
+            expect($markdown)->toContain('1 of 2 derived-classified paths were still present in the latest backup snapshot — needs review');
+        });
+
+        it('markdown(): renders "could not be confirmed" limitation when derived_exclusion absent but coverage.derived > 0', function (): void {
+            $server = Server::factory()->create(['user_id' => $this->user->id]);
+            [$report, $payload] = createDivergenceFixture(
+                $server,
+                derivedCount: 1,
+                snapshotPaths: ['/var/lib/persistent_0', '/var/lib/derived0'],
+                withBackup: true,
+                withRestoreTest: true,
+                persistentCount: 1
+            );
+
+            // Verify payload structure: derived_exclusion is absent
+            expect($payload['coverage']['derived'])->toBe(1);
+            expect($payload)->not->toHaveKey('derived_exclusion');
+
+            $markdown = $this->exporter->markdown($report);
+
+            // Should render: "Derived exclusion could not be confirmed against the latest snapshot — needs review"
+            expect($markdown)->toContain('Derived exclusion could not be confirmed against the latest snapshot — needs review');
+        });
+
+        it('markdown(): renders no divergence limitation when no latest_backup', function (): void {
+            $server = Server::factory()->create(['user_id' => $this->user->id]);
+            [$report, $payload] = createDivergenceFixture(
+                $server,
+                derivedCount: 1,
+                snapshotPaths: [],
+                withBackup: false,
+                withRestoreTest: false,
+                persistentCount: 0
+            );
+
+            // Verify payload structure
+            expect($payload['coverage']['derived'])->toBe(1);
+            expect($payload)->not->toHaveKey('latest_backup');
+            expect($payload)->not->toHaveKey('derived_exclusion');
+
+            $markdown = $this->exporter->markdown($report);
+
+            // Should NOT render divergence limitation
+            expect($markdown)->not->toContain('derived-classified paths were still present');
+            expect($markdown)->not->toContain('could not be confirmed');
+        });
+
+        it('markdown(): renders no divergence limitation when coverage.derived === 0', function (): void {
+            $server = Server::factory()->create(['user_id' => $this->user->id]);
+            [$report, $payload] = createDivergenceFixture(
+                $server,
+                derivedCount: 0,
+                snapshotPaths: ['/var/lib/persistent_0'],
+                withBackup: true,
+                withRestoreTest: true,
+                persistentCount: 1
+            );
+
+            // Verify payload structure
+            expect($payload['coverage']['derived'])->toBe(0);
+            expect($payload)->toHaveKey('latest_backup');
+
+            $markdown = $this->exporter->markdown($report);
+
+            // Should NOT render divergence limitation
+            expect($markdown)->not->toContain('derived-classified paths were still present');
+            expect($markdown)->not->toContain('could not be confirmed');
+        });
+    });
+
+    describe('HTML export snapshot-divergence limitations', function (): void {
+        it('html(): renders N-of-M limitation when derived_exclusion count < coverage.derived', function (): void {
+            $server = Server::factory()->create(['user_id' => $this->user->id]);
+            [$report, $payload] = createDivergenceFixture(
+                $server,
+                derivedCount: 2,
+                snapshotPaths: ['/var/lib/persistent_0', '/var/lib/derived0'],
+                withBackup: true,
+                withRestoreTest: true,
+                persistentCount: 1
+            );
+
+            expect($payload['coverage']['derived'])->toBe(2);
+            expect($payload['derived_exclusion']['count'])->toBe(1);
+
+            $html = $this->exporter->html($report);
+
+            expect($html)->toContain('1 of 2 derived-classified paths were still present in the latest backup snapshot — needs review');
+        });
+
+        it('html(): renders "could not be confirmed" limitation when derived_exclusion absent but coverage.derived > 0', function (): void {
+            $server = Server::factory()->create(['user_id' => $this->user->id]);
+            [$report, $payload] = createDivergenceFixture(
+                $server,
+                derivedCount: 1,
+                snapshotPaths: ['/var/lib/persistent_0', '/var/lib/derived0'],
+                withBackup: true,
+                withRestoreTest: true,
+                persistentCount: 1
+            );
+
+            expect($payload['coverage']['derived'])->toBe(1);
+            expect($payload)->not->toHaveKey('derived_exclusion');
+
+            $html = $this->exporter->html($report);
+
+            expect($html)->toContain('Derived exclusion could not be confirmed against the latest snapshot — needs review');
+        });
+
+        it('html(): renders no divergence limitation when no latest_backup', function (): void {
+            $server = Server::factory()->create(['user_id' => $this->user->id]);
+            [$report, $payload] = createDivergenceFixture(
+                $server,
+                derivedCount: 1,
+                snapshotPaths: [],
+                withBackup: false,
+                withRestoreTest: false,
+                persistentCount: 0
+            );
+
+            expect($payload['coverage']['derived'])->toBe(1);
+            expect($payload)->not->toHaveKey('latest_backup');
+
+            $html = $this->exporter->html($report);
+
+            expect($html)->not->toContain('derived-classified paths were still present');
+            expect($html)->not->toContain('could not be confirmed');
+        });
+
+        it('html(): renders no divergence limitation when coverage.derived === 0', function (): void {
+            $server = Server::factory()->create(['user_id' => $this->user->id]);
+            [$report, $payload] = createDivergenceFixture(
+                $server,
+                derivedCount: 0,
+                snapshotPaths: ['/var/lib/persistent_0'],
+                withBackup: true,
+                withRestoreTest: true,
+                persistentCount: 1
+            );
+
+            expect($payload['coverage']['derived'])->toBe(0);
+            expect($payload)->toHaveKey('latest_backup');
+
+            $html = $this->exporter->html($report);
+
+            expect($html)->not->toContain('derived-classified paths were still present');
+            expect($html)->not->toContain('could not be confirmed');
+        });
     });
 });
 

@@ -61,6 +61,7 @@ use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
 use App\Models\Classification;
 use App\Models\RecoveryScore;
+use App\Models\Report;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Models\StorageItem;
@@ -70,6 +71,7 @@ use App\Services\Backup\DestinationCheckResult;
 use App\Services\Backup\DestinationConnectionTester;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
+use App\Services\Reports\ReportSnapshotBuilder;
 use App\Services\Restore\RestoreTreeRetention;
 use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\RestoreSafetyChecker;
@@ -566,4 +568,132 @@ function createFullFixture(Server $server): void
 function createMinimalFixture(Server $server): void
 {
     // No RecoveryScore row - tests omission of score key
+}
+
+/**
+ * Create a parametrized fixture for snapshot-divergence limitation tests.
+ *
+ * @param  int  $derivedCount  Number of derived StorageItems to create (default 2)
+ * @param  array  $snapshotPaths  Paths present in the backup snapshot (default: only persistent)
+ * @param  bool  $withBackup  Whether to create a Backup row (default true)
+ * @param  bool  $withRestoreTest  Whether to create VerificationRun + RecoveryScore (default true)
+ * @param  int  $persistentCount  Number of persistent StorageItems (default 1)
+ * @return array{0: Report, 1: array}
+ */
+function createDivergenceFixture(
+    Server $server,
+    int $derivedCount = 2,
+    array $snapshotPaths = ['/var/lib/persistent'],
+    bool $withBackup = true,
+    bool $withRestoreTest = true,
+    int $persistentCount = 1
+): array {
+    $application = Application::factory()->create(['server_id' => $server->id]);
+
+    // Persistent items
+    $persistentItems = [];
+    $persistentClassifications = [];
+    for ($i = 0; $i < $persistentCount; $i++) {
+        $item = StorageItem::factory()->forApplication($application, "persistent_data_{$i}", "/var/lib/persistent_{$i}")->create([
+            'host_path' => "/var/lib/persistent_{$i}",
+        ]);
+        $classification = Classification::factory()->create([
+            'storage_item_id' => $item->id,
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::EXPLICIT,
+        ]);
+        $persistentItems[] = $item;
+        $persistentClassifications[] = $classification;
+    }
+
+    // Derived items
+    $derivedItems = [];
+    $derivedClassifications = [];
+    for ($i = 0; $i < $derivedCount; $i++) {
+        $item = StorageItem::factory()->forApplication($application, "derived_data{$i}", "/var/lib/derived{$i}")->create([
+            'host_path' => "/var/lib/derived{$i}",
+        ]);
+        $classification = Classification::factory()->create([
+            'storage_item_id' => $item->id,
+            'data_nature' => DataNature::DERIVED,
+            'tier' => Tier::CONFIDENT,
+        ]);
+        $derivedItems[] = $item;
+        $derivedClassifications[] = $classification;
+    }
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+    ]);
+
+    // Persistent plan items (REQUIRED)
+    foreach ($persistentItems as $index => $item) {
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'storage_item_id' => $item->id,
+            'classification_id' => $persistentClassifications[$index]->id,
+            'policy' => Policy::REQUIRED,
+        ]);
+    }
+
+    // Derived plan items (EXCLUDE)
+    foreach ($derivedItems as $index => $item) {
+        BackupPlanItem::factory()->create([
+            'plan_id' => $plan->id,
+            'storage_item_id' => $item->id,
+            'classification_id' => $derivedClassifications[$index]->id,
+            'policy' => Policy::EXCLUDE,
+        ]);
+    }
+
+    $backup = null;
+    if ($withBackup) {
+        $backup = Backup::factory()->create([
+            'server_id' => $server->id,
+            'plan_id' => $plan->id,
+            'status' => BackupStatus::COMPLETED,
+            'completed_at' => now()->subHour(),
+            'manifest' => [
+                'db_dumps' => [['status' => 'ok']],
+                'snapshot' => ['bytes_added' => 1024, 'total_bytes' => 2048],
+                'snapshot_paths' => $snapshotPaths,
+            ],
+        ]);
+    }
+
+    if ($withRestoreTest) {
+        $restoreTest = VerificationRun::factory()->create([
+            'server_id' => $server->id,
+            'kind' => VerificationRunKind::RESTORE_TEST,
+            'status' => VerificationRunStatus::PASSED,
+            'started_at' => now()->subHour()->subMinutes(30),
+            'completed_at' => now()->subHour(),
+            'rto_seconds' => 1800,
+        ]);
+
+        RecoveryScore::factory()->create([
+            'server_id' => $server->id,
+            'verification_run_id' => $restoreTest->id,
+            'backup_completed_score' => 20,
+            'db_dump_integrity_score' => 20,
+            'persistent_volumes_score' => 20,
+            'derived_excluded_score' => 10,
+            'restore_safety_score' => 10,
+            'verified_restore_score' => 20,
+            'staleness_capped' => false,
+            'unknown_data_penalty' => 0,
+            'total' => 100,
+            'calculated_at' => now(),
+        ]);
+    }
+
+    $builder = new ReportSnapshotBuilder(
+        app(RecoveryScoreCalculator::class),
+        app(VerificationCadence::class)
+    );
+    $report = $builder->build($server);
+
+    return [$report, $report->payload];
 }

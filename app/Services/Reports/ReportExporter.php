@@ -161,8 +161,8 @@ class ReportExporter
         }
         $lines[] = '';
 
-        // What Is Protected
-        $lines[] = '## What Is Protected';
+        // What is protected
+        $lines[] = '## What is protected';
         $lines[] = '';
         if (isset($payload['coverage'])) {
             $coverage = $payload['coverage'];
@@ -220,11 +220,31 @@ class ReportExporter
         // Limitations
         $lines[] = '## Limitations';
         $lines[] = '';
+        $limitationsRendered = false;
         if (isset($payload['limitations']) && is_array($payload['limitations']) && count($payload['limitations']) > 0) {
             foreach ($payload['limitations'] as $limitation) {
                 $lines[] = '- '.__($limitation);
             }
-        } else {
+            $limitationsRendered = true;
+        }
+
+        // Snapshot-divergence limitations
+        if (isset($payload['latest_backup']) && isset($payload['coverage']) && ($payload['coverage']['derived'] ?? 0) > 0) {
+            $derivedCount = $payload['coverage']['derived'];
+            if (isset($payload['derived_exclusion'])) {
+                $excludedCount = $payload['derived_exclusion']['count'] ?? 0;
+                if ($excludedCount < $derivedCount) {
+                    $stillPresent = $derivedCount - $excludedCount;
+                    $lines[] = "- {$stillPresent} of {$derivedCount} derived-classified paths were still present in the latest backup snapshot — needs review";
+                    $limitationsRendered = true;
+                }
+            } else {
+                $lines[] = '- Derived exclusion could not be confirmed against the latest snapshot — needs review';
+                $limitationsRendered = true;
+            }
+        }
+
+        if (! $limitationsRendered) {
             $lines[] = 'Not measured';
         }
 

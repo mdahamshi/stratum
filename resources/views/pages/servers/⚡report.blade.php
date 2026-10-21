@@ -494,16 +494,42 @@ new #[Title('Report')] class extends Component {
         @endif
 
         {{-- Limitations --}}
-        @if (isset($this->payload['limitations']) && is_array($this->payload['limitations']) && count($this->payload['limitations']) > 0)
+        @php
+            $hasLimitations = isset($this->payload['limitations']) && is_array($this->payload['limitations']) && count($this->payload['limitations']) > 0;
+            $hasDivergence = isset($this->payload['latest_backup']) && isset($this->payload['coverage']) && ($this->payload['coverage']['derived'] ?? 0) > 0;
+            $divergenceMessage = null;
+            if ($hasDivergence) {
+                $derivedCount = $this->payload['coverage']['derived'];
+                if (isset($this->payload['derived_exclusion'])) {
+                    $excludedCount = $this->payload['derived_exclusion']['count'] ?? 0;
+                    if ($excludedCount < $derivedCount) {
+                        $stillPresent = $derivedCount - $excludedCount;
+                        $divergenceMessage = "{$stillPresent} of {$derivedCount} derived-classified paths were still present in the latest backup snapshot — needs review";
+                    }
+                } else {
+                    $divergenceMessage = 'Derived exclusion could not be confirmed against the latest snapshot — needs review';
+                }
+            }
+            $showLimitations = $hasLimitations || $divergenceMessage !== null;
+        @endphp
+        @if ($showLimitations)
             <section class="mb-8" aria-labelledby="limitations-heading">
                 <h2 id="limitations-heading" class="text-lg font-semibold text-zinc-900 dark:text-zinc-900 mb-4">{{ __('Limitations') }}</h2>
                 <ul class="space-y-2 text-sm text-zinc-700 dark:text-zinc-300">
-                    @foreach ($this->payload['limitations'] as $limitation)
+                    @if ($hasLimitations)
+                        @foreach ($this->payload['limitations'] as $limitation)
+                            <li class="flex items-start gap-2">
+                                <flux:icon.information-circle variant="mini" class="mt-0.5 text-zinc-400 dark:text-zinc-500 shrink-0" />
+                                <span>{{ __($limitation) }}</span>
+                            </li>
+                        @endforeach
+                    @endif
+                    @if ($divergenceMessage !== null)
                         <li class="flex items-start gap-2">
                             <flux:icon.information-circle variant="mini" class="mt-0.5 text-zinc-400 dark:text-zinc-500 shrink-0" />
-                            <span>{{ __($limitation) }}</span>
+                            <span>{{ $divergenceMessage }}</span>
                         </li>
-                    @endforeach
+                    @endif
                 </ul>
             </section>
         @endif
