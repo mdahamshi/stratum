@@ -234,3 +234,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-20 task-185 Shareable reports A — snapshot core: reports table, Report model + policy, config/stratum.php, ReportSnapshotBuilder (c1501ed)
 - 2026-10-20 task-186 Shareable reports B — report preview page, generate action, latest-report link, delete (94fbee9)
 - 2026-10-20 task-187 Shareable reports C — HTML/JSON/Markdown exports from the frozen payload (6de780c1b776521e77794351af0544bc376d8acd)
+- 2026-10-21 task-188 Report redesign 1 — preview page: editorial layout, focal recovery score, one-row action buttons, print CSS (1e255e4)
