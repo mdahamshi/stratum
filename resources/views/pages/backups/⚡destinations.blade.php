@@ -11,6 +11,7 @@ use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\Server;
 use App\Services\AuditLogger;
+use App\Services\Backup\BackupRunCanceler;
 use App\Services\Backup\BackupRunDeleter;
 use App\Services\Backup\DestinationConnectionTester;
 use App\Support\ByteSize;
@@ -69,6 +70,10 @@ new #[Title('Backup Destinations')] class extends Component
     public $showDeleteRunModal = false;
 
     public $deletingBackup = null;
+
+    public $showCancelRunModal = false;
+
+    public $cancelingBackup = null;
 
     public $name = '';
 
@@ -561,6 +566,50 @@ new #[Title('Backup Destinations')] class extends Component
         $this->deletingBackup = null;
     }
 
+    public function confirmCancelRun(Backup $backup): void
+    {
+        $this->authorize('delete', $backup);
+        $this->cancelingBackup = $backup;
+        $this->showCancelRunModal = true;
+    }
+
+    public function cancelRun(AuditLogger $audit): void
+    {
+        $backup = $this->cancelingBackup;
+
+        $this->authorize('delete', $backup);
+
+        // Re-validate: fresh query to ensure the run is still QUEUED at submit time
+        $freshBackup = Backup::whereKey($backup->getKey())->first();
+
+        if ($freshBackup === null || $freshBackup->status !== BackupStatus::QUEUED) {
+            Flux::toast(
+                text: 'The run is no longer queued',
+                variant: 'warning'
+            );
+            $this->showCancelRunModal = false;
+            $this->cancelingBackup = null;
+
+            return;
+        }
+
+        $canceler = app(BackupRunCanceler::class);
+        $canceler->cancel($freshBackup);
+
+        Flux::toast(
+            text: 'Backup run canceled',
+            variant: 'success'
+        );
+        $this->showCancelRunModal = false;
+        $this->cancelingBackup = null;
+    }
+
+    public function closeCancelRunModal(): void
+    {
+        $this->showCancelRunModal = false;
+        $this->cancelingBackup = null;
+    }
+
     /**
      * Probe the destination currently described by this form, synchronously.
      *
@@ -1031,8 +1080,8 @@ new #[Title('Backup Destinations')] class extends Component
                                     <span class="font-mono text-xs">
                                         {{ $backup->snapshot_id ? substr($backup->snapshot_id, 0, 12).'...' : '—' }}
                                     </span>
-                                </flux:table.cell>
-<flux:table.cell align="end">
+</flux:table.cell>
+                                <flux:table.cell align="end">
                                      {{-- `.stop` so the button is the only handler that fires: without
                                           it the click would also bubble to the row-level wire:click
                                           above and toggleDetails would run twice, collapsing the row. --}}
@@ -1046,12 +1095,24 @@ new #[Title('Backup Destinations')] class extends Component
                                          {{ __('Details') }}
                                      </flux:button>
                                  </flux:table.cell>
-                                 <flux:table.cell align="end">
+                                <flux:table.cell align="end">
                                      @php
-                                         $isInFlight = $backup->status === \App\Enums\BackupStatus::QUEUED
+                                         $isQueued = $backup->status === \App\Enums\BackupStatus::QUEUED;
+                                         $isInFlight = $isQueued
                                              || $backup->status === \App\Enums\BackupStatus::RUNNING;
                                      @endphp
-                                     @if (! $isInFlight)
+                                     @if ($isQueued)
+                                         <flux:button
+                                             variant="ghost"
+                                             size="xs"
+                                             color="amber"
+                                             icon="x-circle"
+                                             wire:click.stop="confirmCancelRun({{ $backup->id }})"
+                                             data-test="cancel-run-{{ $backup->id }}"
+                                         >
+                                             {{ __('Cancel') }}
+                                         </flux:button>
+                                     @elseif (! $isInFlight)
                                          <flux:button
                                              variant="ghost"
                                              size="xs"
@@ -1073,7 +1134,7 @@ new #[Title('Backup Destinations')] class extends Component
                             <tr wire:show="$wire.expandedBackupId === {{ $backup->id }}" class="bg-zinc-50 dark:bg-zinc-800/50">
                                 <td colspan="10" class="px-4 py-4">
                                     <div class="space-y-4">
-                                        @php
+@php
                                             $dbDumps = $this->getDbDumpStatus($backup);
                                             $hasManifestSnapshot = $backup->manifest && isset($backup->manifest['snapshot']);
                                             $isFailed = $backup->status === \App\Enums\BackupStatus::FAILED;
@@ -1245,6 +1306,45 @@ new #[Title('Backup Destinations')] class extends Component
 
                 <flux:button variant="danger" type="submit" loading="deleteRun" data-test="confirm-delete-run">
                     {{ __('Delete') }}
+                </flux:button>
+            </div>
+        </form>
+    </flux:modal>
+
+    {{-- Cancel Run Modal --}}
+    <flux:modal name="cancel-run" wire:model="showCancelRunModal" @close="closeCancelRunModal" class="max-w-md">
+        <form wire:submit="cancelRun" class="space-y-6">
+            <div>
+                <flux:heading size="lg">{{ __('Cancel backup run?') }}</flux:heading>
+                <flux:subheading>
+                    {{ __('Canceling frees this server and destination for a new backup immediately. If the run\'s job is still pending on the queue, it will be discarded.') }}
+                </flux:subheading>
+            </div>
+
+            @if ($cancelingBackup)
+                <div class="space-y-3 text-sm">
+                    <div>
+                        <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Server') }}: </span>
+                        <span>{{ $cancelingBackup->server?->name ?? '—' }}</span>
+                    </div>
+                    <div>
+                        <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Destination') }}: </span>
+                        <span>{{ $cancelingBackup->destination?->name ?? '—' }}</span>
+                    </div>
+                    <div>
+                        <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Plan') }}: </span>
+                        <span>{{ $cancelingBackup->plan?->id ? 'Plan #'.$cancelingBackup->plan->id : '—' }}</span>
+                    </div>
+                </div>
+            @endif
+
+            <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                <flux:modal.close>
+                    <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
+                </flux:modal.close>
+
+                <flux:button variant="primary" type="submit" loading="cancelRun" data-test="confirm-cancel-run">
+                    {{ __('Cancel run') }}
                 </flux:button>
             </div>
         </form>
