@@ -242,3 +242,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-21 task-193 Storvanta brand assets into the app: logo seam swap + favicon trio (90ef4bb)
 - 2026-10-21 task-196 Horizon: add the '*' wildcard environment so an unknown APP_ENV provisions the six supervisors (bc920bb)
 - 2026-10-21 task-197 BackupStatus: add the CANCELED terminal status (enum, check constraint, docs) (2864cd0)
+- 2026-10-21 task-198 Run History: cancel action for QUEUED backup rows (BackupRunCanceler + informed confirm modal) (79395aa)
