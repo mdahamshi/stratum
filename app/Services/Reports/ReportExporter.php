@@ -5,6 +5,7 @@ namespace App\Services\Reports;
 use App\Models\Report;
 use App\Support\ByteSize;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\View;
 use Illuminate\View\View as ViewObject;
 
@@ -16,6 +17,7 @@ class ReportExporter
         $payload = $report->payload ?? [];
         $createdAt = $report->created_at;
         $stratumVersion = $report->stratum_version;
+        $attributionUrl = Config::get('stratum.attribution_url', '');
 
         /** @var ViewObject $view */
         $view = View::make('reports.export-html', [
@@ -23,6 +25,7 @@ class ReportExporter
             'payload' => $payload,
             'createdAt' => $createdAt,
             'stratumVersion' => $stratumVersion,
+            'attributionUrl' => $attributionUrl,
         ]);
 
         return $view->render();
@@ -59,7 +62,7 @@ class ReportExporter
         $lines = [];
 
         // Title
-        $lines[] = '# Stratum Report — '.$serverName;
+        $lines[] = '# Backup & Recovery Report — '.$serverName;
         $lines[] = '';
 
         // Generated line
@@ -70,54 +73,76 @@ class ReportExporter
         $lines[] = $generatedLine;
         $lines[] = '';
 
-        // Recovery Score
-        $lines[] = '## Recovery Score';
+        // Recovery Status
+        $lines[] = '## Recovery Status';
         $lines[] = '';
-        if (isset($payload['score'])) {
-            $score = $payload['score'];
-            $lines[] = 'Total: '.$score['total'].'/100';
+        $hasScore = isset($payload['score']);
+        $hasRestoreTest = isset($payload['latest_restore_test']);
+        $restoreTestPassed = $hasRestoreTest && ($payload['latest_restore_test']['status'] ?? '') === 'passed';
+        $restoreTestFailed = $hasRestoreTest && ($payload['latest_restore_test']['status'] ?? '') === 'failed';
+        $hasBackup = isset($payload['latest_backup']) && ($payload['latest_backup']['status'] ?? '') === 'completed';
+
+        if ($hasScore) {
+            $lines[] = 'Score: '.$payload['score']['total'].'/100';
+        } else {
+            $lines[] = 'Score: —/100';
+        }
+
+        if ($restoreTestPassed) {
+            $lines[] = 'Status: Restore verified';
+        } elseif ($restoreTestFailed) {
+            $lines[] = 'Status: Verification failed';
+        } elseif ($hasBackup) {
+            $lines[] = 'Status: Not yet verified';
+        } else {
+            $lines[] = 'Status: No score yet';
+        }
+
+        if ($hasScore && ($payload['score']['staleness_capped'] ?? false)) {
             $lines[] = '';
+            $lines[] = 'Capped at 50 — restore not verified within 2× the scheduled test interval';
+        }
 
-            $components = $score['components'] ?? [];
-            $componentLabels = [
-                'backup' => 'Backup completed',
-                'db_dump' => 'DB dump integrity',
-                'persistent_volumes' => 'Persistent volumes backed up',
-                'derived_excluded' => 'Derived data correctly excluded',
-                'restore_safety' => 'Restore-safety procedure verified',
-                'verified_restore' => 'Verified restore test passed',
-            ];
+        if ($hasScore && (($payload['score']['unknown_data_penalty'] ?? 0) > 0)) {
+            $lines[] = '';
+            $lines[] = '−'.$payload['score']['unknown_data_penalty'].' (unknown data penalty)';
+        }
+        $lines[] = '';
 
-            foreach ($componentLabels as $key => $label) {
-                $value = $components[$key] ?? null;
-                $state = match (true) {
-                    $value === null => 'N/A',
-                    $value > 0 => 'Pass',
-                    default => 'Fail',
-                };
-                $lines[] = $label.': '.$state;
-            }
+        // Evidence Summary
+        $lines[] = '## Evidence Summary';
+        $lines[] = '';
 
-            if (($score['staleness_capped'] ?? false)) {
-                $lines[] = '';
-                $lines[] = 'Capped at 50 — restore not verified within 2× the scheduled test interval';
-            }
-
-            if (($score['unknown_data_penalty'] ?? 0) > 0) {
-                $lines[] = '';
-                $lines[] = '−'.$score['unknown_data_penalty'].' (unknown data penalty)';
+        // Restore Test
+        $lines[] = '### Restore Test';
+        $lines[] = '';
+        if (isset($payload['latest_restore_test'])) {
+            $rt = $payload['latest_restore_test'];
+            $statusLabel = match ($rt['status']) {
+                'passed' => 'Passed',
+                'failed' => 'Failed',
+                default => ucfirst($rt['status']),
+            };
+            $lines[] = 'Status: '.$statusLabel;
+            $lines[] = 'Completed: '.($rt['finished_at'] ? Carbon::parse($rt['finished_at'])->diffForHumans() : '—');
+            if (isset($rt['rto_seconds'])) {
+                $minutes = (int) floor($rt['rto_seconds'] / 60);
+                $seconds = $rt['rto_seconds'] % 60;
+                $rtoFormatted = $minutes.'m'.str_pad((string) $seconds, 2, '0', STR_PAD_LEFT).'s';
+                $lines[] = 'RTO: '.$rtoFormatted;
             }
         } else {
-            $lines[] = 'No score yet';
+            $lines[] = 'Not measured';
         }
         $lines[] = '';
 
         // Latest Backup
-        $lines[] = '## Latest Backup';
+        $lines[] = '### Latest Backup';
         $lines[] = '';
         if (isset($payload['latest_backup'])) {
             $backup = $payload['latest_backup'];
-            $lines[] = 'Status: '.ucfirst($backup['status']);
+            $statusLabel = $backup['status'] === 'completed' ? 'Completed' : ucfirst($backup['status']);
+            $lines[] = 'Status: '.$statusLabel;
             $lines[] = 'Completed: '.($backup['finished_at'] ? Carbon::parse($backup['finished_at'])->diffForHumans() : '—');
         } else {
             $lines[] = 'Not measured';
@@ -125,53 +150,67 @@ class ReportExporter
         $lines[] = '';
 
         // Database Dump Integrity
-        $lines[] = '## Database Dump Integrity';
+        $lines[] = '### Database Dump Integrity';
         $lines[] = '';
         if (isset($payload['db_dump'])) {
             $dbDump = $payload['db_dump'];
-            $lines[] = 'Status: '.ucfirst($dbDump['status']);
+            $statusLabel = $dbDump['status'] === 'verified' ? 'Verified' : ucfirst($dbDump['status']);
+            $lines[] = 'Status: '.$statusLabel;
         } else {
             $lines[] = 'Not measured';
         }
         $lines[] = '';
 
-        // Coverage
-        $lines[] = '## Coverage';
+        // What Is Protected
+        $lines[] = '## What Is Protected';
         $lines[] = '';
         if (isset($payload['coverage'])) {
             $coverage = $payload['coverage'];
-            $lines[] = 'Persistent: '.($coverage['persistent'] ?? 0);
-            $lines[] = 'Derived: '.($coverage['derived'] ?? 0);
-            $lines[] = 'Unresolved: '.($coverage['unresolved'] ?? 0);
+            $persistent = $coverage['persistent'] ?? 0;
+            $derived = $coverage['derived'] ?? 0;
+            $unresolved = $coverage['unresolved'] ?? 0;
+            $lines[] = 'Persistent ('.$persistent.'): Protected data — included in backup';
+            $lines[] = 'Derived ('.$derived.'): Excluded from backup by classification rule (regenerable data — not data loss)';
+            $lines[] = 'Unresolved ('.$unresolved.'): Needs review — classification could not determine data nature';
         } else {
             $lines[] = 'Not measured';
         }
         $lines[] = '';
 
-        // Derived Data Exclusion
-        $lines[] = '## Derived Data Exclusion';
+        // Verification Evidence
+        $lines[] = '## Verification Evidence';
         $lines[] = '';
-        if (isset($payload['derived_exclusion'])) {
-            $derived = $payload['derived_exclusion'];
-            $lines[] = 'Excluded Count: '.($derived['count'] ?? 0);
-            $lines[] = 'Data Nature: '.($derived['nature'] ?? '—');
+        if (isset($payload['latest_restore_test']) && ($payload['latest_restore_test']['status'] ?? '') === 'passed') {
+            $rtoSeconds = $payload['latest_restore_test']['rto_seconds'] ?? 0;
+            $minutes = (int) floor($rtoSeconds / 60);
+            $seconds = $rtoSeconds % 60;
+            $rtoFormatted = $minutes.'m'.str_pad((string) $seconds, 2, '0', STR_PAD_LEFT).'s';
+            $lines[] = 'A passed restore test proves that the backup can be restored and the database dump is loadable. The test completed in '.$rtoFormatted.'.';
+        } elseif (isset($payload['latest_restore_test']) && ($payload['latest_restore_test']['status'] ?? '') === 'failed') {
+            $lines[] = 'The latest restore test failed. The backup was not verified as restorable.';
+        } elseif (isset($payload['latest_backup']) && ($payload['latest_backup']['status'] ?? '') === 'completed') {
+            $lines[] = 'A backup completed successfully, but no restore test has passed yet. A completed backup is not proof of a successful restore.';
         } else {
-            $lines[] = 'Not measured';
+            $lines[] = 'No backup or restore test data available to establish verification evidence.';
+        }
+
+        if (isset($payload['db_dump'])) {
+            $lines[] = '';
+            $status = $payload['db_dump']['status'] ?? 'unknown';
+            $lines[] = 'Database dump integrity is checked separately during backup. Status: '.ucfirst($status).'. This is distinct from the restore test.';
         }
         $lines[] = '';
 
-        // Latest Restore Test
-        $lines[] = '## Latest Restore Test';
+        // Storage
+        $lines[] = '## Storage';
         $lines[] = '';
-        if (isset($payload['latest_restore_test'])) {
-            $restore = $payload['latest_restore_test'];
-            $lines[] = 'Status: '.ucfirst($restore['status']);
-            $lines[] = 'Completed: '.($restore['finished_at'] ? Carbon::parse($restore['finished_at'])->diffForHumans() : '—');
-            if (isset($restore['rto_seconds'])) {
-                $minutes = (int) floor($restore['rto_seconds'] / 60);
-                $seconds = $restore['rto_seconds'] % 60;
-                $rtoFormatted = $minutes.'m'.str_pad((string) $seconds, 2, '0', STR_PAD_LEFT).'s';
-                $lines[] = 'RTO: '.$rtoFormatted;
+        if (isset($payload['storage']) && is_array($payload['storage']) && count($payload['storage']) > 0) {
+            $storage = $payload['storage'];
+            if (isset($storage['backup_bytes'])) {
+                $lines[] = 'Added by latest backup: '.ByteSize::from($storage['backup_bytes'])->toNullableHuman();
+            }
+            if (isset($storage['transfer_bytes'])) {
+                $lines[] = 'Transferred: '.ByteSize::from($storage['transfer_bytes'])->toNullableHuman();
             }
         } else {
             $lines[] = 'Not measured';
@@ -184,22 +223,6 @@ class ReportExporter
         if (isset($payload['limitations']) && is_array($payload['limitations']) && count($payload['limitations']) > 0) {
             foreach ($payload['limitations'] as $limitation) {
                 $lines[] = '- '.__($limitation);
-            }
-        } else {
-            $lines[] = 'Not measured';
-        }
-        $lines[] = '';
-
-        // Storage
-        $lines[] = '## Storage';
-        $lines[] = '';
-        if (isset($payload['storage']) && is_array($payload['storage']) && count($payload['storage']) > 0) {
-            $storage = $payload['storage'];
-            if (isset($storage['backup_bytes'])) {
-                $lines[] = 'Backup Size: '.ByteSize::from($storage['backup_bytes'])->toHuman();
-            }
-            if (isset($storage['transfer_bytes'])) {
-                $lines[] = 'Transfer Size: '.ByteSize::from($storage['transfer_bytes'])->toHuman();
             }
         } else {
             $lines[] = 'Not measured';
