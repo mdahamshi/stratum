@@ -237,3 +237,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-21 task-188 Report redesign 1 — preview page: editorial layout, focal recovery score, one-row action buttons, print CSS (1e255e4)
 - 2026-10-21 task-189 Report redesign 2 — exports: editorial standalone HTML, print rules, Markdown wording, attribution footer (d48c14e)
 - 2026-10-21 task-190 Report polish — markdown sentence case, valid dl markup, snapshot-divergence limitations, stratum.io attribution default (92bcf8b)
+- 2026-10-21 task-191 Backup Now 500 on Postgres: replace raw SAVEPOINT guard with DB::transaction in the plans-page action (d3b5b60)
