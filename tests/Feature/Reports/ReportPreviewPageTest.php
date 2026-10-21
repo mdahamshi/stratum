@@ -4,11 +4,21 @@ use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
+use App\Enums\BackupStatus;
+use App\Enums\DataNature;
 use App\Enums\Policy;
+use App\Enums\Tier;
+use App\Models\Application;
 use App\Models\AuditLog;
+use App\Models\Backup;
+use App\Models\BackupPlan;
+use App\Models\BackupPlanItem;
+use App\Models\Classification;
 use App\Models\Report;
 use App\Models\Server;
+use App\Models\StorageItem;
 use App\Models\User;
+use App\Models\VerificationRun;
 use App\Services\Reports\ReportSnapshotBuilder;
 use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\VerificationCadence;
@@ -238,6 +248,159 @@ describe('Report Preview Page', function (): void {
             Livewire::actingAs($this->user)
                 ->test('pages::servers.report', ['server' => $this->otherServer, 'report' => $report])
                 ->assertStatus(404); // Policy denies view, so 404 before delete
+        });
+    });
+
+    describe('Button fix — icon and label on one row', function (): void {
+        it('renders each action button with icon and label in a single flex-row container', function (): void {
+            createFullFixture($this->server);
+            $report = $this->builder->build($this->server);
+
+            $component = Livewire::actingAs($this->user)
+                ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
+                ->assertStatus(200);
+
+            $html = $component->html();
+
+            // Structural assertion: for each action button, the wrapper span (inline-flex items-center gap-1)
+            // and the SVG icon must both sit INSIDE the button element.
+            // This fails on pre-fix markup where the icon is a direct child of the button without the wrapper.
+            foreach (['download-html', 'download-json', 'copy-markdown'] as $dataTest) {
+                $pattern = '/data-test="'.$dataTest.'"(?:(?!<\/button>).)*<span class="inline-flex items-center gap-1">(?:(?!<\/button>).)*<svg/s';
+                expect(preg_match($pattern, $html))->toBe(1);
+            }
+        });
+    });
+
+    describe('Focal recovery status', function (): void {
+        it('renders "Not yet verified" when latest backup completed but no passed restore test exists', function (): void {
+            // Create fixture with completed backup but NO restore test (or failed restore test)
+            $application = Application::factory()->create(['server_id' => $this->server->id]);
+
+            $persistentItem = StorageItem::factory()->forApplication($application, 'persistent_data', '/var/lib/persistent')->create([
+                'host_path' => '/var/lib/persistent',
+            ]);
+            $persistentClassification = Classification::factory()->create([
+                'storage_item_id' => $persistentItem->id,
+                'data_nature' => DataNature::PERSISTENT,
+                'tier' => Tier::EXPLICIT,
+            ]);
+
+            $plan = BackupPlan::factory()->create([
+                'server_id' => $this->server->id,
+                'finalized_at' => now()->subDay(),
+                'blocked_reason' => null,
+            ]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $persistentItem->id,
+                'classification_id' => $persistentClassification->id,
+                'policy' => Policy::REQUIRED,
+            ]);
+
+            $backup = Backup::factory()->create([
+                'server_id' => $this->server->id,
+                'plan_id' => $plan->id,
+                'status' => BackupStatus::COMPLETED,
+                'completed_at' => now()->subHour(),
+                'manifest' => [
+                    'db_dumps' => [['status' => 'ok']],
+                    'snapshot' => ['bytes_added' => 1024, 'total_bytes' => 2048],
+                    'snapshot_paths' => ['/var/lib/persistent'],
+                ],
+            ]);
+
+            // NO RecoveryScore row — score omitted entirely
+            // NO VerificationRun (restore test)
+
+            $report = $this->builder->build($this->server);
+
+            Livewire::actingAs($this->user)
+                ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
+                ->assertStatus(200)
+                ->assertSee('Not yet verified')
+                ->assertDontSee('Restore verified')
+                ->assertDontSee('Verification failed')
+                ->assertDontSee('No score yet');
+        });
+    });
+
+    describe('What is protected — coverage with plain-language lines', function (): void {
+        it('renders "Needs review" framing for unresolved coverage count', function (): void {
+            createFullFixture($this->server);
+            $report = $this->builder->build($this->server);
+
+            Livewire::actingAs($this->user)
+                ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
+                ->assertStatus(200)
+                ->assertSee('Needs review')
+                ->assertSee('Unresolved');
+        });
+
+        it('renders derived as excluded with regenerable data explanation', function (): void {
+            createFullFixture($this->server);
+            $report = $this->builder->build($this->server);
+
+            Livewire::actingAs($this->user)
+                ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
+                ->assertStatus(200)
+                ->assertSee('Excluded from backup')
+                ->assertSee('regenerable')
+                ->assertSee('Derived');
+        });
+
+        it('renders persistent as protected data', function (): void {
+            createFullFixture($this->server);
+            $report = $this->builder->build($this->server);
+
+            Livewire::actingAs($this->user)
+                ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
+                ->assertStatus(200)
+                ->assertSee('Protected')
+                ->assertSee('Persistent');
+        });
+    });
+
+    describe('Footer', function (): void {
+        it('renders "Generated by Stratum" with generation date and stratum_version', function (): void {
+            createFullFixture($this->server);
+            Config::set('stratum.version', '1.2.3');
+            $report = $this->builder->build($this->server);
+            Config::set('stratum.version', null);
+
+            Livewire::actingAs($this->user)
+                ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
+                ->assertStatus(200)
+                ->assertSee('Generated by Stratum')
+                ->assertSee('1.2.3')
+                ->assertSee($report->created_at->diffForHumans());
+        });
+
+        it('omits attribution link when config is empty', function (): void {
+            createFullFixture($this->server);
+            Config::set('stratum.attribution_url', '');
+            $report = $this->builder->build($this->server);
+            Config::set('stratum.attribution_url', '');
+
+            Livewire::actingAs($this->user)
+                ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
+                ->assertStatus(200)
+                ->assertDontSee('stratum.dev'); // No attribution link rendered
+        });
+
+        it('renders attribution link when config is set', function (): void {
+            createFullFixture($this->server);
+            Config::set('stratum.attribution_url', 'https://example.com/attribution');
+            $report = $this->builder->build($this->server);
+            // Keep config set for render time (attributionUrl reads config at render)
+
+            Livewire::actingAs($this->user)
+                ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
+                ->assertStatus(200)
+                ->assertSee('https://example.com/attribution');
+
+            Config::set('stratum.attribution_url', '');
         });
     });
 });

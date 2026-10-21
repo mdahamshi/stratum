@@ -23,6 +23,9 @@
     --color-zinc-900: #171717;
     --color-zinc-950: #0a0a0a;
 
+    --color-report-blue-600: #2563eb;
+    --color-report-blue-700: #1d4ed8;
+
     --color-accent: var(--color-neutral-800);
     --color-accent-content: var(--color-neutral-800);
     --color-accent-foreground: var(--color-white);
@@ -61,3 +64,33 @@ select:focus[data-flux-control] {
     @apply outline-hidden ring-2 ring-accent ring-offset-2 ring-offset-accent-foreground;
 }
 
+@media print {
+    .print\:hidden {
+        display: none !important;
+    }
+
+    .print\:break-inside-avoid {
+        break-inside: avoid;
+    }
+
+    .report-paper {
+        box-shadow: none !important;
+        border: none !important;
+        border-radius: 0 !important;
+        padding: 0 !important;
+    }
+
+    @page {
+        margin: 2cm;
+    }
+
+    body {
+        background: white !important;
+        color: #171717 !important;
+    }
+
+    .dark {
+        background: white !important;
+        color: #171717 !important;
+    }
+}
