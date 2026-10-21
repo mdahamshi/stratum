@@ -8,6 +8,7 @@ enum BackupStatus: string
     case RUNNING = 'running';
     case COMPLETED = 'completed';
     case FAILED = 'failed';
+    case CANCELED = 'canceled';
 
     public function label(): string
     {
@@ -16,6 +17,7 @@ enum BackupStatus: string
             self::RUNNING => 'Running',
             self::COMPLETED => 'Completed',
             self::FAILED => 'Failed',
+            self::CANCELED => 'Canceled',
         };
     }
 
@@ -26,6 +28,7 @@ enum BackupStatus: string
             self::RUNNING => 'blue',
             self::COMPLETED => 'green',
             self::FAILED => 'red',
+            self::CANCELED => 'amber',
         };
     }
 }
