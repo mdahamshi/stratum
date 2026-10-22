@@ -23,8 +23,7 @@ use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
-new #[Title('Classification Results')] class extends Component
-{
+new #[Title('Classification Results')] class extends Component {
     public array $dataNatureFilters = [];
 
     public array $tierFilters = [];
@@ -65,10 +64,7 @@ new #[Title('Classification Results')] class extends Component
     {
         return Server::query()
             ->where('user_id', Auth::id())
-            ->with([
-                'storageItems.classifications',
-                'storageItems.application',
-            ])
+            ->with(['storageItems.classifications', 'storageItems.application'])
             ->orderBy('name')
             ->get()
             ->each(function (Server $server): void {
@@ -91,11 +87,7 @@ new #[Title('Classification Results')] class extends Component
         $resolution = $this->classificationResolution;
         $counts = [];
         foreach ($this->servers as $server) {
-            $count = $server->storageItems
-                ->map(fn ($item) => $resolution->latestFor($item))
-                ->filter(fn ($c) => $c !== null && $c->tier === Tier::UNKNOWN && $c->data_nature === DataNature::UNRESOLVED)
-                ->filter(fn ($c) => ! $this->correctedNatures->has(PathSignatureBuilder::forItem($c->storageItem)))
-                ->count();
+            $count = $server->storageItems->map(fn($item) => $resolution->latestFor($item))->filter(fn($c) => $c !== null && $c->tier === Tier::UNKNOWN && $c->data_nature === DataNature::UNRESOLVED)->filter(fn($c) => !$this->correctedNatures->has(PathSignatureBuilder::forItem($c->storageItem)))->count();
             $counts[$server->id] = $count;
         }
 
@@ -117,9 +109,11 @@ new #[Title('Classification Results')] class extends Component
         return UserClassificationCorrection::query()
             ->where('user_id', Auth::id())
             ->get(['path_signature', 'data_nature'])
-            ->mapWithKeys(fn (UserClassificationCorrection $correction): array => [
-                $correction->path_signature => $correction->data_nature,
-            ]);
+            ->mapWithKeys(
+                fn(UserClassificationCorrection $correction): array => [
+                    $correction->path_signature => $correction->data_nature,
+                ],
+            );
     }
 
     /**
@@ -138,11 +132,7 @@ new #[Title('Classification Results')] class extends Component
     #[Computed]
     public function resolutionLog(): Collection
     {
-        return UserClassificationCorrection::query()
-            ->where('user_id', Auth::id())
-            ->with('sourceClassificationResolution.storageItem.application')
-            ->latest('id')
-            ->get();
+        return UserClassificationCorrection::query()->where('user_id', Auth::id())->with('sourceClassificationResolution.storageItem.application')->latest('id')->get();
     }
 
     /**
@@ -166,7 +156,7 @@ new #[Title('Classification Results')] class extends Component
     #[Computed]
     public function promoteSnippet(): array
     {
-        $generator = new CuratedRuleSnippetGenerator;
+        $generator = new CuratedRuleSnippetGenerator();
         $snippets = [];
 
         foreach ($this->resolutionLog as $correction) {
@@ -192,9 +182,7 @@ new #[Title('Classification Results')] class extends Component
             return null;
         }
 
-        return Server::where('user_id', Auth::id())
-            ->with('storageItems.classifications')
-            ->find($this->bulkResolveServerId);
+        return Server::where('user_id', Auth::id())->with('storageItems.classifications')->find($this->bulkResolveServerId);
     }
 
     /**
@@ -213,10 +201,7 @@ new #[Title('Classification Results')] class extends Component
             return collect();
         }
 
-        return $server->storageItems
-            ->flatMap(fn ($item) => $item->classifications)
-            ->filter(fn ($c) => $c->tier === Tier::UNKNOWN && $c->data_nature === DataNature::UNRESOLVED)
-            ->values();
+        return $server->storageItems->flatMap(fn($item) => $item->classifications)->filter(fn($c) => $c->tier === Tier::UNKNOWN && $c->data_nature === DataNature::UNRESOLVED)->values();
     }
 
     /**
@@ -227,9 +212,7 @@ new #[Title('Classification Results')] class extends Component
     #[Computed]
     public function bulkResolveTotalSize(): int
     {
-        return $this->bulkResolveUnresolvedClassifications
-            ->flatMap(fn ($c) => $c->storageItem)
-            ->sum('size_bytes');
+        return $this->bulkResolveUnresolvedClassifications->flatMap(fn($c) => $c->storageItem)->sum('size_bytes');
     }
 
     /**
@@ -244,8 +227,7 @@ new #[Title('Classification Results')] class extends Component
      */
     public function resolveUnknown(int $classificationId, string $dataNature): void
     {
-        $classification = Classification::with(['storageItem.application', 'storageItem.server'])
-            ->findOrFail($classificationId);
+        $classification = Classification::with(['storageItem.application', 'storageItem.server'])->findOrFail($classificationId);
 
         $this->authorize('update', $classification);
 
@@ -265,19 +247,9 @@ new #[Title('Classification Results')] class extends Component
         $result = $this->applyCorrectionsAndRebuild($server);
 
         if ($result !== null && $result > 0) {
-            Flux::toast(
-                variant: 'success',
-                text: $wasAlreadyCorrected
-                    ? __('Updated your correction: this path is now resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()])
-                    : __('Resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()]),
-            );
+            Flux::toast(variant: 'success', text: $wasAlreadyCorrected ? __('Updated your correction: this path is now resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()]) : __('Resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()]));
         } else {
-            Flux::toast(
-                variant: 'info',
-                text: $wasAlreadyCorrected
-                    ? __('Updated your correction: this path is now resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()])
-                    : __('Resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()]),
-            );
+            Flux::toast(variant: 'info', text: $wasAlreadyCorrected ? __('Updated your correction: this path is now resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()]) : __('Resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()]));
         }
     }
 
@@ -309,8 +281,7 @@ new #[Title('Classification Results')] class extends Component
      */
     public function confirmLikely(int $classificationId): void
     {
-        $classification = Classification::with(['storageItem.application', 'storageItem.server'])
-            ->findOrFail($classificationId);
+        $classification = Classification::with(['storageItem.application', 'storageItem.server'])->findOrFail($classificationId);
 
         $this->authorize('update', $classification);
 
@@ -329,19 +300,9 @@ new #[Title('Classification Results')] class extends Component
         $result = $this->applyCorrectionsAndRebuild($server);
 
         if ($result !== null && $result > 0) {
-            Flux::toast(
-                variant: 'success',
-                text: $wasAlreadyCorrected
-                    ? __('Updated your correction: this path is now resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()])
-                    : __('Resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()]),
-            );
+            Flux::toast(variant: 'success', text: $wasAlreadyCorrected ? __('Updated your correction: this path is now resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()]) : __('Resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()]));
         } else {
-            Flux::toast(
-                variant: 'info',
-                text: $wasAlreadyCorrected
-                    ? __('Updated your correction: this path is now resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()])
-                    : __('Resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()]),
-            );
+            Flux::toast(variant: 'info', text: $wasAlreadyCorrected ? __('Updated your correction: this path is now resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()]) : __('Resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()]));
         }
     }
 
@@ -370,8 +331,7 @@ new #[Title('Classification Results')] class extends Component
      */
     public function overrideConfident(int $classificationId, string $dataNature): void
     {
-        $classification = Classification::with(['storageItem.application', 'storageItem.server'])
-            ->findOrFail($classificationId);
+        $classification = Classification::with(['storageItem.application', 'storageItem.server'])->findOrFail($classificationId);
 
         $this->authorize('update', $classification);
 
@@ -391,19 +351,9 @@ new #[Title('Classification Results')] class extends Component
         $result = $this->applyCorrectionsAndRebuild($server);
 
         if ($result !== null && $result > 0) {
-            Flux::toast(
-                variant: 'success',
-                text: $wasAlreadyCorrected
-                    ? __('Updated your override: this path is now resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()])
-                    : __('Resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()]),
-            );
+            Flux::toast(variant: 'success', text: $wasAlreadyCorrected ? __('Updated your override: this path is now resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()]) : __('Resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()]));
         } else {
-            Flux::toast(
-                variant: 'info',
-                text: $wasAlreadyCorrected
-                    ? __('Updated your override: this path is now resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()])
-                    : __('Resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()]),
-            );
+            Flux::toast(variant: 'info', text: $wasAlreadyCorrected ? __('Updated your override: this path is now resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()]) : __('Resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()]));
         }
     }
 
@@ -424,8 +374,7 @@ new #[Title('Classification Results')] class extends Component
      */
     public function overrideLikely(int $classificationId, string $dataNature): void
     {
-        $classification = Classification::with(['storageItem.application', 'storageItem.server'])
-            ->findOrFail($classificationId);
+        $classification = Classification::with(['storageItem.application', 'storageItem.server'])->findOrFail($classificationId);
 
         $this->authorize('update', $classification);
 
@@ -445,19 +394,9 @@ new #[Title('Classification Results')] class extends Component
         $result = $this->applyCorrectionsAndRebuild($server);
 
         if ($result !== null && $result > 0) {
-            Flux::toast(
-                variant: 'success',
-                text: $wasAlreadyCorrected
-                    ? __('Updated your override: this path is now resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()])
-                    : __('Resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()]),
-            );
+            Flux::toast(variant: 'success', text: $wasAlreadyCorrected ? __('Updated your override: this path is now resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()]) : __('Resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()]));
         } else {
-            Flux::toast(
-                variant: 'info',
-                text: $wasAlreadyCorrected
-                    ? __('Updated your override: this path is now resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()])
-                    : __('Resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()]),
-            );
+            Flux::toast(variant: 'info', text: $wasAlreadyCorrected ? __('Updated your override: this path is now resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()]) : __('Resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()]));
         }
     }
 
@@ -470,10 +409,7 @@ new #[Title('Classification Results')] class extends Component
 
         $this->authorize('update', $server);
 
-        $unresolvedClassifications = $server->storageItems
-            ->flatMap(fn ($item) => $item->classifications)
-            ->filter(fn ($c) => $c->tier === Tier::UNKNOWN && $c->data_nature === DataNature::UNRESOLVED)
-            ->values();
+        $unresolvedClassifications = $server->storageItems->flatMap(fn($item) => $item->classifications)->filter(fn($c) => $c->tier === Tier::UNKNOWN && $c->data_nature === DataNature::UNRESOLVED)->values();
 
         if ($unresolvedClassifications->isEmpty()) {
             return;
@@ -628,9 +564,7 @@ new #[Title('Classification Results')] class extends Component
     private function applyCorrectionsAndRebuild(Server $server): ?int
     {
         // Scan-in-flight guard: same logic as reclassify()
-        $scanActive = $server->connection_status?->isActive()
-            && $server->updated_at !== null
-            && $server->updated_at->gte(now()->subSeconds(ServerDiscoveryJob::MAX_SCAN_WINDOW_SECONDS));
+        $scanActive = $server->connection_status?->isActive() && $server->updated_at !== null && $server->updated_at->gte(now()->subSeconds(ServerDiscoveryJob::MAX_SCAN_WINDOW_SECONDS));
 
         if ($scanActive) {
             return null;
@@ -658,9 +592,7 @@ new #[Title('Classification Results')] class extends Component
      */
     public function toggleServer(int $id): void
     {
-        $this->expandedServerIds = in_array($id, $this->expandedServerIds, true)
-            ? array_values(array_diff($this->expandedServerIds, [$id]))
-            : [...$this->expandedServerIds, $id];
+        $this->expandedServerIds = in_array($id, $this->expandedServerIds, true) ? array_values(array_diff($this->expandedServerIds, [$id])) : [...$this->expandedServerIds, $id];
     }
 
     /**
@@ -681,9 +613,7 @@ new #[Title('Classification Results')] class extends Component
      */
     public function togglePromote(int $correctionId): void
     {
-        $this->promotingCorrectionIds = in_array($correctionId, $this->promotingCorrectionIds, true)
-            ? array_values(array_diff($this->promotingCorrectionIds, [$correctionId]))
-            : [...$this->promotingCorrectionIds, $correctionId];
+        $this->promotingCorrectionIds = in_array($correctionId, $this->promotingCorrectionIds, true) ? array_values(array_diff($this->promotingCorrectionIds, [$correctionId])) : [...$this->promotingCorrectionIds, $correctionId];
     }
 
     /**
@@ -713,10 +643,7 @@ new #[Title('Classification Results')] class extends Component
         $count = $this->applyCorrectionsAndRebuild($server);
 
         if ($count === null) {
-            Flux::toast(
-                variant: 'info',
-                text: __('A scan is in progress — try again when it completes.'),
-            );
+            Flux::toast(variant: 'info', text: __('A scan is in progress — try again when it completes.'));
 
             return;
         }
@@ -727,10 +654,7 @@ new #[Title('Classification Results')] class extends Component
             return;
         }
 
-        Flux::toast(
-            variant: 'success',
-            text: __('Re-classified :count volume(s) and generated a new backup plan.', ['count' => $count]),
-        );
+        Flux::toast(variant: 'success', text: __('Re-classified :count volume(s) and generated a new backup plan.', ['count' => $count]));
     }
 
     /**
@@ -742,7 +666,7 @@ new #[Title('Classification Results')] class extends Component
      */
     private function displayConfidence(StorageItem $item, Classification $classification): int
     {
-        $adjuster = new WithinTierConfidenceAdjuster;
+        $adjuster = new WithinTierConfidenceAdjuster();
 
         return $adjuster->adjust($item, $classification->tier, $classification->confidence ?? 0);
     }
@@ -773,38 +697,27 @@ new #[Title('Classification Results')] class extends Component
     <div class="flex items-center justify-between">
         <div>
             <flux:heading level="1" class="mb-2">{{ __('Classification Results') }}</flux:heading>
-            <flux:subheading>{{ __('Per-volume classification: data nature, tier, confidence, and reason') }}</flux:subheading>
+            <flux:subheading>{{ __('Per-volume classification: data nature, tier, confidence, and reason') }}
+            </flux:subheading>
         </div>
     </div>
 
     <div class="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <flux:checkbox.group :label="__('Data nature')" field:data-test="data-nature-filters">
             @foreach (DataNature::cases() as $nature)
-                <flux:checkbox
-                    wire:model.live="dataNatureFilters"
-                    value="{{ $nature->value }}"
-                    :label="$nature->label()"
-                />
+                <flux:checkbox wire:model.live="dataNatureFilters" value="{{ $nature->value }}" :label="$nature->label()" />
             @endforeach
         </flux:checkbox.group>
 
         <flux:checkbox.group :label="__('Tier')" field:data-test="tier-filters">
             @foreach (Tier::cases() as $tier)
-                <flux:checkbox
-                    wire:model.live="tierFilters"
-                    value="{{ $tier->value }}"
-                    :label="$tier->label()"
-                />
+                <flux:checkbox wire:model.live="tierFilters" value="{{ $tier->value }}" :label="$tier->label()" />
             @endforeach
         </flux:checkbox.group>
     </div>
 
     @if (count($this->dataNatureFilters) > 0 || count($this->tierFilters) > 0)
-        <flux:button
-            type="button"
-            data-test="clear-filters"
-            wire:click="clearFilters"
-        >
+        <flux:button type="button" data-test="clear-filters" wire:click="clearFilters">
             {{ __('Clear filters') }}
         </flux:button>
     @endif
@@ -823,26 +736,12 @@ new #[Title('Classification Results')] class extends Component
                 <flux:link :href="route('servers.show', $server)" wire:navigate wire:click.stop data-test="open-server-{{ $server->id }}" aria-label="Open server" class="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300">
                     <flux:icon name="arrow-up-right" class="size-4" />
                 </flux:link>
-                <flux:button
-                    size="xs"
-                    variant="outline"
-                    icon="arrow-path"
-                    wire:click.stop="reclassify({{ $server->id }})"
-                    loading="reclassify"
-                    data-test="reclassify"
-                >
+                <flux:button size="xs" variant="outline" icon="arrow-path" wire:click.stop="reclassify({{ $server->id }})" loading="reclassify" data-test="reclassify">
                     {{ __('Re-classify') }}
                 </flux:button>
 
                 @if (($this->unresolvedCountPerServer[$server->id] ?? 0) > 0)
-                    <flux:button
-                        size="xs"
-                        variant="primary"
-                        icon="check-circle"
-                        wire:click.stop="openBulkResolveModal({{ $server->id }})"
-                        loading="bulkResolveUnresolved"
-                        data-test="bulk-resolve-{{ $server->id }}"
-                    >
+                    <flux:button size="xs" variant="primary" icon="check-circle" wire:click.stop="openBulkResolveModal({{ $server->id }})" loading="bulkResolveUnresolved" data-test="bulk-resolve-{{ $server->id }}">
                         {{ __('Resolve :count unresolved…', ['count' => $this->unresolvedCountPerServer[$server->id]]) }}
                     </flux:button>
                 @endif
@@ -850,7 +749,7 @@ new #[Title('Classification Results')] class extends Component
 
             <div data-test="server-section-{{ $server->id }}">
                 @if ($isExpanded)
-@php
+                    @php
                         $resolution = $this->classificationResolution;
                         $filteredItems = $server->storageItems->filter(function ($item) use ($resolution) {
                             $classification = $resolution->latestFor($item);
@@ -861,10 +760,10 @@ new #[Title('Classification Results')] class extends Component
                             $effectiveNature = $resolution->effectiveNatureFor($item);
                             $effectiveTier = $resolution->effectiveTierFor($item);
 
-                            if (! empty($this->dataNatureFilters) && ! in_array($effectiveNature->value, $this->dataNatureFilters, true)) {
+                            if (!empty($this->dataNatureFilters) && !in_array($effectiveNature->value, $this->dataNatureFilters, true)) {
                                 return false;
                             }
-                            if (! empty($this->tierFilters) && ! in_array($effectiveTier->value, $this->tierFilters, true)) {
+                            if (!empty($this->tierFilters) && !in_array($effectiveTier->value, $this->tierFilters, true)) {
                                 return false;
                             }
 
@@ -872,38 +771,36 @@ new #[Title('Classification Results')] class extends Component
                         });
                     @endphp
 
-                @if ($filteredItems->isEmpty())
-                    <flux:callout variant="info" icon="information-circle">
-                        {{ count($this->dataNatureFilters) > 0 || count($this->tierFilters) > 0
-                            ? __('No classifications match the current filters for this server.')
-                            : __('This server has no classification results yet — run a classification scan to generate them.') }}
-                    </flux:callout>
-                @else
-                    <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
-                        <flux:table>
-                            <flux:table.columns>
-                                <flux:table.column>{{ __('Application') }}</flux:table.column>
-                                <flux:table.column>{{ __('Mount path') }}</flux:table.column>
-                                <flux:table.column>{{ __('Data nature') }}</flux:table.column>
-                                <flux:table.column>{{ __('Tier') }}</flux:table.column>
-                                <flux:table.column align="end">{{ __('Confidence') }}</flux:table.column>
-                                <flux:table.column>{{ __('Reason') }}</flux:table.column>
-                                <flux:table.column>{{ __('Resolution') }}</flux:table.column>
-                            </flux:table.columns>
+                    @if ($filteredItems->isEmpty())
+                        <flux:callout variant="info" icon="information-circle">
+                            {{ count($this->dataNatureFilters) > 0 || count($this->tierFilters) > 0 ? __('No classifications match the current filters for this server.') : __('This server has no classification results yet — run a classification scan to generate them.') }}
+                        </flux:callout>
+                    @else
+                        <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
+                            <flux:table>
+                                <flux:table.columns>
+                                    <flux:table.column>{{ __('Application') }}</flux:table.column>
+                                    <flux:table.column>{{ __('Mount path') }}</flux:table.column>
+                                    <flux:table.column>{{ __('Data nature') }}</flux:table.column>
+                                    <flux:table.column>{{ __('Tier') }}</flux:table.column>
+                                    <flux:table.column align="end">{{ __('Confidence') }}</flux:table.column>
+                                    <flux:table.column>{{ __('Reason') }}</flux:table.column>
+                                    <flux:table.column>{{ __('Resolution') }}</flux:table.column>
+                                </flux:table.columns>
 
-                            <flux:table.rows>
-                                @foreach ($filteredItems as $item)
-                                    @php
-                                        $resolution = $this->classificationResolution;
-                                        $classification = $resolution->latestFor($item);
-                                        $signature = \App\Services\PathSignatureBuilder::forItem($item);
-                                        $isResolved = $this->correctedNatures->has($signature);
-                                        $isEditing = $this->editingSignature === $signature;
-                                        $effectiveNature = $resolution->effectiveNatureFor($item);
-                                        $effectiveTier = $resolution->effectiveTierFor($item);
-                                        $displayConfidence = $this->displayConfidence($item, $classification);
-                                    @endphp
-                                    <flux:table.row :key="$classification->id">
+                                <flux:table.rows>
+                                    @foreach ($filteredItems as $item)
+                                        @php
+                                            $resolution = $this->classificationResolution;
+                                            $classification = $resolution->latestFor($item);
+                                            $signature = \App\Services\PathSignatureBuilder::forItem($item);
+                                            $isResolved = $this->correctedNatures->has($signature);
+                                            $isEditing = $this->editingSignature === $signature;
+                                            $effectiveNature = $resolution->effectiveNatureFor($item);
+                                            $effectiveTier = $resolution->effectiveTierFor($item);
+                                            $displayConfidence = $this->displayConfidence($item, $classification);
+                                        @endphp
+                                        <flux:table.row :key="$classification->id">
                                             <flux:table.cell>{{ $item->application?->name ?? '—' }}</flux:table.cell>
                                             <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
                                             <flux:table.cell>
@@ -931,43 +828,24 @@ new #[Title('Classification Results')] class extends Component
                                                 </span>
                                             </flux:table.cell>
                                             <flux:table.cell>
-                                                @if ($classification->tier === Tier::LIKELY && ! $isResolved)
+                                                @if ($classification->tier === Tier::LIKELY && !$isResolved)
                                                     <div class="flex items-center gap-2">
-                                                        <flux:button
-                                                            size="xs"
-                                                            variant="outline"
-                                                            wire:click="confirmLikely({{ $classification->id }})"
-                                                            loading="confirmLikely"
-                                                            data-test="confirm-likely"
-                                                        >
+                                                        <flux:button size="xs" variant="outline" wire:click="confirmLikely({{ $classification->id }})" loading="confirmLikely" data-test="confirm-likely">
                                                             {{ __('Confirm as :nature', ['nature' => $classification->data_nature->label()]) }}
                                                         </flux:button>
                                                         <flux:dropdown data-test="likely-disagree">
-                                                            <flux:button
-                                                                size="xs"
-                                                                variant="outline"
-                                                                data-test="likely-disagree-trigger"
-                                                            >
+                                                            <flux:button size="xs" variant="outline" data-test="likely-disagree-trigger">
                                                                 {{ __('Disagree') }}
                                                             </flux:button>
 
                                                             <flux:menu>
-                                                                <flux:menu.item
-                                                                    wire:click="overrideLikely({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')"
-                                                                    data-test="likely-override-persistent"
-                                                                >
+                                                                <flux:menu.item wire:click="overrideLikely({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')" data-test="likely-override-persistent">
                                                                     {{ __('Mark as persistent') }}
                                                                 </flux:menu.item>
-                                                                <flux:menu.item
-                                                                    wire:click="overrideLikely({{ $classification->id }}, '{{ \App\Enums\DataNature::REGENERATABLE->value }}')"
-                                                                    data-test="likely-override-regeneratable"
-                                                                >
+                                                                <flux:menu.item wire:click="overrideLikely({{ $classification->id }}, '{{ \App\Enums\DataNature::REGENERATABLE->value }}')" data-test="likely-override-regeneratable">
                                                                     {{ __('Mark as regeneratable') }}
                                                                 </flux:menu.item>
-                                                                <flux:menu.item
-                                                                    wire:click="overrideLikely({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')"
-                                                                    data-test="likely-override-derived"
-                                                                >
+                                                                <flux:menu.item wire:click="overrideLikely({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')" data-test="likely-override-derived">
                                                                     {{ __('Mark as derived') }}
                                                                 </flux:menu.item>
                                                             </flux:menu>
@@ -979,224 +857,112 @@ new #[Title('Classification Results')] class extends Component
                                                         $heuristicNature = $classification->data_nature;
                                                         $showsConfirmed = $userNature !== null && $userNature === $heuristicNature;
                                                     @endphp
-                                                    @if (! $isEditing)
+                                                    @if (!$isEditing)
                                                         <div class="flex items-center gap-2">
                                                             <flux:badge color="green" data-test="{{ $showsConfirmed ? 'confirmed-likely' : 'resolved-likely' }}">
-                                                                {{ $showsConfirmed ? __('Confirmed') : __('Resolved') }}: {{ $userNature?->label() }}
+                                                                {{ $showsConfirmed ? __('Confirmed') : __('Resolved') }}:
+                                                                {{ $userNature?->label() }}
                                                             </flux:badge>
-                                                            <flux:button
-                                                                size="xs"
-                                                                variant="outline"
-                                                                wire:click="toggleEdit('{{ $signature }}')"
-                                                                data-test="edit-correction"
-                                                            >
+                                                            <flux:button size="xs" variant="outline" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-correction">
                                                                 {{ __('Edit') }}
                                                             </flux:button>
                                                         </div>
                                                     @else
                                                         <div class="flex flex-wrap items-center gap-1" data-test="edit-likely-actions">
-                                                            <flux:button
-                                                                size="xs"
-                                                                variant="outline"
-                                                                wire:click="overrideLikely({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')"
-                                                                loading="overrideLikely"
-                                                                data-test="likely-override-persistent"
-                                                            >
+                                                            <flux:button size="xs" variant="outline" wire:click="overrideLikely({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')" loading="overrideLikely" data-test="likely-override-persistent">
                                                                 {{ __('Mark as persistent') }}
                                                             </flux:button>
-                                                            <flux:button
-                                                                size="xs"
-                                                                variant="outline"
-                                                                wire:click="overrideLikely({{ $classification->id }}, '{{ \App\Enums\DataNature::REGENERATABLE->value }}')"
-                                                                loading="overrideLikely"
-                                                                data-test="likely-override-regeneratable"
-                                                            >
+                                                            <flux:button size="xs" variant="outline" wire:click="overrideLikely({{ $classification->id }}, '{{ \App\Enums\DataNature::REGENERATABLE->value }}')" loading="overrideLikely" data-test="likely-override-regeneratable">
                                                                 {{ __('Mark as regeneratable') }}
                                                             </flux:button>
-                                                            <flux:button
-                                                                size="xs"
-                                                                variant="outline"
-                                                                wire:click="overrideLikely({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')"
-                                                                loading="overrideLikely"
-                                                                data-test="likely-override-derived"
-                                                            >
+                                                            <flux:button size="xs" variant="outline" wire:click="overrideLikely({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')" loading="overrideLikely" data-test="likely-override-derived">
                                                                 {{ __('Mark as derived') }}
                                                             </flux:button>
-                                                            <flux:button
-                                                                size="xs"
-                                                                variant="ghost"
-                                                                wire:click="toggleEdit('{{ $signature }}')"
-                                                                data-test="edit-cancel"
-                                                            >
+                                                            <flux:button size="xs" variant="ghost" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-cancel">
                                                                 {{ __('Cancel') }}
                                                             </flux:button>
                                                         </div>
                                                     @endif
-                                                @elseif ($classification->tier === Tier::UNKNOWN && ! $isResolved)
+                                                @elseif ($classification->tier === Tier::UNKNOWN && !$isResolved)
                                                     <div class="flex flex-wrap items-center gap-1" data-test="unknown-resolution-actions">
-                                                        <flux:button
-                                                            size="xs"
-                                                            variant="outline"
-                                                            wire:click="resolveUnknown({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')"
-                                                            loading="resolveUnknown"
-                                                            data-test="mark-persistent"
-                                                        >
+                                                        <flux:button size="xs" variant="outline" wire:click="resolveUnknown({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')" loading="resolveUnknown" data-test="mark-persistent">
                                                             {{ __('Mark as persistent') }}
                                                         </flux:button>
-                                                        <flux:button
-                                                            size="xs"
-                                                            variant="outline"
-                                                            wire:click="resolveUnknown({{ $classification->id }}, '{{ \App\Enums\DataNature::REGENERATABLE->value }}')"
-                                                            loading="resolveUnknown"
-                                                            data-test="mark-regeneratable"
-                                                        >
+                                                        <flux:button size="xs" variant="outline" wire:click="resolveUnknown({{ $classification->id }}, '{{ \App\Enums\DataNature::REGENERATABLE->value }}')" loading="resolveUnknown" data-test="mark-regeneratable">
                                                             {{ __('Mark as regeneratable') }}
                                                         </flux:button>
-                                                        <flux:button
-                                                            size="xs"
-                                                            variant="outline"
-                                                            wire:click="resolveUnknown({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')"
-                                                            loading="resolveUnknown"
-                                                            data-test="mark-derived"
-                                                        >
+                                                        <flux:button size="xs" variant="outline" wire:click="resolveUnknown({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')" loading="resolveUnknown" data-test="mark-derived">
                                                             {{ __('Mark as derived') }}
                                                         </flux:button>
                                                     </div>
                                                 @elseif ($classification->tier === Tier::UNKNOWN && $isResolved)
-                                                    @if (! $isEditing)
+                                                    @if (!$isEditing)
                                                         <div class="flex items-center gap-2">
                                                             <flux:badge color="green" data-test="resolved-correction">
-                                                                {{ __('Resolved') }}: {{ $this->correctedNatures[$signature]?->label() }}
+                                                                {{ __('Resolved') }}:
+                                                                {{ $this->correctedNatures[$signature]?->label() }}
                                                             </flux:badge>
-                                                            <flux:button
-                                                                size="xs"
-                                                                variant="outline"
-                                                                wire:click="toggleEdit('{{ $signature }}')"
-                                                                data-test="edit-correction"
-                                                            >
+                                                            <flux:button size="xs" variant="outline" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-correction">
                                                                 {{ __('Edit') }}
                                                             </flux:button>
                                                         </div>
                                                     @else
                                                         <div class="flex flex-wrap items-center gap-1" data-test="edit-unknown-actions">
-                                                            <flux:button
-                                                                size="xs"
-                                                                variant="outline"
-                                                                wire:click="resolveUnknown({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')"
-                                                                loading="resolveUnknown"
-                                                                data-test="mark-persistent"
-                                                            >
+                                                            <flux:button size="xs" variant="outline" wire:click="resolveUnknown({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')" loading="resolveUnknown" data-test="mark-persistent">
                                                                 {{ __('Mark as persistent') }}
                                                             </flux:button>
-                                                            <flux:button
-                                                                size="xs"
-                                                                variant="outline"
-                                                                wire:click="resolveUnknown({{ $classification->id }}, '{{ \App\Enums\DataNature::REGENERATABLE->value }}')"
-                                                                loading="resolveUnknown"
-                                                                data-test="mark-regeneratable"
-                                                            >
+                                                            <flux:button size="xs" variant="outline" wire:click="resolveUnknown({{ $classification->id }}, '{{ \App\Enums\DataNature::REGENERATABLE->value }}')" loading="resolveUnknown" data-test="mark-regeneratable">
                                                                 {{ __('Mark as regeneratable') }}
                                                             </flux:button>
-                                                            <flux:button
-                                                                size="xs"
-                                                                variant="outline"
-                                                                wire:click="resolveUnknown({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')"
-                                                                loading="resolveUnknown"
-                                                                data-test="mark-derived"
-                                                            >
+                                                            <flux:button size="xs" variant="outline" wire:click="resolveUnknown({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')" loading="resolveUnknown" data-test="mark-derived">
                                                                 {{ __('Mark as derived') }}
                                                             </flux:button>
-                                                            <flux:button
-                                                                size="xs"
-                                                                variant="ghost"
-                                                                wire:click="toggleEdit('{{ $signature }}')"
-                                                                data-test="edit-cancel"
-                                                            >
+                                                            <flux:button size="xs" variant="ghost" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-cancel">
                                                                 {{ __('Cancel') }}
                                                             </flux:button>
                                                         </div>
                                                     @endif
-                                                @elseif ($classification->tier === Tier::CONFIDENT && ! $isResolved)
+                                                @elseif ($classification->tier === Tier::CONFIDENT && !$isResolved)
                                                     <flux:dropdown data-test="confident-disagree">
-                                                        <flux:button
-                                                            size="xs"
-                                                            variant="outline"
-                                                            data-test="confident-disagree-trigger"
-                                                        >
+                                                        <flux:button size="xs" variant="outline" data-test="confident-disagree-trigger">
                                                             {{ __('Disagree') }}
                                                         </flux:button>
 
                                                         <flux:menu>
-                                                            <flux:menu.item
-                                                                wire:click="overrideConfident({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')"
-                                                                data-test="confident-override-persistent"
-                                                            >
+                                                            <flux:menu.item wire:click="overrideConfident({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')" data-test="confident-override-persistent">
                                                                 {{ __('Mark as persistent') }}
                                                             </flux:menu.item>
-                                                            <flux:menu.item
-                                                                wire:click="overrideConfident({{ $classification->id }}, '{{ \App\Enums\DataNature::REGENERATABLE->value }}')"
-                                                                data-test="confident-override-regeneratable"
-                                                            >
+                                                            <flux:menu.item wire:click="overrideConfident({{ $classification->id }}, '{{ \App\Enums\DataNature::REGENERATABLE->value }}')" data-test="confident-override-regeneratable">
                                                                 {{ __('Mark as regeneratable') }}
                                                             </flux:menu.item>
-                                                            <flux:menu.item
-                                                                wire:click="overrideConfident({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')"
-                                                                data-test="confident-override-derived"
-                                                            >
+                                                            <flux:menu.item wire:click="overrideConfident({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')" data-test="confident-override-derived">
                                                                 {{ __('Mark as derived') }}
                                                             </flux:menu.item>
                                                         </flux:menu>
                                                     </flux:dropdown>
                                                 @elseif ($classification->tier === Tier::CONFIDENT && $isResolved)
-                                                    @if (! $isEditing)
+                                                    @if (!$isEditing)
                                                         <div class="flex items-center gap-2">
                                                             <flux:badge color="green" data-test="confident-resolved">
-                                                                {{ __('Resolved') }}: {{ $this->correctedNatures[$signature]?->label() }}
+                                                                {{ __('Resolved') }}:
+                                                                {{ $this->correctedNatures[$signature]?->label() }}
                                                             </flux:badge>
-                                                            <flux:button
-                                                                size="xs"
-                                                                variant="outline"
-                                                                wire:click="toggleEdit('{{ $signature }}')"
-                                                                data-test="edit-correction"
-                                                            >
+                                                            <flux:button size="xs" variant="outline" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-correction">
                                                                 {{ __('Edit') }}
                                                             </flux:button>
                                                         </div>
                                                     @else
                                                         <div class="flex flex-wrap items-center gap-1" data-test="edit-confident-actions">
-                                                            <flux:button
-                                                                size="xs"
-                                                                variant="outline"
-                                                                wire:click="overrideConfident({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')"
-                                                                loading="overrideConfident"
-                                                                data-test="confident-override-persistent"
-                                                            >
+                                                            <flux:button size="xs" variant="outline" wire:click="overrideConfident({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')" loading="overrideConfident" data-test="confident-override-persistent">
                                                                 {{ __('Mark as persistent') }}
                                                             </flux:button>
-                                                            <flux:button
-                                                                size="xs"
-                                                                variant="outline"
-                                                                wire:click="overrideConfident({{ $classification->id }}, '{{ \App\Enums\DataNature::REGENERATABLE->value }}')"
-                                                                loading="overrideConfident"
-                                                                data-test="confident-override-regeneratable"
-                                                            >
+                                                            <flux:button size="xs" variant="outline" wire:click="overrideConfident({{ $classification->id }}, '{{ \App\Enums\DataNature::REGENERATABLE->value }}')" loading="overrideConfident" data-test="confident-override-regeneratable">
                                                                 {{ __('Mark as regeneratable') }}
                                                             </flux:button>
-                                                            <flux:button
-                                                                size="xs"
-                                                                variant="outline"
-                                                                wire:click="overrideConfident({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')"
-                                                                loading="overrideConfident"
-                                                                data-test="confident-override-derived"
-                                                            >
+                                                            <flux:button size="xs" variant="outline" wire:click="overrideConfident({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')" loading="overrideConfident" data-test="confident-override-derived">
                                                                 {{ __('Mark as derived') }}
                                                             </flux:button>
-                                                            <flux:button
-                                                                size="xs"
-                                                                variant="ghost"
-                                                                wire:click="toggleEdit('{{ $signature }}')"
-                                                                data-test="edit-cancel"
-                                                            >
+                                                            <flux:button size="xs" variant="ghost" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-cancel">
                                                                 {{ __('Cancel') }}
                                                             </flux:button>
                                                         </div>
@@ -1206,12 +972,12 @@ new #[Title('Classification Results')] class extends Component
                                                 @endif
                                             </flux:table.cell>
                                         </flux:table.row>
-                                @endforeach
-                            </flux:table.rows>
-                        </flux:table>
-                    </div>
-                @endif
+                                    @endforeach
+                                </flux:table.rows>
+                            </flux:table>
+                        </div>
                     @endif
+                @endif
             </div>
         </div>
     @empty
@@ -1229,13 +995,15 @@ new #[Title('Classification Results')] class extends Component
                 {{ __('Add a server') }}
             </flux:button>
         </div>
-@endforelse
+    @endforelse
 
     <section class="w-full mt-16">
         <div class="flex items-center justify-between">
             <div>
                 <flux:heading level="2" class="mb-2">{{ __('Resolution log') }}</flux:heading>
-                <flux:subheading>{{ __('Your personal classification corrections. This log feeds curated-rule growth over time — review any entry as a curated rule via the Promote column.') }}</flux:subheading>
+                <flux:subheading>
+                    {{ __('Your personal classification corrections. This log feeds curated-rule growth over time — review any entry as a curated rule via the Promote column.') }}
+                </flux:subheading>
             </div>
         </div>
 
@@ -1294,12 +1062,7 @@ new #[Title('Classification Results')] class extends Component
                                         $snippet = $this->promoteSnippet[$correction->id] ?? null;
                                     @endphp
                                     @if ($snippet !== null)
-                                        <flux:button
-                                            size="xs"
-                                            variant="outline"
-                                            wire:click="togglePromote({{ $correction->id }})"
-                                            data-test="promote-button"
-                                        >
+                                        <flux:button size="xs" variant="outline" wire:click="togglePromote({{ $correction->id }})" data-test="promote-button">
                                             {{ $this->isPromoting($correction->id) ? __('Hide snippet') : __('Review as curated rule') }}
                                         </flux:button>
                                     @else
@@ -1332,9 +1095,13 @@ new #[Title('Classification Results')] class extends Component
             @endphp
             <form wire:submit="bulkResolveUnresolved" class="space-y-6">
                 <div>
-                    <flux:heading size="lg">{{ __('Resolve :count unresolved path(s)?', ['count' => $unresolvedClassifications->count()]) }}</flux:heading>
+                    <flux:heading size="lg">
+                        {{ __('Resolve :count unresolved path(s)?', ['count' => $unresolvedClassifications->count()]) }}
+                    </flux:heading>
                     <flux:subheading class="mt-2">
-                        {{ __('This will mark all unresolved paths on') }} <strong>{{ $this->bulkResolveServer->name }}</strong> {{ __('as the chosen data nature. The correction applies on the next classification run — no engine re-run happens now.') }}
+                        {{ __('This will mark all unresolved paths on') }}
+                        <strong>{{ $this->bulkResolveServer->name }}</strong>
+                        {{ __('as the chosen data nature. The correction applies on the next classification run — no engine re-run happens now.') }}
                     </flux:subheading>
                 </div>
 
@@ -1349,9 +1116,11 @@ new #[Title('Classification Results')] class extends Component
                         @endphp
                         <div class="flex items-center justify-between py-2 border-b border-zinc-100 dark:border-zinc-800 last:border-0">
                             <div class="flex-1 min-w-0">
-                                <div class="font-mono text-sm truncate">{{ $appName }}: {{ $item->mount_path }}</div>
+                                <div class="font-mono text-sm truncate">{{ $appName }}:
+                                    {{ $item->mount_path }}</div>
                                 <div class="text-xs text-zinc-500 dark:text-zinc-400">
-                                    {{ $item->size_bytes > 0 ? \Illuminate\Support\Number::fileSize($item->size_bytes) : '—' }} · {{ $item->mount_type?->label() ?? '—' }}
+                                    {{ $item->size_bytes > 0 ? \Illuminate\Support\Number::fileSize($item->size_bytes) : '—' }}
+                                    · {{ $item->mount_type?->label() ?? '—' }}
                                 </div>
                             </div>
                         </div>
@@ -1361,9 +1130,12 @@ new #[Title('Classification Results')] class extends Component
                 <div>
                     <flux:label>{{ __('Data nature for all selected paths') }}</flux:label>
                     <flux:select wire:model.live="bulkResolveDataNature" class="mt-1 w-full">
-                        <flux:select.option value="{{ \App\Enums\DataNature::PERSISTENT->value }}">{{ \App\Enums\DataNature::PERSISTENT->label() }}</flux:select.option>
-                        <flux:select.option value="{{ \App\Enums\DataNature::REGENERATABLE->value }}">{{ \App\Enums\DataNature::REGENERATABLE->label() }}</flux:select.option>
-                        <flux:select.option value="{{ \App\Enums\DataNature::DERIVED->value }}">{{ \App\Enums\DataNature::DERIVED->label() }}</flux:select.option>
+                        <flux:select.option value="{{ \App\Enums\DataNature::PERSISTENT->value }}">
+                            {{ \App\Enums\DataNature::PERSISTENT->label() }}</flux:select.option>
+                        <flux:select.option value="{{ \App\Enums\DataNature::REGENERATABLE->value }}">
+                            {{ \App\Enums\DataNature::REGENERATABLE->label() }}</flux:select.option>
+                        <flux:select.option value="{{ \App\Enums\DataNature::DERIVED->value }}">
+                            {{ \App\Enums\DataNature::DERIVED->label() }}</flux:select.option>
                     </flux:select>
                     <flux:text size="sm" class="mt-1 text-zinc-500 dark:text-zinc-400">
                         {{ __('PERSISTENT = backed up. REGENERATABLE = excluded, can be rebuilt. DERIVED = excluded, derived from other data.') }}

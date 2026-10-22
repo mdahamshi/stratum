@@ -41,7 +41,8 @@ new #[Title('Verification')] class extends Component {
     #[Computed]
     public function inFlightVerificationRun(): ?VerificationRun
     {
-        return $this->server->verificationRuns()
+        return $this->server
+            ->verificationRuns()
             ->where('kind', VerificationRunKind::RESTORE_TEST)
             ->whereIn('status', [VerificationRunStatus::QUEUED, VerificationRunStatus::RUNNING])
             ->first();
@@ -62,7 +63,8 @@ new #[Title('Verification')] class extends Component {
     #[Computed]
     public function inFlightIntegrityRun(): ?VerificationRun
     {
-        return $this->server->verificationRuns()
+        return $this->server
+            ->verificationRuns()
             ->where('kind', VerificationRunKind::INTEGRITY)
             ->whereIn('status', [VerificationRunStatus::QUEUED, VerificationRunStatus::RUNNING])
             ->first();
@@ -92,14 +94,7 @@ new #[Title('Verification')] class extends Component {
 
         RunVerificationNowJob::dispatch($this->server->id);
 
-        $audit->record(
-            AuditAction::VERIFICATION_RUN_NOW,
-            AuditResult::SUCCESS,
-            Server::class,
-            $this->server->id,
-            $this->server->name,
-            ['server_id' => $this->server->id]
-        );
+        $audit->record(AuditAction::VERIFICATION_RUN_NOW, AuditResult::SUCCESS, Server::class, $this->server->id, $this->server->name, ['server_id' => $this->server->id]);
 
         $this->verificationPending = true;
         Flux::toast(variant: 'success', text: __('Verification run started. This page updates automatically.'));
@@ -120,14 +115,7 @@ new #[Title('Verification')] class extends Component {
 
         RunVerificationNowJob::dispatch($this->server->id, VerificationRunKind::INTEGRITY);
 
-        $audit->record(
-            AuditAction::VERIFICATION_RUN_NOW,
-            AuditResult::SUCCESS,
-            Server::class,
-            $this->server->id,
-            $this->server->name,
-            ['server_id' => $this->server->id, 'kind' => 'integrity']
-        );
+        $audit->record(AuditAction::VERIFICATION_RUN_NOW, AuditResult::SUCCESS, Server::class, $this->server->id, $this->server->name, ['server_id' => $this->server->id, 'kind' => 'integrity']);
 
         $this->integrityPending = true;
         Flux::toast(variant: 'success', text: __('Integrity check started. This page updates automatically.'));
@@ -213,10 +201,7 @@ new #[Title('Verification')] class extends Component {
     #[Computed]
     public function latestPlan(): ?BackupPlan
     {
-        return $this->server->backupPlans()
-            ->whereNotNull('finalized_at')
-            ->latest('finalized_at')
-            ->first();
+        return $this->server->backupPlans()->whereNotNull('finalized_at')->latest('finalized_at')->first();
     }
 
     /**
@@ -231,22 +216,13 @@ new #[Title('Verification')] class extends Component {
     /**
      * Generate a new report snapshot.
      */
-    public function generateReport(
-        AuditLogger $audit,
-        ReportSnapshotBuilder $builder
-    ): void {
+    public function generateReport(AuditLogger $audit, ReportSnapshotBuilder $builder): void
+    {
         $this->authorize('update', $this->server);
 
         $report = $builder->build($this->server);
 
-        $audit->record(
-            AuditAction::REPORT_GENERATED,
-            AuditResult::SUCCESS,
-            Report::class,
-            $report->id,
-            "Report generated at {$report->created_at->toIso8601String()}",
-            ['server_id' => $this->server->id]
-        );
+        $audit->record(AuditAction::REPORT_GENERATED, AuditResult::SUCCESS, Report::class, $report->id, "Report generated at {$report->created_at->toIso8601String()}", ['server_id' => $this->server->id]);
 
         Flux::toast(variant: 'success', text: __('Report generated.'));
 
@@ -258,7 +234,8 @@ new #[Title('Verification')] class extends Component {
 <section class="w-full">
     <flux:breadcrumbs class="mb-4">
         <flux:breadcrumbs.item :href="route('servers.index')" wire:navigate>{{ __('Servers') }}</flux:breadcrumbs.item>
-        <flux:breadcrumbs.item :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}</flux:breadcrumbs.item>
+        <flux:breadcrumbs.item :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}
+        </flux:breadcrumbs.item>
         <flux:breadcrumbs.item>{{ __('Verification') }}</flux:breadcrumbs.item>
     </flux:breadcrumbs>
 
@@ -286,13 +263,7 @@ new #[Title('Verification')] class extends Component {
                         </flux:link>
                     </div>
                 @endif
-                <flux:button
-                    wire:click="generateReport"
-                    loading="generateReport"
-                    variant="primary"
-                    data-test="generate-report"
-                    icon="document-arrow-down"
-                >
+                <flux:button wire:click="generateReport" loading="generateReport" variant="primary" data-test="generate-report" icon="document-arrow-down">
                     {{ __('Generate report') }}
                 </flux:button>
             </div>
@@ -303,36 +274,18 @@ new #[Title('Verification')] class extends Component {
     <div class="mt-6">
         @if ($this->hasInFlightVerificationRun)
             <div wire:poll.5s data-test="verification-run-progress">
-                <x-ops.in-flight
-                    variant="card"
-                    label="{{ __('Verification run in progress') }}"
-                    :badgeLabel="$this->inFlightVerificationRun->status->label()"
-                    :badgeColor="$this->inFlightVerificationRun->status->badgeColor()"
-                    data-test="verification-run-in-flight"
-                >
+                <x-ops.in-flight variant="card" label="{{ __('Verification run in progress') }}" :badgeLabel="$this->inFlightVerificationRun->status->label()" :badgeColor="$this->inFlightVerificationRun->status->badgeColor()" data-test="verification-run-in-flight">
                     {{ __('A restore test is currently running. This page refreshes automatically.') }}
                 </x-ops.in-flight>
             </div>
         @elseif ($this->verificationPending)
             <div wire:poll.5s="clearPendingIfStale" data-test="verification-run-pending">
-                <x-ops.in-flight
-                    variant="card"
-                    label="{{ __('Starting verification…') }}"
-                    badgeLabel="{{ __('Queued') }}"
-                    badgeColor="zinc"
-                    data-test="verification-run-pending-card"
-                >
+                <x-ops.in-flight variant="card" label="{{ __('Starting verification…') }}" badgeLabel="{{ __('Queued') }}" badgeColor="zinc" data-test="verification-run-pending-card">
                     {{ __('The verification run has been queued. Waiting for it to start…') }}
                 </x-ops.in-flight>
             </div>
         @else
-            <flux:button
-                wire:click="runVerificationNow"
-                loading="runVerificationNow"
-                variant="primary"
-                data-test="run-verification-now"
-                icon="play"
-            >
+            <flux:button wire:click="runVerificationNow" loading="runVerificationNow" variant="primary" data-test="run-verification-now" icon="play">
                 {{ __('Run restore test now') }}
             </flux:button>
         @endif
@@ -342,36 +295,18 @@ new #[Title('Verification')] class extends Component {
     <div class="mt-6">
         @if ($this->hasInFlightIntegrityRun)
             <div wire:poll.5s data-test="integrity-run-progress">
-                <x-ops.in-flight
-                    variant="card"
-                    label="{{ __('Integrity check in progress') }}"
-                    :badgeLabel="$this->inFlightIntegrityRun->status->label()"
-                    :badgeColor="$this->inFlightIntegrityRun->status->badgeColor()"
-                    data-test="integrity-run-in-flight"
-                >
+                <x-ops.in-flight variant="card" label="{{ __('Integrity check in progress') }}" :badgeLabel="$this->inFlightIntegrityRun->status->label()" :badgeColor="$this->inFlightIntegrityRun->status->badgeColor()" data-test="integrity-run-in-flight">
                     {{ __('An integrity check is currently running. This page refreshes automatically.') }}
                 </x-ops.in-flight>
             </div>
         @elseif ($this->integrityPending)
             <div wire:poll.5s="clearPendingIfStale" data-test="integrity-run-pending">
-                <x-ops.in-flight
-                    variant="card"
-                    label="{{ __('Starting integrity check…') }}"
-                    badgeLabel="{{ __('Queued') }}"
-                    badgeColor="zinc"
-                    data-test="integrity-run-pending-card"
-                >
+                <x-ops.in-flight variant="card" label="{{ __('Starting integrity check…') }}" badgeLabel="{{ __('Queued') }}" badgeColor="zinc" data-test="integrity-run-pending-card">
                     {{ __('The integrity check has been queued. Waiting for it to start…') }}
                 </x-ops.in-flight>
             </div>
         @else
-            <flux:button
-                wire:click="runIntegrityCheckNow"
-                loading="runIntegrityCheckNow"
-                variant="primary"
-                data-test="run-integrity-now"
-                icon="play"
-            >
+            <flux:button wire:click="runIntegrityCheckNow" loading="runIntegrityCheckNow" variant="primary" data-test="run-integrity-now" icon="play">
                 {{ __('Run integrity check now') }}
             </flux:button>
         @endif
@@ -397,7 +332,8 @@ new #[Title('Verification')] class extends Component {
                             <flux:table.row :key="$run->id">
                                 <flux:table.cell>{{ $run->kind->label() }}</flux:table.cell>
                                 <flux:table.cell>
-                                    <flux:badge :color="$run->status->badgeColor()">{{ $run->status->label() }}</flux:badge>
+                                    <flux:badge :color="$run->status->badgeColor()">{{ $run->status->label() }}
+                                    </flux:badge>
                                 </flux:table.cell>
                                 <flux:table.cell align="end">
                                     @if ($run->rto_seconds !== null)
@@ -462,20 +398,27 @@ new #[Title('Verification')] class extends Component {
                         @if ($result)
                             <div class="mt-4 grid gap-4 sm:grid-cols-2">
                                 <div>
-                                    <flux:text class="text-xs uppercase tracking-wide text-zinc-400">{{ __('Run kind') }}</flux:text>
-                                    <flux:heading level="4" class="mt-1">{{ $result->kind->label() }}</flux:heading>
+                                    <flux:text class="text-xs uppercase tracking-wide text-zinc-400">
+                                        {{ __('Run kind') }}</flux:text>
+                                    <flux:heading level="4" class="mt-1">{{ $result->kind->label() }}
+                                    </flux:heading>
                                 </div>
                                 <div>
-                                    <flux:text class="text-xs uppercase tracking-wide text-zinc-400">{{ __('Started') }}</flux:text>
-                                    <flux:heading level="4" class="mt-1">{{ $result->started_at?->diffForHumans() ?? '—' }}</flux:heading>
+                                    <flux:text class="text-xs uppercase tracking-wide text-zinc-400">
+                                        {{ __('Started') }}</flux:text>
+                                    <flux:heading level="4" class="mt-1">
+                                        {{ $result->started_at?->diffForHumans() ?? '—' }}</flux:heading>
                                 </div>
                                 <div>
-                                    <flux:text class="text-xs uppercase tracking-wide text-zinc-400">{{ __('Completed') }}</flux:text>
-                                    <flux:heading level="4" class="mt-1">{{ $result->completed_at?->diffForHumans() ?? '—' }}</flux:heading>
+                                    <flux:text class="text-xs uppercase tracking-wide text-zinc-400">
+                                        {{ __('Completed') }}</flux:text>
+                                    <flux:heading level="4" class="mt-1">
+                                        {{ $result->completed_at?->diffForHumans() ?? '—' }}</flux:heading>
                                 </div>
                                 @if ($result->rto_seconds !== null)
                                     <div>
-                                        <flux:text class="text-xs uppercase tracking-wide text-zinc-400">{{ __('RTO') }}</flux:text>
+                                        <flux:text class="text-xs uppercase tracking-wide text-zinc-400">
+                                            {{ __('RTO') }}</flux:text>
                                         @php
                                             $minutes = (int) floor($result->rto_seconds / 60);
                                             $seconds = $result->rto_seconds % 60;
@@ -488,7 +431,8 @@ new #[Title('Verification')] class extends Component {
 
                             @if ($result->results && is_array($result->results))
                                 <div class="mt-4">
-                                    <flux:text class="text-xs uppercase tracking-wide text-zinc-400">{{ __('Details') }}</flux:text>
+                                    <flux:text class="text-xs uppercase tracking-wide text-zinc-400">
+                                        {{ __('Details') }}</flux:text>
                                     <pre class="mt-2 max-h-48 overflow-auto rounded-lg bg-zinc-900/10 p-3 font-mono text-xs leading-relaxed text-zinc-800 dark:bg-zinc-900 dark:text-zinc-100">{{ json_encode($result->results, JSON_PRETTY_PRINT) }}</pre>
                                 </div>
                             @endif
@@ -499,7 +443,8 @@ new #[Title('Verification')] class extends Component {
         @else
             <flux:card class="p-6 text-center" data-test="empty-advisories">
                 <flux:icon.information-circle variant="mini" class="mx-auto text-zinc-400 mb-2" />
-                <flux:heading level="3" class="mb-1">{{ __('No restore-safety checks available') }}</flux:heading>
+                <flux:heading level="3" class="mb-1">{{ __('No restore-safety checks available') }}
+                </flux:heading>
                 <flux:text class="text-zinc-500">
                     {{ __('Restore-safety checks appear here after running a verified restore on a Proxmox guest with escalated paths.') }}
                 </flux:text>

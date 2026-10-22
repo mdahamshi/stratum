@@ -20,6 +20,7 @@ Verify public/build exists before pest. The OLD note (pest via /usr/bin/php, her
 ## Testing & quality gates (detail)
 Run before marking a task done; the three gates (pint, phpstan, pest) run on every task. Machine-specific gate-binary rules and the domain-testing requirements live in `.ai/rules/general.md`; per-path code conventions (Livewire, Form Requests, enums, services, queues, factories) live in `.ai/rules/laravel.md`, loaded by glob.
 - `pint` (fix, don't just report) via `/home/mohammad/.config/herd-lite/bin/php ./vendor/bin/pint --format agent`
+- `blade` (fix, then check): `npx blade-formatter --write` on changed Blade templates, then `npx blade-formatter --check-formatted resources/views/` exits 0 — run before marking a task done; the standing checker gate backstops this.
 - `phpstan -d memory_limit=1G` (must pass; default 128M crashes)
 - `pest` (new logic needs new tests, not just green CI)
 - A `--filter`ed pest subset requires explicit timeout when running directly; subsets can exceed the bash cap.

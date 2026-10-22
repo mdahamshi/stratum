@@ -51,7 +51,7 @@ new #[Title('Restore')] class extends Component {
     {
         return Server::query()
             ->where('user_id', Auth::id())
-            ->whereHas('backups', fn ($q) => $q->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id'))
+            ->whereHas('backups', fn($q) => $q->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id'))
             ->with('backups')
             ->orderBy('name')
             ->get()
@@ -60,12 +60,12 @@ new #[Title('Restore')] class extends Component {
             });
     }
 
-/**
-    * Completed backups for the selected server that have a snapshot id,
-    * latest first.
-    *
-    * @return Collection<int, Backup>
-    */
+    /**
+     * Completed backups for the selected server that have a snapshot id,
+     * latest first.
+     *
+     * @return Collection<int, Backup>
+     */
     #[Computed]
     public function backups(): Collection
     {
@@ -73,16 +73,7 @@ new #[Title('Restore')] class extends Component {
             return collect();
         }
 
-        return Backup::query()
-            ->where('server_id', $this->selectedServer->id)
-            ->where('status', BackupStatus::COMPLETED)
-            ->whereNotNull('snapshot_id')
-            ->whereHas('destination', fn ($query) => $query
-                ->where('user_id', Auth::id())
-            )
-            ->with('destination')
-            ->orderByDesc('id')
-            ->get();
+        return Backup::query()->where('server_id', $this->selectedServer->id)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('destination', fn($query) => $query->where('user_id', Auth::id()))->with('destination')->orderByDesc('id')->get();
     }
 
     #[Computed]
@@ -114,9 +105,7 @@ new #[Title('Restore')] class extends Component {
     {
         $backup = $this->selectedBackup;
 
-        return $backup !== null
-            && is_array($backup->manifest['db_dumps'] ?? null)
-            && count($backup->manifest['db_dumps']) > 0;
+        return $backup !== null && is_array($backup->manifest['db_dumps'] ?? null) && count($backup->manifest['db_dumps']) > 0;
     }
 
     /**
@@ -135,7 +124,7 @@ new #[Title('Restore')] class extends Component {
             return $base;
         }
 
-        return "{$base}/{$selectedServer->id}/".($this->backupId ?? '…');
+        return "{$base}/{$selectedServer->id}/" . ($this->backupId ?? '…');
     }
 
     public function updatedServerId(): void
@@ -151,33 +140,29 @@ new #[Title('Restore')] class extends Component {
         $this->restorePersistent = true;
     }
 
-#[Computed]
-     /**
-      * D6: at most one QUEUED/RUNNING restore per server, scoped to owned servers.
-      * Mirrors the partial unique indexes on restores (target_server_id when set,
-      * else server_id).
-      */
-     public function serverHasActiveRestore(): bool
-     {
-         if ($this->selectedServer === null) {
-             return false;
-         }
+    /**
+     * D6: at most one QUEUED/RUNNING restore per server, scoped to owned servers.
+     * Mirrors the partial unique indexes on restores (target_server_id when set,
+     * else server_id).
+     */
+    #[Computed]
+    public function serverHasActiveRestore(): bool
+    {
+        if ($this->selectedServer === null) {
+            return false;
+        }
 
-         return Restore::executingOn($this->selectedServer)
-             ->whereHas('backup', fn ($query) => $query
-                 ->whereHas('destination', fn ($destQuery) => $destQuery
-                     ->where('user_id', Auth::id())
-                 )
-             )
-             ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
-             ->exists();
-     }
+        return Restore::executingOn($this->selectedServer)
+            ->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))
+            ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
+            ->exists();
+    }
 
-/**
-    * Recent restores for the selected server, newest first.
-    *
-    * @return Collection<int, Restore>
-    */
+    /**
+     * Recent restores for the selected server, newest first.
+     *
+     * @return Collection<int, Restore>
+     */
     #[Computed]
     public function recentRestores(): Collection
     {
@@ -185,16 +170,7 @@ new #[Title('Restore')] class extends Component {
             return collect();
         }
 
-        return Restore::where('server_id', $this->selectedServer->id)
-            ->whereHas('backup', fn ($query) => $query
-                ->whereHas('destination', fn ($destQuery) => $destQuery
-                    ->where('user_id', Auth::id())
-                )
-            )
-            ->with('backup')
-            ->orderByDesc('id')
-            ->limit(10)
-            ->get();
+        return Restore::where('server_id', $this->selectedServer->id)->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))->with('backup')->orderByDesc('id')->limit(10)->get();
     }
 
     #[Computed]
@@ -205,11 +181,7 @@ new #[Title('Restore')] class extends Component {
         }
 
         return Restore::executingOn($this->selectedServer)
-            ->whereHas('backup', fn ($query) => $query
-                ->whereHas('destination', fn ($destQuery) => $destQuery
-                    ->where('user_id', Auth::id())
-                )
-            )
+            ->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))
             ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
             ->exists();
     }
@@ -250,13 +222,13 @@ new #[Title('Restore')] class extends Component {
             // No component checkbox validation needed
         } else {
             // Component mode: at least one component checkbox must be checked
-            if (! $this->restoreDatabases && ! $this->restorePersistent) {
+            if (!$this->restoreDatabases && !$this->restorePersistent) {
                 $this->dispatch('toast', text: 'Select at least one component to restore', variant: 'error');
 
                 return;
             }
 
-            if ($this->restoreDatabases && ! $this->backupHasDumps) {
+            if ($this->restoreDatabases && !$this->backupHasDumps) {
                 $this->dispatch('toast', text: 'This backup contains no database dumps', variant: 'error');
 
                 return;
@@ -294,13 +266,13 @@ new #[Title('Restore')] class extends Component {
             // (FileBrowser enforces cap server-side; empty array would be caught by runner)
         } else {
             // Component mode: at least one component checkbox must be checked
-            if (! $this->restoreDatabases && ! $this->restorePersistent) {
+            if (!$this->restoreDatabases && !$this->restorePersistent) {
                 $this->dispatch('toast', text: 'Select at least one component to restore', variant: 'error');
 
                 return;
             }
 
-            if ($this->restoreDatabases && ! $this->backupHasDumps) {
+            if ($this->restoreDatabases && !$this->backupHasDumps) {
                 $this->dispatch('toast', text: 'This backup contains no database dumps', variant: 'error');
 
                 return;
@@ -324,14 +296,7 @@ new #[Title('Restore')] class extends Component {
 
         RunRestoreJob::dispatch($restore->id);
 
-        $audit->record(
-            AuditAction::RESTORE_CREATE,
-            AuditResult::SUCCESS,
-            Restore::class,
-            $restore->id,
-            "Restore #{$restore->id} for {$server->name}",
-            ['restore_id' => $restore->id, 'server_id' => $server->id, 'backup_id' => $restore->backup_id]
-        );
+        $audit->record(AuditAction::RESTORE_CREATE, AuditResult::SUCCESS, Restore::class, $restore->id, "Restore #{$restore->id} for {$server->name}", ['restore_id' => $restore->id, 'server_id' => $server->id, 'backup_id' => $restore->backup_id]);
 
         $this->dispatch('toast', text: 'Restore started — files land in a fresh folder, originals untouched', variant: 'success');
 
@@ -365,21 +330,11 @@ new #[Title('Restore')] class extends Component {
 
     public function openBrowse(): void
     {
-        $server = Server::query()
-            ->where('user_id', Auth::id())
-            ->where('id', $this->serverId)
-            ->first();
+        $server = Server::query()->where('user_id', Auth::id())->where('id', $this->serverId)->first();
 
         $backup = null;
         if ($server !== null) {
-            $backup = Backup::query()
-                ->where('server_id', $server->id)
-                ->where('id', $this->backupId)
-                ->where('status', BackupStatus::COMPLETED)
-                ->whereNotNull('snapshot_id')
-                ->whereHas('destination', fn ($query) => $query->where('user_id', Auth::id()))
-                ->with('destination')
-                ->first();
+            $backup = Backup::query()->where('server_id', $server->id)->where('id', $this->backupId)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('destination', fn($query) => $query->where('user_id', Auth::id()))->with('destination')->first();
         }
 
         // Authorize FIRST (16c) — even if null, the policy will deny
@@ -403,21 +358,11 @@ new #[Title('Restore')] class extends Component {
     #[On('apply-selection')]
     public function applyBrowseSelection(array $paths): void
     {
-        $server = Server::query()
-            ->where('user_id', Auth::id())
-            ->where('id', $this->serverId)
-            ->first();
+        $server = Server::query()->where('user_id', Auth::id())->where('id', $this->serverId)->first();
 
         $backup = null;
         if ($server !== null) {
-            $backup = Backup::query()
-                ->where('server_id', $server->id)
-                ->where('id', $this->backupId)
-                ->where('status', BackupStatus::COMPLETED)
-                ->whereNotNull('snapshot_id')
-                ->whereHas('destination', fn ($query) => $query->where('user_id', Auth::id()))
-                ->with('destination')
-                ->first();
+            $backup = Backup::query()->where('server_id', $server->id)->where('id', $this->backupId)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('destination', fn($query) => $query->where('user_id', Auth::id()))->with('destination')->first();
         }
 
         $this->authorize('view', $server);
@@ -456,7 +401,7 @@ new #[Title('Restore')] class extends Component {
         $this->restoreDatabases = false;
         $this->restorePersistent = true;
     }
-}
+};
 ?>
 
 <x-slot name="title">{{ __('Restore') }}</x-slot>
@@ -521,12 +466,13 @@ new #[Title('Restore')] class extends Component {
                             <flux:select.option value="">—</flux:select.option>
                             @foreach ($this->backups as $backupOption)
                                 <flux:select.option :value="$backupOption->id">
-                                    #{{ $backupOption->id }} · {{ $backupOption->created_at?->format('Y-m-d H:i') }} · {{ \Illuminate\Support\Str::limit($backupOption->snapshot_id, 16) }}
+                                    #{{ $backupOption->id }} · {{ $backupOption->created_at?->format('Y-m-d H:i') }} ·
+                                    {{ \Illuminate\Support\Str::limit($backupOption->snapshot_id, 16) }}
                                 </flux:select.option>
                             @endforeach
                         </flux:select>
                     </flux:field>
-                </flux:card>
+            </flux:card>
 
             @if ($this->selectedBackup !== null)
                 <flux:card>
@@ -559,7 +505,8 @@ new #[Title('Restore')] class extends Component {
                                 {{-- Cache: deliberately unavailable/greyed out, never just an unchecked box --}}
                                 <div class="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-3 opacity-60 dark:border-zinc-700 dark:bg-zinc-800/50">
                                     <div>
-                                        <flux:text class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Cache') }}</flux:text>
+                                        <flux:text class="font-medium text-zinc-500 dark:text-zinc-400">
+                                            {{ __('Cache') }}</flux:text>
                                         <flux:text size="sm" class="text-zinc-400">
                                             {{ __('Never backed up — excluded data is not a restore option') }}
                                         </flux:text>
@@ -580,14 +527,7 @@ new #[Title('Restore')] class extends Component {
                                             </flux:text>
                                         </div>
                                     </div>
-                                    <flux:button
-                                        variant="ghost"
-                                        size="xs"
-                                        wire:click="clearBrowseSelection"
-                                        icon="x-mark"
-                                        aria-label="{{ __('Clear file selection and return to component mode') }}"
-                                        data-test="browse-clear-selection-wizard"
-                                    />
+                                    <flux:button variant="ghost" size="xs" wire:click="clearBrowseSelection" icon="x-mark" aria-label="{{ __('Clear file selection and return to component mode') }}" data-test="browse-clear-selection-wizard" />
                                 </div>
                             @else
                                 {{-- Component mode: normal checkboxes --}}
@@ -598,11 +538,7 @@ new #[Title('Restore')] class extends Component {
                                             {{ $this->backupHasDumps ? __('Restores the pg_dump/mysqldump output from the snapshot') : __('This backup contains no database dumps') }}
                                         </flux:text>
                                     </div>
-                                    <flux:checkbox
-                                        wire:model="restoreDatabases"
-                                        :disabled="! $this->backupHasDumps"
-                                        data-test="restore-component-databases"
-                                    />
+                                    <flux:checkbox wire:model="restoreDatabases" :disabled="! $this->backupHasDumps" data-test="restore-component-databases" />
                                 </div>
 
                                 <div class="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">
@@ -612,16 +548,14 @@ new #[Title('Restore')] class extends Component {
                                             {{ __('Every persistent path in the snapshot') }}
                                         </flux:text>
                                     </div>
-                                    <flux:checkbox
-                                        wire:model="restorePersistent"
-                                        data-test="restore-component-persistent"
-                                    />
+                                    <flux:checkbox wire:model="restorePersistent" data-test="restore-component-persistent" />
                                 </div>
 
                                 {{-- Cache: deliberately unavailable/greyed out, never just an unchecked box --}}
                                 <div class="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-3 opacity-60 dark:border-zinc-700 dark:bg-zinc-800/50">
                                     <div>
-                                        <flux:text class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Cache') }}</flux:text>
+                                        <flux:text class="font-medium text-zinc-500 dark:text-zinc-400">
+                                            {{ __('Cache') }}</flux:text>
                                         <flux:text size="sm" class="text-zinc-400">
                                             {{ __('Never backed up — excluded data is not a restore option') }}
                                         </flux:text>
@@ -631,13 +565,7 @@ new #[Title('Restore')] class extends Component {
 
                                 {{-- Browse files button --}}
                                 <div class="mt-3">
-                                    <flux:button
-                                        variant="outline"
-                                        wire:click="openBrowse"
-                                        icon="folder-open"
-                                        class="w-full"
-                                        data-test="open-file-browser"
-                                    >
+                                    <flux:button variant="outline" wire:click="openBrowse" icon="folder-open" class="w-full" data-test="open-file-browser">
                                         {{ __('Browse files…') }}
                                     </flux:button>
                                 </div>
@@ -668,13 +596,7 @@ new #[Title('Restore')] class extends Component {
                 <div class="mt-3" @if ($this->hasRunningRestore) wire:poll.3s @endif data-test="restore-history">
                     @forelse ($this->recentRestores as $restore)
                         @if (in_array($restore->status, [RestoreStatus::QUEUED, RestoreStatus::RUNNING]))
-                            <x-ops.in-flight
-                                variant="row"
-                                :label="'#' . $restore->id . ' · backup #' . $restore->backup_id"
-                                :badgeLabel="strtoupper($restore->status->value)"
-                                :badgeColor="$this->getStatusColor($restore->status)"
-                                data-test="restore-history-row"
-                            >
+                            <x-ops.in-flight variant="row" :label="'#' . $restore->id . ' · backup #' . $restore->backup_id" :badgeLabel="strtoupper($restore->status->value)" :badgeColor="$this->getStatusColor($restore->status)" data-test="restore-history-row">
                                 <flux:text size="sm" class="block truncate font-mono text-zinc-500">
                                     {{ $restore->target_path ?? '—' }}
                                 </flux:text>
@@ -703,7 +625,8 @@ new #[Title('Restore')] class extends Component {
                             </div>
                         @endif
                     @empty
-                        <flux:text size="sm" class="text-zinc-500">{{ __('No restores for this server yet.') }}</flux:text>
+                        <flux:text size="sm" class="text-zinc-500">{{ __('No restores for this server yet.') }}
+                        </flux:text>
                     @endforelse
                 </div>
             </flux:card>
@@ -782,11 +705,7 @@ new #[Title('Restore')] class extends Component {
         {{-- File browser modal --}}
         <flux:modal name="restore-browse" wire:model="showBrowseModal" @close="closeBrowse" class="max-w-4xl max-h-[85vh]">
             @if ($this->showBrowseModal && $this->selectedServer !== null && $this->selectedBackup !== null)
-                <livewire:restore.file-browser
-                    :serverId="$this->selectedServer->id"
-                    :backupId="$this->selectedBackup->id"
-                    :selectedPaths="$this->selectedBrowsePaths"
-                />
+                <livewire:restore.file-browser :serverId="$this->selectedServer->id" :backupId="$this->selectedBackup->id" :selectedPaths="$this->selectedBrowsePaths" />
             @endif
         </flux:modal>
     </div>

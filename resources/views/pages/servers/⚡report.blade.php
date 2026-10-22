@@ -25,7 +25,7 @@ new #[Title('Report')] class extends Component {
             abort(404);
         }
 
-        if (! auth()->user()?->can('view', $report)) {
+        if (!auth()->user()?->can('view', $report)) {
             abort(404);
         }
 
@@ -44,14 +44,7 @@ new #[Title('Report')] class extends Component {
 
         $this->report->delete();
 
-        $audit->record(
-            AuditAction::REPORT_DELETED,
-            AuditResult::SUCCESS,
-            Report::class,
-            $reportId,
-            "Report from {$reportCreatedAt->diffForHumans()}",
-            ['server_id' => $serverId]
-        );
+        $audit->record(AuditAction::REPORT_DELETED, AuditResult::SUCCESS, Report::class, $reportId, "Report from {$reportCreatedAt->diffForHumans()}", ['server_id' => $serverId]);
 
         Flux::toast(variant: 'success', text: __('Report deleted.'));
 
@@ -66,22 +59,11 @@ new #[Title('Report')] class extends Component {
         $serverId = $this->server->id;
         $serverName = $this->server->name;
 
-        $audit->record(
-            AuditAction::REPORT_EXPORTED,
-            AuditResult::SUCCESS,
-            Report::class,
-            $reportId,
-            "HTML export of {$serverName}",
-            ['format' => 'html', 'server_id' => $serverId]
-        );
+        $audit->record(AuditAction::REPORT_EXPORTED, AuditResult::SUCCESS, Report::class, $reportId, "HTML export of {$serverName}", ['format' => 'html', 'server_id' => $serverId]);
 
         $filename = 'stratum-' . Str::slug($serverName) . '-' . $this->report->created_at->format('Y-m-d.Hi') . '.html';
 
-        return response()->streamDownload(
-            fn () => print($exporter->html($this->report)),
-            $filename,
-            ['Content-Type' => 'text/html; charset=UTF-8']
-        );
+        return response()->streamDownload(fn() => print $exporter->html($this->report), $filename, ['Content-Type' => 'text/html; charset=UTF-8']);
     }
 
     public function downloadJson(ReportExporter $exporter, AuditLogger $audit)
@@ -92,22 +74,11 @@ new #[Title('Report')] class extends Component {
         $serverId = $this->server->id;
         $serverName = $this->server->name;
 
-        $audit->record(
-            AuditAction::REPORT_EXPORTED,
-            AuditResult::SUCCESS,
-            Report::class,
-            $reportId,
-            "JSON export of {$serverName}",
-            ['format' => 'json', 'server_id' => $serverId]
-        );
+        $audit->record(AuditAction::REPORT_EXPORTED, AuditResult::SUCCESS, Report::class, $reportId, "JSON export of {$serverName}", ['format' => 'json', 'server_id' => $serverId]);
 
         $filename = 'stratum-' . Str::slug($serverName) . '-' . $this->report->created_at->format('Y-m-d.Hi') . '.json';
 
-        return response()->streamDownload(
-            fn () => print($exporter->json($this->report)),
-            $filename,
-            ['Content-Type' => 'application/json; charset=UTF-8']
-        );
+        return response()->streamDownload(fn() => print $exporter->json($this->report), $filename, ['Content-Type' => 'application/json; charset=UTF-8']);
     }
 
     public function copyMarkdown(ReportExporter $exporter, AuditLogger $audit)
@@ -118,18 +89,11 @@ new #[Title('Report')] class extends Component {
         $serverId = $this->server->id;
         $serverName = $this->server->name;
 
-        $audit->record(
-            AuditAction::REPORT_EXPORTED,
-            AuditResult::SUCCESS,
-            Report::class,
-            $reportId,
-            "Markdown export of {$serverName}",
-            ['format' => 'markdown', 'server_id' => $serverId]
-        );
+        $audit->record(AuditAction::REPORT_EXPORTED, AuditResult::SUCCESS, Report::class, $reportId, "Markdown export of {$serverName}", ['format' => 'markdown', 'server_id' => $serverId]);
 
         $markdown = $exporter->markdown($this->report);
 
-        return $this->js("navigator.clipboard.writeText(" . Js::from($markdown) . ").then(() => { window.dispatchEvent(new CustomEvent('report-markdown-copied')); });");
+        return $this->js('navigator.clipboard.writeText(' . Js::from($markdown) . ").then(() => { window.dispatchEvent(new CustomEvent('report-markdown-copied')); });");
     }
 
     public function closeDeleteModal(): void
@@ -218,8 +182,10 @@ new #[Title('Report')] class extends Component {
 <section class="w-full">
     <flux:breadcrumbs class="mb-4 print:hidden">
         <flux:breadcrumbs.item :href="route('servers.index')" wire:navigate>{{ __('Servers') }}</flux:breadcrumbs.item>
-        <flux:breadcrumbs.item :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}</flux:breadcrumbs.item>
-        <flux:breadcrumbs.item :href="route('servers.verification', $server)" wire:navigate>{{ __('Verification') }}</flux:breadcrumbs.item>
+        <flux:breadcrumbs.item :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}
+        </flux:breadcrumbs.item>
+        <flux:breadcrumbs.item :href="route('servers.verification', $server)" wire:navigate>{{ __('Verification') }}
+        </flux:breadcrumbs.item>
         <flux:breadcrumbs.item>{{ __('Report') }}</flux:breadcrumbs.item>
     </flux:breadcrumbs>
 
@@ -266,7 +232,8 @@ new #[Title('Report')] class extends Component {
         {{-- Header --}}
         <header class="mb-8 pb-6 border-b border-zinc-200 dark:border-zinc-200 print:border-b print:border-zinc-300">
             <p class="text-lg font-semibold text-zinc-900 dark:text-zinc-900 tracking-tight">Stratum</p>
-            <h1 class="mt-2 text-2xl md:text-3xl font-bold text-zinc-900 dark:text-zinc-900">{{ __('Backup & Recovery Report') }}</h1>
+            <h1 class="mt-2 text-2xl md:text-3xl font-bold text-zinc-900 dark:text-zinc-900">
+                {{ __('Backup & Recovery Report') }}</h1>
             <p class="mt-2 text-zinc-600 dark:text-zinc-600">
                 {{ __('Report for :server', ['server' => $this->server->name]) }} ·
                 {{ __('Generated :time', ['time' => $this->generatedAt]) }}
@@ -286,7 +253,7 @@ new #[Title('Report')] class extends Component {
             <div class="report-score-panel rounded-xl border border-zinc-200 dark:border-zinc-200 p-6 md:p-8 print:break-inside-avoid">
                 @php
                     $status = $this->recoveryStatus();
-                    $scoreTotal = $this->hasScore ? ($this->payload['score']['total'] ?? null) : null;
+                    $scoreTotal = $this->hasScore ? $this->payload['score']['total'] ?? null : null;
                     $evidenceDate = $status['date'] ? $this->formatDate($status['date']) : null;
                 @endphp
                 <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-6">
@@ -322,7 +289,7 @@ new #[Title('Report')] class extends Component {
                     </div>
                 @endif
 
-                @if ($this->hasScore && (($this->payload['score']['unknown_data_penalty'] ?? 0) > 0))
+                @if ($this->hasScore && ($this->payload['score']['unknown_data_penalty'] ?? 0) > 0)
                     <div class="mt-3 rounded-lg bg-zinc-50 p-3 text-sm text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400 print:bg-zinc-50 print:text-zinc-600">
                         {{ '−' . $this->payload['score']['unknown_data_penalty'] }} {{ __('Unknown data penalty') }}
                     </div>
@@ -332,7 +299,8 @@ new #[Title('Report')] class extends Component {
 
         {{-- Evidence Summary --}}
         <section class="mb-8 print:break-inside-avoid" aria-labelledby="evidence-summary-heading">
-            <h2 id="evidence-summary-heading" class="text-lg font-semibold text-zinc-900 dark:text-zinc-900 mb-4">{{ __('Evidence Summary') }}</h2>
+            <h2 id="evidence-summary-heading" class="text-lg font-semibold text-zinc-900 dark:text-zinc-900 mb-4">
+                {{ __('Evidence Summary') }}</h2>
             <dl class="space-y-4 text-sm">
                 {{-- Restore Test --}}
                 @if (isset($this->payload['latest_restore_test']))
@@ -395,7 +363,8 @@ new #[Title('Report')] class extends Component {
                 @if (isset($this->payload['db_dump']))
                     @php $dbDump = $this->payload['db_dump']; @endphp
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-50 dark:bg-zinc-50 print:bg-zinc-50">
-                        <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Database dump integrity') }}</dt>
+                        <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Database dump integrity') }}
+                        </dt>
                         <dd class="flex items-center gap-3 text-zinc-700 dark:text-zinc-700">
                             @if ($dbDump['status'] === 'verified')
                                 <span class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
@@ -412,7 +381,8 @@ new #[Title('Report')] class extends Component {
                     </div>
                 @else
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-50 dark:bg-zinc-50 print:bg-zinc-50">
-                        <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Database dump integrity') }}</dt>
+                        <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Database dump integrity') }}
+                        </dt>
                         <dd class="text-zinc-500 dark:text-zinc-500">{{ __('Not measured') }}</dd>
                     </div>
                 @endif
@@ -422,7 +392,8 @@ new #[Title('Report')] class extends Component {
         {{-- What Is Protected --}}
         @if (isset($this->payload['coverage']))
             <section class="mb-8" aria-labelledby="coverage-heading">
-                <h2 id="coverage-heading" class="text-lg font-semibold text-zinc-900 dark:text-zinc-900 mb-4">{{ __('What is protected') }}</h2>
+                <h2 id="coverage-heading" class="text-lg font-semibold text-zinc-900 dark:text-zinc-900 mb-4">
+                    {{ __('What is protected') }}</h2>
                 <dl class="space-y-3 text-sm">
                     @php
                         $coverage = $this->payload['coverage'];
@@ -431,16 +402,23 @@ new #[Title('Report')] class extends Component {
                         $unresolved = $coverage['unresolved'] ?? 0;
                     @endphp
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-emerald-50 dark:bg-emerald-50 print:bg-emerald-50">
-                        <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Persistent') }} <span class="font-mono tabular-nums text-report-blue-600 dark:text-report-blue-600">({{ $persistent }})</span></dt>
-                        <dd class="text-zinc-700 dark:text-zinc-700">{{ __('Protected data — included in backup') }}</dd>
+                        <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Persistent') }} <span class="font-mono tabular-nums text-report-blue-600 dark:text-report-blue-600">({{ $persistent }})</span>
+                        </dt>
+                        <dd class="text-zinc-700 dark:text-zinc-700">{{ __('Protected data — included in backup') }}
+                        </dd>
                     </div>
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-amber-50 dark:bg-amber-50 print:bg-amber-50">
-                        <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Derived') }} <span class="font-mono tabular-nums text-report-blue-600 dark:text-report-blue-600">({{ $derived }})</span></dt>
-                        <dd class="text-zinc-700 dark:text-zinc-700">{{ __('Excluded from backup by classification rule (regenerable data — not data loss)') }}</dd>
+                        <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Derived') }} <span class="font-mono tabular-nums text-report-blue-600 dark:text-report-blue-600">({{ $derived }})</span>
+                        </dt>
+                        <dd class="text-zinc-700 dark:text-zinc-700">
+                            {{ __('Excluded from backup by classification rule (regenerable data — not data loss)') }}
+                        </dd>
                     </div>
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-100 dark:bg-zinc-800 print:bg-zinc-100">
-                        <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Unresolved') }} <span class="font-mono tabular-nums text-report-blue-600 dark:text-report-blue-600">({{ $unresolved }})</span></dt>
-                        <dd class="text-zinc-700 dark:text-zinc-700">{{ __('Needs review — classification could not determine data nature') }}</dd>
+                        <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Unresolved') }} <span class="font-mono tabular-nums text-report-blue-600 dark:text-report-blue-600">({{ $unresolved }})</span>
+                        </dt>
+                        <dd class="text-zinc-700 dark:text-zinc-700">
+                            {{ __('Needs review — classification could not determine data nature') }}</dd>
                     </div>
                 </dl>
             </section>
@@ -448,20 +426,25 @@ new #[Title('Report')] class extends Component {
 
         {{-- Verification Evidence --}}
         <section class="mb-8" aria-labelledby="verification-evidence-heading">
-            <h2 id="verification-evidence-heading" class="text-lg font-semibold text-zinc-900 dark:text-zinc-900 mb-4">{{ __('Verification evidence') }}</h2>
+            <h2 id="verification-evidence-heading" class="text-lg font-semibold text-zinc-900 dark:text-zinc-900 mb-4">{{ __('Verification evidence') }}
+            </h2>
             <div class="prose prose-zinc max-w-none text-sm dark:prose-invert">
                 @if (isset($this->payload['latest_restore_test']) && ($this->payload['latest_restore_test']['status'] ?? '') === 'passed')
-                    <p>{{ __('A passed restore test proves that the backup can be restored and the database dump is loadable. The test completed in ') }}{{ $this->formatRto($this->payload['latest_restore_test']['rto_seconds'] ?? 0) }}{{ __('.') }}</p>
+                    <p>{{ __('A passed restore test proves that the backup can be restored and the database dump is loadable. The test completed in ') }}{{ $this->formatRto($this->payload['latest_restore_test']['rto_seconds'] ?? 0) }}{{ __('.') }}
+                    </p>
                 @elseif (isset($this->payload['latest_restore_test']) && ($this->payload['latest_restore_test']['status'] ?? '') === 'failed')
-                    <p class="text-red-600 dark:text-red-400">{{ __('The latest restore test failed. The backup was not verified as restorable.') }}</p>
+                    <p class="text-red-600 dark:text-red-400">
+                        {{ __('The latest restore test failed. The backup was not verified as restorable.') }}</p>
                 @elseif (isset($this->payload['latest_backup']) && ($this->payload['latest_backup']['status'] ?? '') === 'completed')
-                    <p>{{ __('A backup completed successfully, but no restore test has passed yet. A completed backup is not proof of a successful restore.') }}</p>
+                    <p>{{ __('A backup completed successfully, but no restore test has passed yet. A completed backup is not proof of a successful restore.') }}
+                    </p>
                 @else
                     <p>{{ __('No backup or restore test data available to establish verification evidence.') }}</p>
                 @endif
 
                 @if (isset($this->payload['db_dump']))
-                    <p class="mt-3">{{ __('Database dump integrity is checked separately during backup. Status: ') }}
+                    <p class="mt-3">
+                        {{ __('Database dump integrity is checked separately during backup. Status: ') }}
                         <strong class="{{ ($this->payload['db_dump']['status'] ?? '') === 'verified' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400' }}">
                             {{ ucfirst($this->payload['db_dump']['status'] ?? 'unknown') }}
                         </strong>
@@ -474,11 +457,13 @@ new #[Title('Report')] class extends Component {
         {{-- Storage --}}
         @if (isset($this->payload['storage']) && is_array($this->payload['storage']))
             <section class="mb-8" aria-labelledby="storage-heading">
-                <h2 id="storage-heading" class="text-lg font-semibold text-zinc-900 dark:text-zinc-900 mb-4">{{ __('Storage') }}</h2>
+                <h2 id="storage-heading" class="text-lg font-semibold text-zinc-900 dark:text-zinc-900 mb-4">
+                    {{ __('Storage') }}</h2>
                 <dl class="space-y-3 text-sm">
                     @php $storage = $this->payload['storage']; @endphp
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-50 dark:bg-zinc-50 print:bg-zinc-50">
-                        <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Added by latest backup') }}</dt>
+                        <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Added by latest backup') }}
+                        </dt>
                         <dd class="font-mono tabular-nums text-zinc-700 dark:text-zinc-300">
                             {{ isset($storage['backup_bytes']) ? ByteSize::from($storage['backup_bytes'])->toNullableHuman() : __('Not measured') }}
                         </dd>
@@ -514,7 +499,8 @@ new #[Title('Report')] class extends Component {
         @endphp
         @if ($showLimitations)
             <section class="mb-8" aria-labelledby="limitations-heading">
-                <h2 id="limitations-heading" class="text-lg font-semibold text-zinc-900 dark:text-zinc-900 mb-4">{{ __('Limitations') }}</h2>
+                <h2 id="limitations-heading" class="text-lg font-semibold text-zinc-900 dark:text-zinc-900 mb-4">
+                    {{ __('Limitations') }}</h2>
                 <ul class="space-y-2 text-sm text-zinc-700 dark:text-zinc-300">
                     @if ($hasLimitations)
                         @foreach ($this->payload['limitations'] as $limitation)

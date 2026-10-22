@@ -23,7 +23,7 @@ new #[Title('Servers')] class extends Component {
     {
         return Server::query()
             ->where('user_id', Auth::id())
-            ->with(['hostFacts' => fn ($q) => $q->latest('probed_at')])
+            ->with(['hostFacts' => fn($q) => $q->latest('probed_at')])
             ->orderBy('name')
             ->get()
             ->each(function (Server $server): void {
@@ -76,7 +76,8 @@ new #[Title('Servers')] class extends Component {
                     @foreach ($this->servers as $server)
                         <flux:table.row :key="$server->id">
                             <flux:table.cell variant="strong">
-                                <flux:link :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}</flux:link>
+                                <flux:link :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}
+                                </flux:link>
                             </flux:table.cell>
 
                             <flux:table.cell>{{ $server->hostname }}</flux:table.cell>

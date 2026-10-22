@@ -33,24 +33,27 @@ $valueSize ??= '3xl';
 $variant ??= 'metric';
 $subValue ??= null;
 
-$rateColorClasses = $rate !== null
-    ? match (true) {
-        $rate === 100.0 => 'text-emerald-600 dark:text-emerald-400',
-        $rate >= 80.0 => 'text-blue-600 dark:text-blue-400',
-        default => 'text-red-600 dark:text-red-400',
-    }
-: null;
+$rateColorClasses =
+    $rate !== null
+        ? match (true) {
+            $rate === 100.0 => 'text-emerald-600 dark:text-emerald-400',
+            $rate >= 80.0 => 'text-blue-600 dark:text-blue-400',
+            default => 'text-red-600 dark:text-red-400',
+        }
+        : null;
 
-$colorClasses = $rateColorClasses ?? ($color !== null
-    ? match ($color) {
-        'emerald' => 'text-emerald-600 dark:text-emerald-400',
-        'blue' => 'text-blue-600 dark:text-blue-400',
-        'red' => 'text-red-600 dark:text-red-400',
-        'amber' => 'text-amber-600 dark:text-amber-400',
-        'zinc' => 'text-zinc-600 dark:text-zinc-400',
-        default => 'text-zinc-600 dark:text-zinc-400',
-    }
-    : 'text-zinc-600 dark:text-zinc-400');
+$colorClasses =
+    $rateColorClasses ??
+    ($color !== null
+        ? match ($color) {
+            'emerald' => 'text-emerald-600 dark:text-emerald-400',
+            'blue' => 'text-blue-600 dark:text-blue-400',
+            'red' => 'text-red-600 dark:text-red-400',
+            'amber' => 'text-amber-600 dark:text-amber-400',
+            'zinc' => 'text-zinc-600 dark:text-zinc-400',
+            default => 'text-zinc-600 dark:text-zinc-400',
+        }
+        : 'text-zinc-600 dark:text-zinc-400');
 
 $valueSizeClasses = match ($valueSize) {
     'lg' => 'text-lg',

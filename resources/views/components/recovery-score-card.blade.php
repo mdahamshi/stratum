@@ -1,19 +1,7 @@
-@props([
-    'score',
-    'plan' => null,
-    'latestReport' => null,
-    'server' => null,
-])
+@props(['score', 'plan' => null, 'latestReport' => null, 'server' => null])
 
 @php
-    $components = [
-        ['label' => __('Backup completed'), 'column' => 'backup_completed_score'],
-        ['label' => __('DB dump integrity'), 'column' => 'db_dump_integrity_score'],
-        ['label' => __('Persistent volumes backed up'), 'column' => 'persistent_volumes_score'],
-        ['label' => __('Derived data correctly excluded'), 'column' => 'derived_excluded_score'],
-        ['label' => __('Restore-safety procedure verified'), 'column' => 'restore_safety_score'],
-        ['label' => __('Verified restore test passed'), 'column' => 'verified_restore_score'],
-    ];
+    $components = [['label' => __('Backup completed'), 'column' => 'backup_completed_score'], ['label' => __('DB dump integrity'), 'column' => 'db_dump_integrity_score'], ['label' => __('Persistent volumes backed up'), 'column' => 'persistent_volumes_score'], ['label' => __('Derived data correctly excluded'), 'column' => 'derived_excluded_score'], ['label' => __('Restore-safety procedure verified'), 'column' => 'restore_safety_score'], ['label' => __('Verified restore test passed'), 'column' => 'verified_restore_score']];
 
     $rtoSeconds = $score->verificationRun?->rto_seconds;
     $rtoFormatted = null;
@@ -42,7 +30,7 @@
         @foreach ($components as $component)
             @php
                 $value = $score->{$component['column']};
-                $state = match(true) {
+                $state = match (true) {
                     $value === null => 'na',
                     $value > 0 => 'pass',
                     default => 'fail',
@@ -105,14 +93,7 @@
                     </flux:link>
                 </div>
             @endif
-            <flux:button
-                wire:click="generateReport"
-                loading="generateReport"
-                variant="primary"
-                data-test="generate-report"
-                icon="document-arrow-down"
-                class="w-full"
-            >
+            <flux:button wire:click="generateReport" loading="generateReport" variant="primary" data-test="generate-report" icon="document-arrow-down" class="w-full">
                 {{ __('Generate report') }}
             </flux:button>
         </div>

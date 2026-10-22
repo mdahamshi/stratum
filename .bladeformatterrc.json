@@ -1,0 +1,17 @@
+{
+  "indentSize": 4,
+  "endWithNewline": true,
+  "endOfLine": "LF",
+  "wrapLineLength": 999999,
+  "wrapAttributes": "auto",
+  "indentInnerHtml": false,
+  "sortTailwindcssClasses": false,
+  "sortHtmlAttributes": "none",
+  "singleQuote": true,
+  "extraLiners": ["head", "body", "/html"],
+  "componentPrefix": ["x-", "livewire:"],
+  "noMultipleEmptyLines": false,
+  "phpSyntaxCheck": true,
+  "trailingCommaPhp": true,
+  "phpVersion": "8.4"
+}

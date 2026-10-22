@@ -55,9 +55,7 @@ new #[Title('Add Server')] class extends Component {
         // Auto-select the only active key so a fresh user (who gets a `default`
         // keypair at registration) doesn't have to pick manually. Multiple keys
         // leave it blank and force an explicit choice.
-        $this->ssh_key_id = $this->activeKeys->count() === 1
-            ? (string) $this->activeKeys->first()->id
-            : '';
+        $this->ssh_key_id = $this->activeKeys->count() === 1 ? (string) $this->activeKeys->first()->id : '';
     }
 
     /**
@@ -71,10 +69,7 @@ new #[Title('Add Server')] class extends Component {
         /** @var User $user */
         $user = Auth::user();
 
-        return $user->sshKeys()
-            ->where('is_active', true)
-            ->orderByDesc('id')
-            ->get();
+        return $user->sshKeys()->where('is_active', true)->orderByDesc('id')->get();
     }
 
     /**
@@ -120,7 +115,7 @@ new #[Title('Add Server')] class extends Component {
         try {
             $validated = $this->validate([
                 'name' => 'required|string|max:255',
-                'driver' => 'required|string|in:'.implode(',', array_column(BackupDriver::cases(), 'value')),
+                'driver' => 'required|string|in:' . implode(',', array_column(BackupDriver::cases(), 'value')),
                 'endpoint' => 'nullable|string|max:255',
                 'bucket' => 'nullable|string|max:255',
                 'region' => 'nullable|string|max:255',
@@ -149,13 +144,7 @@ new #[Title('Add Server')] class extends Component {
                 'keep_monthly' => $validated['keep_monthly'] ?? 12,
             ]);
 
-            $audit->record(
-                AuditAction::DESTINATION_CREATE,
-                AuditResult::SUCCESS,
-                BackupDestination::class,
-                $destination->id,
-                $destination->name
-            );
+            $audit->record(AuditAction::DESTINATION_CREATE, AuditResult::SUCCESS, BackupDestination::class, $destination->id, $destination->name);
 
             // Auto-select what was just created — never make the user re-pick it.
             $this->preferred_backup_destination_id = (string) $destination->id;
@@ -195,10 +184,7 @@ new #[Title('Add Server')] class extends Component {
     {
         $this->authorize('create', Server::class);
 
-        $validated = $this->validate(
-            (new StoreServerRequest())->rules(),
-            (new StoreServerRequest())->messages(),
-        );
+        $validated = $this->validate(new StoreServerRequest()->rules(), new StoreServerRequest()->messages());
 
         // Convert empty string to null for nullable FK
         if (empty($validated['preferred_backup_destination_id'])) {
@@ -212,7 +198,7 @@ new #[Title('Add Server')] class extends Component {
 
         $check = $tester->test($candidate);
 
-        if (! $check->ok) {
+        if (!$check->ok) {
             Flux::toast(variant: 'danger', text: $check->failedWithMessage());
 
             return;
@@ -224,20 +210,16 @@ new #[Title('Add Server')] class extends Component {
         // user lands on polls for progress until the job flips it to CONNECTED
         // or FAILED (build-order.md §1.7 — resolved to a queued job + loading
         // state; see ui-foundations.md "Add Server").
-        $server = Server::create($validated + [
-            'user_id' => Auth::id(),
-            'connection_status' => ServerConnectionStatus::CONNECTING,
-        ]);
+        $server = Server::create(
+            $validated + [
+                'user_id' => Auth::id(),
+                'connection_status' => ServerConnectionStatus::CONNECTING,
+            ],
+        );
 
         ServerDiscoveryJob::dispatch($server);
 
-        $audit->record(
-            AuditAction::SERVER_CREATE,
-            AuditResult::SUCCESS,
-            Server::class,
-            $server->id,
-            $server->name
-        );
+        $audit->record(AuditAction::SERVER_CREATE, AuditResult::SUCCESS, Server::class, $server->id, $server->name);
 
         Flux::toast(variant: 'success', text: __('Server connection works. Scanning its storage in the background.'));
 
@@ -279,14 +261,7 @@ new #[Title('Add Server')] class extends Component {
             $selectedKey = $this->activeKeys->firstWhere('id', (int) $this->ssh_key_id);
         @endphp
         @if ($selectedKey !== null)
-            <flux:button
-                variant="ghost"
-                size="sm"
-                type="button"
-                wire:click="viewPublic"
-                data-test="view-public-key"
-                class="mt-2"
-            >
+            <flux:button variant="ghost" size="sm" type="button" wire:click="viewPublic" data-test="view-public-key" class="mt-2">
                 {{ __('View public key') }}
             </flux:button>
         @endif
@@ -328,26 +303,29 @@ new #[Title('Add Server')] class extends Component {
     </form>
 
     @if ($this->userDestinations->isEmpty())
-    <flux:modal name="server-add-destination" wire:model="showAddDestinationModal" @close="closeAddDestinationModal" class="max-w-2xl">
-        <form wire:submit="store" class="space-y-6">
-            <div>
-                <flux:heading size="lg">{{ __('Add Backup Destination') }}</flux:heading>
-                <flux:subheading>{{ __('Configure a new S3-compatible backup destination') }}</flux:subheading>
-            </div>
+        <flux:modal name="server-add-destination" wire:model="showAddDestinationModal" @close="closeAddDestinationModal" class="max-w-2xl">
+            <form wire:submit="store" class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Add Backup Destination') }}</flux:heading>
+                    <flux:subheading>{{ __('Configure a new S3-compatible backup destination') }}</flux:subheading>
+                </div>
 
-            @include('pages.backups.partials.destination-form', ['drivers' => $this->drivers, 'editingDestination' => null])
+                @include('pages.backups.partials.destination-form', [
+                    'drivers' => $this->drivers,
+                    'editingDestination' => null,
+                ])
 
-            <div class="flex justify-end space-x-2 rtl:space-x-reverse">
-                <flux:modal.close>
-                    <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
-                </flux:modal.close>
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:modal.close>
+                        <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
 
-                <flux:button variant="primary" type="submit" loading="store" data-test="server-confirm-create-destination">
-                    {{ __('Create destination') }}
-                </flux:button>
-            </div>
-        </form>
-    </flux:modal>
+                    <flux:button variant="primary" type="submit" loading="store" data-test="server-confirm-create-destination">
+                        {{ __('Create destination') }}
+                    </flux:button>
+                </div>
+            </form>
+        </flux:modal>
     @endif
 
     <x-view-public-key-modal :viewingKeyId="$viewingKeyId" :showViewModal="$showViewModal" :keys="$this->activeKeys" />

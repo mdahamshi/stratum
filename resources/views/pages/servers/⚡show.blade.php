@@ -23,8 +23,7 @@ use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
-new #[Title('Server')] class extends Component
-{
+new #[Title('Server')] class extends Component {
     public Server $server;
 
     /**
@@ -60,7 +59,7 @@ new #[Title('Server')] class extends Component
     {
         $hostFact = $this->server->hostFacts()->latest('probed_at')->first();
 
-        if ($hostFact === null || ! $hostFact->is_proxmox_guest) {
+        if ($hostFact === null || !$hostFact->is_proxmox_guest) {
             return;
         }
 
@@ -73,9 +72,11 @@ new #[Title('Server')] class extends Component
         $correctedNatures = UserClassificationCorrection::query()
             ->where('user_id', Auth::id())
             ->get(['path_signature', 'data_nature'])
-            ->mapWithKeys(fn (UserClassificationCorrection $c): array => [
-                $c->path_signature => $c->data_nature,
-            ]);
+            ->mapWithKeys(
+                fn(UserClassificationCorrection $c): array => [
+                    $c->path_signature => $c->data_nature,
+                ],
+            );
 
         $flagged = EscalationResolver::evaluate($hostFact, $storageItems, $correctedNatures);
 
@@ -83,10 +84,7 @@ new #[Title('Server')] class extends Component
             return;
         }
 
-        $existingItemIds = DiskLayoutAdvisory::query()
-            ->whereIn('storage_item_id', collect($flagged)->pluck('id'))
-            ->pluck('storage_item_id')
-            ->flip();
+        $existingItemIds = DiskLayoutAdvisory::query()->whereIn('storage_item_id', collect($flagged)->pluck('id'))->pluck('storage_item_id')->flip();
 
         foreach ($flagged as $item) {
             if ($existingItemIds->has($item->id)) {
@@ -120,9 +118,7 @@ new #[Title('Server')] class extends Component
             ->pluck('id')
             ->toArray();
 
-        return collect($advisoryIds)
-            ->mapWithKeys(fn (int $advisoryId): array => [$advisoryId => $default])
-            ->all();
+        return collect($advisoryIds)->mapWithKeys(fn(int $advisoryId): array => [$advisoryId => $default])->all();
     }
 
     /**
@@ -157,12 +153,7 @@ new #[Title('Server')] class extends Component
     #[Computed]
     public function storageItems(): Collection
     {
-        return $this->server->storageItems()
-            ->with('application')
-            ->orderBy('mount_path')
-            ->get()
-            ->reject(fn (StorageItem $item): bool => $item->is_not_backable)
-            ->values();
+        return $this->server->storageItems()->with('application')->orderBy('mount_path')->get()->reject(fn(StorageItem $item): bool => $item->is_not_backable)->values();
     }
 
     /**
@@ -173,7 +164,7 @@ new #[Title('Server')] class extends Component
     #[Computed]
     public function nonStaleItems(): Collection
     {
-        return $this->storageItems->reject(fn (StorageItem $item): bool => $item->is_stale)->values();
+        return $this->storageItems->reject(fn(StorageItem $item): bool => $item->is_stale)->values();
     }
 
     /**
@@ -184,7 +175,7 @@ new #[Title('Server')] class extends Component
     #[Computed]
     public function staleItems(): Collection
     {
-        return $this->storageItems->filter(fn (StorageItem $item): bool => $item->is_stale)->values();
+        return $this->storageItems->filter(fn(StorageItem $item): bool => $item->is_stale)->values();
     }
 
     /**
@@ -198,9 +189,11 @@ new #[Title('Server')] class extends Component
         return UserClassificationCorrection::query()
             ->where('user_id', Auth::id())
             ->get(['path_signature', 'data_nature'])
-            ->mapWithKeys(fn (UserClassificationCorrection $c): array => [
-                $c->path_signature => $c->data_nature,
-            ]);
+            ->mapWithKeys(
+                fn(UserClassificationCorrection $c): array => [
+                    $c->path_signature => $c->data_nature,
+                ],
+            );
     }
 
     /**
@@ -220,15 +213,9 @@ new #[Title('Server')] class extends Component
             return [];
         }
 
-        $storageItems = $this->server->storageItems()
-            ->with('classifications')
-            ->get();
+        $storageItems = $this->server->storageItems()->with('classifications')->get();
 
-        return EscalationResolver::evaluate(
-            $hostFact,
-            $storageItems,
-            $this->correctedNatures,
-        );
+        return EscalationResolver::evaluate($hostFact, $storageItems, $this->correctedNatures);
     }
 
     /**
@@ -245,10 +232,7 @@ new #[Title('Server')] class extends Component
             return collect();
         }
 
-        return DiskLayoutAdvisory::query()
-            ->whereIn('storage_item_id', $storageItemIds)
-            ->with('storageItem')
-            ->get();
+        return DiskLayoutAdvisory::query()->whereIn('storage_item_id', $storageItemIds)->with('storageItem')->get();
     }
 
     /**
@@ -287,7 +271,7 @@ new #[Title('Server')] class extends Component
      */
     public function toggleStaleItems(): void
     {
-        $this->showStaleItems = ! $this->showStaleItems;
+        $this->showStaleItems = !$this->showStaleItems;
     }
 
     /**
@@ -297,7 +281,7 @@ new #[Title('Server')] class extends Component
     {
         // The confirmation modal must be opened first — there is no one-click
         // clear path. A direct call with the modal closed is a no-op.
-        if (! $this->showAcceptHostKeyModal) {
+        if (!$this->showAcceptHostKeyModal) {
             return;
         }
 
@@ -349,7 +333,7 @@ new #[Title('Server')] class extends Component
             return;
         }
 
-        if (! $this->isValidStoragePool($storagePool)) {
+        if (!$this->isValidStoragePool($storagePool)) {
             Flux::toast(variant: 'danger', text: __('Invalid storage pool name. Only alphanumeric characters, underscore, dot, dash, and slash are allowed.'));
 
             return;
@@ -407,7 +391,7 @@ new #[Title('Server')] class extends Component
             return;
         }
 
-        if (! $this->isValidStoragePool($storagePool)) {
+        if (!$this->isValidStoragePool($storagePool)) {
             Flux::toast(variant: 'danger', text: __('Invalid storage pool name. Only alphanumeric characters, underscore, dot, dash, and slash are allowed.'));
 
             return;
@@ -421,14 +405,7 @@ new #[Title('Server')] class extends Component
             'generated_at' => now(),
         ]);
 
-        $audit->record(
-            AuditAction::ADVISORY_REGENERATE,
-            AuditResult::SUCCESS,
-            DiskLayoutAdvisory::class,
-            $advisory->id,
-            $advisory->storageItem->name,
-            ['advisory_id' => $advisory->id, 'server_id' => $advisory->storageItem->server_id, 'storage_pool' => $storagePool]
-        );
+        $audit->record(AuditAction::ADVISORY_REGENERATE, AuditResult::SUCCESS, DiskLayoutAdvisory::class, $advisory->id, $advisory->storageItem->name, ['advisory_id' => $advisory->id, 'server_id' => $advisory->storageItem->server_id, 'storage_pool' => $storagePool]);
 
         Flux::toast(variant: 'success', text: __('Migration scripts regenerated. Review below before running.'));
 
@@ -456,14 +433,7 @@ new #[Title('Server')] class extends Component
             'confirmed_run_at' => now(),
         ]);
 
-        $audit->record(
-            AuditAction::ADVISORY_CONFIRM_RUN,
-            AuditResult::SUCCESS,
-            DiskLayoutAdvisory::class,
-            $advisory->id,
-            $advisory->storageItem->name,
-            ['advisory_id' => $advisory->id, 'server_id' => $advisory->storageItem->server_id]
-        );
+        $audit->record(AuditAction::ADVISORY_CONFIRM_RUN, AuditResult::SUCCESS, DiskLayoutAdvisory::class, $advisory->id, $advisory->storageItem->name, ['advisory_id' => $advisory->id, 'server_id' => $advisory->storageItem->server_id]);
 
         Flux::toast(variant: 'success', text: __('Marked as run. Restore-safety verification is part of Phase 8.'));
 
@@ -535,12 +505,11 @@ new #[Title('Server')] class extends Component
      */
     private function isScanActive(): bool
     {
-        if (! $this->server->connection_status?->isActive()) {
+        if (!$this->server->connection_status?->isActive()) {
             return false;
         }
 
-        return $this->server->updated_at !== null
-            && $this->server->updated_at->gte(now()->subSeconds(ServerDiscoveryJob::MAX_SCAN_WINDOW_SECONDS));
+        return $this->server->updated_at !== null && $this->server->updated_at->gte(now()->subSeconds(ServerDiscoveryJob::MAX_SCAN_WINDOW_SECONDS));
     }
 
     /**
@@ -577,13 +546,7 @@ new #[Title('Server')] class extends Component
 
         $this->server->delete();
 
-        $audit->record(
-            AuditAction::SERVER_DELETE,
-            AuditResult::SUCCESS,
-            Server::class,
-            $this->server->id,
-            $this->server->name
-        );
+        $audit->record(AuditAction::SERVER_DELETE, AuditResult::SUCCESS, Server::class, $this->server->id, $this->server->name);
 
         Flux::toast(variant: 'success', text: __('Server deleted.'));
 
@@ -613,7 +576,8 @@ new #[Title('Server')] class extends Component
             @if ($server->host_key_fingerprint)
                 <div class="mt-2 flex items-center gap-2 text-sm">
                     <flux:text class="text-zinc-400">{{ __('Host key fingerprint:') }}</flux:text>
-                    <flux:text class="font-mono text-zinc-600 dark:text-zinc-300">{{ $server->host_key_fingerprint }}</flux:text>
+                    <flux:text class="font-mono text-zinc-600 dark:text-zinc-300">{{ $server->host_key_fingerprint }}
+                    </flux:text>
                 </div>
             @endif
         </div>
@@ -654,14 +618,7 @@ new #[Title('Server')] class extends Component
 
     @if ($server->connection_status?->isActive())
         <div wire:poll.2s data-test="scan-progress">
-            <x-ops.in-flight
-                variant="card"
-                :label="$server->connection_status === \App\Enums\ServerConnectionStatus::DISCOVERING
-                    ? __('Discovering storage…')
-                    : __('Connecting to host…')"
-                class="mt-8"
-                data-test="scan-progress-panel"
-            >
+            <x-ops.in-flight variant="card" :label="$server->connection_status === \App\Enums\ServerConnectionStatus::DISCOVERING ? __('Discovering storage…') : __('Connecting to host…')" class="mt-8" data-test="scan-progress-panel">
                 {{ __('This page refreshes itself while the scan runs.') }}
             </x-ops.in-flight>
         </div>
@@ -687,19 +644,25 @@ new #[Title('Server')] class extends Component
             <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <flux:card class="p-4">
                     <flux:text class="text-xs uppercase tracking-wide text-zinc-400">{{ __('OS') }}</flux:text>
-                    <flux:heading level="3" class="mt-1">{{ $this->hostFact->os ?? __('Unknown') }}</flux:heading>
+                    <flux:heading level="3" class="mt-1">{{ $this->hostFact->os ?? __('Unknown') }}
+                    </flux:heading>
                 </flux:card>
                 <flux:card class="p-4">
                     <flux:text class="text-xs uppercase tracking-wide text-zinc-400">{{ __('Kernel') }}</flux:text>
-                    <flux:heading level="3" class="mt-1 truncate">{{ $this->hostFact->kernel ?? __('Unknown') }}</flux:heading>
+                    <flux:heading level="3" class="mt-1 truncate">{{ $this->hostFact->kernel ?? __('Unknown') }}
+                    </flux:heading>
                 </flux:card>
                 <flux:card class="p-4">
-                    <flux:text class="text-xs uppercase tracking-wide text-zinc-400">{{ __('Docker version') }}</flux:text>
-                    <flux:heading level="3" class="mt-1">{{ $this->hostFact->docker_version ?? __('Unknown') }}</flux:heading>
+                    <flux:text class="text-xs uppercase tracking-wide text-zinc-400">{{ __('Docker version') }}
+                    </flux:text>
+                    <flux:heading level="3" class="mt-1">{{ $this->hostFact->docker_version ?? __('Unknown') }}
+                    </flux:heading>
                 </flux:card>
                 <flux:card class="p-4">
-                    <flux:text class="text-xs uppercase tracking-wide text-zinc-400">{{ __('Last probed') }}</flux:text>
-                    <flux:heading level="3" class="mt-1">{{ $this->hostFact->probed_at?->diffForHumans() ?? __('Never') }}</flux:heading>
+                    <flux:text class="text-xs uppercase tracking-wide text-zinc-400">{{ __('Last probed') }}
+                    </flux:text>
+                    <flux:heading level="3" class="mt-1">
+                        {{ $this->hostFact->probed_at?->diffForHumans() ?? __('Never') }}</flux:heading>
                 </flux:card>
             </div>
 
@@ -726,7 +689,8 @@ new #[Title('Server')] class extends Component
                             </flux:table.row>
                         @empty
                             <flux:table.row>
-                                <flux:table.cell colspan="6">{{ __('No disk layout facts recorded.') }}</flux:table.cell>
+                                <flux:table.cell colspan="6">{{ __('No disk layout facts recorded.') }}
+                                </flux:table.cell>
                             </flux:table.row>
                         @endforelse
                     </flux:table.rows>
@@ -785,7 +749,8 @@ new #[Title('Server')] class extends Component
                             {{-- All items are stale, they'll render in the expander below --}}
                         @else
                             <flux:table.row>
-                                <flux:table.cell colspan="5">{{ __('No storage items discovered yet.') }}</flux:table.cell>
+                                <flux:table.cell colspan="5">{{ __('No storage items discovered yet.') }}
+                                </flux:table.cell>
                             </flux:table.row>
                         @endif
                     @endforelse
@@ -795,14 +760,9 @@ new #[Title('Server')] class extends Component
 
         @if ($this->staleItems->isNotEmpty())
             <div class="mt-4" data-test="stale-items-expander">
-                <button
-                    type="button"
-                    wire:click="toggleStaleItems"
-                    class="flex items-center gap-2 text-sm font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white"
-                    data-test="stale-items-toggle"
-                >
+                <button type="button" wire:click="toggleStaleItems" class="flex items-center gap-2 text-sm font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white" data-test="stale-items-toggle">
                     <flux:icon :name="$this->showStaleItems ? 'chevron-up' : 'chevron-down'" variant="mini" class="size-4 shrink-0" />
-                    <span>{{ count($this->staleItems) }} {{ Str::plural(__('stale mount'), count($this->staleItems)) }}</span>
+                    <span>{{-- blade-formatter-disable --}}{{ count($this->staleItems) }} {{ Str::plural(__('stale mount'), count($this->staleItems)) }}{{-- blade-formatter-enable --}}</span>
                 </button>
 
                 @if ($this->showStaleItems)
@@ -841,9 +801,7 @@ new #[Title('Server')] class extends Component
                                                 <div class="flex flex-col gap-1">
                                                     <flux:badge color="amber">{{ __('Stale') }}</flux:badge>
                                                     @if ($item->stale_since)
-                                                        <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">
-                                                            {{ __('Stale since') }} {{ $item->stale_since->format('M j, Y') }}
-                                                        </flux:text>
+                                                        <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{-- blade-formatter-disable --}}{{ __('Stale since') }} {{ $item->stale_since->format('M j, Y') }}{{-- blade-formatter-enable --}}</flux:text>
                                                     @endif
                                                 </div>
                                             </flux:table.cell>
@@ -862,23 +820,15 @@ new #[Title('Server')] class extends Component
         <div class="mt-10">
             <div class="mb-3 flex items-center justify-between">
                 <flux:heading level="2">{{ __('Disk layout advisories') }}</flux:heading>
-                <flux:badge color="amber" size="lg">
-                    {{ __('⚠') }} {{ count($this->flaggedItems) }} {{ Str::plural('item', count($this->flaggedItems)) }} on the {{ __('vzdump') }} disk
-                </flux:badge>
+                <flux:badge color="amber" size="lg">{{-- blade-formatter-disable --}}{{ __('⚠') }} {{ count($this->flaggedItems) }} {{ Str::plural('item', count($this->flaggedItems)) }} on the {{ __('vzdump') }} disk{{-- blade-formatter-enable --}}</flux:badge>
             </div>
 
             @foreach ($this->flaggedItems as $flaggedItem)
                 @php
-                    $advisory = $this->diskLayoutAdvisories
-                        ->firstWhere('storage_item_id', $flaggedItem->id);
+                    $advisory = $this->diskLayoutAdvisories->firstWhere('storage_item_id', $flaggedItem->id);
                     $item = $flaggedItem;
                     $poolNames = $this->hostFact?->proxmox_storage_pools ?? [];
-                    $lifecycleSteps = [
-                        \App\Enums\DiskLayoutAdvisoryStatus::DETECTED,
-                        \App\Enums\DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
-                        \App\Enums\DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN,
-                        \App\Enums\DiskLayoutAdvisoryStatus::RESTORE_VERIFIED,
-                    ];
+                    $lifecycleSteps = [\App\Enums\DiskLayoutAdvisoryStatus::DETECTED, \App\Enums\DiskLayoutAdvisoryStatus::SCRIPT_GENERATED, \App\Enums\DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN, \App\Enums\DiskLayoutAdvisoryStatus::RESTORE_VERIFIED];
                     $currentStepIndex = array_search($advisory->status, $lifecycleSteps, true);
                 @endphp
 
@@ -906,7 +856,7 @@ new #[Title('Server')] class extends Component
                                         @endif
                                         {{ $step->label() }}
                                     </span>
-                                    @if (! $loop->last)
+                                    @if (!$loop->last)
                                         <flux:icon.arrow-right variant="mini" class="text-zinc-300" />
                                     @endif
                                 @endforeach
@@ -932,29 +882,16 @@ new #[Title('Server')] class extends Component
                                     @if (count($poolNames) > 0)
                                         <flux:select wire:model="selectedPool.{{ $advisory->id }}" dusk="storage-pool-{{ $advisory->id }}" class="w-64">
                                             @foreach ($poolNames as $pool)
-                                                <flux:select.option value="{{ $pool }}">{{ $pool }}</flux:select.option>
+                                                <flux:select.option value="{{ $pool }}">{{ $pool }}
+                                                </flux:select.option>
                                             @endforeach
                                         </flux:select>
-                                        <flux:button
-                                            wire:click="generateScript({{ $advisory->id }})"
-                                            variant="primary"
-                                            data-test="generate-script-{{ $advisory->id }}"
-                                        >
+                                        <flux:button wire:click="generateScript({{ $advisory->id }})" variant="primary" data-test="generate-script-{{ $advisory->id }}">
                                             {{ __('Generate migration script') }}
                                         </flux:button>
                                     @else
-                                        <flux:input
-                                            wire:model.live="selectedPool.{{ $advisory->id }}"
-                                            placeholder="{{ __('Enter the zfs or lvm pool name on which we can create new volume here') }}"
-                                            class="w-64"
-                                            data-test="storage-pool-input-{{ $advisory->id }}"
-                                        />
-                                        <flux:button
-                                            wire:click="generateScript({{ $advisory->id }})"
-                                            variant="primary"
-                                            :disabled="($selectedPool[$advisory->id] ?? '') === ''"
-                                            data-test="generate-script-{{ $advisory->id }}"
-                                        >
+                                        <flux:input wire:model.live="selectedPool.{{ $advisory->id }}" placeholder="{{ __('Enter the zfs or lvm pool name on which we can create new volume here') }}" class="w-64" data-test="storage-pool-input-{{ $advisory->id }}" />
+                                        <flux:button wire:click="generateScript({{ $advisory->id }})" variant="primary" :disabled="($selectedPool[$advisory->id] ?? '') === ''" data-test="generate-script-{{ $advisory->id }}">
                                             {{ __('Generate migration script') }}
                                         </flux:button>
                                     @endif
@@ -968,24 +905,14 @@ new #[Title('Server')] class extends Component
                                     @if (count($poolNames) > 0)
                                         <flux:select wire:model="selectedPool.{{ $advisory->id }}" dusk="storage-pool-{{ $advisory->id }}" class="w-64">
                                             @foreach ($poolNames as $pool)
-                                                <flux:select.option value="{{ $pool }}">{{ $pool }}</flux:select.option>
+                                                <flux:select.option value="{{ $pool }}">{{ $pool }}
+                                                </flux:select.option>
                                             @endforeach
                                         </flux:select>
                                     @else
-                                        <flux:input
-                                            wire:model.live="selectedPool.{{ $advisory->id }}"
-                                            placeholder="{{ __('Enter the zfs or lvm pool name on which we can create new volume here') }}"
-                                            class="w-64"
-                                            data-test="storage-pool-input-{{ $advisory->id }}"
-                                        />
+                                        <flux:input wire:model.live="selectedPool.{{ $advisory->id }}" placeholder="{{ __('Enter the zfs or lvm pool name on which we can create new volume here') }}" class="w-64" data-test="storage-pool-input-{{ $advisory->id }}" />
                                     @endif
-                                    <flux:button
-                                        wire:click="regenerateScript({{ $advisory->id }})"
-                                        variant="outline"
-                                        size="sm"
-                                        :disabled="($selectedPool[$advisory->id] ?? '') === ''"
-                                        data-test="regenerate-script-{{ $advisory->id }}"
-                                    >
+                                    <flux:button wire:click="regenerateScript({{ $advisory->id }})" variant="outline" size="sm" :disabled="($selectedPool[$advisory->id] ?? '') === ''" data-test="regenerate-script-{{ $advisory->id }}">
                                         {{ __('Regenerate script') }}
                                     </flux:button>
                                 </div>
@@ -1004,29 +931,39 @@ new #[Title('Server')] class extends Component
                                     </div>
 
                                     {{-- Host script preview --}}
-                                    <div
-                                        x-data="{ copied: false, copy() { try { if (window.isSecureContext && typeof navigator.clipboard?.writeText === 'function') { navigator.clipboard.writeText(this.$refs.hostScript.innerText); this.copied = true; setTimeout(() => this.copied = false, 2000); } else { const ta = document.createElement('textarea'); ta.value = this.$refs.hostScript.innerText; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); this.copied = true; setTimeout(() => this.copied = false, 2000); } } catch (e) { this.copied = false; } } }"
-                                        class="rounded-lg bg-zinc-900/10 p-4 dark:bg-zinc-900 mb-3"
-                                    >
+                                    <div x-data="{
+                                        copied: false,
+                                        copy() {
+                                            try {
+                                                if (window.isSecureContext && typeof navigator.clipboard?.writeText === 'function') {
+                                                    navigator.clipboard.writeText(this.$refs.hostScript.innerText);
+                                                    this.copied = true;
+                                                    setTimeout(() => this.copied = false, 2000);
+                                                } else {
+                                                    const ta = document.createElement('textarea');
+                                                    ta.value = this.$refs.hostScript.innerText;
+                                                    document.body.appendChild(ta);
+                                                    ta.select();
+                                                    document.execCommand('copy');
+                                                    document.body.removeChild(ta);
+                                                    this.copied = true;
+                                                    setTimeout(() => this.copied = false, 2000);
+                                                }
+                                            } catch (e) { this.copied = false; }
+                                        }
+                                    }" class="rounded-lg bg-zinc-900/10 p-4 dark:bg-zinc-900 mb-3">
                                         <pre x-ref="hostScript" class="max-h-72 overflow-y-auto overflow-x-auto whitespace-pre font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-100">{{ $advisory->host_script_content ?? $advisory->script_content }}</pre>
                                     </div>
 
                                     <div class="flex items-center justify-between">
-                                        <flux:text class="text-xs text-zinc-500">
-                                            {{ __('Generated') }}: {{ $advisory->generated_at?->diffForHumans() }}
-                                        </flux:text>
+                                        <flux:text class="text-xs text-zinc-500">{{-- blade-formatter-disable --}}{{ __('Generated') }}: {{ $advisory->generated_at?->diffForHumans() }}{{-- blade-formatter-enable --}}</flux:text>
                                         <div class="flex gap-2">
                                             <flux:button x-on:click="copy" variant="outline" size="sm" data-test="copy-host-script-{{ $advisory->id }}">
                                                 <flux:icon.clipboard variant="mini" />
                                                 <span x-text="copied ? '{{ __('Copied') }}' : '{{ __('Copy') }}'"></span>
                                             </flux:button>
-                                            @if (! $advisory->host_confirmed_at)
-                                                <flux:button
-                                                    wire:click="confirmHostRun({{ $advisory->id }})"
-                                                    variant="primary"
-                                                    size="sm"
-                                                    data-test="confirm-host-{{ $advisory->id }}"
-                                                >
+                                            @if (!$advisory->host_confirmed_at)
+                                                <flux:button wire:click="confirmHostRun({{ $advisory->id }})" variant="primary" size="sm" data-test="confirm-host-{{ $advisory->id }}">
                                                     {{ __('Host step done — continue to guest step') }}
                                                 </flux:button>
                                             @endif
@@ -1042,9 +979,10 @@ new #[Title('Server')] class extends Component
                                         </flux:heading>
                                     </div>
 
-                                    @if (! $advisory->host_confirmed_at)
+                                    @if (!$advisory->host_confirmed_at)
                                         <flux:callout variant="warning" class="mb-3" icon="exclamation-triangle">
-                                            <flux:callout.heading>{{ __('Guest script locked') }}</flux:callout.heading>
+                                            <flux:callout.heading>{{ __('Guest script locked') }}
+                                            </flux:callout.heading>
                                             <flux:callout.text>
                                                 {{ __('The guest script must not run before the host step — its mkfs target disk will not exist until the hypervisor script creates and attaches it. Confirm the host step first.') }}
                                             </flux:callout.text>
@@ -1052,18 +990,32 @@ new #[Title('Server')] class extends Component
                                     @endif
 
                                     {{-- Guest script preview --}}
-                                    <div
-                                        x-data="{ copied: false, copy() { try { if (window.isSecureContext && typeof navigator.clipboard?.writeText === 'function') { navigator.clipboard.writeText(this.$refs.guestScript.innerText); this.copied = true; setTimeout(() => this.copied = false, 2000); } else { const ta = document.createElement('textarea'); ta.value = this.$refs.guestScript.innerText; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); this.copied = true; setTimeout(() => this.copied = false, 2000); } } catch (e) { this.copied = false; } } }"
-                                        class="rounded-lg bg-zinc-900/10 p-4 dark:bg-zinc-900 mb-3"
-                                        :class="$advisory->host_confirmed_at ? '' : 'pointer-events-none'"
-                                    >
+                                    <div x-data="{
+                                        copied: false,
+                                        copy() {
+                                            try {
+                                                if (window.isSecureContext && typeof navigator.clipboard?.writeText === 'function') {
+                                                    navigator.clipboard.writeText(this.$refs.guestScript.innerText);
+                                                    this.copied = true;
+                                                    setTimeout(() => this.copied = false, 2000);
+                                                } else {
+                                                    const ta = document.createElement('textarea');
+                                                    ta.value = this.$refs.guestScript.innerText;
+                                                    document.body.appendChild(ta);
+                                                    ta.select();
+                                                    document.execCommand('copy');
+                                                    document.body.removeChild(ta);
+                                                    this.copied = true;
+                                                    setTimeout(() => this.copied = false, 2000);
+                                                }
+                                            } catch (e) { this.copied = false; }
+                                        }
+                                    }" class="rounded-lg bg-zinc-900/10 p-4 dark:bg-zinc-900 mb-3" :class="$advisory->host_confirmed_at ? '' : 'pointer-events-none'">
                                         <pre x-ref="guestScript" class="max-h-72 overflow-y-auto overflow-x-auto whitespace-pre font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-100">{{ $advisory->guest_script_content }}</pre>
                                     </div>
 
                                     <div class="flex items-center justify-between">
-                                        <flux:text class="text-xs text-zinc-500">
-                                            {{ __('Generated') }}: {{ $advisory->generated_at?->diffForHumans() }}
-                                        </flux:text>
+                                        <flux:text class="text-xs text-zinc-500">{{-- blade-formatter-disable --}}{{ __('Generated') }}: {{ $advisory->generated_at?->diffForHumans() }}{{-- blade-formatter-enable --}}</flux:text>
                                         <div class="flex gap-2">
                                             <flux:button x-on:click="copy" variant="outline" size="sm" data-test="copy-guest-script-{{ $advisory->id }}" :disabled="! $advisory->host_confirmed_at">
                                                 <flux:icon.clipboard variant="mini" />
@@ -1088,7 +1040,8 @@ new #[Title('Server')] class extends Component
                                 <flux:callout variant="success" icon="check-circle">
                                     <flux:callout.heading>{{ __('Marked as run') }}</flux:callout.heading>
                                     <flux:callout.text>
-                                        {{ __('You confirmed running this migrations on') }} {{ $advisory->confirmed_run_at?->toDateTimeString() }}.
+                                        {{ __('You confirmed running this migrations on') }}
+                                        {{ $advisory->confirmed_run_at?->toDateTimeString() }}.
                                         {{ __('Actual restore-safety verification happens during Phase 8.') }}
                                     </flux:callout.text>
                                 </flux:callout>
@@ -1096,11 +1049,13 @@ new #[Title('Server')] class extends Component
                                 @if ($advisory->host_script_content || $advisory->guest_script_content)
                                     <div class="mt-4 space-y-4">
                                         <flux:card class="p-4">
-                                            <flux:heading level="4" class="mb-2">{{ __('Host script — run on the Proxmox host (PVE)') }}</flux:heading>
+                                            <flux:heading level="4" class="mb-2">
+                                                {{ __('Host script — run on the Proxmox host (PVE)') }}</flux:heading>
                                             <pre class="max-h-72 overflow-y-auto overflow-x-auto whitespace-pre rounded-lg bg-zinc-900/10 p-4 font-mono text-xs leading-relaxed text-zinc-800 dark:bg-zinc-900 dark:text-zinc-100">{{ $advisory->host_script_content }}</pre>
                                         </flux:card>
                                         <flux:card class="p-4">
-                                            <flux:heading level="4" class="mb-2">{{ __('Guest script — run inside the VM/LXC') }}</flux:heading>
+                                            <flux:heading level="4" class="mb-2">
+                                                {{ __('Guest script — run inside the VM/LXC') }}</flux:heading>
                                             <pre class="max-h-72 overflow-y-auto overflow-x-auto whitespace-pre rounded-lg bg-zinc-900/10 p-4 font-mono text-xs leading-relaxed text-zinc-800 dark:bg-zinc-900 dark:text-zinc-100">{{ $advisory->guest_script_content }}</pre>
                                         </flux:card>
                                     </div>
@@ -1120,7 +1075,8 @@ new #[Title('Server')] class extends Component
                             <div>
                                 <flux:heading size="lg">{{ __('Run the migration scripts?') }}</flux:heading>
                                 <flux:subheading>
-                                    {{ __('Confirm you have manually run both the hypervisor script and the guest script for') }} {{ $advisory->storageItem->name }}.
+                                    {{ __('Confirm you have manually run both the hypervisor script and the guest script for') }}
+                                    {{ $advisory->storageItem->name }}.
                                     {{ __('This is an honest-system checkbox, not verification — Phase 8 will verify restore-safety.') }}
                                 </flux:subheading>
                             </div>
@@ -1172,8 +1128,10 @@ new #[Title('Server')] class extends Component
 
                 @if ($server->host_key_fingerprint)
                     <div class="mt-4 p-3 rounded-lg bg-zinc-100 dark:bg-zinc-800">
-                        <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Current stored fingerprint:') }}</flux:text>
-                        <flux:text class="font-mono text-sm break-all">{{ $server->host_key_fingerprint }}</flux:text>
+                        <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">
+                            {{ __('Current stored fingerprint:') }}</flux:text>
+                        <flux:text class="font-mono text-sm break-all">{{ $server->host_key_fingerprint }}
+                        </flux:text>
                     </div>
                 @endif
 

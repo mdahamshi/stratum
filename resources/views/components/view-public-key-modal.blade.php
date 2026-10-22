@@ -13,13 +13,7 @@
                     {{ $viewingKey->public_key }}
                 </flux:text>
 
-                <flux:button
-                    variant="outline"
-                    size="sm"
-                    x-data="{ copied: false }"
-                    x-on:click="navigator.clipboard?.writeText(@js($viewingKey->public_key)); copied = true"
-                    data-test="copy-viewed-key"
-                >
+                <flux:button variant="outline" size="sm" x-data="{ copied: false }" x-on:click="navigator.clipboard?.writeText(@js($viewingKey->public_key)); copied = true" data-test="copy-viewed-key">
                     <flux:icon.clipboard-document variant="mini" x-show="!copied" class="size-4" />
                     <flux:icon.clipboard-document-check variant="mini" x-show="copied" class="size-4 text-green-600" />
                     <span x-text="copied ? @js(__('Copied')) : @js(__('Copy'))">{{ __('Copy') }}</span>

@@ -15,12 +15,7 @@
 
 <flux:field>
     <flux:label>{{ __('Run From Server') }}</flux:label>
-    <flux:select
-        wire:model.live="testServerId"
-        searchable
-        data-test="test-connection-server"
-        :disabled="$this->connectedServers->isEmpty()"
-    >
+    <flux:select wire:model.live="testServerId" searchable data-test="test-connection-server" :disabled="$this->connectedServers->isEmpty()">
         <flux:select.option value="">{{ __('Select a server') }}</flux:select.option>
         @foreach ($this->connectedServers as $testServer)
             <flux:select.option :value="$testServer->id">{{ $testServer->name }}</flux:select.option>
@@ -36,14 +31,7 @@
 @endif
 
 <div class="mt-3 flex items-center gap-3">
-    <flux:button
-        type="button"
-        variant="outline"
-        wire:click="testConnection"
-        loading="testConnection"
-        data-test="test-connection-button"
-        :disabled="$this->connectedServers->isEmpty() || $testServerId === '' || $testServerId === null"
-    >
+    <flux:button type="button" variant="outline" wire:click="testConnection" loading="testConnection" data-test="test-connection-button" :disabled="$this->connectedServers->isEmpty() || $testServerId === '' || $testServerId === null">
         {{ __('Test Connection') }}
     </flux:button>
 
@@ -53,12 +41,7 @@
 </div>
 
 @if ($this->testResultMessage !== null)
-    <flux:callout
-        class="mt-3"
-        data-test="test-connection-result"
-        :variant="$this->testStatus === 'failed' ? 'danger' : 'success'"
-        :icon="$this->testStatus === 'failed' ? 'exclamation-triangle' : 'check-circle'"
-    >
+    <flux:callout class="mt-3" data-test="test-connection-result" :variant="$this->testStatus === 'failed' ? 'danger' : 'success'" :icon="$this->testStatus === 'failed' ? 'exclamation-triangle' : 'check-circle'">
         {{ $this->testResultMessage }}
     </flux:callout>
 @endif

@@ -22,8 +22,7 @@ use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
-new #[Title('Migrate')] class extends Component
-{
+new #[Title('Migrate')] class extends Component {
     public Server $server;
 
     public ?int $targetServerId = null;
@@ -44,12 +43,7 @@ new #[Title('Migrate')] class extends Component
     #[Computed]
     public function targetServers(): Collection
     {
-        return Server::query()
-            ->where('user_id', Auth::id())
-            ->where('id', '!=', $this->server->id)
-            ->where('connection_status', ServerConnectionStatus::CONNECTED)
-            ->orderBy('name')
-            ->get();
+        return Server::query()->where('user_id', Auth::id())->where('id', '!=', $this->server->id)->where('connection_status', ServerConnectionStatus::CONNECTED)->orderBy('name')->get();
     }
 
     /**
@@ -73,10 +67,7 @@ new #[Title('Migrate')] class extends Component
     {
         return BackupPlan::query()
             ->where('server_id', $this->server->id)
-            ->with([
-                'items.storageItem',
-                'items.classification',
-            ])
+            ->with(['items.storageItem', 'items.classification'])
             ->latest('id')
             ->first();
     }
@@ -115,11 +106,7 @@ new #[Title('Migrate')] class extends Component
             return collect();
         }
 
-        return $plan->items
-            ->filter(fn (BackupPlanItem $item): bool => 
-                in_array($item->policy, [Policy::EXCLUDE, Policy::ASK], true) || ! $item->included
-            )
-            ->values();
+        return $plan->items->filter(fn(BackupPlanItem $item): bool => in_array($item->policy, [Policy::EXCLUDE, Policy::ASK], true) || !$item->included)->values();
     }
 
     /**
@@ -139,12 +126,7 @@ new #[Title('Migrate')] class extends Component
     #[Computed]
     public function databaseApplications(): Collection
     {
-        return Application::query()
-            ->where('server_id', $this->server->id)
-            ->where('image', '!=', '')
-            ->get()
-            ->filter(fn (Application $app): bool => DatabaseContainerDetector::imageBaseMatchesDatabase($app->image))
-            ->values();
+        return Application::query()->where('server_id', $this->server->id)->where('image', '!=', '')->get()->filter(fn(Application $app): bool => DatabaseContainerDetector::imageBaseMatchesDatabase($app->image))->values();
     }
 
     /**
@@ -181,11 +163,7 @@ new #[Title('Migrate')] class extends Component
     #[Computed]
     public function confirmBlocked(): bool
     {
-        return $this->hasNoPlan
-            || $this->planNotFinalized
-            || $this->noPreferredDestination
-            || $this->noEligibleTarget
-            || $this->selectedTarget === null;
+        return $this->hasNoPlan || $this->planNotFinalized || $this->noPreferredDestination || $this->noEligibleTarget || $this->selectedTarget === null;
     }
 
     /**
@@ -199,10 +177,7 @@ new #[Title('Migrate')] class extends Component
             return false;
         }
 
-        return Backup::where('server_id', $this->server->id)
-            ->where('destination_id', $destination->id)
-            ->where('status', BackupStatus::RUNNING)
-            ->exists();
+        return Backup::where('server_id', $this->server->id)->where('destination_id', $destination->id)->where('status', BackupStatus::RUNNING)->exists();
     }
 
     /**
@@ -228,12 +203,7 @@ new #[Title('Migrate')] class extends Component
     #[Computed]
     public function recentMigrations(): Collection
     {
-        return Restore::where('server_id', $this->server->id)
-            ->whereNotNull('target_server_id')
-            ->with('targetServer')
-            ->orderByDesc('id')
-            ->limit(10)
-            ->get();
+        return Restore::where('server_id', $this->server->id)->whereNotNull('target_server_id')->with('targetServer')->orderByDesc('id')->limit(10)->get();
     }
 
     public function updatedTargetServerId(): void
@@ -253,41 +223,20 @@ new #[Title('Migrate')] class extends Component
         $this->authorize('update', $this->server);
 
         if ($this->hasRunningBackup) {
-            $audit->record(
-                AuditAction::MIGRATION_RUN,
-                AuditResult::FAILURE,
-                Server::class,
-                $this->server->id,
-                "{$this->server->name} → {$target->name}",
-                ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Running backup exists']
-            );
+            $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Running backup exists']);
             $this->dispatch('toast', text: 'A RUNNING backup already exists for this source and its destination', variant: 'error');
             return;
         }
 
         if ($this->hasActiveRestoreOnTarget) {
-            $audit->record(
-                AuditAction::MIGRATION_RUN,
-                AuditResult::FAILURE,
-                Server::class,
-                $this->server->id,
-                "{$this->server->name} → {$target->name}",
-                ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Active restore on target']
-            );
+            $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Active restore on target']);
             $this->dispatch('toast', text: 'A QUEUED or RUNNING restore already exists executing on the target', variant: 'error');
             return;
         }
 
         RunMigrationJob::dispatch($this->server->id, $target->id);
 
-        $audit->record(
-            AuditAction::MIGRATION_RUN,
-            AuditResult::SUCCESS,
-            Server::class,
-            $this->server->id,
-            "{$this->server->name} → {$target->name}",
-            ['source_server_id' => $this->server->id, 'target_server_id' => $target->id]
-        );
+        $audit->record(AuditAction::MIGRATION_RUN, AuditResult::SUCCESS, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id]);
 
         $this->dispatch('toast', text: 'Migration started — data lands in a fresh folder on the target, source stays untouched', variant: 'success');
 
@@ -322,7 +271,8 @@ new #[Title('Migrate')] class extends Component
 <section class="w-full">
     <flux:breadcrumbs class="mb-4">
         <flux:breadcrumbs.item :href="route('servers.index')" wire:navigate>{{ __('Servers') }}</flux:breadcrumbs.item>
-        <flux:breadcrumbs.item :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}</flux:breadcrumbs.item>
+        <flux:breadcrumbs.item :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}
+        </flux:breadcrumbs.item>
         <flux:breadcrumbs.item>{{ __('Migrate') }}</flux:breadcrumbs.item>
     </flux:breadcrumbs>
 
@@ -357,7 +307,8 @@ new #[Title('Migrate')] class extends Component
                             <flux:select.option value="">—</flux:select.option>
                             @foreach ($this->targetServers as $targetOption)
                                 <flux:select.option :value="$targetOption->id" :selected="$targetOption->id === (int) $this->targetServerId">
-                                    {{ $targetOption->name }} ({{ $targetOption->hostname }}:{{ $targetOption->ssh_port }})
+                                    {{ $targetOption->name }}
+                                    ({{ $targetOption->hostname }}:{{ $targetOption->ssh_port }})
                                 </flux:select.option>
                             @endforeach
                         </flux:select>
@@ -422,7 +373,8 @@ new #[Title('Migrate')] class extends Component
                                 <flux:table.rows>
                                     @foreach ($this->includedItems as $item)
                                         <flux:table.row :key="$item->id">
-                                            <flux:table.cell class="font-mono text-sm">{{ $item->mount_path ?? '—' }}</flux:table.cell>
+                                            <flux:table.cell class="font-mono text-sm">{{ $item->mount_path ?? '—' }}
+                                            </flux:table.cell>
                                             <flux:table.cell>
                                                 <flux:badge :color="$item->policy->badgeColor()" size="sm">
                                                     {{ $item->policy->label() }}
@@ -466,7 +418,8 @@ new #[Title('Migrate')] class extends Component
                                     @foreach ($this->databaseApplications as $app)
                                         <flux:table.row :key="$app->id">
                                             <flux:table.cell>{{ $app->name }}</flux:table.cell>
-                                            <flux:table.cell class="font-mono text-sm">{{ $app->image }}</flux:table.cell>
+                                            <flux:table.cell class="font-mono text-sm">{{ $app->image }}
+                                            </flux:table.cell>
                                             <flux:table.cell>{{ $app->container_name ?? '—' }}</flux:table.cell>
                                         </flux:table.row>
                                     @endforeach
@@ -495,7 +448,8 @@ new #[Title('Migrate')] class extends Component
                                 <flux:table.rows>
                                     @foreach ($this->excludedItems as $item)
                                         <flux:table.row :key="$item->id" class="opacity-50">
-                                            <flux:table.cell class="font-mono text-sm">{{ $item->mount_path ?? '—' }}</flux:table.cell>
+                                            <flux:table.cell class="font-mono text-sm">{{ $item->mount_path ?? '—' }}
+                                            </flux:table.cell>
                                             <flux:table.cell>
                                                 <flux:badge :color="$item->policy->badgeColor()" size="sm">
                                                     {{ $item->policy->label() }}
@@ -525,15 +479,11 @@ new #[Title('Migrate')] class extends Component
                     <div>
                         <flux:heading size="sm">{{ __('Ready to migrate') }}</flux:heading>
                         <flux:text size="sm" class="text-zinc-500 dark:text-zinc-400">
-                            {{ __('From') }} <strong>{{ $server->name }}</strong> {{ __('to') }} <strong>{{ $this->selectedTarget->name }}</strong>
+                            {{ __('From') }} <strong>{{ $server->name }}</strong> {{ __('to') }}
+                            <strong>{{ $this->selectedTarget->name }}</strong>
                         </flux:text>
                     </div>
-                    <flux:button
-                        variant="primary"
-                        wire:click="$set('showConfirmModal', true)"
-                        :disabled="$this->confirmBlocked || $this->hasRunningBackup || $this->hasActiveRestoreOnTarget"
-                        data-test="open-migrate-confirm"
-                    >
+                    <flux:button variant="primary" wire:click="$set('showConfirmModal', true)" :disabled="$this->confirmBlocked || $this->hasRunningBackup || $this->hasActiveRestoreOnTarget" data-test="open-migrate-confirm">
                         {{ __('Review & confirm') }}
                     </flux:button>
                 </div>
@@ -586,7 +536,8 @@ new #[Title('Migrate')] class extends Component
                         </flux:text>
                     </div>
                 @empty
-                    <flux:text size="sm" class="text-zinc-500">{{ __('No migrations for this server yet.') }}</flux:text>
+                    <flux:text size="sm" class="text-zinc-500">{{ __('No migrations for this server yet.') }}
+                    </flux:text>
                 @endforelse
             </div>
         </flux:card>
@@ -597,7 +548,10 @@ new #[Title('Migrate')] class extends Component
                 <div>
                     <flux:heading size="lg">{{ __('Migrate to a new host?') }}</flux:heading>
                     <flux:subheading>
-                        {{ __('The source server') }} <strong>{{ $server->name }}</strong> {{ __('will be backed up to its preferred destination and restored onto') }} <strong>{{ $this->selectedTarget?->name ?? 'the target' }}</strong>. {{ __('Data always lands in a fresh folder on the target; the source stays completely untouched.') }}
+                        {{ __('The source server') }} <strong>{{ $server->name }}</strong>
+                        {{ __('will be backed up to its preferred destination and restored onto') }}
+                        <strong>{{ $this->selectedTarget?->name ?? 'the target' }}</strong>.
+                        {{ __('Data always lands in a fresh folder on the target; the source stays completely untouched.') }}
                     </flux:subheading>
                 </div>
 
@@ -613,13 +567,16 @@ new #[Title('Migrate')] class extends Component
                             @if ($this->includedItems->isNotEmpty())
                                 <div>
                                     <span class="font-medium">{{ __('Persistent volumes') }}</span>
-                                    <span class="ml-2 text-zinc-500">({{ $this->includedItems->count() }} {{ Str::plural('item', $this->includedItems->count()) }}, {{ ByteSize::from($this->includedTotalSize ?? 0)->toNullableHuman() }})</span>
+                                    <span class="ml-2 text-zinc-500">({{ $this->includedItems->count() }}
+                                        {{ Str::plural('item', $this->includedItems->count()) }},
+                                        {{ ByteSize::from($this->includedTotalSize ?? 0)->toNullableHuman() }})</span>
                                 </div>
                             @endif
                             @if ($this->databaseApplications->isNotEmpty())
                                 <div>
                                     <span class="font-medium">{{ __('Databases') }}</span>
-                                    <span class="ml-2 text-zinc-500">({{ $this->databaseApplications->count() }} {{ Str::plural('database', $this->databaseApplications->count()) }})</span>
+                                    <span class="ml-2 text-zinc-500">({{ $this->databaseApplications->count() }}
+                                        {{ Str::plural('database', $this->databaseApplications->count()) }})</span>
                                 </div>
                             @endif
                             <div class="text-zinc-500 italic">

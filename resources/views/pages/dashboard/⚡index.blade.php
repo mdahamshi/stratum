@@ -10,8 +10,7 @@ use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
-new #[Title('Dashboard')] class extends Component
-{
+new #[Title('Dashboard')] class extends Component {
     /**
      * Total number of servers owned by the authenticated user.
      *
@@ -45,14 +44,14 @@ new #[Title('Dashboard')] class extends Component
      */
     public function lastBackupStatus(): string
     {
-        if (! $this->lastBackup) {
+        if (!$this->lastBackup) {
             return __('never');
         }
 
         $status = $this->lastBackup->status?->label() ?? 'unknown';
 
         if ($this->lastBackup->started_at) {
-            return $status.' '.$this->lastBackup->started_at->diffForHumans();
+            return $status . ' ' . $this->lastBackup->started_at->diffForHumans();
         }
 
         return $status;
@@ -96,35 +95,19 @@ new #[Title('Dashboard')] class extends Component
 <section class="w-full">
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <a href="{{ route('servers.index') }}" class="block">
-            <x-stat-card
-                title="Servers"
-                description="Total server count"
-                value="{{ $this->serverCount }}"
-            />
+            <x-stat-card title="Servers" description="Total server count" value="{{ $this->serverCount }}" />
         </a>
 
         <a href="{{ route('plans.index') }}" class="block">
-            <x-stat-card
-                title="Last backup run"
-                description="Status"
-                value="{{ $this->lastBackupStatus() }}"
-            />
+            <x-stat-card title="Last backup run" description="Status" value="{{ $this->lastBackupStatus() }}" />
         </a>
 
         <a href="{{ route('classifications.index') }}" class="block">
-            <x-stat-card
-                title="UNKNOWN-tier storage items"
-                description="Items blocking plan finalization"
-                value="{{ $this->unknownTierCount }}"
-            />
+            <x-stat-card title="UNKNOWN-tier storage items" description="Items blocking plan finalization" value="{{ $this->unknownTierCount }}" />
         </a>
 
         <a href="{{ route('plans.index') }}" class="block">
-            <x-stat-card
-                title="Blocked plans"
-                description="Plans blocked from finalization"
-                value="{{ $this->blockedPlanCount }}"
-            />
+            <x-stat-card title="Blocked plans" description="Plans blocked from finalization" value="{{ $this->blockedPlanCount }}" />
         </a>
     </div>
 </section>

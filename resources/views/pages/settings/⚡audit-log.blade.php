@@ -18,7 +18,7 @@ new #[Title('Audit Log')] class extends Component {
 
     public function mount(): void
     {
-        if (! Auth::user()?->isOwner()) {
+        if (!Auth::user()?->isOwner()) {
             abort(403);
         }
     }
@@ -34,10 +34,7 @@ new #[Title('Audit Log')] class extends Component {
     #[Computed]
     public function entries(): Collection
     {
-        $query = AuditLog::query()
-            ->where('user_id', Auth::id())
-            ->with('user')
-            ->latest('created_at');
+        $query = AuditLog::query()->where('user_id', Auth::id())->with('user')->latest('created_at');
 
         if ($this->filterUserId) {
             $query->where('user_id', $this->filterUserId);
@@ -81,10 +78,7 @@ new #[Title('Audit Log')] class extends Component {
     #[Computed]
     public function actions(): array
     {
-        return array_combine(
-            array_map(fn (AuditAction $a) => $a->value, AuditAction::cases()),
-            array_map(fn (AuditAction $a) => $a->label(), AuditAction::cases())
-        );
+        return array_combine(array_map(fn(AuditAction $a) => $a->value, AuditAction::cases()), array_map(fn(AuditAction $a) => $a->label(), AuditAction::cases()));
     }
 
     /**
@@ -194,7 +188,8 @@ new #[Title('Audit Log')] class extends Component {
                                 <flux:badge variant="subtle">{{ $entry->action->label() }}</flux:badge>
                             </flux:table.cell>
                             <flux:table.cell class="font-mono text-sm">{{ $entry->resource_label }}</flux:table.cell>
-                            <flux:table.cell class="whitespace-nowrap">{{ $entry->created_at->diffForHumans() }}</flux:table.cell>
+                            <flux:table.cell class="whitespace-nowrap">{{ $entry->created_at->diffForHumans() }}
+                            </flux:table.cell>
                             <flux:table.cell>
                                 @if ($entry->ip_address)
                                     <span class="font-mono text-sm">{{ $entry->ip_address }}</span>
@@ -212,7 +207,8 @@ new #[Title('Audit Log')] class extends Component {
                         <flux:table.row>
                             <flux:table.cell colspan="6" class="text-center py-8">
                                 <flux:icon name="magnifying-glass" class="size-12 text-zinc-300 dark:text-zinc-600 mx-auto mb-4" />
-                                <flux:heading level="3" class="mb-2">{{ __('No audit log entries') }}</flux:heading>
+                                <flux:heading level="3" class="mb-2">{{ __('No audit log entries') }}
+                                </flux:heading>
                                 <flux:text class="text-zinc-500 dark:text-zinc-400">
                                     {{ __('No entries match the current filters.') }}
                                 </flux:text>

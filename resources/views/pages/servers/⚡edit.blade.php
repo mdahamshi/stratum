@@ -59,12 +59,8 @@ new #[Title('Edit Server')] class extends Component {
         $this->hostname = $server->hostname;
         $this->ssh_port = $server->ssh_port;
         $this->ssh_user = $server->ssh_user;
-        $this->ssh_key_id = $server->ssh_key_id !== null
-            ? (string) $server->ssh_key_id
-            : '';
-        $this->preferred_backup_destination_id = $server->preferred_backup_destination_id !== null
-            ? (string) $server->preferred_backup_destination_id
-            : '';
+        $this->ssh_key_id = $server->ssh_key_id !== null ? (string) $server->ssh_key_id : '';
+        $this->preferred_backup_destination_id = $server->preferred_backup_destination_id !== null ? (string) $server->preferred_backup_destination_id : '';
     }
 
     /**
@@ -78,10 +74,7 @@ new #[Title('Edit Server')] class extends Component {
         /** @var User $user */
         $user = Auth::user();
 
-        return $user->sshKeys()
-            ->where('is_active', true)
-            ->orderByDesc('id')
-            ->get();
+        return $user->sshKeys()->where('is_active', true)->orderByDesc('id')->get();
     }
 
     /**
@@ -129,7 +122,7 @@ new #[Title('Edit Server')] class extends Component {
         try {
             $validated = $this->validate([
                 'name' => 'required|string|max:255',
-                'driver' => 'required|string|in:'.implode(',', array_column(BackupDriver::cases(), 'value')),
+                'driver' => 'required|string|in:' . implode(',', array_column(BackupDriver::cases(), 'value')),
                 'endpoint' => 'nullable|string|max:255',
                 'bucket' => 'nullable|string|max:255',
                 'region' => 'nullable|string|max:255',
@@ -158,13 +151,7 @@ new #[Title('Edit Server')] class extends Component {
                 'keep_monthly' => $validated['keep_monthly'] ?? 12,
             ]);
 
-            $audit->record(
-                AuditAction::DESTINATION_CREATE,
-                AuditResult::SUCCESS,
-                BackupDestination::class,
-                $destination->id,
-                $destination->name
-            );
+            $audit->record(AuditAction::DESTINATION_CREATE, AuditResult::SUCCESS, BackupDestination::class, $destination->id, $destination->name);
 
             // Auto-select what was just created — never make the user re-pick it.
             $this->preferred_backup_destination_id = (string) $destination->id;
@@ -204,10 +191,7 @@ new #[Title('Edit Server')] class extends Component {
     {
         $this->authorize('update', $this->server);
 
-        $validated = $this->validate(
-            (new UpdateServerRequest())->rules(),
-            (new UpdateServerRequest())->messages(),
-        );
+        $validated = $this->validate(new UpdateServerRequest()->rules(), new UpdateServerRequest()->messages());
 
         // Convert empty string to null for nullable FK
         if (empty($validated['preferred_backup_destination_id'])) {
@@ -221,15 +205,12 @@ new #[Title('Edit Server')] class extends Component {
         // reachable" rule from create applies, so a typo doesn't silently break
         // the next scheduled probe. The key is compared by ssh_key_id, so
         // switching to a different key (rotation) re-checks.
-        $credentialsChanged = $this->server->hostname !== $this->hostname
-            || $this->server->ssh_port !== $this->ssh_port
-            || $this->server->ssh_user !== $this->ssh_user
-            || $this->server->ssh_key_id !== (int) $this->ssh_key_id;
+        $credentialsChanged = $this->server->hostname !== $this->hostname || $this->server->ssh_port !== $this->ssh_port || $this->server->ssh_user !== $this->ssh_user || $this->server->ssh_key_id !== (int) $this->ssh_key_id;
 
         if ($credentialsChanged) {
             $check = $tester->test(new Server($validated));
 
-            if (! $check->ok) {
+            if (!$check->ok) {
                 Flux::toast(variant: 'danger', text: $check->failedWithMessage());
 
                 return;
@@ -239,13 +220,7 @@ new #[Title('Edit Server')] class extends Component {
         $this->server->fill($validated);
         $this->server->save();
 
-        $audit->record(
-            AuditAction::SERVER_UPDATE,
-            AuditResult::SUCCESS,
-            Server::class,
-            $this->server->id,
-            $this->server->name
-        );
+        $audit->record(AuditAction::SERVER_UPDATE, AuditResult::SUCCESS, Server::class, $this->server->id, $this->server->name);
 
         Flux::toast(variant: 'success', text: __('Server updated.'));
 
@@ -257,7 +232,8 @@ new #[Title('Edit Server')] class extends Component {
 <section class="w-full">
     <flux:breadcrumbs class="mb-4">
         <flux:breadcrumbs.item :href="route('servers.index')" wire:navigate>{{ __('Servers') }}</flux:breadcrumbs.item>
-        <flux:breadcrumbs.item :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}</flux:breadcrumbs.item>
+        <flux:breadcrumbs.item :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}
+        </flux:breadcrumbs.item>
         <flux:breadcrumbs.item>{{ __('Edit') }}</flux:breadcrumbs.item>
     </flux:breadcrumbs>
 
@@ -288,14 +264,7 @@ new #[Title('Edit Server')] class extends Component {
             $selectedKey = $this->activeKeys->firstWhere('id', (int) $this->ssh_key_id);
         @endphp
         @if ($selectedKey !== null)
-            <flux:button
-                variant="ghost"
-                size="sm"
-                type="button"
-                wire:click="viewPublic"
-                data-test="view-public-key"
-                class="mt-2"
-            >
+            <flux:button variant="ghost" size="sm" type="button" wire:click="viewPublic" data-test="view-public-key" class="mt-2">
                 {{ __('View public key') }}
             </flux:button>
         @endif
@@ -337,26 +306,29 @@ new #[Title('Edit Server')] class extends Component {
     </form>
 
     @if ($this->userDestinations->isEmpty())
-    <flux:modal name="server-add-destination" wire:model="showAddDestinationModal" @close="closeAddDestinationModal" class="max-w-2xl">
-        <form wire:submit="store" class="space-y-6">
-            <div>
-                <flux:heading size="lg">{{ __('Add Backup Destination') }}</flux:heading>
-                <flux:subheading>{{ __('Configure a new S3-compatible backup destination') }}</flux:subheading>
-            </div>
+        <flux:modal name="server-add-destination" wire:model="showAddDestinationModal" @close="closeAddDestinationModal" class="max-w-2xl">
+            <form wire:submit="store" class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Add Backup Destination') }}</flux:heading>
+                    <flux:subheading>{{ __('Configure a new S3-compatible backup destination') }}</flux:subheading>
+                </div>
 
-            @include('pages.backups.partials.destination-form', ['drivers' => $this->drivers, 'editingDestination' => null])
+                @include('pages.backups.partials.destination-form', [
+                    'drivers' => $this->drivers,
+                    'editingDestination' => null,
+                ])
 
-            <div class="flex justify-end space-x-2 rtl:space-x-reverse">
-                <flux:modal.close>
-                    <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
-                </flux:modal.close>
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:modal.close>
+                        <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
 
-                <flux:button variant="primary" type="submit" loading="store" data-test="server-confirm-create-destination">
-                    {{ __('Create destination') }}
-                </flux:button>
-            </div>
-        </form>
-    </flux:modal>
+                    <flux:button variant="primary" type="submit" loading="store" data-test="server-confirm-create-destination">
+                        {{ __('Create destination') }}
+                    </flux:button>
+                </div>
+            </form>
+        </flux:modal>
     @endif
 
     <x-view-public-key-modal :viewingKeyId="$viewingKeyId" :showViewModal="$showViewModal" :keys="$this->activeKeys" />

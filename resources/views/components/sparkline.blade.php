@@ -15,7 +15,7 @@ $colorConfig = $colors[$color] ?? $colors['zinc'];
 $strokeColor = $colorConfig['stroke'];
 $fillColor = $colorConfig['fill'];
 
-$validData = array_values(array_filter($data, fn ($v): bool => $v !== null));
+$validData = array_values(array_filter($data, fn($v): bool => $v !== null));
 $count = count($validData);
 
 if ($count < 2) {
@@ -55,16 +55,11 @@ $fillPoints[] = "{$bottomRightX},{$bottomRightY}";
 $fillPoints[] = "{$bottomLeftX},{$bottomLeftY}";
 $fillPolygon = implode(' ', $fillPoints);
 
-$gradientId = 'sparkline-fill-'.uniqid();
+$gradientId = 'sparkline-fill-' . uniqid();
 
 ?>
 
-<svg
-    viewBox="0 0 {{ $width }} {{ $height }}"
-    class="w-full h-full"
-    preserveAspectRatio="none"
-    aria-hidden="true"
->
+<svg viewBox="0 0 {{ $width }} {{ $height }}" class="w-full h-full" preserveAspectRatio="none" aria-hidden="true">
     <defs>
         <linearGradient id="{{ $gradientId }}" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="{{ $fillColor }}" stop-opacity="0.3" />
@@ -72,16 +67,6 @@ $gradientId = 'sparkline-fill-'.uniqid();
         </linearGradient>
     </defs>
 
-    <polygon
-        points="{{ $fillPolygon }}"
-        fill="url(#{{ $gradientId }})"
-    />
-    <polyline
-        points="{{ $polyline }}"
-        fill="none"
-        stroke="{{ $strokeColor }}"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-    />
+    <polygon points="{{ $fillPolygon }}" fill="url(#{{ $gradientId }})" />
+    <polyline points="{{ $polyline }}" fill="none" stroke="{{ $strokeColor }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
 </svg>

@@ -23,7 +23,7 @@ new class extends Component {
         $user = Auth::user();
 
         // Pre-check: users with restore history cannot be deleted (audit integrity)
-        if (Restore::whereHas('backup.server', fn ($q) => $q->where('user_id', $user->id))->exists()) {
+        if (Restore::whereHas('backup.server', fn($q) => $q->where('user_id', $user->id))->exists()) {
             $this->addError('password', 'You have restore history. Account deletion is blocked to preserve audit integrity.');
 
             return;

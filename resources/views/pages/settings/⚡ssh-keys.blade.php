@@ -39,10 +39,7 @@ new #[Title('SSH Keys')] class extends Component {
         /** @var User $user */
         $user = Auth::user();
 
-        return $user->sshKeys()
-            ->withCount('servers')
-            ->orderByDesc('id')
-            ->get();
+        return $user->sshKeys()->withCount('servers')->orderByDesc('id')->get();
     }
 
     /**
@@ -91,21 +88,13 @@ new #[Title('SSH Keys')] class extends Component {
             'is_active' => true,
         ]);
 
-        $audit->record(
-            AuditAction::SSH_KEY_GENERATE,
-            AuditResult::SUCCESS,
-            UserSshKey::class,
-            $key->id,
-            $key->label
-        );
+        $audit->record(AuditAction::SSH_KEY_GENERATE, AuditResult::SUCCESS, UserSshKey::class, $key->id, $key->label);
 
         $this->newlyGenerated = $generated;
         $this->label = '';
 
         unset($this->keys);
     }
-
-    
 
     /**
      * Open the revoke confirmation modal.
@@ -141,18 +130,9 @@ new #[Title('SSH Keys')] class extends Component {
         $dependents = $this->dependentServers($key);
 
         if ($dependents->isNotEmpty()) {
-            $audit->record(
-                AuditAction::SSH_KEY_REVOKE,
-                AuditResult::FAILURE,
-                UserSshKey::class,
-                $key->id,
-                $key->label
-            );
+            $audit->record(AuditAction::SSH_KEY_REVOKE, AuditResult::FAILURE, UserSshKey::class, $key->id, $key->label);
 
-            Flux::toast(
-                variant: 'danger',
-                text: __('This key is still in use by: '.$dependents->pluck('name')->join(', ').'. Reassign those servers to another key before revoking.'),
-            );
+            Flux::toast(variant: 'danger', text: __('This key is still in use by: ' . $dependents->pluck('name')->join(', ') . '. Reassign those servers to another key before revoking.'));
 
             return;
         }
@@ -160,13 +140,7 @@ new #[Title('SSH Keys')] class extends Component {
         $key->is_active = false;
         $key->save();
 
-        $audit->record(
-            AuditAction::SSH_KEY_REVOKE,
-            AuditResult::SUCCESS,
-            UserSshKey::class,
-            $key->id,
-            $key->label
-        );
+        $audit->record(AuditAction::SSH_KEY_REVOKE, AuditResult::SUCCESS, UserSshKey::class, $key->id, $key->label);
 
         Flux::toast(variant: 'success', text: __('SSH key revoked.'));
 
@@ -182,7 +156,8 @@ new #[Title('SSH Keys')] class extends Component {
      */
     protected function dependentServers(UserSshKey $key): Collection
     {
-        return $key->servers()
+        return $key
+            ->servers()
             ->orderBy('name')
             ->get(['name', 'id']);
     }
@@ -221,7 +196,8 @@ new #[Title('SSH Keys')] class extends Component {
     <div class="mt-8 w-full max-w-4xl space-y-8">
         <flux:card class="p-6">
             <flux:heading level="2" class="mb-1">{{ __('Generate a new key') }}</flux:heading>
-            <flux:text class="mb-4">{{ __('The app creates the keypair — you only deploy the public key to each server.') }}</flux:text>
+            <flux:text class="mb-4">
+                {{ __('The app creates the keypair — you only deploy the public key to each server.') }}</flux:text>
 
             <form wire:submit="generate" class="flex items-end gap-3">
                 <flux:input wire:model="label" :label="__('Label')" placeholder="laptop, workstation, nas…" class="max-w-xs" required data-test="new-key-label" />
@@ -243,13 +219,7 @@ new #[Title('SSH Keys')] class extends Component {
                             {{ $newlyGenerated['public_key'] }}
                         </flux:text>
 
-                        <flux:button
-                            variant="outline"
-                            size="sm"
-                            x-data="{ copied: false }"
-                            x-on:click="navigator.clipboard.writeText(@js($newlyGenerated['public_key'])); copied = true"
-                            data-test="copy-public-key"
-                        >
+                        <flux:button variant="outline" size="sm" x-data="{ copied: false }" x-on:click="navigator.clipboard.writeText(@js($newlyGenerated['public_key'])); copied = true" data-test="copy-public-key">
                             <flux:icon.clipboard-document variant="mini" x-show="!copied" class="size-4" />
                             <flux:icon.clipboard-document-check variant="mini" x-show="copied" class="size-4 text-green-600" />
                             <span x-text="copied ? @js(__('Copied')) : @js(__('Copy'))">{{ __('Copy') }}</span>
@@ -302,7 +272,8 @@ new #[Title('SSH Keys')] class extends Component {
                         </flux:table.row>
                     @empty
                         <flux:table.row>
-                            <flux:table.cell colspan="5">{{ __('No SSH keys yet. Generate one to get started.') }}</flux:table.cell>
+                            <flux:table.cell colspan="5">{{ __('No SSH keys yet. Generate one to get started.') }}
+                            </flux:table.cell>
                         </flux:table.row>
                     @endforelse
                 </flux:table.rows>

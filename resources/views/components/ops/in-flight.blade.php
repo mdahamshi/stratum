@@ -24,7 +24,7 @@ $variant = $variant ?? 'card';
 $badgeLabel = $badgeLabel ?? null;
 $badgeColor = $badgeColor ?? null;
 
-$attributes = $attributes ?? new \Illuminate\View\ComponentAttributeBag;
+$attributes = $attributes ?? new \Illuminate\View\ComponentAttributeBag();
 $isCard = $variant === 'card';
 
 ?>

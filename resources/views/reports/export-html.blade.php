@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -11,7 +12,13 @@
             --report-blue-600: #2563eb;
             --report-blue-700: #1d4ed8;
         }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
             line-height: 1.6;
@@ -19,7 +26,12 @@
             background: #fafafa;
             padding: 2rem 1rem;
         }
-        .container { max-width: 800px; margin: 0 auto; }
+
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+        }
+
         .report-paper {
             background: #fff;
             border: 1px solid #e4e4e7;
@@ -27,17 +39,20 @@
             padding: 1.5rem;
             box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
         }
+
         header {
             margin-bottom: 2rem;
             padding-bottom: 1.5rem;
             border-bottom: 1px solid #e4e4e7;
         }
+
         .wordmark {
             font-size: 1.125rem;
             font-weight: 600;
             color: #18181b;
             letter-spacing: -0.01em;
         }
+
         h1 {
             margin-top: 0.5rem;
             font-size: 1.875rem;
@@ -45,11 +60,13 @@
             color: #18181b;
             line-height: 1.2;
         }
+
         .meta {
             margin-top: 0.5rem;
             font-size: 0.875rem;
             color: #71717a;
         }
+
         .version-badge {
             margin-top: 0.75rem;
             display: inline-flex;
@@ -62,23 +79,30 @@
             background: var(--report-blue-100);
             border-radius: 9999px;
         }
-        section { margin-bottom: 2rem; }
+
+        section {
+            margin-bottom: 2rem;
+        }
+
         .section-title {
             font-size: 1.125rem;
             font-weight: 600;
             color: #18181b;
             margin-bottom: 1rem;
         }
+
         .score-panel {
             border: 1px solid #e4e4e7;
             border-radius: 0.75rem;
             padding: 1.5rem;
         }
+
         .score-grid {
             display: flex;
             flex-direction: column;
             gap: 1.5rem;
         }
+
         @media (min-width: 768px) {
             .score-grid {
                 flex-direction: row;
@@ -86,8 +110,18 @@
                 justify-content: space-between;
             }
         }
-        .score-main { flex: 1; text-align: center; }
-        @media (min-width: 768px) { .score-main { text-align: left; } }
+
+        .score-main {
+            flex: 1;
+            text-align: center;
+        }
+
+        @media (min-width: 768px) {
+            .score-main {
+                text-align: left;
+            }
+        }
+
         .score-total {
             font-size: 3rem;
             font-weight: 700;
@@ -95,53 +129,67 @@
             color: #18181b;
             line-height: 1;
         }
+
         .score-total span {
             font-size: 1.5rem;
             font-weight: 400;
             color: #a1a1aa;
         }
+
         .score-label {
             margin-top: 0.5rem;
             font-size: 1.125rem;
             font-weight: 500;
             color: #3f3f46;
         }
+
         .evidence-bar {
             flex: 1;
             max-width: 50%;
         }
+
         .evidence-bar-track {
             height: 0.5rem;
             background: #e4e4e7;
             border-radius: 9999px;
             overflow: hidden;
         }
+
         .evidence-bar-fill {
             height: 100%;
             background: var(--report-blue-600);
             border-radius: 9999px;
             transition: width 0.5s ease;
         }
+
         .evidence-date {
             margin-top: 0.5rem;
             font-size: 0.875rem;
             color: #71717a;
         }
+
         .notice {
             padding: 0.75rem;
             border-radius: 0.5rem;
             font-size: 0.875rem;
             margin-top: 1rem;
         }
+
         .notice.amber {
             background: #fffbeb;
             color: #92400e;
         }
+
         .notice.zinc {
             background: #f4f4f5;
             color: #52525b;
         }
-        .evidence-summary dl { display: grid; gap: 1rem; }
+
+        .evidence-summary dl {
+            display: grid;
+            gap: 1rem;
+        }
+
         .evidence-item {
             display: flex;
             flex-direction: column;
@@ -150,6 +198,7 @@
             background: #f4f4f5;
             border-radius: 0.75rem;
         }
+
         @media (min-width: 640px) {
             .evidence-item {
                 flex-direction: row;
@@ -157,16 +206,19 @@
                 justify-content: space-between;
             }
         }
+
         .evidence-label {
             font-weight: 500;
             color: #18181b;
         }
+
         .evidence-value {
             display: flex;
             align-items: center;
             gap: 0.75rem;
             color: #3f3f46;
         }
+
         .status-badge {
             display: inline-flex;
             align-items: center;
@@ -174,10 +226,26 @@
             font-weight: 500;
             font-size: 0.875rem;
         }
-        .status-badge.pass { color: #059669; }
-        .status-badge.fail { color: #dc2626; }
-        .status-badge.pass svg, .status-badge.fail svg { width: 1rem; height: 1rem; }
-        .evidence-date-small { font-size: 0.875rem; color: #71717a; }
+
+        .status-badge.pass {
+            color: #059669;
+        }
+
+        .status-badge.fail {
+            color: #dc2626;
+        }
+
+        .status-badge.pass svg,
+        .status-badge.fail svg {
+            width: 1rem;
+            height: 1rem;
+        }
+
+        .evidence-date-small {
+            font-size: 0.875rem;
+            color: #71717a;
+        }
+
         .rto-badge {
             display: inline-flex;
             align-items: center;
@@ -189,16 +257,22 @@
             background: #e4e4e7;
             border-radius: 0.25rem;
         }
+
         .evidence-missing {
             color: #71717a;
         }
+
         .coverage-grid {
             display: grid;
             gap: 0.75rem;
         }
+
         @media (min-width: 640px) {
-            .coverage-grid { grid-template-columns: repeat(3, 1fr); }
+            .coverage-grid {
+                grid-template-columns: repeat(3, 1fr);
+            }
         }
+
         .coverage-item {
             display: flex;
             flex-direction: column;
@@ -206,9 +280,19 @@
             padding: 1rem;
             border-radius: 0.75rem;
         }
-        .coverage-item.persistent { background: #dcfce7; }
-        .coverage-item.derived { background: #fffbeb; }
-        .coverage-item.unresolved { background: #f4f4f5; }
+
+        .coverage-item.persistent {
+            background: #dcfce7;
+        }
+
+        .coverage-item.derived {
+            background: #fffbeb;
+        }
+
+        .coverage-item.unresolved {
+            background: #f4f4f5;
+        }
+
         .coverage-label {
             display: flex;
             align-items: baseline;
@@ -216,35 +300,57 @@
             font-weight: 500;
             color: #18181b;
         }
+
         .coverage-count {
             font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
             font-variant-numeric: tabular-nums;
             color: var(--report-blue-600);
         }
-        .coverage-desc { font-size: 0.875rem; color: #3f3f46; }
+
+        .coverage-desc {
+            font-size: 0.875rem;
+            color: #3f3f46;
+        }
+
         .verification-evidence {
             font-size: 0.875rem;
             color: #3f3f46;
             line-height: 1.7;
         }
-        .verification-evidence p { margin-bottom: 0.75rem; }
+
+        .verification-evidence p {
+            margin-bottom: 0.75rem;
+        }
+
         .verification-evidence strong {
             font-weight: 600;
         }
-        .verification-evidence .text-emerald { color: #059669; }
-        .verification-evidence .text-red { color: #dc2626; }
+
+        .verification-evidence .text-emerald {
+            color: #059669;
+        }
+
+        .verification-evidence .text-red {
+            color: #dc2626;
+        }
+
         .storage-grid {
             display: grid;
             gap: 1rem;
         }
+
         @media (min-width: 640px) {
-            .storage-grid { grid-template-columns: repeat(2, 1fr); }
+            .storage-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
         }
+
         .storage-item {
             padding: 1rem;
             background: #f4f4f5;
             border-radius: 0.75rem;
         }
+
         .storage-label {
             font-size: 0.75rem;
             text-transform: uppercase;
@@ -252,13 +358,18 @@
             color: #a1a1aa;
             margin-bottom: 0.25rem;
         }
+
         .storage-value {
             font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
             font-size: 1.25rem;
             font-weight: 600;
             color: #18181b;
         }
-        .limitations-list { list-style: none; }
+
+        .limitations-list {
+            list-style: none;
+        }
+
         .limitation-item {
             display: flex;
             align-items: flex-start;
@@ -267,6 +378,7 @@
             font-size: 0.875rem;
             color: #3f3f46;
         }
+
         .limitation-icon {
             color: #f59e0b;
             flex-shrink: 0;
@@ -274,57 +386,74 @@
             width: 1.25rem;
             height: 1.25rem;
         }
+
         footer {
             margin-top: 2rem;
             padding-top: 1.5rem;
             border-top: 1px solid #e4e4e7;
         }
+
         .footer-line {
             font-size: 0.875rem;
             color: #71717a;
         }
+
         .attribution-link {
             margin-top: 0.5rem;
             font-size: 0.875rem;
             color: #71717a;
         }
+
         .attribution-link a {
             color: var(--report-blue-600);
             text-decoration: none;
         }
-        .attribution-link a:hover { text-decoration: underline; }
+
+        .attribution-link a:hover {
+            text-decoration: underline;
+        }
 
         /* Print styles */
         @page {
             margin: 1.5cm;
             size: auto;
         }
+
         @media print {
             body {
                 background: #fff;
                 padding: 0;
             }
+
             .report-paper {
                 border: none;
                 border-radius: 0;
                 padding: 0;
                 box-shadow: none;
             }
-            header, section {
+
+            header,
+            section {
                 break-inside: avoid;
             }
-            .score-panel, .evidence-item, .coverage-item {
+
+            .score-panel,
+            .evidence-item,
+            .coverage-item {
                 break-inside: avoid;
             }
+
             .evidence-bar-fill {
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
             }
+
             .status-badge.pass,
             .status-badge.fail {
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
             }
+
             .coverage-item.persistent,
             .coverage-item.derived,
             .coverage-item.unresolved,
@@ -334,9 +463,12 @@
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
             }
-            .footer-line, .attribution-link {
+
+            .footer-line,
+            .attribution-link {
                 color: #52525b !important;
             }
+
             .attribution-link a {
                 color: var(--report-blue-700) !important;
                 -webkit-print-color-adjust: exact;
@@ -345,6 +477,7 @@
         }
     </style>
 </head>
+
 <body>
     <div class="container">
         <article class="report-paper">
@@ -372,7 +505,7 @@
                     $restoreTestPassed = $hasRestoreTest && ($payload['latest_restore_test']['status'] ?? '') === 'passed';
                     $restoreTestFailed = $hasRestoreTest && ($payload['latest_restore_test']['status'] ?? '') === 'failed';
                     $hasBackup = isset($payload['latest_backup']) && ($payload['latest_backup']['status'] ?? '') === 'completed';
-                    $scoreTotal = $hasScore ? ($payload['score']['total'] ?? null) : null;
+                    $scoreTotal = $hasScore ? $payload['score']['total'] ?? null : null;
                     $evidenceDate = null;
                     $statusLabel = 'No score yet';
                     $statusState = 'no-score';
@@ -392,11 +525,15 @@
                     }
 
                     $formatDate = function (?string $isoDate): string {
-                        if (!$isoDate) return '—';
+                        if (!$isoDate) {
+                            return '—';
+                        }
                         return \Carbon\Carbon::parse($isoDate)->diffForHumans();
                     };
                     $formatRto = function (?int $seconds): string {
-                        if (!$seconds) return '—';
+                        if (!$seconds) {
+                            return '—';
+                        }
                         $minutes = (int) floor($seconds / 60);
                         $secs = $seconds % 60;
                         return $minutes . 'm' . str_pad($secs, 2, '0', STR_PAD_LEFT) . 's';
@@ -431,7 +568,7 @@
                         </div>
                     @endif
 
-                    @if ($hasScore && (($payload['score']['unknown_data_penalty'] ?? 0) > 0))
+                    @if ($hasScore && ($payload['score']['unknown_data_penalty'] ?? 0) > 0)
                         <div class="notice zinc">
                             −{{ $payload['score']['unknown_data_penalty'] }} Unknown data penalty
                         </div>
@@ -451,16 +588,21 @@
                             <dd class="evidence-value">
                                 @if ($rt['status'] === 'passed')
                                     <span class="status-badge pass">
-                                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                                        </svg>
                                         Passed
                                     </span>
                                 @else
                                     <span class="status-badge fail">
-                                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                                        </svg>
                                         Failed
                                     </span>
                                 @endif
-                                <span class="evidence-date-small">Completed {{ $formatDate($rt['finished_at'] ?? null) }}</span>
+                                <span class="evidence-date-small">Completed
+                                    {{ $formatDate($rt['finished_at'] ?? null) }}</span>
                                 @if (isset($rt['rto_seconds']))
                                     @php
                                         $minutes = (int) floor($rt['rto_seconds'] / 60);
@@ -486,16 +628,21 @@
                             <dd class="evidence-value">
                                 @if ($backup['status'] === 'completed')
                                     <span class="status-badge pass">
-                                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                                        </svg>
                                         Completed
                                     </span>
                                 @else
                                     <span class="status-badge fail">
-                                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                                        </svg>
                                         {{ ucfirst($backup['status']) }}
                                     </span>
                                 @endif
-                                <span class="evidence-date-small">Completed {{ $formatDate($backup['finished_at'] ?? null) }}</span>
+                                <span class="evidence-date-small">Completed
+                                    {{ $formatDate($backup['finished_at'] ?? null) }}</span>
                             </dd>
                         </div>
                     @else
@@ -513,12 +660,16 @@
                             <dd class="evidence-value">
                                 @if ($dbDump['status'] === 'verified')
                                     <span class="status-badge pass">
-                                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                                        </svg>
                                         Verified
                                     </span>
                                 @else
                                     <span class="status-badge fail">
-                                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                                        </svg>
                                         {{ ucfirst($dbDump['status']) }}
                                     </span>
                                 @endif
@@ -550,11 +701,13 @@
                         </div>
                         <div class="coverage-item derived">
                             <dt class="coverage-label">Derived <span class="coverage-count">({{ $derived }})</span></dt>
-                            <dd class="coverage-desc">Excluded from backup by classification rule (regenerable data — not data loss)</dd>
+                            <dd class="coverage-desc">Excluded from backup by classification rule (regenerable data —
+                                not data loss)</dd>
                         </div>
                         <div class="coverage-item unresolved">
                             <dt class="coverage-label">Unresolved <span class="coverage-count">({{ $unresolved }})</span></dt>
-                            <dd class="coverage-desc">Needs review — classification could not determine data nature</dd>
+                            <dd class="coverage-desc">Needs review — classification could not determine data nature
+                            </dd>
                         </div>
                     </dl>
                 </section>
@@ -565,11 +718,15 @@
                 <h2 id="verification-evidence-heading" class="section-title">Verification evidence</h2>
                 <div class="verification-evidence">
                     @if (isset($payload['latest_restore_test']) && ($payload['latest_restore_test']['status'] ?? '') === 'passed')
-                        <p>A passed restore test proves that the backup can be restored and the database dump is loadable. The test completed in {{ $formatRto($payload['latest_restore_test']['rto_seconds'] ?? 0) }}.</p>
+                        <p>A passed restore test proves that the backup can be restored and the database dump is
+                            loadable. The test completed in
+                            {{ $formatRto($payload['latest_restore_test']['rto_seconds'] ?? 0) }}.</p>
                     @elseif (isset($payload['latest_restore_test']) && ($payload['latest_restore_test']['status'] ?? '') === 'failed')
-                        <p class="text-red">The latest restore test failed. The backup was not verified as restorable.</p>
+                        <p class="text-red">The latest restore test failed. The backup was not verified as restorable.
+                        </p>
                     @elseif (isset($payload['latest_backup']) && ($payload['latest_backup']['status'] ?? '') === 'completed')
-                        <p>A backup completed successfully, but no restore test has passed yet. A completed backup is not proof of a successful restore.</p>
+                        <p>A backup completed successfully, but no restore test has passed yet. A completed backup is
+                            not proof of a successful restore.</p>
                     @else
                         <p>No backup or restore test data available to establish verification evidence.</p>
                     @endif
@@ -594,13 +751,17 @@
                         @if (isset($storage['backup_bytes']))
                             <div class="storage-item">
                                 <div class="storage-label">Added by latest backup</div>
-                                <div class="storage-value">{{ \App\Support\ByteSize::from($storage['backup_bytes'])->toNullableHuman() }}</div>
+                                <div class="storage-value">
+                                    {{ \App\Support\ByteSize::from($storage['backup_bytes'])->toNullableHuman() }}
+                                </div>
                             </div>
                         @endif
                         @if (isset($storage['transfer_bytes']))
                             <div class="storage-item">
                                 <div class="storage-label">Transferred</div>
-                                <div class="storage-value">{{ \App\Support\ByteSize::from($storage['transfer_bytes'])->toNullableHuman() }}</div>
+                                <div class="storage-value">
+                                    {{ \App\Support\ByteSize::from($storage['transfer_bytes'])->toNullableHuman() }}
+                                </div>
                             </div>
                         @endif
                     </div>
@@ -633,14 +794,20 @@
                         @if ($hasLimitations)
                             @foreach ($payload['limitations'] as $limitation)
                                 <li class="limitation-item">
-                                    <svg class="limitation-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                                    <svg class="limitation-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z">
+                                        </path>
+                                    </svg>
                                     <span>{{ __($limitation) }}</span>
                                 </li>
                             @endforeach
                         @endif
                         @if ($divergenceMessage !== null)
                             <li class="limitation-item">
-                                <svg class="limitation-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                                <svg class="limitation-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z">
+                                    </path>
+                                </svg>
                                 <span>{{ $divergenceMessage }}</span>
                             </li>
                         @endif
@@ -665,4 +832,5 @@
         </article>
     </div>
 </body>
+
 </html>

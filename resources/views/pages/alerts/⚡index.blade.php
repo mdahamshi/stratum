@@ -25,8 +25,7 @@ new #[Title('Alerts')] class extends Component {
             ->where('user_id', Auth::id())
             ->with([
                 'alerts' => function ($query) use ($windowStart): void {
-                    $query->where('created_at', '>=', $windowStart)
-                        ->latest('created_at');
+                    $query->where('created_at', '>=', $windowStart)->latest('created_at');
                 },
             ])
             ->orderBy('name')
@@ -42,7 +41,7 @@ new #[Title('Alerts')] class extends Component {
     #[Computed]
     public function hasAlerts(): bool
     {
-        return $this->servers->contains(fn (Server $server): bool => $server->alerts->isNotEmpty());
+        return $this->servers->contains(fn(Server $server): bool => $server->alerts->isNotEmpty());
     }
 
     /**
@@ -68,22 +67,22 @@ new #[Title('Alerts')] class extends Component {
     {
         $context = $alert->context;
 
-        if (! is_array($context)) {
+        if (!is_array($context)) {
             return [];
         }
 
         $details = [];
 
         if (($context['used_pct'] ?? null) !== null) {
-            $details[] = $this->formatPercent((float) $context['used_pct']).' '.__('used');
+            $details[] = $this->formatPercent((float) $context['used_pct']) . ' ' . __('used');
         }
 
         if (($context['threshold_pct'] ?? null) !== null) {
-            $details[] = __('threshold').' '.$this->formatPercent((float) $context['threshold_pct']);
+            $details[] = __('threshold') . ' ' . $this->formatPercent((float) $context['threshold_pct']);
         }
 
         if (($context['threshold_bytes'] ?? null) !== null) {
-            $details[] = __('threshold').' '.ByteSize::from((int) $context['threshold_bytes'])->toNullableHuman();
+            $details[] = __('threshold') . ' ' . ByteSize::from((int) $context['threshold_bytes'])->toNullableHuman();
         }
 
         $contributions = $context['contributions'] ?? [];
@@ -93,12 +92,10 @@ new #[Title('Alerts')] class extends Component {
                 $label = (string) ($contribution['label'] ?? 'unknown');
                 $growth = $contribution['growth_bytes'] ?? null;
 
-                return $growth === null
-                    ? $label
-                    : $label.' +'.ByteSize::from((int) $growth)->toNullableHuman();
+                return $growth === null ? $label : $label . ' +' . ByteSize::from((int) $growth)->toNullableHuman();
             }, $contributions);
 
-            $details[] = __('Named causes:').' '.implode(', ', $causes);
+            $details[] = __('Named causes:') . ' ' . implode(', ', $causes);
         }
 
         return $details;
@@ -111,7 +108,7 @@ new #[Title('Alerts')] class extends Component {
     {
         $formatted = rtrim(rtrim(number_format($value, 1, '.', ''), '0'), '.');
 
-        return $formatted.'%';
+        return $formatted . '%';
     }
 };
 
@@ -135,7 +132,8 @@ new #[Title('Alerts')] class extends Component {
                 <div class="mt-8">
                     <div class="flex items-center gap-3 mb-3">
                         <flux:heading level="2" class="flex-1">
-                            <flux:link :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}</flux:link>
+                            <flux:link :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}
+                            </flux:link>
                         </flux:heading>
                         <flux:text class="text-zinc-400">{{ $server->hostname }}</flux:text>
                     </div>
