@@ -1,9 +1,11 @@
 <?php
 
 use App\Enums\DataNature;
+use App\Enums\Policy;
 use App\Enums\Tier;
 use App\Enums\VerificationRunStatus;
 use App\Models\BackupPlan;
+use App\Models\BackupPlanItem;
 use App\Models\Classification;
 use App\Models\Server;
 use App\Models\StorageItem;
@@ -274,4 +276,216 @@ test('dashboard renders QUEUED run with queued status string', function () {
     $response->assertSee('Last restore verification');
     $response->assertSee('Queued');
     $response->assertSee(route('servers.verification', $server));
+});
+
+test('dashboard renders estimated backup size saved card with fixture plans', function () {
+    $user = User::factory()->create();
+
+    // Server 1: has finalized plan with EXCLUDE and REQUIRED items
+    $server1 = Server::factory()->create(['user_id' => $user->id]);
+    $plan1 = BackupPlan::factory()->create([
+        'server_id' => $server1->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+    ]);
+    // EXCLUDE item (included=false) with size_bytes = 5 GiB (5 * 1024^3)
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan1->id,
+        'included' => false,
+        'size_bytes' => 5 * 1024 * 1024 * 1024,
+        'policy' => Policy::EXCLUDE,
+    ]);
+    // REQUIRED item (included=true) with size_bytes = 15 GiB
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan1->id,
+        'included' => true,
+        'size_bytes' => 15 * 1024 * 1024 * 1024,
+        'policy' => Policy::REQUIRED,
+    ]);
+
+    // Server 2: has finalized plan with EXCLUDE and REQUIRED items
+    $server2 = Server::factory()->create(['user_id' => $user->id]);
+    $plan2 = BackupPlan::factory()->create([
+        'server_id' => $server2->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+    ]);
+    // EXCLUDE item with size_bytes = 3 GiB
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan2->id,
+        'included' => false,
+        'size_bytes' => 3 * 1024 * 1024 * 1024,
+        'policy' => Policy::EXCLUDE,
+    ]);
+    // REQUIRED item with size_bytes = 7 GiB
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan2->id,
+        'included' => true,
+        'size_bytes' => 7 * 1024 * 1024 * 1024,
+        'policy' => Policy::REQUIRED,
+    ]);
+
+    $this->actingAs($user);
+
+    $response = $this->get(route('dashboard'));
+
+    // Total saved = 5 + 3 = 8 GiB, Total = 5 + 15 + 3 + 7 = 30 GiB
+    // Percentage = round(8/30 * 100) = 27%
+    $response->assertSee('Estimated backup size saved');
+    $response->assertSee('8 GB'); // saved
+    $response->assertSee('27%'); // percentage
+    $response->assertSee('of plan bytes excluded');
+});
+
+test('dashboard shows zero-state when no finalized plan exists', function () {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    // No backup plan at all
+
+    $this->actingAs($user);
+
+    $response = $this->get(route('dashboard'));
+
+    $response->assertSee('Estimated backup size saved');
+    $response->assertSee('—');
+    $response->assertSee('no sized plan yet');
+    $response->assertSee(route('plans.index'));
+});
+
+test('dashboard excludes null size_bytes from both saved and total sums', function () {
+    $user = User::factory()->create();
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+    ]);
+    // EXCLUDE item with null size_bytes (should NOT count)
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'included' => false,
+        'size_bytes' => null,
+        'policy' => Policy::EXCLUDE,
+    ]);
+    // REQUIRED item with size_bytes = 10 GiB
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'included' => true,
+        'size_bytes' => 10 * 1024 * 1024 * 1024,
+        'policy' => Policy::REQUIRED,
+    ]);
+
+    $this->actingAs($user);
+
+    $response = $this->get(route('dashboard'));
+
+    // Only the REQUIRED item counts: saved = 0, total = 10 GiB
+    $response->assertSee('Estimated backup size saved');
+    $response->assertSee('0 B'); // saved is 0
+    $response->assertSee('0%'); // 0/10 = 0%
+});
+
+test('dashboard estimated backup size saved is scoped to authenticated user', function () {
+    $user1 = User::factory()->create();
+    $user2 = User::factory()->create();
+
+    // User1's server with finalized plan
+    $server1 = Server::factory()->create(['user_id' => $user1->id]);
+    $plan1 = BackupPlan::factory()->create([
+        'server_id' => $server1->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan1->id,
+        'included' => false,
+        'size_bytes' => 8 * 1024 * 1024 * 1024,
+        'policy' => Policy::EXCLUDE,
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan1->id,
+        'included' => true,
+        'size_bytes' => 12 * 1024 * 1024 * 1024,
+        'policy' => Policy::REQUIRED,
+    ]);
+
+    // User2's server with finalized plan (larger sizes)
+    $server2 = Server::factory()->create(['user_id' => $user2->id]);
+    $plan2 = BackupPlan::factory()->create([
+        'server_id' => $server2->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan2->id,
+        'included' => false,
+        'size_bytes' => 100 * 1024 * 1024 * 1024,
+        'policy' => Policy::EXCLUDE,
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan2->id,
+        'included' => true,
+        'size_bytes' => 200 * 1024 * 1024 * 1024,
+        'policy' => Policy::REQUIRED,
+    ]);
+
+    $this->actingAs($user1);
+
+    $response = $this->get(route('dashboard'));
+
+    // User1 should only see their data: saved = 8 GiB, total = 20 GiB
+    $response->assertSee('Estimated backup size saved');
+    $response->assertSee('8 GB'); // user1's saved
+    $response->assertSee('40%'); // 8/20 = 40%
+    // User2's data should not appear
+    $response->assertDontSee('100 GB');
+});
+
+test('dashboard ignores non-finalized plans', function () {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    // Non-finalized plan (generated_at but no finalized_at)
+    $plan1 = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'generated_at' => now()->subDay(),
+        'finalized_at' => null,
+        'blocked_reason' => null,
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan1->id,
+        'included' => false,
+        'size_bytes' => 100 * 1024 * 1024 * 1024,
+        'policy' => Policy::EXCLUDE,
+    ]);
+
+    // Finalized plan
+    $plan2 = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now()->subHour(),
+        'blocked_reason' => null,
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan2->id,
+        'included' => false,
+        'size_bytes' => 2 * 1024 * 1024 * 1024,
+        'policy' => Policy::EXCLUDE,
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan2->id,
+        'included' => true,
+        'size_bytes' => 8 * 1024 * 1024 * 1024,
+        'policy' => Policy::REQUIRED,
+    ]);
+
+    $this->actingAs($user);
+
+    $response = $this->get(route('dashboard'));
+
+    // Only the finalized plan counts: saved = 2 GiB, total = 10 GiB
+    $response->assertSee('Estimated backup size saved');
+    $response->assertSee('2 GB');
+    $response->assertSee('20%'); // 2/10 = 20%
+    $response->assertDontSee('100 GB');
 });

@@ -4,10 +4,12 @@ use App\Enums\DataNature;
 use App\Enums\Tier;
 use App\Models\Backup;
 use App\Models\BackupPlan;
+use App\Models\BackupPlanItem;
 use App\Models\Classification;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\VerificationRun;
+use App\Support\ByteSize;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -109,6 +111,63 @@ new #[Title('Dashboard')] class extends Component {
     }
 
     /**
+     * Aggregated estimated backup size saved across the user's servers.
+     *
+     * For each server, takes the newest finalized, unblocked BackupPlan and sums
+     * size_bytes from its items. saved = sum of size_bytes where included == false.
+     * total = sum of all non-null size_bytes.
+     *
+     * @return array{saved_bytes: int, total_bytes: int, saved_human: string, total_human: string, percent: int|null}
+     */
+    #[Computed]
+    public function estimatedBackupSizeSaved(): array
+    {
+        $servers = Server::where('user_id', Auth::id())->get();
+
+        $totalSavedBytes = 0;
+        $totalPlanBytes = 0;
+
+        foreach ($servers as $server) {
+            $plan = BackupPlan::latestFinalizedFor($server);
+
+            if ($plan === null) {
+                continue;
+            }
+
+            $items = $plan->items()->get();
+
+            foreach ($items as $item) {
+                if ($item->size_bytes === null) {
+                    continue;
+                }
+
+                $totalPlanBytes += $item->size_bytes;
+
+                if (!$item->included) {
+                    $totalSavedBytes += $item->size_bytes;
+                }
+            }
+        }
+
+        $percent = $totalPlanBytes > 0
+            ? (int) round(($totalSavedBytes / $totalPlanBytes) * 100)
+            : null;
+
+        // When no plan data exists (total_bytes == 0), show '—' instead of '0 B'
+        $savedHuman = $totalPlanBytes > 0
+            ? ByteSize::from($totalSavedBytes)->toNullableHuman()
+            : '—';
+
+        return [
+            'saved_bytes' => $totalSavedBytes,
+            'total_bytes' => $totalPlanBytes,
+            'saved_human' => $savedHuman,
+            'total_human' => ByteSize::from($totalPlanBytes)->toNullableHuman(),
+            'percent' => $percent,
+        ];
+    }
+
+    /**
      * Classification health summary: counts by Tier and DataNature for the authenticated user's storage items.
      * Returns latest classification per item (by id) and aggregates counts.
      *
@@ -179,7 +238,7 @@ new #[Title('Dashboard')] class extends Component {
     ];
     @endphp
 
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <a href="{{ route('servers.index') }}" class="block">
             <x-stat-card title="Servers" description="Total server count" value="{{ $this->serverCount }}" />
         </a>
@@ -194,6 +253,20 @@ new #[Title('Dashboard')] class extends Component {
 
         <a href="{{ route('plans.index') }}" class="block">
             <x-stat-card title="Blocked plans" description="Plans blocked from finalization" value="{{ $this->blockedPlanCount }}" />
+        </a>
+
+        <a href="{{ route('plans.index') }}" class="block">
+            <x-stat-card title="Estimated backup size saved" description="Plan-time excluded bytes" value="{{ $this->estimatedBackupSizeSaved['saved_human'] }}" variant="trend" :value="$this->estimatedBackupSizeSaved['saved_human']">
+                @if ($this->estimatedBackupSizeSaved['total_bytes'] > 0)
+                    <div class="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+                        {{ $this->estimatedBackupSizeSaved['percent'] }}% of plan bytes excluded
+                    </div>
+                @else
+                    <div class="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
+                        <a href="{{ route('plans.index') }}" class="underline hover:no-underline">{{ __('no sized plan yet') }}</a>
+                    </div>
+                @endif
+            </x-stat-card>
         </a>
 
         <a href="{{ $this->lastVerification ? route('servers.verification', $this->lastVerification->server) : route('servers.index') }}" class="block">
