@@ -247,3 +247,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-22 task-199 Adopt blade-formatter: devDependency + minimal config + one normalization pass over all Blade templates (b5757e3)
 - 2026-10-22 task-200 Enforce blade formatting: add the blade checker gate entry to .foreman/gates.json (3e0d659)
 - 2026-10-22 task-204 SchemaHygieneTest: the two migration-replaying probe legs run on the default pg connection (a7216bb)
+- 2026-10-22 task-205 Retire the SQLite rebuild machinery: delete SqliteTableRebuild, the watchdog, EnumCheckConstraints' sqlite branch, six migrations' sqlite branches; amend ADR-0003 (8453d6e)
