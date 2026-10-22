@@ -7,6 +7,7 @@ use App\Models\BackupPlan;
 use App\Models\Classification;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Models\VerificationRun;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -57,6 +58,21 @@ new #[Title('Dashboard')] class extends Component {
         }
 
         return $status;
+    }
+
+    /**
+     * The most recent restore verification run for the authenticated user's servers, scoped to the tenant.
+     *
+     * @return VerificationRun|null
+     */
+    #[Computed]
+    public function lastVerification(): ?VerificationRun
+    {
+        return VerificationRun::whereHas('server', function ($query): void {
+            $query->where('user_id', Auth::id());
+        })
+            ->latest('started_at')
+            ->first();
     }
 
     /**
@@ -151,6 +167,18 @@ new #[Title('Dashboard')] class extends Component {
 ?>
 
 <section class="w-full">
+    @php
+    // Badge color map — maps enum badgeColor() returns to brand token classes
+    // recovery-teal (verified/settled), access-blue (interactive) — Storvanta brand tokens
+    $badgeColorMap = [
+        'teal' => 'text-recovery-teal',
+        'blue' => 'text-access-blue',
+        'red' => 'text-red-600 dark:text-red-400',
+        'amber' => 'text-amber-600 dark:text-amber-400',
+        'zinc' => 'text-zinc-600 dark:text-zinc-400',
+    ];
+    @endphp
+
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <a href="{{ route('servers.index') }}" class="block">
             <x-stat-card title="Servers" description="Total server count" value="{{ $this->serverCount }}" />
@@ -167,19 +195,36 @@ new #[Title('Dashboard')] class extends Component {
         <a href="{{ route('plans.index') }}" class="block">
             <x-stat-card title="Blocked plans" description="Plans blocked from finalization" value="{{ $this->blockedPlanCount }}" />
         </a>
+
+        <a href="{{ $this->lastVerification ? route('servers.verification', $this->lastVerification->server) : route('servers.index') }}" class="block">
+            <x-stat-card title="Last restore verification" description="Status + RTO" variant="trend" :value="$this->lastVerification ? $this->lastVerification->status->label() : __('No restore verification yet')">
+                @if ($this->lastVerification)
+                    <div class="mt-2 flex items-center gap-2">
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-transparent {{ $badgeColorMap[$this->lastVerification->status->badgeColor()] }}">
+                            {{ $this->lastVerification->status->label() }}
+                        </span>
+                        @if ($this->lastVerification->rto_seconds !== null)
+                            @php
+                                $minutes = (int) floor($this->lastVerification->rto_seconds / 60);
+                                $seconds = $this->lastVerification->rto_seconds % 60;
+                                $rtoFormatted = $minutes . 'm' . str_pad($seconds, 2, '0', STR_PAD_LEFT) . 's';
+                            @endphp
+                            <span class="text-xs font-mono text-zinc-600 dark:text-zinc-400">{{ $rtoFormatted }}</span>
+                        @endif
+                    </div>
+                    <div class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                        {{ $this->lastVerification->started_at->diffForHumans() }}
+                    </div>
+                @else
+                    <div class="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+                        <a href="{{ route('servers.index') }}" class="underline hover:no-underline">{{ __('View servers') }}</a>
+                    </div>
+                @endif
+            </x-stat-card>
+        </a>
     </div>
 
     <div class="mt-6">
-        @php
-        // Badge color map — maps enum badgeColor() returns to brand token classes
-        // recovery-teal (verified/settled), access-blue (interactive) — Storvanta brand tokens
-        $badgeColorMap = [
-            'teal' => 'text-recovery-teal',
-            'blue' => 'text-access-blue',
-            'red' => 'text-red-600 dark:text-red-400',
-            'amber' => 'text-amber-600 dark:text-amber-400',
-        ];
-        @endphp
         <a href="{{ route('classifications.index') }}" class="block">
             <x-stat-card title="Classification health" description="Tier and data nature distribution" variant="trend" :value="$this->classificationSummary['total_items']">
                 @if ($this->classificationSummary['total_items'] > 0)

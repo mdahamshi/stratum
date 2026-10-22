@@ -2,11 +2,16 @@
 
 use App\Enums\DataNature;
 use App\Enums\Tier;
+use App\Enums\VerificationRunStatus;
 use App\Models\BackupPlan;
 use App\Models\Classification;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
+use App\Models\VerificationRun;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+
+uses(RefreshDatabase::class);
 
 test('guests are redirected to the login page', function () {
     $response = $this->get(route('dashboard'));
@@ -183,4 +188,90 @@ test('dashboard classification health is scoped to authenticated user', function
     $response->assertSee('Explicit: 1');
     // User2's classification should not appear (CONFIDENT should be 0)
     $response->assertSee('Confident: 0');
+});
+
+test('dashboard renders last restore verification card with PASSED run', function () {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'status' => VerificationRunStatus::PASSED,
+        'rto_seconds' => 185, // 3m05s
+        'started_at' => now()->subMinutes(10),
+    ]);
+
+    $this->actingAs($user);
+
+    $response = $this->get(route('dashboard'));
+
+    $response->assertSee('Last restore verification');
+    $response->assertSee('Passed');
+    $response->assertSee('3m05s');
+    $response->assertSee($run->started_at->diffForHumans());
+    $response->assertSee(route('servers.verification', $server));
+});
+
+test('dashboard renders zero-state when no verification runs exist', function () {
+    $user = User::factory()->create();
+    Server::factory()->create(['user_id' => $user->id]);
+
+    $this->actingAs($user);
+
+    $response = $this->get(route('dashboard'));
+
+    $response->assertSee('No restore verification yet');
+    $response->assertSee(route('servers.index'));
+});
+
+test('dashboard last restore verification is scoped to authenticated user', function () {
+    $user1 = User::factory()->create();
+    $user2 = User::factory()->create();
+
+    $server1 = Server::factory()->create(['user_id' => $user1->id]);
+    VerificationRun::factory()->create([
+        'server_id' => $server1->id,
+        'status' => VerificationRunStatus::PASSED,
+        'rto_seconds' => 185,
+        'started_at' => now()->subMinutes(10),
+    ]);
+
+    $server2 = Server::factory()->create(['user_id' => $user2->id]);
+    VerificationRun::factory()->create([
+        'server_id' => $server2->id,
+        'status' => VerificationRunStatus::PASSED,
+        'rto_seconds' => 300,
+        'started_at' => now()->subMinutes(5),
+    ]);
+
+    $this->actingAs($user1);
+
+    $response = $this->get(route('dashboard'));
+
+    // User1 should see their run
+    $response->assertSee('Last restore verification');
+    $response->assertSee('Passed');
+    $response->assertSee('3m05s');
+    // User2's run should not appear
+    $response->assertDontSee('5m00s');
+});
+
+test('dashboard renders QUEUED run with queued status string', function () {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'status' => VerificationRunStatus::QUEUED,
+        'rto_seconds' => null,
+        'started_at' => now()->subMinutes(2),
+    ]);
+
+    $this->actingAs($user);
+
+    $response = $this->get(route('dashboard'));
+
+    $response->assertSee('Last restore verification');
+    $response->assertSee('Queued');
+    $response->assertSee(route('servers.verification', $server));
 });
