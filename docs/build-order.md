@@ -249,3 +249,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-22 task-204 SchemaHygieneTest: the two migration-replaying probe legs run on the default pg connection (a7216bb)
 - 2026-10-22 task-205 Retire the SQLite rebuild machinery: delete SqliteTableRebuild, the watchdog, EnumCheckConstraints' sqlite branch, six migrations' sqlite branches; amend ADR-0003 (8453d6e)
 - 2026-10-22 task-206 S8 flake fix: 5-second budget in the S8 test so the dump phase can never eat the restic kill budget (777cc391d8f36a07512109c8879f469d0b2e2f44)
+- 2026-10-22 task-194 Guest landing: replace the Laravel starter welcome page with the Storvanta branded hero (0f5bffddaa866a6a83c7474877cc675f4623cbbc)
