@@ -256,3 +256,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-22 task-210 Copy: soften the absolute promise in the restore confirm modal (43fe6361c37d45788156d3d77f2ebde174284225)
 - 2026-10-22 task-211 Copy: 'proves' to 'confirms' in the report evidence line (5cc7800d903d0f2a452dc0010f8fbdc7857af359)
 - 2026-10-22 task-212 Welcome hero: migrate raw hex to brand token classes (8febee62eb8744a10a1451b78dce567b579b88e0)
+- 2026-10-22 task-213 Success accents: green/emerald to Recovery Teal across pages (751125b7a870e9b8bbd34b4bc85ebc0f533267bb)
