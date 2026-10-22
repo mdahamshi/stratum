@@ -638,7 +638,7 @@ new #[Title('Restore')] class extends Component {
                 <div>
                     <flux:heading size="lg">{{ __('Restore into a fresh location?') }}</flux:heading>
                     <flux:subheading>
-                        {{ __('The snapshot will be restored into a NEW folder on the server. Nothing at the original paths is touched — a bad restore can never destroy your working data.') }}
+                        {{ __('The snapshot will be restored into a NEW folder on the server. Nothing at the original paths is touched — restore is designed so a bad restore cannot destroy your working data.') }}
                     </flux:subheading>
                 </div>
 
