@@ -258,8 +258,9 @@ final class EnumCheckConstraints
      * The rebuilt definition is the table's own live DDL with the clauses
      * spliced in, so it keeps every column, default and foreign key that earlier
      * migrations added, and only the table-level CHECK clauses change. Indexes
-     * are captured before the drop and replayed after the rename, because DROP
-     * TABLE takes them with it.
+     * are captured VERBATIM from sqlite_master (excluding autoindexes whose
+     * sql is NULL) and replayed unchanged after the rename, so partial-index
+     * WHERE predicates survive.
      *
      * The old clauses are spliced out by CONSTRAINT NAME rather than by their
      * text, because a refresh is normally triggered by the value list changing
@@ -292,16 +293,18 @@ final class EnumCheckConstraints
             $definition = substr($definition, 0, $closing).', '.implode(', ', $add).substr($definition, $closing);
         }
 
+        // Capture ALL existing non-autoindex index definitions VERBATIM
+        // Autoindexes (created for UNIQUE/PRIMARY KEY constraints) have sql = NULL
+        $indexRows = $db->select(
+            "select name, sql from sqlite_master where type = 'index' and tbl_name = ? and name is not null and sql is not null",
+            [$table]
+        );
+
         $temp = $table.self::SQLITE_TEMP_TABLE_SUFFIX;
         $builder = Schema::connection($connection);
         $columns = implode(', ', array_map(
             fn (string $column): string => '"'.$column.'"',
             $builder->getColumnListing($table),
-        ));
-
-        $indexes = array_values(array_filter(
-            $builder->getIndexes($table),
-            fn (array $index): bool => ! $index['primary'],
         ));
 
         // The drop must not fire ON DELETE actions, and the rename must not rewrite
@@ -315,14 +318,10 @@ final class EnumCheckConstraints
         $db->statement("drop table \"{$table}\"");
         $db->statement("alter table \"{$temp}\" rename to \"{$table}\"");
 
-        foreach ($indexes as $index) {
-            $db->statement(sprintf(
-                'create %sindex "%s" on "%s" ("%s")',
-                $index['unique'] ? 'unique ' : '',
-                $index['name'],
-                $table,
-                implode('", "', $index['columns']),
-            ));
+        // Replay each captured index's sql VERBATIM
+        // They reference the original table name, which the rename restores
+        foreach ($indexRows as $row) {
+            $db->statement($row->sql);
         }
 
         $db->statement('pragma foreign_keys = on');
