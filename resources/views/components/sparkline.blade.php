@@ -5,10 +5,10 @@
 
 $colors = [
     'amber' => ['stroke' => '#f59e0b', 'fill' => 'rgba(245, 158, 11, 0.1)'],
-    'blue' => ['stroke' => '#3b82f6', 'fill' => 'rgba(59, 130, 246, 0.1)'],
-    'emerald' => ['stroke' => '#10b981', 'fill' => 'rgba(16, 185, 129, 0.1)'],
+    'blue' => ['stroke' => 'var(--color-access-blue)', 'fill' => 'color-mix(in oklab, var(--color-access-blue) 10%, transparent)'],
+    'emerald' => ['stroke' => 'var(--color-recovery-teal)', 'fill' => 'color-mix(in oklab, var(--color-recovery-teal) 10%, transparent)'],
     'red' => ['stroke' => '#ef4444', 'fill' => 'rgba(239, 68, 68, 0.1)'],
-    'zinc' => ['stroke' => '#71717a', 'fill' => 'rgba(113, 113, 122, 0.1)'],
+    'zinc' => ['stroke' => 'var(--color-muted-slate)', 'fill' => 'color-mix(in oklab, var(--color-muted-slate) 10%, transparent)'],
 ];
 
 $colorConfig = $colors[$color] ?? $colors['zinc'];
