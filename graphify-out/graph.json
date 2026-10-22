@@ -6025,7 +6025,7 @@
       "file_type": "code",
       "norm_label": ".rebuildsqlitetable()",
       "source_file": "app/Support/Database/EnumCheckConstraints.php",
-      "source_location": "L272"
+      "source_location": "L273"
     },
     {
       "id": "app_support_database_enumcheckconstraints_enumcheckconstraints_refresh",
@@ -6061,7 +6061,7 @@
       "file_type": "code",
       "norm_label": ".withoutclause()",
       "source_file": "app/Support/Database/EnumCheckConstraints.php",
-      "source_location": "L342"
+      "source_location": "L341"
     },
     {
       "id": "database_migrations_2026_09_30_000001_harden_domain_schema_down",
@@ -133011,7 +133011,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Support/Database/EnumCheckConstraints.php",
-      "source_location": "L272",
+      "source_location": "L273",
       "weight": 1.0
     },
     {
@@ -133022,7 +133022,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "app/Support/Database/EnumCheckConstraints.php",
-      "source_location": "L342",
+      "source_location": "L341",
       "weight": 1.0
     },
     {
@@ -153085,5 +153085,5 @@
       "source_file": ".agents/skills/testing-best-practices/SKILL.md"
     }
   ],
-  "built_at_commit": "64ebf2279ea832132cd9df478b07f79d9baa8a0d"
+  "built_at_commit": "5b427d9822d023e728c1d5892cce423b9f9dc39a"
 }

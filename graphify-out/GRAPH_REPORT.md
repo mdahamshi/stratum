@@ -1,7 +1,7 @@
-# Graph Report - stratum  (2026-10-21)
+# Graph Report - stratum  (2026-10-22)
 
 ## Corpus Check
-- 824 files · ~516,026 words
+- 824 files · ~516,081 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -10,7 +10,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `64ebf227`
+- Built from commit: `5b427d98`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1160,7 +1160,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **What is the exact relationship between `Livewire 4` and `Tailwind CSS v4`?**
   _Edge tagged AMBIGUOUS (relation: conceptually_related_to) - confidence is low._
 - **Why does `Server` connect `Server` to `AppServiceProvider.php`, `BackupPolicyDeclarationParser`, `CommandRedactor`, `User`, `BackupPlanSkippedNotification`, `ServerConnectionStatus`, `FileBrowser`, `OwnsViaServer`, `StorageItem`, `Application`, `Illuminate\Database\Eloquent\Factories\Factory`, `DataNature`, `BackupRunner`, `RealisticWireExecutor`, `StorageDiscoveryService.php`, `MetricsCollector`, `VerificationRun`, `AuditAction`, `Illuminate\Contracts\Queue\ShouldQueue`, `RunBackupPlanJobTest.php`, `ServersCreateTest.php`, `DockerVolumeSizeParser`, `Illuminate\Database\Seeder`, `DuSizeParser`, `Illuminate\Database\Eloquent\Model`, `SshServerExecutor`, `StorageDiscoveryService`, `BackupPlan`, `HostConnectionTester`, `RecoveryScoreCalculator`, `Alert`, `Illuminate\Support\Collection`, `Illuminate\Database\Eloquent\Relations\HasMany`, `RestoreFileBrowserTest.php`, `WireHost`, `ServerExecutor`, `ControlPlaneResticBrowser`, `DestinationCheckResult`, `.batchFileTypes`, `RuntimeException`, `RestoreTreeSweeper`, `RestoreTestRunner`, `HostFact`, `ProxmoxGuestType`, `ShellQuote`, `UserSshKey`, `CleanupOldBackupsJob`, `RemoteContainerProbe`?**
-  _High betweenness centrality (0.130) - this node is a cross-community bridge._
+  _High betweenness centrality (0.131) - this node is a cross-community bridge._
 - **Why does `Laravel Fortify Development skill` connect `Laravel Fortify Development skill` to `Laravel\Fortify\Features`?**
   _High betweenness centrality (0.056) - this node is a cross-community bridge._
 - **Why does `search-docs` connect `Laravel Fortify Development skill` to `Detection Checklist (dimensions A-J)`, `Infer Conventions skill`, `Laravel Best Practices skill`?**
