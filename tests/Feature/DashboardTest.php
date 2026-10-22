@@ -62,3 +62,125 @@ test('dashboard renders blocked plan count', function () {
 
     $response->assertSeeInOrder(['Blocked plans', '1']);
 });
+
+test('dashboard renders classification health with tier and data_nature counts', function () {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    // Create storage items with different tier classifications
+    $item1 = StorageItem::factory()->create(['server_id' => $server->id]);
+    Classification::factory()->create([
+        'storage_item_id' => $item1->id,
+        'tier' => Tier::EXPLICIT->value,
+        'data_nature' => DataNature::PERSISTENT->value,
+        'confidence' => 95,
+    ]);
+
+    $item2 = StorageItem::factory()->create(['server_id' => $server->id]);
+    Classification::factory()->create([
+        'storage_item_id' => $item2->id,
+        'tier' => Tier::CONFIDENT->value,
+        'data_nature' => DataNature::REGENERATABLE->value,
+        'confidence' => 80,
+    ]);
+
+    $item3 = StorageItem::factory()->create(['server_id' => $server->id]);
+    Classification::factory()->create([
+        'storage_item_id' => $item3->id,
+        'tier' => Tier::LIKELY->value,
+        'data_nature' => DataNature::DERIVED->value,
+        'confidence' => 65,
+    ]);
+
+    $item4 = StorageItem::factory()->create(['server_id' => $server->id]);
+    Classification::factory()->create([
+        'storage_item_id' => $item4->id,
+        'tier' => Tier::UNKNOWN->value,
+        'data_nature' => DataNature::UNRESOLVED->value,
+        'confidence' => 0,
+    ]);
+
+    $this->actingAs($user);
+
+    $response = $this->get(route('dashboard'));
+
+    // Tier counts
+    $response->assertSee('Classification health');
+    $response->assertSee('Explicit');
+    $response->assertSee('1');
+    $response->assertSee('Confident');
+    $response->assertSee('1');
+    $response->assertSee('Likely');
+    $response->assertSee('1');
+    $response->assertSee('Unknown');
+    $response->assertSee('1');
+
+    // Token class for EXPLICIT tier chip (teal -> text-recovery-teal)
+    $response->assertSee('text-recovery-teal');
+
+    // DataNature counts
+    $response->assertSee('Persistent');
+    $response->assertSee('Regeneratable');
+    $response->assertSee('Derived');
+    $response->assertSee('Unresolved');
+});
+
+test('dashboard shows zero-state when no classifications exist', function () {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    StorageItem::factory()->create(['server_id' => $server->id]);
+
+    $this->actingAs($user);
+
+    $response = $this->get(route('dashboard'));
+
+    $response->assertSee('No classifications yet');
+    $response->assertSee(route('classifications.index'));
+});
+
+test('dashboard classification health links to classifications page', function () {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $item = StorageItem::factory()->create(['server_id' => $server->id]);
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'tier' => Tier::EXPLICIT->value,
+        'data_nature' => DataNature::PERSISTENT->value,
+    ]);
+
+    $this->actingAs($user);
+
+    $response = $this->get(route('dashboard'));
+
+    $response->assertSee(route('classifications.index'));
+});
+
+test('dashboard classification health is scoped to authenticated user', function () {
+    $user1 = User::factory()->create();
+    $user2 = User::factory()->create();
+
+    $server1 = Server::factory()->create(['user_id' => $user1->id]);
+    $item1 = StorageItem::factory()->create(['server_id' => $server1->id]);
+    Classification::factory()->create([
+        'storage_item_id' => $item1->id,
+        'tier' => Tier::EXPLICIT->value,
+        'data_nature' => DataNature::PERSISTENT->value,
+    ]);
+
+    $server2 = Server::factory()->create(['user_id' => $user2->id]);
+    $item2 = StorageItem::factory()->create(['server_id' => $server2->id]);
+    Classification::factory()->create([
+        'storage_item_id' => $item2->id,
+        'tier' => Tier::CONFIDENT->value,
+        'data_nature' => DataNature::REGENERATABLE->value,
+    ]);
+
+    $this->actingAs($user1);
+
+    $response = $this->get(route('dashboard'));
+
+    // User1 should only see their own classification (EXPLICIT: 1)
+    $response->assertSee('Explicit: 1');
+    // User2's classification should not appear (CONFIDENT should be 0)
+    $response->assertSee('Confident: 0');
+});

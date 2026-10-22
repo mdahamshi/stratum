@@ -1,8 +1,10 @@
 <?php
 
+use App\Enums\DataNature;
 use App\Enums\Tier;
 use App\Models\Backup;
 use App\Models\BackupPlan;
+use App\Models\Classification;
 use App\Models\Server;
 use App\Models\StorageItem;
 use Illuminate\Support\Facades\Auth;
@@ -89,6 +91,62 @@ new #[Title('Dashboard')] class extends Component {
             ->whereNotNull('blocked_reason')
             ->count();
     }
+
+    /**
+     * Classification health summary: counts by Tier and DataNature for the authenticated user's storage items.
+     * Returns latest classification per item (by id) and aggregates counts.
+     *
+     * @return array{
+     *     tier_counts: array<string, int>,
+     *     data_nature_counts: array<string, int>,
+     *     total_items: int
+     * }
+     */
+    #[Computed]
+    public function classificationSummary(): array
+    {
+        $storageItems = StorageItem::whereHas('server', function ($query): void {
+            $query->where('user_id', Auth::id());
+        })
+            ->with(['classifications' => function ($query): void {
+                $query->latest('id');
+            }])
+            ->get();
+
+        $tierCounts = [
+            Tier::EXPLICIT->value => 0,
+            Tier::CONFIDENT->value => 0,
+            Tier::LIKELY->value => 0,
+            Tier::UNKNOWN->value => 0,
+        ];
+
+        $dataNatureCounts = [
+            DataNature::PERSISTENT->value => 0,
+            DataNature::REGENERATABLE->value => 0,
+            DataNature::DERIVED->value => 0,
+            DataNature::NOT_BACKABLE->value => 0,
+            DataNature::UNRESOLVED->value => 0,
+        ];
+
+        $totalClassified = 0;
+
+        foreach ($storageItems as $item) {
+            /** @var Classification|null $latest */
+            $latest = $item->classifications->first();
+
+            if ($latest !== null) {
+                $tierCounts[$latest->tier->value]++;
+                $dataNatureCounts[$latest->data_nature->value]++;
+                $totalClassified++;
+            }
+        }
+
+        return [
+            'tier_counts' => $tierCounts,
+            'data_nature_counts' => $dataNatureCounts,
+            'total_items' => $totalClassified,
+        ];
+    }
 };
 ?>
 
@@ -108,6 +166,47 @@ new #[Title('Dashboard')] class extends Component {
 
         <a href="{{ route('plans.index') }}" class="block">
             <x-stat-card title="Blocked plans" description="Plans blocked from finalization" value="{{ $this->blockedPlanCount }}" />
+        </a>
+    </div>
+
+    <div class="mt-6">
+        @php
+        // Badge color map — maps enum badgeColor() returns to brand token classes
+        // recovery-teal (verified/settled), access-blue (interactive) — Storvanta brand tokens
+        $badgeColorMap = [
+            'teal' => 'text-recovery-teal',
+            'blue' => 'text-access-blue',
+            'red' => 'text-red-600 dark:text-red-400',
+            'amber' => 'text-amber-600 dark:text-amber-400',
+        ];
+        @endphp
+        <a href="{{ route('classifications.index') }}" class="block">
+            <x-stat-card title="Classification health" description="Tier and data nature distribution" variant="trend" :value="$this->classificationSummary['total_items']">
+                @if ($this->classificationSummary['total_items'] > 0)
+                    <div class="flex flex-wrap gap-1.5 mb-2" role="group" aria-label="Tier counts">
+                        @foreach (['explicit', 'confident', 'likely', 'unknown'] as $tierValue)
+                            <?php $tier = \App\Enums\Tier::tryFrom($tierValue); ?>
+                            @if ($tier)
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-transparent {{ $badgeColorMap[$tier->badgeColor()] }}">
+                                    {{ $tier->label() }}: {{ $this->classificationSummary['tier_counts'][$tier->value] }}
+                                </span>
+                            @endif
+                        @endforeach
+                    </div>
+                    <div class="flex flex-wrap gap-1.5 text-xs text-zinc-600 dark:text-zinc-400" role="group" aria-label="Data nature counts">
+                        @foreach (['persistent', 'regeneratable', 'derived', 'not_backable', 'unresolved'] as $natureValue)
+                            <?php $nature = \App\Enums\DataNature::tryFrom($natureValue); ?>
+                            @if ($nature)
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800">
+                                    {{ $nature->label() }}: {{ $this->classificationSummary['data_nature_counts'][$nature->value] }}
+                                </span>
+                            @endif
+                        @endforeach
+                    </div>
+                @else
+                    <p class="text-zinc-500 dark:text-zinc-400 text-sm">No classifications yet</p>
+                @endif
+            </x-stat-card>
         </a>
     </div>
 </section>
