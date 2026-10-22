@@ -1,6 +1,5 @@
 <?php
 
-use App\Support\Database\SqliteTableRebuild;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
@@ -18,9 +17,7 @@ use Illuminate\Support\Facades\DB;
  *
  * finalized_at had no index since 2026_09_08_162939 added the column, so the
  * NOT NULL filter and the ORDER BY finalized_at DESC full-sorted the table on
- * a periodic job. Explicit name per the ux_/idx_ convention. Mirrors the
- * backups/verification_runs index pattern for driver branching and the SQLite
- * table rebuild.
+ * a periodic job. Explicit name per the ux_/idx_ convention.
  */
 return new class extends Migration
 {
@@ -28,18 +25,9 @@ return new class extends Migration
     {
         $driver = DB::connection()->getDriverName();
 
-        if ($driver === 'sqlite') {
-            $add = [
-                'create index "idx_backup_plans_finalized_at" on "backup_plans" ("finalized_at")',
-            ];
-            SqliteTableRebuild::rebuild('backup_plans', $add, [], DB::connection()->getName());
-
-            return;
-        }
-
         if (! in_array($driver, ['pgsql', 'mysql'], true)) {
             throw new RuntimeException(
-                "Cannot create indexes on the [{$driver}] driver; this migration only knows sqlite, pgsql and mysql."
+                "Cannot create indexes on the [{$driver}] driver; this migration only knows pgsql and mysql."
             );
         }
 
@@ -50,18 +38,9 @@ return new class extends Migration
     {
         $driver = DB::connection()->getDriverName();
 
-        if ($driver === 'sqlite') {
-            $remove = [
-                'drop index "idx_backup_plans_finalized_at"',
-            ];
-            SqliteTableRebuild::rebuild('backup_plans', [], $remove, DB::connection()->getName());
-
-            return;
-        }
-
         if (! in_array($driver, ['pgsql', 'mysql'], true)) {
             throw new RuntimeException(
-                "Cannot drop indexes on the [{$driver}] driver; this migration only knows sqlite, pgsql and mysql."
+                "Cannot drop indexes on the [{$driver}] driver; this migration only knows pgsql and mysql."
             );
         }
 

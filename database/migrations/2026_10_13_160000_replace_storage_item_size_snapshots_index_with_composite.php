@@ -1,6 +1,5 @@
 <?php
 
-use App\Support\Database\SqliteTableRebuild;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
@@ -22,21 +21,9 @@ return new class extends Migration
     {
         $driver = DB::connection()->getDriverName();
 
-        if ($driver === 'sqlite') {
-            $add = [
-                'create index "idx_storage_item_size_snapshots_storage_item_id_recorded_at" on "storage_item_size_snapshots" ("storage_item_id", "recorded_at")',
-            ];
-            $remove = [
-                'drop index "storage_item_size_snapshots_storage_item_id_index"',
-            ];
-            SqliteTableRebuild::rebuild('storage_item_size_snapshots', $add, $remove, DB::connection()->getName());
-
-            return;
-        }
-
         if (! in_array($driver, ['pgsql', 'mysql'], true)) {
             throw new RuntimeException(
-                "Cannot create indexes on the [{$driver}] driver; this migration only knows sqlite, pgsql and mysql."
+                "Cannot create indexes on the [{$driver}] driver; this migration only knows pgsql and mysql."
             );
         }
 
@@ -48,21 +35,9 @@ return new class extends Migration
     {
         $driver = DB::connection()->getDriverName();
 
-        if ($driver === 'sqlite') {
-            $add = [
-                'create index "storage_item_size_snapshots_storage_item_id_index" on "storage_item_size_snapshots" ("storage_item_id")',
-            ];
-            $remove = [
-                'drop index "idx_storage_item_size_snapshots_storage_item_id_recorded_at"',
-            ];
-            SqliteTableRebuild::rebuild('storage_item_size_snapshots', $add, $remove, DB::connection()->getName());
-
-            return;
-        }
-
         if (! in_array($driver, ['pgsql', 'mysql'], true)) {
             throw new RuntimeException(
-                "Cannot drop indexes on the [{$driver}] driver; this migration only knows sqlite, pgsql and mysql."
+                "Cannot drop indexes on the [{$driver}] driver; this migration only knows pgsql and mysql."
             );
         }
 

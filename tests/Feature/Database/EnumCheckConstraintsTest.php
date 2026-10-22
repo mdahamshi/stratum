@@ -58,19 +58,14 @@ test('the helper constrains the domain tables and columns the shipped migration 
         ->and(array_sum(array_map('count', $expected)))->toBe(12);
 });
 
-test('every constrained column gets one named check clause', function (): void {
+test('every constrained column gets one named check constraint', function (): void {
     foreach (EnumCheckConstraints::constrained() as $table => $columns) {
-        $clauses = EnumCheckConstraints::clausesFor($table);
-
-        expect($clauses)->toHaveCount(count($columns));
-
         foreach ($columns as $index => $column) {
-            expect($clauses[$index])->toStartWith(sprintf(
-                'constraint "chk_%s_%s" check ("%s" in (',
-                $table,
-                $column['column'],
-                $column['column'],
-            ));
+            $constraint = EnumCheckConstraints::constraintName($table, $column['column']);
+            $expectedExpression = EnumCheckConstraints::checkExpression($column['column'], $column['enum']);
+
+            expect($constraint)->toBe(sprintf('chk_%s_%s', $table, $column['column']))
+                ->and($expectedExpression)->toStartWith(sprintf('"%s" in (', $column['column']));
         }
     }
 });

@@ -1,6 +1,5 @@
 <?php
 
-use App\Support\Database\SqliteTableRebuild;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
@@ -18,8 +17,7 @@ use Illuminate\Support\Facades\DB;
  * covers both the equality filter and the ordering, avoiding a filesort/seq-scan
  * per storage item.
  *
- * Explicit name per the ux_/idx_ convention. Mirrors the 16m/backups/verification_runs
- * index pattern for driver branching and the SQLite table rebuild.
+ * Explicit name per the ux_/idx_ convention.
  */
 return new class extends Migration
 {
@@ -27,18 +25,9 @@ return new class extends Migration
     {
         $driver = DB::connection()->getDriverName();
 
-        if ($driver === 'sqlite') {
-            $add = [
-                'create index "idx_classifications_storage_item_id_id" on "classifications" ("storage_item_id", "id")',
-            ];
-            SqliteTableRebuild::rebuild('classifications', $add, [], DB::connection()->getName());
-
-            return;
-        }
-
         if (! in_array($driver, ['pgsql', 'mysql'], true)) {
             throw new RuntimeException(
-                "Cannot create indexes on the [{$driver}] driver; this migration only knows sqlite, pgsql and mysql."
+                "Cannot create indexes on the [{$driver}] driver; this migration only knows pgsql and mysql."
             );
         }
 
@@ -49,18 +38,9 @@ return new class extends Migration
     {
         $driver = DB::connection()->getDriverName();
 
-        if ($driver === 'sqlite') {
-            $remove = [
-                'drop index "idx_classifications_storage_item_id_id"',
-            ];
-            SqliteTableRebuild::rebuild('classifications', [], $remove, DB::connection()->getName());
-
-            return;
-        }
-
         if (! in_array($driver, ['pgsql', 'mysql'], true)) {
             throw new RuntimeException(
-                "Cannot drop indexes on the [{$driver}] driver; this migration only knows sqlite, pgsql and mysql."
+                "Cannot drop indexes on the [{$driver}] driver; this migration only knows pgsql and mysql."
             );
         }
 

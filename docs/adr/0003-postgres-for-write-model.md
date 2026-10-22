@@ -43,7 +43,7 @@ See `.foreman-report.md` for a detailed red-first summary of tests that were add
 
 ## Consequences
 
-- All new code paths default to PostgreSQL; the `sqlite` connection is no longer defined, so `pgsql` is the only driver dev, test and CI use (the enum-constraint and schema-hygiene helpers keep their SQLite branches for the probe connections they configure inline).
+- All new code paths default to PostgreSQL; the `sqlite` connection is no longer defined, so `pgsql` is the only driver dev, test and CI use. The enum-constraint and schema-hygiene helpers' SQLite branches were retired in task-205 (user-ratified 2026-10-22): no probe replays migrations on SQLite; `SqliteTableRebuild` and its watchdog test were deleted.
 - The CI gate now requires Docker (postgres:16-alpine) to run the pest suite.
 - Test infrastructure must assert `nulls last` ordering and avoid unconditional reliance on SQLite-specific `LIKE` behavior.
 - The `database/database.sqlite` file is no longer created by `composer create-project`.

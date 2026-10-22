@@ -192,8 +192,8 @@ test('the reusable refresh helper rebuilds the constraints so a valid case passe
 
     EnumCheckConstraints::refresh('user_classification_corrections');
 
-    // The rebuild copied the rows across and replayed the indexes, which
-    // DROP TABLE would otherwise have taken with it.
+    // On PostgreSQL, refresh() drops and re-adds the named constraint in place;
+    // no rebuild, row copy, or index replay happens.
     expect($conn->table('user_classification_corrections')->where('id', $correctionId)->count())->toBe(1);
     expect(array_column(Schema::getIndexes('user_classification_corrections'), 'columns'))
         ->toContain(['user_id', 'path_signature']);

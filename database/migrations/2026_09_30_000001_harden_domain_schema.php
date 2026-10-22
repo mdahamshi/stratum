@@ -8,18 +8,17 @@ use Illuminate\Support\Facades\Schema;
 /**
  * 16m — schema hygiene ahead of the Phase-15a PostgreSQL cutover.
  *
- * Three things, all Postgres-valid and all green on the current SQLite test
- * database:
+ * Three things, all Postgres-valid:
  *
  *  1. CHECK constraints on the domain enum columns, installed through
  *     `EnumCheckConstraints` — the one canonical way a migration touches them.
  *     The helper reads the allowed values off the PHP enums at migration time,
  *     so the constraint cannot drift from `DataNature`, `Tier`, `Policy` or the
  *     status enums the models cast to, and it owns the pgsql/mysql `ALTER TABLE`
- *     branch and the SQLite table rebuild. The columns stay `string` columns
- *     with an app level enum cast (see .ai/rules/models.md) — a CHECK is a value
- *     domain, not a native DB enum type, so `data_nature` and `tier` remain
- *     separate fields and are never collapsed into one another.
+ *     branch. The columns stay `string` columns with an app level enum cast
+ *     (see .ai/rules/models.md) — a CHECK is a value domain, not a native DB
+ *     enum type, so `data_nature` and `tier` remain separate fields and are
+ *     never collapsed into one another.
  *  2. The four hot-path foreign keys that had no index. Laravel's
  *     `foreignId()->constrained()` creates the FK but no index, so every
  *     parent-side lookup scanned.
@@ -28,12 +27,10 @@ use Illuminate\Support\Facades\Schema;
  *     `alerts.storage_item_id` refuse the delete, and anything that still needs
  *     the cleanup has to do it explicitly in code.
  *
- * Portability: `EnumCheckConstraints::add()`/`drop()` take the pgsql/mysql
- * `ALTER TABLE ... ADD/DROP CONSTRAINT` path there; on SQLite the helper rebuilds
- * each table from its own live `sqlite_master` DDL — the procedure the SQLite
- * docs prescribe — copying the rows and replaying the indexes. Reading the DDL
- * back instead of hand-writing it means later add-column migrations stay
- * accounted for, and the helper documents the ordering this relies on.
+ * Ordering: the foreign key flips below rebuild their tables via the schema
+ * builder, which does not carry table-level CHECK clauses through, so a
+ * constraint added first would be silently dropped by them. The helper runs
+ * last in up() and first in down() to avoid that.
  */
 return new class extends Migration
 {
@@ -58,7 +55,7 @@ return new class extends Migration
         $this->setForeignDeleteRule('restores', 'backup_id', 'backups', 'restrict');
         $this->setForeignDeleteRule('alerts', 'storage_item_id', 'storage_items', 'restrict');
 
-        // Last, and deliberately: the foreign key flips above rebuild their SQLite
+        // Last, and deliberately: the foreign key flips above rebuild their
         // tables from a column list, which does not carry table-level CHECK
         // clauses through, so a constraint added first would be silently dropped
         // by them.
@@ -93,9 +90,9 @@ return new class extends Migration
     }
 
     /**
-     * Re-point one foreign key at a new ON DELETE rule. On SQLite this is a table
-     * rebuild driven by the schema builder, which is why it must not run after the
-     * CHECK constraints are in place.
+     * Re-point one foreign key at a new ON DELETE rule. The schema builder
+     * rebuilds the table, which is why it must not run after the CHECK
+     * constraints are in place.
      */
     private function setForeignDeleteRule(string $table, string $column, string $parent, string $rule): void
     {

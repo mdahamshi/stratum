@@ -1,6 +1,5 @@
 <?php
 
-use App\Support\Database\SqliteTableRebuild;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
@@ -14,8 +13,7 @@ use Illuminate\Support\Facades\DB;
  *   * destinations page backupHistory(): orderByRaw('started_at desc nulls last, id desc')
  *   * destinations page latestBackupSummary(): destination->backups()->orderByRaw('started_at desc nulls last, id desc')->first()
  *
- * Explicit names per the ux_/idx_ convention. Mirrors the 16m index pattern
- * (harden_domain_schema.php) for driver branching and SQLite table rebuild.
+ * Explicit names per the ux_/idx_ convention.
  */
 return new class extends Migration
 {
@@ -23,19 +21,9 @@ return new class extends Migration
     {
         $driver = DB::connection()->getDriverName();
 
-        if ($driver === 'sqlite') {
-            $add = [
-                'create index "idx_backups_plan_started" on "backups" ("plan_id", "started_at")',
-                'create index "idx_backups_destination_started" on "backups" ("destination_id", "started_at")',
-            ];
-            SqliteTableRebuild::rebuild('backups', $add, [], DB::connection()->getName());
-
-            return;
-        }
-
         if (! in_array($driver, ['pgsql', 'mysql'], true)) {
             throw new RuntimeException(
-                "Cannot create indexes on the [{$driver}] driver; this migration only knows sqlite, pgsql and mysql."
+                "Cannot create indexes on the [{$driver}] driver; this migration only knows pgsql and mysql."
             );
         }
 
@@ -47,19 +35,9 @@ return new class extends Migration
     {
         $driver = DB::connection()->getDriverName();
 
-        if ($driver === 'sqlite') {
-            $remove = [
-                'drop index "idx_backups_plan_started"',
-                'drop index "idx_backups_destination_started"',
-            ];
-            SqliteTableRebuild::rebuild('backups', [], $remove, DB::connection()->getName());
-
-            return;
-        }
-
         if (! in_array($driver, ['pgsql', 'mysql'], true)) {
             throw new RuntimeException(
-                "Cannot drop indexes on the [{$driver}] driver; this migration only knows sqlite, pgsql and mysql."
+                "Cannot drop indexes on the [{$driver}] driver; this migration only knows pgsql and mysql."
             );
         }
 

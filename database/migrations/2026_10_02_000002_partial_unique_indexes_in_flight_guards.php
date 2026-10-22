@@ -1,6 +1,5 @@
 <?php
 
-use App\Support\Database\SqliteTableRebuild;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
@@ -12,10 +11,7 @@ use Illuminate\Support\Facades\DB;
  * so they only constrain QUEUED/RUNNING rows — COMPLETED, FAILED, etc. are
  * never blocked.
  *
- * SQLite compat: follows the table-rebuild pattern from harden_domain_schema.php.
- * On SQLite, each affected table is rebuilt from its live DDL with the new
- * index definitions spliced in. On Postgres/MySQL, CREATE UNIQUE INDEX ... WHERE
- * is used directly.
+ * On PostgreSQL/MySQL, CREATE UNIQUE INDEX ... WHERE is used directly.
  */
 return new class extends Migration
 {
@@ -64,27 +60,9 @@ return new class extends Migration
         $indexes = $this->partialUniqueIndexes();
         $driver = DB::connection()->getDriverName();
 
-        if ($driver === 'sqlite') {
-            foreach ($indexes as $table => $tableIndexes) {
-                $add = array_map(
-                    fn (array $index): string => sprintf(
-                        'create unique index "%s" on "%s" (%s) where %s',
-                        $index['name'],
-                        $table,
-                        implode(', ', array_map(fn (string $c) => '"'.$c.'"', $index['columns'])),
-                        $index['where'],
-                    ),
-                    $tableIndexes,
-                );
-                SqliteTableRebuild::rebuild($table, $add, [], DB::connection()->getName());
-            }
-
-            return;
-        }
-
         if (! in_array($driver, ['pgsql', 'mysql'], true)) {
             throw new RuntimeException(
-                "Cannot create partial unique indexes on the [{$driver}] driver; this migration only knows sqlite, pgsql and mysql."
+                "Cannot create partial unique indexes on the [{$driver}] driver; this migration only knows pgsql and mysql."
             );
         }
 
@@ -107,21 +85,9 @@ return new class extends Migration
         $indexes = $this->partialUniqueIndexes();
         $driver = DB::connection()->getDriverName();
 
-        if ($driver === 'sqlite') {
-            foreach ($indexes as $table => $tableIndexes) {
-                $remove = array_map(
-                    fn (array $index): string => sprintf('drop index "%s"', $index['name']),
-                    $tableIndexes,
-                );
-                SqliteTableRebuild::rebuild($table, [], $remove, DB::connection()->getName());
-            }
-
-            return;
-        }
-
         if (! in_array($driver, ['pgsql', 'mysql'], true)) {
             throw new RuntimeException(
-                "Cannot drop partial unique indexes on the [{$driver}] driver; this migration only knows sqlite, pgsql and mysql."
+                "Cannot drop partial unique indexes on the [{$driver}] driver; this migration only knows pgsql and mysql."
             );
         }
 
