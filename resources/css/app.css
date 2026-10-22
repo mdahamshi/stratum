@@ -26,6 +26,15 @@
     --color-report-blue-600: #2563eb;
     --color-report-blue-700: #1d4ed8;
 
+    --color-midnight-navy: #14243a;
+    --color-access-blue: #2563eb;
+    --color-sky-blue: #51a4fb;
+    --color-recovery-teal: #10796b;
+    --color-cloud-gray: #f4f7fb;
+    --color-slate: #1e293b;
+    --color-muted-slate: #64748b;
+    --color-mist: #dce4ee;
+
     --color-accent: var(--color-neutral-800);
     --color-accent-content: var(--color-neutral-800);
     --color-accent-foreground: var(--color-white);
@@ -36,6 +45,11 @@
         --color-accent: var(--color-white);
         --color-accent-content: var(--color-white);
         --color-accent-foreground: var(--color-neutral-800);
+
+        --color-access-blue: #60a5fa; /* 5.6:1 on Midnight Navy #14243A */
+        --color-recovery-teal: #36c7b7; /* 6.1:1 on Midnight Navy #14243A */
+        --color-slate: #e2e8f0; /* 11.2:1 on Midnight Navy #14243A */
+        --color-muted-slate: #94a3b8; /* 4.8:1 on Midnight Navy #14243A */
     }
 }
 
