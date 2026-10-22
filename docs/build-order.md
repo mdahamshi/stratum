@@ -262,3 +262,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-22 task-216 Sparkline: chart palette values from brand tokens (7d045c72909e21703e9a6fe1822b7e52f1e13542)
 - 2026-10-22 task-217 Auth shell: Midnight Navy / Cloud Gray token surfaces (5cb015053048d2132097cb3e5ffa2a403385d54c)
 - 2026-10-22 task-218 App shell: sidebar/header backgrounds and borders to Mist / Midnight Navy (861fbf8c7554ef6d4ccd4f2b6ba47b5d03727305)
+- 2026-10-22 task-219 Dashboard: classification health summary card (counts by data_nature/tier) (504ca92d5ad4ccae21d8338212caeec5c5825813)
