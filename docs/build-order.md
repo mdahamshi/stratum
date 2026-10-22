@@ -260,3 +260,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-22 task-214 Component accents: stat-card, recovery-score-card, app-logo-icon to brand tokens (d1850943964c7d6d2e0a9ec1bc017fd54f762989)
 - 2026-10-22 task-215 Badge colors: enum badgeColor() maps verified to teal, interactive to access-blue (581c9de81b25e5a461e5dcbaa3a598d649067318)
 - 2026-10-22 task-216 Sparkline: chart palette values from brand tokens (7d045c72909e21703e9a6fe1822b7e52f1e13542)
+- 2026-10-22 task-217 Auth shell: Midnight Navy / Cloud Gray token surfaces (5cb015053048d2132097cb3e5ffa2a403385d54c)
