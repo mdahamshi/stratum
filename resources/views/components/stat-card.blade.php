@@ -36,8 +36,8 @@ $subValue ??= null;
 $rateColorClasses =
     $rate !== null
         ? match (true) {
-            $rate === 100.0 => 'text-emerald-600 dark:text-emerald-400',
-            $rate >= 80.0 => 'text-blue-600 dark:text-blue-400',
+            $rate === 100.0 => 'text-recovery-teal',
+            $rate >= 80.0 => 'text-access-blue',
             default => 'text-red-600 dark:text-red-400',
         }
         : null;
@@ -46,8 +46,8 @@ $colorClasses =
     $rateColorClasses ??
     ($color !== null
         ? match ($color) {
-            'emerald' => 'text-emerald-600 dark:text-emerald-400',
-            'blue' => 'text-blue-600 dark:text-blue-400',
+            'emerald' => 'text-recovery-teal',
+            'blue' => 'text-access-blue',
             'red' => 'text-red-600 dark:text-red-400',
             'amber' => 'text-amber-600 dark:text-amber-400',
             'zinc' => 'text-zinc-600 dark:text-zinc-400',

@@ -40,7 +40,7 @@
                 <span class="text-sm text-zinc-700 dark:text-zinc-300">{{ $component['label'] }}</span>
                 <div class="flex items-center gap-2">
                     @if ($state === 'pass')
-                        <span class="inline-flex items-center gap-1 text-sm font-medium text-emerald-600 dark:text-emerald-400">
+                        <span class="inline-flex items-center gap-1 text-sm font-medium text-recovery-teal">
                             <flux:icon.check-circle variant="mini" />
                             {{ __('Pass') }}
                         </span>

@@ -11,7 +11,7 @@ class BrandAssetsTest extends TestCase
     {
         $rendered = Blade::render('<x-app-logo-icon />');
 
-        $this->assertStringContainsString('#36C7B7', $rendered);
+        $this->assertStringContainsString('text-recovery-teal', $rendered);
         $this->assertStringNotContainsString('M17.2 5.633', $rendered);
     }
 
