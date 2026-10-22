@@ -302,7 +302,9 @@ it('S8 kills a sidecar that outlives the poll budget', function (): void {
     [$fixture, $queued] = e2ePostgresWithFailureArm();
 
     // A hung sidecar: reports running forever, so only the budget can end it.
-    config(['backup.max_run_seconds' => 1]);
+    // 5s gives the pg_dump phase enough headroom so it cannot eat the restic
+    // kill budget — the sidecar still never exits, so the timeout fires at restic.
+    config(['backup.max_run_seconds' => 5]);
     $fixture->wire->host->script('/restic\/restic:0.19.1 backup/', LaunchBehaviour::neverExits());
 
     $thrown = null;
