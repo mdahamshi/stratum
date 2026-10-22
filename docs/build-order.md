@@ -246,3 +246,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-22 task-201 Fix EnumCheckConstraints: sqlite index replay must preserve partial-index WHERE predicates (35deb2c)
 - 2026-10-22 task-199 Adopt blade-formatter: devDependency + minimal config + one normalization pass over all Blade templates (b5757e3)
 - 2026-10-22 task-200 Enforce blade formatting: add the blade checker gate entry to .foreman/gates.json (3e0d659)
+- 2026-10-22 task-204 SchemaHygieneTest: the two migration-replaying probe legs run on the default pg connection (a7216bb)
