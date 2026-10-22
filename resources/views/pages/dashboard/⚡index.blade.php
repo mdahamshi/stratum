@@ -149,14 +149,10 @@ new #[Title('Dashboard')] class extends Component {
             }
         }
 
-        $percent = $totalPlanBytes > 0
-            ? (int) round(($totalSavedBytes / $totalPlanBytes) * 100)
-            : null;
+        $percent = $totalPlanBytes > 0 ? (int) round(($totalSavedBytes / $totalPlanBytes) * 100) : null;
 
         // When no plan data exists (total_bytes == 0), show '—' instead of '0 B'
-        $savedHuman = $totalPlanBytes > 0
-            ? ByteSize::from($totalSavedBytes)->toNullableHuman()
-            : '—';
+        $savedHuman = $totalPlanBytes > 0 ? ByteSize::from($totalSavedBytes)->toNullableHuman() : '—';
 
         return [
             'saved_bytes' => $totalSavedBytes,
@@ -183,9 +179,11 @@ new #[Title('Dashboard')] class extends Component {
         $storageItems = StorageItem::whereHas('server', function ($query): void {
             $query->where('user_id', Auth::id());
         })
-            ->with(['classifications' => function ($query): void {
-                $query->latest('id');
-            }])
+            ->with([
+                'classifications' => function ($query): void {
+                    $query->latest('id');
+                },
+            ])
             ->get();
 
         $tierCounts = [
@@ -227,15 +225,15 @@ new #[Title('Dashboard')] class extends Component {
 
 <section class="w-full">
     @php
-    // Badge color map — maps enum badgeColor() returns to brand token classes
-    // recovery-teal (verified/settled), access-blue (interactive) — Storvanta brand tokens
-    $badgeColorMap = [
-        'teal' => 'text-recovery-teal',
-        'blue' => 'text-access-blue',
-        'red' => 'text-red-600 dark:text-red-400',
-        'amber' => 'text-amber-600 dark:text-amber-400',
-        'zinc' => 'text-zinc-600 dark:text-zinc-400',
-    ];
+        // Badge color map — maps enum badgeColor() returns to brand token classes
+        // recovery-teal (verified/settled), access-blue (interactive) — Storvanta brand tokens
+        $badgeColorMap = [
+            'teal' => 'text-recovery-teal',
+            'blue' => 'text-access-blue',
+            'red' => 'text-red-600 dark:text-red-400',
+            'amber' => 'text-amber-600 dark:text-amber-400',
+            'zinc' => 'text-zinc-600 dark:text-zinc-400',
+        ];
     @endphp
 
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">

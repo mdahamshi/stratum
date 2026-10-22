@@ -2,7 +2,8 @@
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 
 <head>
-    <?php $tagline = 'Back up what matters. ' . 'Recover with confidence.'; $title = 'Storvanta — ' . $tagline; ?>
+    <?php $tagline = 'Back up what matters. ' . 'Recover with confidence.';
+    $title = 'Storvanta — ' . $tagline; ?>
     @include('partials.head')
 </head>
 
@@ -22,12 +23,10 @@
             </p>
 
             <div class="flex flex-col sm:flex-row items-center justify-center gap-4 mb-16">
-                <a href="{{ route('login') }}"
-                    class="inline-flex items-center justify-center px-8 py-3 text-base font-medium text-white bg-access-blue hover:bg-access-blue/85 rounded-lg transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-access-blue focus:ring-offset-2 dark:focus:ring-offset-midnight-navy">
+                <a href="{{ route('login') }}" class="inline-flex items-center justify-center px-8 py-3 text-base font-medium text-white bg-access-blue hover:bg-access-blue/85 rounded-lg transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-access-blue focus:ring-offset-2 dark:focus:ring-offset-midnight-navy">
                     Sign in
                 </a>
-                <a href="{{ route('register') }}"
-                    class="inline-flex items-center justify-center px-8 py-3 text-base font-medium text-access-blue hover:bg-access-blue/10 rounded-lg transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-access-blue focus:ring-offset-2 dark:focus:ring-offset-midnight-navy dark:text-sky-blue dark:hover:bg-sky-blue/10">
+                <a href="{{ route('register') }}" class="inline-flex items-center justify-center px-8 py-3 text-base font-medium text-access-blue hover:bg-access-blue/10 rounded-lg transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-access-blue focus:ring-offset-2 dark:focus:ring-offset-midnight-navy dark:text-sky-blue dark:hover:bg-sky-blue/10">
                     Create account
                 </a>
             </div>
