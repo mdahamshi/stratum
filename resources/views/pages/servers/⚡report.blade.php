@@ -214,7 +214,7 @@ new #[Title('Report')] class extends Component {
                 <span class="inline-flex items-center gap-1">
                     <flux:icon name="clipboard-document" variant="mini" />
                     <span x-show="!copied">{{ __('Copy Markdown') }}</span>
-                    <span x-show="copied" class="text-emerald-600 dark:text-emerald-400">{{ __('Copied') }}</span>
+                    <span x-show="copied" class="text-recovery-teal">{{ __('Copied') }}</span>
                 </span>
             </flux:button>
             <flux:modal.trigger name="confirm-report-delete" class="print:hidden">
@@ -309,7 +309,7 @@ new #[Title('Report')] class extends Component {
                         <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Restore test') }}</dt>
                         <dd class="flex items-center gap-3 text-zinc-700 dark:text-zinc-700">
                             @if ($rt['status'] === 'passed')
-                                <span class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
+                                <span class="inline-flex items-center gap-1 text-recovery-teal font-medium">
                                     <flux:icon.check-circle variant="mini" />
                                     {{ __('Passed') }}
                                 </span>
@@ -339,7 +339,7 @@ new #[Title('Report')] class extends Component {
                         <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Latest backup') }}</dt>
                         <dd class="flex items-center gap-3 text-zinc-700 dark:text-zinc-700">
                             @if ($backup['status'] === 'completed')
-                                <span class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
+                                <span class="inline-flex items-center gap-1 text-recovery-teal font-medium">
                                     <flux:icon.check-circle variant="mini" />
                                     {{ __('Completed') }}
                                 </span>
@@ -367,7 +367,7 @@ new #[Title('Report')] class extends Component {
                         </dt>
                         <dd class="flex items-center gap-3 text-zinc-700 dark:text-zinc-700">
                             @if ($dbDump['status'] === 'verified')
-                                <span class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
+                                <span class="inline-flex items-center gap-1 text-recovery-teal font-medium">
                                     <flux:icon.check-circle variant="mini" />
                                     {{ __('Verified') }}
                                 </span>
@@ -445,7 +445,7 @@ new #[Title('Report')] class extends Component {
                 @if (isset($this->payload['db_dump']))
                     <p class="mt-3">
                         {{ __('Database dump integrity is checked separately during backup. Status: ') }}
-                        <strong class="{{ ($this->payload['db_dump']['status'] ?? '') === 'verified' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400' }}">
+                        <strong class="{{ ($this->payload['db_dump']['status'] ?? '') === 'verified' ? 'text-recovery-teal' : 'text-red-600 dark:text-red-400' }}">
                             {{ ucfirst($this->payload['db_dump']['status'] ?? 'unknown') }}
                         </strong>
                         {{ __('. This is distinct from the restore test.') }}

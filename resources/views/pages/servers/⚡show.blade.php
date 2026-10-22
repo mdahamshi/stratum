@@ -850,7 +850,7 @@ new #[Title('Server')] class extends Component {
                                     @php $isDone = $currentStepIndex !== false && $currentStepIndex >= $stepIndex; @endphp
                                     <span :class="$isDone ? 'text-zinc-900 dark:text-white' : ''">
                                         @if ($isDone)
-                                            <flux:icon.check-circle variant="mini" class="text-emerald-500" />
+                                            <flux:icon.check-circle variant="mini" class="text-recovery-teal" />
                                         @else
                                             <flux:icon.circle variant="mini" class="text-zinc-300" />
                                         @endif

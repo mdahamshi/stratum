@@ -221,7 +221,7 @@ new #[Title('SSH Keys')] class extends Component {
 
                         <flux:button variant="outline" size="sm" x-data="{ copied: false }" x-on:click="navigator.clipboard.writeText(@js($newlyGenerated['public_key'])); copied = true" data-test="copy-public-key">
                             <flux:icon.clipboard-document variant="mini" x-show="!copied" class="size-4" />
-                            <flux:icon.clipboard-document-check variant="mini" x-show="copied" class="size-4 text-green-600" />
+                            <flux:icon.clipboard-document-check variant="mini" x-show="copied" class="size-4 text-recovery-teal" />
                             <span x-text="copied ? @js(__('Copied')) : @js(__('Copy'))">{{ __('Copy') }}</span>
                         </flux:button>
                     </div>
