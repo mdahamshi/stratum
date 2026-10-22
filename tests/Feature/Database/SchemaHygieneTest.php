@@ -135,140 +135,185 @@ test('deleting a storage item that has alerts is refused rather than cascading t
 });
 
 test('the reusable refresh helper rebuilds the constraints so a valid case passes and a value outside the enum is still rejected', function (): void {
-    $connection = 'enum_check_refresh_probe';
-    $path = storage_path('framework/testing/enum-check-refresh-probe.sqlite');
+    $conn = DB::connection();
+    $now = now();
 
-    @unlink($path);
-    touch($path);
+    $userId = $conn->table('users')->insertGetId([
+        'name' => 'Probe', 'email' => 'probe@example.test', 'password' => 'secret',
+        'created_at' => $now, 'updated_at' => $now,
+    ]);
+    $serverId = $conn->table('servers')->insertGetId([
+        'user_id' => $userId, 'name' => 'Probe', 'hostname' => 'probe.invalid',
+        'ssh_user' => 'stratum', 'created_at' => $now, 'updated_at' => $now,
+    ]);
+    $itemId = $conn->table('storage_items')->insertGetId([
+        'server_id' => $serverId, 'name' => 'data', 'mount_path' => '/srv/data',
+        'created_at' => $now, 'updated_at' => $now,
+    ]);
+    $classificationId = $conn->table('classifications')->insertGetId([
+        'storage_item_id' => $itemId, 'data_nature' => 'derived', 'tier' => 'confident',
+        'created_at' => $now, 'updated_at' => $now,
+    ]);
 
-    config(['database.connections.'.$connection => [
-        'driver' => 'sqlite',
-        'database' => $path,
-        'prefix' => '',
-        'foreign_key_constraints' => true,
-    ]]);
+    $writeNature = fn (string $value): int => $conn->table('classifications')
+        ->where('id', $classificationId)->update(['data_nature' => $value]);
 
+    // What a future enum-case migration does: drop and re-add the constraints
+    // from the enums as they are now, through the one canonical helper.
+    EnumCheckConstraints::refresh('classifications');
+
+    expect($writeNature(DataNature::PERSISTENT->value))->toBe(1);
+    expect($conn->table('classifications')->where('id', $classificationId)->value('data_nature'))
+        ->toBe(DataNature::PERSISTENT->value);
+
+    // On PostgreSQL, a CHECK constraint violation aborts the transaction.
+    // Use a savepoint to isolate the failing query from the test's outer
+    // transaction (managed by Laravel's RefreshDatabase).
+    $pdo = $conn->getPdo();
+    $pdo->exec('SAVEPOINT enum_test_violation');
     try {
-        Artisan::call('migrate', ['--database' => $connection, '--force' => true]);
-
-        $conn = DB::connection($connection);
-        $now = now();
-
-        $userId = $conn->table('users')->insertGetId([
-            'name' => 'Probe', 'email' => 'probe@example.test', 'password' => 'secret',
-            'created_at' => $now, 'updated_at' => $now,
-        ]);
-        $serverId = $conn->table('servers')->insertGetId([
-            'user_id' => $userId, 'name' => 'Probe', 'hostname' => 'probe.invalid',
-            'ssh_user' => 'stratum', 'created_at' => $now, 'updated_at' => $now,
-        ]);
-        $itemId = $conn->table('storage_items')->insertGetId([
-            'server_id' => $serverId, 'name' => 'data', 'mount_path' => '/srv/data',
-            'created_at' => $now, 'updated_at' => $now,
-        ]);
-        $classificationId = $conn->table('classifications')->insertGetId([
-            'storage_item_id' => $itemId, 'data_nature' => 'derived', 'tier' => 'confident',
-            'created_at' => $now, 'updated_at' => $now,
-        ]);
-
-        $writeNature = fn (string $value): int => $conn->table('classifications')
-            ->where('id', $classificationId)->update(['data_nature' => $value]);
-
-        // What a future enum-case migration does: drop and re-add the constraints
-        // from the enums as they are now, through the one canonical helper.
-        EnumCheckConstraints::refresh('classifications', $connection);
-
-        expect($writeNature(DataNature::PERSISTENT->value))->toBe(1);
-        expect($conn->table('classifications')->where('id', $classificationId)->value('data_nature'))
-            ->toBe(DataNature::PERSISTENT->value);
-
-        expect(fn () => $writeNature('not_a_nature'))->toThrow(QueryException::class);
-        expect($conn->table('classifications')->where('id', $classificationId)->value('data_nature'))
-            ->toBe(DataNature::PERSISTENT->value);
-
-        $correctionId = $conn->table('user_classification_corrections')->insertGetId([
-            'user_id' => $userId, 'path_signature' => 'sig', 'data_nature' => 'persistent',
-            'original_tier' => 'confident', 'created_at' => $now, 'updated_at' => $now,
-        ]);
-
-        EnumCheckConstraints::refresh('user_classification_corrections', $connection);
-
-        // The rebuild copied the rows across and replayed the indexes, which
-        // DROP TABLE would otherwise have taken with it.
-        expect($conn->table('user_classification_corrections')->where('id', $correctionId)->count())->toBe(1);
-        expect(array_column(Schema::connection($connection)->getIndexes('user_classification_corrections'), 'columns'))
-            ->toContain(['user_id', 'path_signature']);
-
-        expect(fn () => $conn->table('user_classification_corrections')
-            ->where('id', $correctionId)->update(['data_nature' => 'not_a_nature']))
-            ->toThrow(QueryException::class);
-    } finally {
-        DB::purge($connection);
-        @unlink($path);
+        $writeNature('not_a_nature');
+        throw new Exception('Expected QueryException was not thrown');
+    } catch (QueryException) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT enum_test_violation');
+    } catch (Throwable $e) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT enum_test_violation');
+        throw $e;
     }
+    $pdo->exec('RELEASE SAVEPOINT enum_test_violation');
+
+    expect($conn->table('classifications')->where('id', $classificationId)->value('data_nature'))
+        ->toBe(DataNature::PERSISTENT->value);
+
+    $correctionId = $conn->table('user_classification_corrections')->insertGetId([
+        'user_id' => $userId, 'path_signature' => 'sig', 'data_nature' => 'persistent',
+        'original_tier' => 'confident', 'created_at' => $now, 'updated_at' => $now,
+    ]);
+
+    EnumCheckConstraints::refresh('user_classification_corrections');
+
+    // The rebuild copied the rows across and replayed the indexes, which
+    // DROP TABLE would otherwise have taken with it.
+    expect($conn->table('user_classification_corrections')->where('id', $correctionId)->count())->toBe(1);
+    expect(array_column(Schema::getIndexes('user_classification_corrections'), 'columns'))
+        ->toContain(['user_id', 'path_signature']);
+
+    // On PostgreSQL, a CHECK constraint violation aborts the transaction.
+    // Use a savepoint to isolate the failing query from the test's outer
+    // transaction (managed by Laravel's RefreshDatabase).
+    $pdo = $conn->getPdo();
+    $pdo->exec('SAVEPOINT enum_test_violation_2');
+    try {
+        $conn->table('user_classification_corrections')
+            ->where('id', $correctionId)->update(['data_nature' => 'not_a_nature']);
+        throw new Exception('Expected QueryException was not thrown');
+    } catch (QueryException) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT enum_test_violation_2');
+    } catch (Throwable $e) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT enum_test_violation_2');
+        throw $e;
+    }
+    $pdo->exec('RELEASE SAVEPOINT enum_test_violation_2');
 });
 
 test('rolling the drop migration back and forward again leaves the surviving constraints and every row intact', function (): void {
-    $connection = 'schema_hygiene_probe';
-    $path = storage_path('framework/testing/schema-hygiene-probe.sqlite');
+    $conn = DB::connection();
+    $now = now();
 
-    @unlink($path);
-    touch($path);
+    $userId = $conn->table('users')->insertGetId([
+        'name' => 'Probe', 'email' => 'probe@example.test', 'password' => 'secret',
+        'created_at' => $now, 'updated_at' => $now,
+    ]);
+    $serverId = $conn->table('servers')->insertGetId([
+        'user_id' => $userId, 'name' => 'Probe', 'hostname' => 'probe.invalid',
+        'ssh_user' => 'stratum', 'created_at' => $now, 'updated_at' => $now,
+    ]);
+    $itemId = $conn->table('storage_items')->insertGetId([
+        'server_id' => $serverId, 'name' => 'data', 'mount_path' => '/srv/data',
+        'created_at' => $now, 'updated_at' => $now,
+    ]);
+    $classificationId = $conn->table('classifications')->insertGetId([
+        'storage_item_id' => $itemId, 'data_nature' => 'derived', 'tier' => 'confident',
+        'created_at' => $now, 'updated_at' => $now,
+    ]);
 
-    config(['database.connections.'.$connection => [
-        'driver' => 'sqlite',
-        'database' => $path,
-        'prefix' => '',
-        'foreign_key_constraints' => true,
-    ]]);
+    $writeBogusNature = fn () => $conn->table('classifications')
+        ->where('id', $classificationId)->update(['data_nature' => 'not_a_nature']);
 
+    expect(Schema::hasTable('classification_rules'))->toBeFalse();
+
+    // On PostgreSQL, a CHECK constraint violation aborts the transaction.
+    // Use a savepoint to isolate the failing query from the test's outer
+    // transaction (managed by Laravel's RefreshDatabase).
+    $pdo = $conn->getPdo();
+    $pdo->exec('SAVEPOINT enum_test_violation');
     try {
-        Artisan::call('migrate', ['--database' => $connection, '--force' => true]);
-
-        $conn = DB::connection($connection);
-        $builder = Schema::connection($connection);
-        $now = now();
-
-        $userId = $conn->table('users')->insertGetId([
-            'name' => 'Probe', 'email' => 'probe@example.test', 'password' => 'secret',
-            'created_at' => $now, 'updated_at' => $now,
-        ]);
-        $serverId = $conn->table('servers')->insertGetId([
-            'user_id' => $userId, 'name' => 'Probe', 'hostname' => 'probe.invalid',
-            'ssh_user' => 'stratum', 'created_at' => $now, 'updated_at' => $now,
-        ]);
-        $itemId = $conn->table('storage_items')->insertGetId([
-            'server_id' => $serverId, 'name' => 'data', 'mount_path' => '/srv/data',
-            'created_at' => $now, 'updated_at' => $now,
-        ]);
-        $classificationId = $conn->table('classifications')->insertGetId([
-            'storage_item_id' => $itemId, 'data_nature' => 'derived', 'tier' => 'confident',
-            'created_at' => $now, 'updated_at' => $now,
-        ]);
-
-        $writeBogusNature = fn () => $conn->table('classifications')
-            ->where('id', $classificationId)->update(['data_nature' => 'not_a_nature']);
-
-        expect($builder->hasTable('classification_rules'))->toBeFalse();
-        expect(fn () => $writeBogusNature())->toThrow(QueryException::class);
-
-        Artisan::call('migrate:rollback', ['--database' => $connection, '--step' => 1, '--force' => true]);
-
-        // A drop is one-way: rolling it back does not bring the dead table back.
-        // What it must not do is disturb the tables that survived it.
-        expect($builder->hasTable('classification_rules'))->toBeFalse();
-        expect(fn () => $writeBogusNature())->toThrow(QueryException::class);
-        expect($conn->table('classifications')->where('id', $classificationId)->count())->toBe(1);
-
-        Artisan::call('migrate', ['--database' => $connection, '--force' => true]);
-
-        // The drop is re-runnable: re-applying it is a no-op on an absent table and
-        // still leaves the surviving constraints and rows exactly as they were.
-        expect($builder->hasTable('classification_rules'))->toBeFalse();
-        expect(fn () => $writeBogusNature())->toThrow(QueryException::class);
-        expect($conn->table('classifications')->where('id', $classificationId)->value('data_nature'))->toBe('derived');
-    } finally {
-        DB::purge($connection);
-        @unlink($path);
+        $writeBogusNature();
+        throw new Exception('Expected QueryException was not thrown');
+    } catch (QueryException) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT enum_test_violation');
+    } catch (Throwable $e) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT enum_test_violation');
+        throw $e;
     }
+    $pdo->exec('RELEASE SAVEPOINT enum_test_violation');
+
+    // Roll back the drop-classification-rules migration specifically.
+    // Its down() is deliberately empty (one-way drop), so this is a no-op
+    // on the table but must not disturb surviving tables/constraints/rows.
+    Artisan::call('migrate:rollback', [
+        '--path' => 'database/migrations/2026_10_02_000001_drop_classification_rules_table.php',
+        '--force' => true,
+    ]);
+
+    // A drop is one-way: rolling it back does not bring the dead table back.
+    // What it must not do is disturb the tables that survived it.
+    expect(Schema::hasTable('classification_rules'))->toBeFalse();
+
+    // On PostgreSQL, a CHECK constraint violation aborts the transaction.
+    // Use a savepoint to isolate the failing query from the test's outer
+    // transaction (managed by Laravel's RefreshDatabase).
+    $pdo = $conn->getPdo();
+    $pdo->exec('SAVEPOINT enum_test_violation_2');
+    try {
+        $writeBogusNature();
+        throw new Exception('Expected QueryException was not thrown');
+    } catch (QueryException) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT enum_test_violation_2');
+    } catch (Throwable $e) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT enum_test_violation_2');
+        throw $e;
+    }
+    $pdo->exec('RELEASE SAVEPOINT enum_test_violation_2');
+
+    expect($conn->table('classifications')->where('id', $classificationId)->count())->toBe(1);
+
+    // Re-apply the drop migration (should be a no-op on an absent table and
+    // still leave the surviving constraints and rows exactly as they were).
+    Artisan::call('migrate', [
+        '--path' => 'database/migrations/2026_10_02_000001_drop_classification_rules_table.php',
+        '--force' => true,
+    ]);
+
+    // The drop is re-runnable: re-applying it is a no-op on an absent table and
+    // still leaves the surviving constraints and rows exactly as they were.
+    expect(Schema::hasTable('classification_rules'))->toBeFalse();
+
+    // On PostgreSQL, a CHECK constraint violation aborts the transaction.
+    // Use a savepoint to isolate the failing query from the test's outer
+    // transaction (managed by Laravel's RefreshDatabase).
+    $pdo = $conn->getPdo();
+    $pdo->exec('SAVEPOINT enum_test_violation_3');
+    try {
+        $writeBogusNature();
+        throw new Exception('Expected QueryException was not thrown');
+    } catch (QueryException) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT enum_test_violation_3');
+    } catch (Throwable $e) {
+        $pdo->exec('ROLLBACK TO SAVEPOINT enum_test_violation_3');
+        throw $e;
+    }
+    $pdo->exec('RELEASE SAVEPOINT enum_test_violation_3');
+
+    expect($conn->table('classifications')->where('id', $classificationId)->value('data_nature'))->toBe('derived');
 });
