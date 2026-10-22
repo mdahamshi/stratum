@@ -818,7 +818,7 @@ it('renders the note and restore count in the delete run modal', function (): vo
         ->assertSee('Test Dest')
         ->assertSee('abc123def456')
         ->assertSee('3')
-        ->assertSee("Deleting a run removes Stratum's record only. The snapshot in the remote repository is untouched.");
+        ->assertSee("Deleting a run removes Storvanta's record only. The snapshot in the remote repository is untouched.");
 });
 
 it('forbids deleting a run on another user server', function (): void {
@@ -892,7 +892,7 @@ it('deletes a destination with runs and restores after consent', function (): vo
         ->assertSet('showDeleteModal', true)
         ->assertSee('2') // backup count
         ->assertSee('1') // restore count
-        ->assertSee("Deleting a destination removes Stratum's records only. Nothing in the remote repository is deleted.")
+        ->assertSee("Deleting a destination removes Storvanta's records only. Nothing in the remote repository is deleted.")
         ->assertSeeHtml('data-test="consent-delete-destination"')
         // Consent checkbox must be ticked before submit enables
         ->set('consentDeleteDestination', true)
@@ -1048,7 +1048,7 @@ it('deletes a run-free destination with the unchanged flow (no consent checkbox)
     Livewire::test('pages::backups.destinations')
         ->call('confirmDelete', $destination)
         ->assertSet('showDeleteModal', true)
-        ->assertDontSee("Deleting a destination removes Stratum's records only")
+        ->assertDontSee("Deleting a destination removes Storvanta's records only")
         ->assertDontSeeHtml('data-test="consent-delete-destination"')
         ->call('delete')
         ->assertSet('showDeleteModal', false);
@@ -1116,9 +1116,9 @@ it('renders backup count, restore count, and note in the delete modal for a dest
     // Modal shows both counts and the note
     $component->assertSee('2') // backup count
         ->assertSee('5') // total restore count (3 + 2)
-        ->assertSee("Deleting a destination removes Stratum's records only. Nothing in the remote repository is deleted.")
+        ->assertSee("Deleting a destination removes Storvanta's records only. Nothing in the remote repository is deleted.")
         ->assertSeeHtml('data-test="consent-delete-destination"')
-        ->assertSee('I understand this deletes Stratum records only and cannot be undone.');
+        ->assertSee('I understand this deletes Storvanta records only and cannot be undone.');
 });
 
 it('renders consent checkbox with wire:model.live binding for reactivity', function (): void {

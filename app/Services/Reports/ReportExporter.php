@@ -68,7 +68,7 @@ class ReportExporter
         // Generated line
         $generatedLine = 'Generated '.$createdAt->format('Y-m-d H:i');
         if ($stratumVersion !== null) {
-            $generatedLine .= ' · Stratum '.$stratumVersion;
+            $generatedLine .= ' · Storvanta '.$stratumVersion;
         }
         $lines[] = $generatedLine;
         $lines[] = '';

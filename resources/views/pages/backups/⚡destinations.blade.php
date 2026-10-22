@@ -359,7 +359,7 @@ new #[Title('Backup Destinations')] class extends Component {
      * If the destination has no backup runs, it is deleted immediately (legacy
      * flow). If it has runs, the modal presents the backup-run count, the total
      * restore records that will cascade, and the explicit note that only
-     * Stratum's records are removed — nothing in the remote repository is
+     * Storvanta's records are removed — nothing in the remote repository is
      * deleted. The user must tick a consent checkbox before the submit button
      * enables.
      *
@@ -424,7 +424,7 @@ new #[Title('Backup Destinations')] class extends Component {
         }
 
         if ($this->backupCountForDelete > 0 && !$this->consentDeleteDestination) {
-            Flux::toast(variant: 'danger', text: __('You must confirm that you understand this action deletes Stratum records only.'));
+            Flux::toast(variant: 'danger', text: __('You must confirm that you understand this action deletes Storvanta records only.'));
 
             return;
         }
@@ -900,13 +900,13 @@ new #[Title('Backup Destinations')] class extends Component {
                         </div>
                         <div class="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 ring-1 ring-amber-200 dark:ring-amber-900">
                             <flux:text class="text-sm text-amber-700 dark:text-amber-300">
-                                {{ __('Deleting a destination removes Stratum\'s records only. Nothing in the remote repository is deleted.') }}
+                                {{ __('Deleting a destination removes Storvanta\'s records only. Nothing in the remote repository is deleted.') }}
                             </flux:text>
                         </div>
                         <div class="flex items-center gap-2">
                             <input type="checkbox" wire:model.live="consentDeleteDestination" id="consent-delete-destination" class="h-4 w-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500" data-test="consent-delete-destination">
                             <label for="consent-delete-destination" class="text-sm text-zinc-700 dark:text-zinc-300">
-                                {{ __('I understand this deletes Stratum records only and cannot be undone.') }}
+                                {{ __('I understand this deletes Storvanta records only and cannot be undone.') }}
                             </label>
                         </div>
                     </div>
@@ -1195,7 +1195,7 @@ new #[Title('Backup Destinations')] class extends Component {
                 </div>
                 <div class="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 ring-1 ring-amber-200 dark:ring-amber-900">
                     <flux:text class="text-sm text-amber-700 dark:text-amber-300">
-                        {{ __('Deleting a run removes Stratum\'s record only. The snapshot in the remote repository is untouched.') }}
+                        {{ __('Deleting a run removes Storvanta\'s record only. The snapshot in the remote repository is untouched.') }}
                     </flux:text>
                 </div>
             @endif

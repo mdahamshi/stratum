@@ -2,5 +2,5 @@
 
 return [
     'version' => null,
-    'attribution_url' => 'https://stratum.io',
+    'attribution_url' => 'https://storvanta.app',
 ];
