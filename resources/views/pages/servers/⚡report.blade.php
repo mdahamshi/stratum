@@ -430,7 +430,7 @@ new #[Title('Report')] class extends Component {
             </h2>
             <div class="prose prose-zinc max-w-none text-sm dark:prose-invert">
                 @if (isset($this->payload['latest_restore_test']) && ($this->payload['latest_restore_test']['status'] ?? '') === 'passed')
-                    <p>{{ __('A passed restore test proves that the backup can be restored and the database dump is loadable. The test completed in ') }}{{ $this->formatRto($this->payload['latest_restore_test']['rto_seconds'] ?? 0) }}{{ __('.') }}
+                    <p>{{ __('A passed restore test confirms that the backup can be restored and the database dump is loadable. The test completed in ') }}{{ $this->formatRto($this->payload['latest_restore_test']['rto_seconds'] ?? 0) }}{{ __('.') }}
                     </p>
                 @elseif (isset($this->payload['latest_restore_test']) && ($this->payload['latest_restore_test']['status'] ?? '') === 'failed')
                     <p class="text-red-600 dark:text-red-400">
