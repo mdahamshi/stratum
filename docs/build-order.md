@@ -252,3 +252,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-22 task-194 Guest landing: replace the Laravel starter welcome page with the Storvanta branded hero (0f5bffddaa866a6a83c7474877cc675f4623cbbc)
 - 2026-10-22 task-207 Brand tokens: define the Storvanta palette with dark pairs in app.css (53c9f40853d7bce1ccd1fb8ad6947324fa39c992)
 - 2026-10-22 task-208 Sidebar residue: remove the two Laravel starter-kit links (57fa08a11d347341991546c820b03626413e21ad)
+- 2026-10-22 task-209 Brand name: app.name default Storvanta, drop the Laravel fallbacks (07f94a7b23a7d5ece92375fbf14af34e51eb0b4e)
