@@ -1,10 +1,14 @@
 <?php
 
+use App\Enums\AlertType;
+use App\Enums\BackupStatus;
 use App\Enums\DataNature;
+use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\Policy;
 use App\Enums\ServerConnectionStatus;
 use App\Enums\SizeUnresolvedReason;
 use App\Enums\Tier;
+use App\Enums\VerificationRunStatus;
 use App\Models\Application;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
@@ -298,6 +302,15 @@ test('policy enum label and badgeColor mappings match ui-foundations', function 
         ->and(Policy::REVIEW->badgeColor())->toBe('amber')
         ->and(Policy::ASK->label())->toBe('Ask')
         ->and(Policy::ASK->badgeColor())->toBe('red');
+});
+
+test('tier and dataNature enum badgeColor mappings match ui-foundations (teal for settled/verified)', function (): void {
+    expect(Tier::EXPLICIT->badgeColor())->toBe('teal')
+        ->and(DataNature::PERSISTENT->badgeColor())->toBe('teal')
+        ->and(BackupStatus::COMPLETED->badgeColor())->toBe('teal')
+        ->and(VerificationRunStatus::PASSED->badgeColor())->toBe('teal')
+        ->and(DiskLayoutAdvisoryStatus::RESTORE_VERIFIED->badgeColor())->toBe('teal')
+        ->and(AlertType::RESTORE_COMPLETED->badgeColor())->toBe('teal');
 });
 
 test('review pending chip renders when finalized_at is null, finalized when set', function (): void {

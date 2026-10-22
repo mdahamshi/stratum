@@ -34,7 +34,7 @@ enum AlertType: string
             self::BACKUP_FAILED => 'red',
             self::RESTORE_FAILED => 'red',
             self::VERIFICATION_FAILED => 'red',
-            self::RESTORE_COMPLETED => 'green',
+            self::RESTORE_COMPLETED => 'teal',
         };
     }
 }

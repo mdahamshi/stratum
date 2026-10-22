@@ -22,7 +22,7 @@ enum Tier: string
     public function badgeColor(): string
     {
         return match ($this) {
-            self::EXPLICIT => 'green',
+            self::EXPLICIT => 'teal',
             self::CONFIDENT => 'blue',
             self::LIKELY => 'amber',
             self::UNKNOWN => 'red',

@@ -451,6 +451,21 @@ new #[Title('Backup Plans')] class extends Component {
 };
 ?>
 
+@php
+// Badge color map — maps enum badgeColor() returns to brand token classes
+// recovery-teal (verified/settled), access-blue (interactive) — Storvanta brand tokens
+$badgeColorMap = [
+    'teal' => 'text-recovery-teal',
+    'blue' => 'text-access-blue',
+    'red' => 'text-red-600 dark:text-red-400',
+    'amber' => 'text-amber-600 dark:text-amber-400',
+    'zinc' => 'text-zinc-600 dark:text-zinc-400',
+    'slate' => 'text-slate-600 dark:text-slate-400',
+    'gray' => 'text-gray-600 dark:text-gray-400',
+    'indigo' => 'text-indigo-600 dark:text-indigo-400',
+];
+@endphp
+
 <section class="w-full">
     {{-- Shared autocomplete source for every schedule-timezone input on the page --}}
     <datalist id="timezone-options">
@@ -657,26 +672,26 @@ new #[Title('Backup Plans')] class extends Component {
                                                     </div>
                                                     <div class="flex items-center gap-2 mt-1">
                                                         @if ($change->change === 'added')
-                                                            <flux:badge color="green" class="text-xs">
+                                                            <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap['teal'] }} bg-transparent">
                                                                 {{ __('Added') }}</flux:badge>
-                                                            <flux:badge :color="$change->current->policy->badgeColor()" class="text-xs">
+                                                            <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[$change->current->policy->badgeColor()] ?? 'text-zinc-600 dark:text-zinc-400' }} bg-transparent">
                                                                 {{ $change->current->policy->label() }}
                                                             </flux:badge>
                                                         @elseif ($change->change === 'removed')
                                                             <flux:badge color="red" class="text-xs">
                                                                 {{ __('Removed') }}</flux:badge>
-                                                            <flux:badge :color="$change->previous->policy->badgeColor()" class="text-xs">
+                                                            <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[$change->previous->policy->badgeColor()] ?? 'text-zinc-600 dark:text-zinc-400' }} bg-transparent">
                                                                 {{ $change->previous->policy->label() }}
                                                             </flux:badge>
                                                         @elseif ($change->change === 'changed')
                                                             <flux:badge color="amber" class="text-xs">
                                                                 {{ __('Changed') }}</flux:badge>
                                                             <div class="flex items-center gap-1">
-                                                                <flux:badge :color="$change->previous->policy->badgeColor()" class="text-xs">
+                                                                <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[$change->previous->policy->badgeColor()] ?? 'text-zinc-600 dark:text-zinc-400' }} bg-transparent">
                                                                     {{ $change->previous->policy->label() }}
                                                                 </flux:badge>
                                                                 <flux:icon.arrow-right class="size-4 text-zinc-400" />
-                                                                <flux:badge :color="$change->current->policy->badgeColor()" class="text-xs">
+                                                                <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[$change->current->policy->badgeColor()] ?? 'text-zinc-600 dark:text-zinc-400' }} bg-transparent">
                                                                     {{ $change->current->policy->label() }}
                                                                 </flux:badge>
                                                             </div>
@@ -741,7 +756,7 @@ new #[Title('Backup Plans')] class extends Component {
                                     {{ __('Required') }}
                                 </flux:heading>
                                 <div class="mt-1 flex items-baseline gap-2">
-                                    <flux:badge :color="Policy::REQUIRED->badgeColor()" class="text-sm">
+                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-sm font-medium {{ $badgeColorMap[Policy::REQUIRED->badgeColor()] }} bg-transparent">
                                         {{ \App\Support\ByteSize::from($plan->required_size_bytes)->toNullableHuman() }}
                                     </flux:badge>
                                 </div>
@@ -785,18 +800,18 @@ new #[Title('Backup Plans')] class extends Component {
                                         @endif
                                     @endforeach
                                     <div class="flex flex-wrap items-center gap-2">
-                                        <flux:badge :color="Policy::EXCLUDE->badgeColor()" class="text-sm">
+                                        <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-sm font-medium {{ $badgeColorMap[Policy::EXCLUDE->badgeColor()] }} bg-transparent">
                                             {{ \App\Support\ByteSize::from($plan->excluded_size_bytes)->toNullableHuman() }}
                                         </flux:badge>
-                                        <flux:badge :color="Policy::EXCLUDE->badgeColor()" class="text-xs" data-test="excluded-shared" title="{{ __('Shared mount — backed up by its owner') }}">
+                                        <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[Policy::EXCLUDE->badgeColor()] }} bg-transparent" data-test="excluded-shared" title="{{ __('Shared mount — backed up by its owner') }}">
                                             {{ \App\Support\ByteSize::from($excludedShared)->toNullableHuman() }}
                                             {{ __('shared') }}
                                         </flux:badge>
-                                        <flux:badge :color="Policy::EXCLUDE->badgeColor()" class="text-xs" data-test="excluded-covered" title="{{ __('Covered by an included parent path') }}">
+                                        <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[Policy::EXCLUDE->badgeColor()] }} bg-transparent" data-test="excluded-covered" title="{{ __('Covered by an included parent path') }}">
                                             {{ \App\Support\ByteSize::from($excludedCovered)->toNullableHuman() }}
                                             {{ __('covered') }}
                                         </flux:badge>
-                                        <flux:badge :color="Policy::EXCLUDE->badgeColor()" class="text-xs" data-test="excluded-rule" title="{{ __('Excluded by a classification rule') }}">
+                                        <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[Policy::EXCLUDE->badgeColor()] }} bg-transparent" data-test="excluded-rule" title="{{ __('Excluded by a classification rule') }}">
                                             {{ \App\Support\ByteSize::from($excludedRule)->toNullableHuman() }}
                                             {{ __('rule') }}
                                         </flux:badge>
@@ -809,7 +824,7 @@ new #[Title('Backup Plans')] class extends Component {
                                     {{ __('Review') }}
                                 </flux:heading>
                                 <div class="mt-1 flex items-baseline gap-2">
-                                    <flux:badge :color="Policy::REVIEW->badgeColor()" class="text-sm">
+                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-sm font-medium {{ $badgeColorMap[Policy::REVIEW->badgeColor()] }} bg-transparent">
                                         {{ \App\Support\ByteSize::from($plan->review_size_bytes)->toNullableHuman() }}
                                     </flux:badge>
                                 </div>
@@ -820,7 +835,7 @@ new #[Title('Backup Plans')] class extends Component {
                                     {{ __('Unknown') }}
                                 </flux:heading>
                                 <div class="mt-1 flex items-baseline gap-2">
-                                    <flux:badge :color="Policy::ASK->badgeColor()" class="text-sm">
+                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-sm font-medium {{ $badgeColorMap[Policy::ASK->badgeColor()] }} bg-transparent">
                                         {{ \App\Support\ByteSize::from($plan->unknown_size_bytes)->toNullableHuman() }}
                                     </flux:badge>
                                 </div>
@@ -985,7 +1000,7 @@ new #[Title('Backup Plans')] class extends Component {
 
                         <div class="mt-4 flex items-center gap-3 flex-wrap">
                             @if ($plan->finalized_at !== null)
-                                <flux:badge color="green" data-test="finalization-status">
+                                <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap['teal'] }} bg-transparent" data-test="finalization-status">
                                     {{ __('Finalized') }}
                                 </flux:badge>
 
@@ -1061,7 +1076,7 @@ new #[Title('Backup Plans')] class extends Component {
                                             </flux:table.cell>
                                             <flux:table.cell>
                                                 <div class="flex items-center gap-2">
-                                                    <flux:badge :color="$item->policy->badgeColor()">
+                                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[$item->policy->badgeColor()] ?? 'text-zinc-600 dark:text-zinc-400' }} bg-transparent">
                                                         {{ $item->policy->label() }}
                                                     </flux:badge>
                                                     @if ($item->policy === Policy::REVIEW)

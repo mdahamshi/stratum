@@ -48,30 +48,48 @@ statuses). **Pick one color mapping now and use it everywhere** — a `Tier::CON
 badge should be the same color on the classification review screen, the backup plan
 screen, and anywhere else it appears.
 
+**Storvanta brand: teal = verified/settled, blue = interactive — identity doc §2/§9; token classes auto-swap dark pairs**
+
 Suggested mapping (adjust if you have a strong preference, but write down whatever you
 land on and don't drift from it):
 
 | Concept | Value | Suggested color | Rationale |
 |---|---|---|---|
-| **Tier** | EXPLICIT | green | Settled, final — nothing to worry about |
-| | CONFIDENT | blue | High confidence, still worth a glance |
-| | LIKELY | amber/yellow | Needs a confirmation click |
+| **Tier** | EXPLICIT | teal (recovery-teal) | Settled, verified — nothing to worry about |
+| | CONFIDENT | blue (access-blue) | High confidence, still worth a glance |
+| | LIKELY | amber | Needs a confirmation click |
 | | UNKNOWN | red | Needs action, blocks plan finalization |
-| **DataNature** | PERSISTENT | blue | Always backed up — the "safe" state |
-| | REGENERATABLE | amber/yellow | Included but flagged — costs something to lose |
-| | DERIVED | gray/slate | Cheap, disposable, low visual weight |
+| **DataNature** | PERSISTENT | teal (recovery-teal) | Always backed up — the "safe", verified state |
+| | REGENERATABLE | amber | Included but flagged — costs something to lose |
+| | DERIVED | zinc | Cheap, disposable, low visual weight |
 | | UNRESOLVED | red | Same urgency as UNKNOWN tier |
-| **Policy** | REQUIRED | blue | Matches PERSISTENT |
-| | EXCLUDE | gray/slate | Matches DERIVED |
-| | REVIEW | amber/yellow | Matches REGENERATABLE |
+| **Policy** | REQUIRED | blue (access-blue) | Matches PERSISTENT (interactive — backup required) |
+| | EXCLUDE | slate | Matches DERIVED |
+| | REVIEW | amber | Matches REGENERATABLE |
 | | ASK | red | Matches UNKNOWN/UNRESOLVED |
 | **DiskLayoutAdvisoryStatus** | DETECTED | amber — needs attention |
-| | SCRIPT_GENERATED | blue — in progress |
-| | USER_CONFIRMED_RUN | blue — in progress |
-| | RESTORE_VERIFIED | green — done |
+| | SCRIPT_GENERATED | blue (access-blue) — in progress |
+| | USER_CONFIRMED_RUN | blue (access-blue) — in progress |
+| | RESTORE_VERIFIED | teal (recovery-teal) — done, verified |
 | | STALE | red — needs re-review |
+| **BackupStatus** | QUEUED | gray — waiting |
+| | RUNNING | blue (access-blue) — in progress |
+| | COMPLETED | teal (recovery-teal) — done, verified |
+| | FAILED | red — failed |
+| | CANCELED | amber — canceled |
+| **VerificationRunStatus** | QUEUED | zinc — waiting |
+| | RUNNING | blue (access-blue) — in progress |
+| | PASSED | teal (recovery-teal) — passed, verified |
+| | FAILED | red — failed |
+| **AlertType** | VOLUME_GROWTH | amber — attention needed |
+| | DISK_USAGE | red — critical |
+| | REQUIRED_MOUNT_GONE | red — critical |
+| | BACKUP_FAILED | red — critical |
+| | RESTORE_FAILED | red — critical |
+| | VERIFICATION_FAILED | red — critical |
+| | RESTORE_COMPLETED | teal (recovery-teal) — done, verified |
 
-Notice `Tier`/`DataNature`/`Policy` intentionally share a red/amber/blue/green rhythm
+Notice `Tier`/`DataNature`/`Policy` intentionally share a red/amber/blue/teal rhythm
 across all three enums — since `backup-model.md`'s policy table is a pure function of
 the other two, keeping their colors in visual sync reinforces that relationship instead
 of fighting it (e.g. a REGENERATABLE+CONFIDENT row reading amber/blue/amber tells the

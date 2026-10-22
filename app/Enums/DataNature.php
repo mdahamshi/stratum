@@ -24,7 +24,7 @@ enum DataNature: string
     public function badgeColor(): string
     {
         return match ($this) {
-            self::PERSISTENT => 'blue',
+            self::PERSISTENT => 'teal',
             self::REGENERATABLE => 'amber',
             self::DERIVED => 'zinc',
             self::NOT_BACKABLE => 'zinc',

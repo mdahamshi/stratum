@@ -26,7 +26,7 @@ enum BackupStatus: string
         return match ($this) {
             self::QUEUED => 'gray',
             self::RUNNING => 'blue',
-            self::COMPLETED => 'green',
+            self::COMPLETED => 'teal',
             self::FAILED => 'red',
             self::CANCELED => 'amber',
         };

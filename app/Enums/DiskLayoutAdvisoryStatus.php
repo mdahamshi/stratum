@@ -26,8 +26,8 @@ enum DiskLayoutAdvisoryStatus: string
         return match ($this) {
             self::DETECTED => 'amber',
             self::SCRIPT_GENERATED => 'blue',
-            self::USER_CONFIRMED_RUN => 'emerald',
-            self::RESTORE_VERIFIED => 'emerald',
+            self::USER_CONFIRMED_RUN => 'blue',
+            self::RESTORE_VERIFIED => 'teal',
             self::STALE => 'red',
         };
     }

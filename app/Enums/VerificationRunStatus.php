@@ -24,7 +24,7 @@ enum VerificationRunStatus: string
         return match ($this) {
             self::QUEUED => 'zinc',
             self::RUNNING => 'blue',
-            self::PASSED => 'emerald',
+            self::PASSED => 'teal',
             self::FAILED => 'red',
         };
     }
