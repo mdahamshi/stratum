@@ -265,3 +265,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-22 task-219 Dashboard: classification health summary card (counts by data_nature/tier) (504ca92d5ad4ccae21d8338212caeec5c5825813)
 - 2026-10-22 task-220 Dashboard: last restore verification card (status + RTO + link) (042161c72b05e61c6b678b77004c19c32a1de744)
 - 2026-10-22 task-221 Dashboard: estimated backup size saved card (plan-time excluded bytes) (4c302b54231207227602cc2b4dbe164882f9eb3f)
+- 2026-10-23 task-225 Blade normalization pass over the five formatter-drifted files (a6ededf4dafd0411a566d7ec0f06b048c2d089fe)
