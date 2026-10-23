@@ -269,3 +269,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-23 task-222 Sidebar: opaque dark background on the mobile overlay (da7ffc77b0b879f4e5f73b373d480765daf7a92f)
 - 2026-10-23 task-223 Rebrand public report strings and attribution URL to Storvanta (15d2c16d1cb39251d757b67251f278d6c20e0460)
 - 2026-10-23 task-224 .env.example: APP_NAME defaults to Storvanta (af27f3e0e11c69189cc23c143d3e92071730f28a)
+- 2026-10-23 task-226 Report preview: normalize drifted dark: twins so the paper renders identically in both modes (74e3018eed45a93f551e556724acd5243ab190a4)
