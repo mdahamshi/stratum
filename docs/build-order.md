@@ -278,3 +278,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-23 task-231 Discovery: persist compose labels into new Application columns (5c62430bd8d6cfb522238ae69a3a75515703a391)
 - 2026-10-23 task-232 Backup: ComposeStagingEngine stages compose files into snapshot + manifest (d3e99135988b497f0758982c2f1e827b80db3e4b)
 - 2026-10-23 task-233 Backup details: compose_files table (display-only) (bf226bffac6ee5c6abb886f78be5db4c72224a91)
+- 2026-10-23 task-234 Restore view: restore-ready compose download with rewritten volume paths (0f80fc67238961ae13c5543537c88ce491db4eb4)
