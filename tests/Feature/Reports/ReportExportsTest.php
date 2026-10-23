@@ -140,6 +140,21 @@ describe('ReportExporter', function (): void {
         expect($data['stratum_version'])->toBe('1.2.3');
     });
 
+    it('html(): coverage-grid rule declares gap: 1rem to match evidence-item rhythm', function (): void {
+        createFullFixture($this->server);
+        $report = $this->builder->build($this->server);
+
+        Config::set('stratum.attribution_url', '');
+        $html = $this->exporter->html($report);
+
+        // Extract the <style> block from the rendered HTML
+        preg_match('/<style>(.*?)<\/style>/s', $html, $matches);
+        $styleBlock = $matches[1] ?? '';
+
+        // Assert the .coverage-grid rule body contains gap: 1rem (whitespace-tolerant)
+        expect($styleBlock)->toMatch('/\.coverage-grid\s*\{[^}]*gap:\s*1rem/');
+    });
+
     it('markdown(): mirrors headings, status lines, exact markers, limitation bullets, No score yet state', function (): void {
         createFullFixture($this->server);
         Config::set('stratum.version', '1.2.3');
