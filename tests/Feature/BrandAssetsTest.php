@@ -25,4 +25,50 @@ class BrandAssetsTest extends TestCase
         $this->assertStringContainsString('Storvanta', $content);
         $this->assertStringContainsString('14243A', $content);
     }
+
+    public function test_primary_accent_binds_to_access_blue_with_dark_pairs(): void
+    {
+        $cssPath = base_path('resources/css/app.css');
+        $this->assertFileExists($cssPath);
+
+        $content = file_get_contents($cssPath);
+
+        // Locate the @theme block region (between @theme { and the next } at root level)
+        $themeStart = strpos($content, '@theme {');
+        $this->assertNotFalse($themeStart, '@theme block not found');
+        $themeEnd = strpos($content, '}', $themeStart);
+        $this->assertNotFalse($themeEnd, '@theme block closing not found');
+        $themeBlock = substr($content, $themeStart, $themeEnd - $themeStart + 1);
+
+        // (a) Inside @theme block: --color-accent and --color-accent-content bind to access-blue
+        $this->assertStringContainsString('--color-accent: var(--color-access-blue)', $themeBlock);
+        $this->assertStringContainsString('--color-accent-content: var(--color-access-blue)', $themeBlock);
+        // --color-accent-foreground unchanged (var(--color-white))
+        $this->assertStringContainsString('--color-accent-foreground: var(--color-white)', $themeBlock);
+
+        // Locate the .dark block region inside @layer theme
+        $darkStart = strpos($content, '@layer theme {');
+        $this->assertNotFalse($darkStart, '@layer theme not found');
+        $darkStart = strpos($content, '.dark {', $darkStart);
+        $this->assertNotFalse($darkStart, '.dark block not found');
+        $darkEnd = strpos($content, '}', $darkStart);
+        $this->assertNotFalse($darkEnd, '.dark block closing not found');
+        $darkBlock = substr($content, $darkStart, $darkEnd - $darkStart + 1);
+
+        // (b) Inside .dark block: --color-accent-foreground binds to midnight-navy
+        $this->assertStringContainsString('--color-accent-foreground: var(--color-midnight-navy)', $darkBlock);
+        // Also verify dark block has accent and accent-content pointing to access-blue
+        $this->assertStringContainsString('--color-accent: var(--color-access-blue)', $darkBlock);
+        $this->assertStringContainsString('--color-accent-content: var(--color-access-blue)', $darkBlock);
+
+        // (c) No line beginning exactly with --color-accent: references neutral-800 or white anymore
+        $lines = explode("\n", $content);
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            if (str_starts_with($trimmed, '--color-accent:')) {
+                $this->assertStringNotContainsString('var(--color-neutral-800)', $trimmed, 'Found neutral-800 reference in accent line: '.$trimmed);
+                $this->assertStringNotContainsString('var(--color-white)', $trimmed, 'Found white reference in accent line: '.$trimmed);
+            }
+        }
+    }
 }
