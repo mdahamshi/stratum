@@ -284,13 +284,13 @@ new #[Title('Report')] class extends Component {
                 </div>
 
                 @if ($this->hasScore && ($this->payload['score']['staleness_capped'] ?? false))
-                    <div class="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300 print:bg-amber-50 print:text-amber-800">
+                    <div class="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-50 dark:text-amber-800 print:bg-amber-50 print:text-amber-800">
                         {{ __('Capped at 50 — restore not verified within 2× the scheduled test interval') }}
                     </div>
                 @endif
 
                 @if ($this->hasScore && ($this->payload['score']['unknown_data_penalty'] ?? 0) > 0)
-                    <div class="mt-3 rounded-lg bg-zinc-50 p-3 text-sm text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400 print:bg-zinc-50 print:text-zinc-600">
+                    <div class="mt-3 rounded-lg bg-zinc-50 p-3 text-sm text-zinc-600 dark:bg-zinc-50 dark:text-zinc-600 print:bg-zinc-50 print:text-zinc-600">
                         {{ '−' . $this->payload['score']['unknown_data_penalty'] }} {{ __('Unknown data penalty') }}
                     </div>
                 @endif
@@ -314,14 +314,14 @@ new #[Title('Report')] class extends Component {
                                     {{ __('Passed') }}
                                 </span>
                             @else
-                                <span class="inline-flex items-center gap-1 text-red-600 dark:text-red-400 font-medium">
+                                <span class="inline-flex items-center gap-1 text-red-600 dark:text-red-600 font-medium">
                                     <flux:icon.x-circle variant="mini" />
                                     {{ __('Failed') }}
                                 </span>
                             @endif
                             <span class="text-zinc-500 dark:text-zinc-500">{{ __('Completed :date', ['date' => $this->formatDate($rt['finished_at'] ?? null)]) }}</span>
                             @if (isset($rt['rto_seconds']))
-                                <span class="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-mono text-zinc-700 dark:text-zinc-300 bg-zinc-200 dark:bg-zinc-700 rounded">{{ __('RTO :rto', ['rto' => $this->formatRto($rt['rto_seconds'])]) }}</span>
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-mono text-zinc-700 dark:text-zinc-700 bg-zinc-200 dark:bg-zinc-200 rounded">{{ __('RTO :rto', ['rto' => $this->formatRto($rt['rto_seconds'])]) }}</span>
                             @endif
                         </dd>
                     </div>
@@ -344,7 +344,7 @@ new #[Title('Report')] class extends Component {
                                     {{ __('Completed') }}
                                 </span>
                             @else
-                                <span class="inline-flex items-center gap-1 text-red-600 dark:text-red-400 font-medium">
+                                <span class="inline-flex items-center gap-1 text-red-600 dark:text-red-600 font-medium">
                                     <flux:icon.x-circle variant="mini" />
                                     {{ ucfirst($backup['status']) }}
                                 </span>
@@ -372,7 +372,7 @@ new #[Title('Report')] class extends Component {
                                     {{ __('Verified') }}
                                 </span>
                             @else
-                                <span class="inline-flex items-center gap-1 text-red-600 dark:text-red-400 font-medium">
+                                <span class="inline-flex items-center gap-1 text-red-600 dark:text-red-600 font-medium">
                                     <flux:icon.x-circle variant="mini" />
                                     {{ ucfirst($dbDump['status']) }}
                                 </span>
@@ -414,7 +414,7 @@ new #[Title('Report')] class extends Component {
                             {{ __('Excluded from backup by classification rule (regenerable data — not data loss)') }}
                         </dd>
                     </div>
-                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-100 dark:bg-zinc-800 print:bg-zinc-100">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-100 dark:bg-zinc-100 print:bg-zinc-100">
                         <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Unresolved') }} <span class="font-mono tabular-nums text-report-blue-600 dark:text-report-blue-600">({{ $unresolved }})</span>
                         </dt>
                         <dd class="text-zinc-700 dark:text-zinc-700">
@@ -428,12 +428,12 @@ new #[Title('Report')] class extends Component {
         <section class="mb-8" aria-labelledby="verification-evidence-heading">
             <h2 id="verification-evidence-heading" class="text-lg font-semibold text-zinc-900 dark:text-zinc-900 mb-4">{{ __('Verification evidence') }}
             </h2>
-            <div class="prose prose-zinc max-w-none text-sm dark:prose-invert">
+            <div class="prose prose-zinc max-w-none text-sm">
                 @if (isset($this->payload['latest_restore_test']) && ($this->payload['latest_restore_test']['status'] ?? '') === 'passed')
                     <p>{{ __('A passed restore test confirms that the backup can be restored and the database dump is loadable. The test completed in ') }}{{ $this->formatRto($this->payload['latest_restore_test']['rto_seconds'] ?? 0) }}{{ __('.') }}
                     </p>
                 @elseif (isset($this->payload['latest_restore_test']) && ($this->payload['latest_restore_test']['status'] ?? '') === 'failed')
-                    <p class="text-red-600 dark:text-red-400">
+                    <p class="text-red-600 dark:text-red-600">
                         {{ __('The latest restore test failed. The backup was not verified as restorable.') }}</p>
                 @elseif (isset($this->payload['latest_backup']) && ($this->payload['latest_backup']['status'] ?? '') === 'completed')
                     <p>{{ __('A backup completed successfully, but no restore test has passed yet. A completed backup is not proof of a successful restore.') }}
@@ -445,7 +445,7 @@ new #[Title('Report')] class extends Component {
                 @if (isset($this->payload['db_dump']))
                     <p class="mt-3">
                         {{ __('Database dump integrity is checked separately during backup. Status: ') }}
-                        <strong class="{{ ($this->payload['db_dump']['status'] ?? '') === 'verified' ? 'text-recovery-teal' : 'text-red-600 dark:text-red-400' }}">
+                        <strong class="{{ ($this->payload['db_dump']['status'] ?? '') === 'verified' ? 'text-recovery-teal' : 'text-red-600 dark:text-red-600' }}">
                             {{ ucfirst($this->payload['db_dump']['status'] ?? 'unknown') }}
                         </strong>
                         {{ __('. This is distinct from the restore test.') }}
@@ -464,13 +464,13 @@ new #[Title('Report')] class extends Component {
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-50 dark:bg-zinc-50 print:bg-zinc-50">
                         <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Added by latest backup') }}
                         </dt>
-                        <dd class="font-mono tabular-nums text-zinc-700 dark:text-zinc-300">
+                        <dd class="font-mono tabular-nums text-zinc-700 dark:text-zinc-700">
                             {{ isset($storage['backup_bytes']) ? ByteSize::from($storage['backup_bytes'])->toNullableHuman() : __('Not measured') }}
                         </dd>
                     </div>
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-50 dark:bg-zinc-50 print:bg-zinc-50">
                         <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Transferred') }}</dt>
-                        <dd class="font-mono tabular-nums text-zinc-700 dark:text-zinc-300">
+                        <dd class="font-mono tabular-nums text-zinc-700 dark:text-zinc-700">
                             {{ isset($storage['transfer_bytes']) ? ByteSize::from($storage['transfer_bytes'])->toNullableHuman() : __('Not measured') }}
                         </dd>
                     </div>
@@ -501,18 +501,18 @@ new #[Title('Report')] class extends Component {
             <section class="mb-8" aria-labelledby="limitations-heading">
                 <h2 id="limitations-heading" class="text-lg font-semibold text-zinc-900 dark:text-zinc-900 mb-4">
                     {{ __('Limitations') }}</h2>
-                <ul class="space-y-2 text-sm text-zinc-700 dark:text-zinc-300">
+                <ul class="space-y-2 text-sm text-zinc-700 dark:text-zinc-700">
                     @if ($hasLimitations)
                         @foreach ($this->payload['limitations'] as $limitation)
                             <li class="flex items-start gap-2">
-                                <flux:icon.information-circle variant="mini" class="mt-0.5 text-zinc-400 dark:text-zinc-500 shrink-0" />
+                                <flux:icon.information-circle variant="mini" class="mt-0.5 text-zinc-400 dark:text-zinc-400 shrink-0" />
                                 <span>{{ __($limitation) }}</span>
                             </li>
                         @endforeach
                     @endif
                     @if ($divergenceMessage !== null)
                         <li class="flex items-start gap-2">
-                            <flux:icon.information-circle variant="mini" class="mt-0.5 text-zinc-400 dark:text-zinc-500 shrink-0" />
+                            <flux:icon.information-circle variant="mini" class="mt-0.5 text-zinc-400 dark:text-zinc-400 shrink-0" />
                             <span>{{ $divergenceMessage }}</span>
                         </li>
                     @endif

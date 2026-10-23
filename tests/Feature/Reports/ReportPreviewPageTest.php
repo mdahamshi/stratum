@@ -405,6 +405,41 @@ describe('Report Preview Page', function (): void {
         });
     });
 
+    describe('Dark-mode paper invariance', function (): void {
+        it('dark: utilities inside article.report-paper equal their light twins — no charcoal stripes, no prose-invert', function (): void {
+            createFullFixture($this->server);
+            $report = $this->builder->build($this->server);
+
+            $component = Livewire::actingAs($this->user)
+                ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
+                ->assertStatus(200);
+
+            $html = $component->html();
+
+            // Extract only the article.report-paper subtree — the print-style artifact
+            // The page shell legitimately carries its own dark: utilities; we scope to the paper only.
+            expect(preg_match('/<article[^>]*report-paper.*?<\/article>/s', $html, $matches))->toBe(1);
+            $paperHtml = $matches[0];
+
+            // Absent from the paper: all drifted dark: utilities
+            expect($paperHtml)->not->toContain('dark:bg-zinc-800');
+            expect($paperHtml)->not->toContain('dark:bg-zinc-700');
+            expect($paperHtml)->not->toContain('dark:bg-amber-900/20');
+            expect($paperHtml)->not->toContain('dark:text-amber-300');
+            expect($paperHtml)->not->toContain('dark:text-red-400');
+            expect($paperHtml)->not->toContain('dark:text-zinc-300');
+            expect($paperHtml)->not->toContain('dark:prose-invert');
+
+            // Present in the paper: corrected twins that render with createFullFixture + the marker class
+            expect($paperHtml)->toContain('report-paper');
+            expect($paperHtml)->toContain('dark:bg-zinc-100');       // Unresolved row (renders with count 0)
+            expect($paperHtml)->toContain('dark:bg-zinc-50');        // Evidence summary items
+            expect($paperHtml)->toContain('dark:bg-emerald-50');     // Persistent coverage
+            expect($paperHtml)->toContain('dark:bg-amber-50');       // Derived coverage
+            expect($paperHtml)->toContain('dark:text-zinc-700');     // Badge, storage, etc.
+        });
+    });
+
     describe('Snapshot-divergence limitations', function (): void {
         it('renders N-of-M limitation when derived_exclusion count < coverage.derived', function (): void {
             $server = Server::factory()->create(['user_id' => $this->user->id]);
