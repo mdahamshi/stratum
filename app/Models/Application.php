@@ -22,7 +22,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['server_id', 'slug', 'name', 'container_name', 'image', 'metadata', 'runtime_env'])]
+#[Fillable(['server_id', 'slug', 'name', 'container_name', 'image', 'metadata', 'runtime_env', 'compose_project', 'compose_working_dir', 'compose_config_files'])]
 class Application extends Model
 {
     /** @use HasFactory<ApplicationFactory> */
@@ -50,6 +50,7 @@ class Application extends Model
         return [
             'metadata' => 'array',
             'runtime_env' => 'array',
+            'compose_config_files' => 'array',
         ];
     }
 }

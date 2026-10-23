@@ -10,6 +10,11 @@ use App\Models\Application;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Services\AuditLogger;
+use App\Services\Backup\BackupRunner;
+use App\Services\Backup\DatabaseDumpEngine;
+use App\Services\Backup\ResticRepository;
+use App\Services\Backup\ResticWrapper;
 use App\Services\StorageDiscovery\MountTypeDetector;
 use App\Services\StorageDiscoveryService;
 use Carbon\Carbon;
@@ -299,7 +304,7 @@ $paths = [
 $dockerPs = "e5b2f9c0a1d4\n9d81b4a2c7e0\n3c44a6e1b92f\n";
 
 $inspectOutput = <<<'TXT'
-{"Id":"e5b2f9c0a1d4","Name":"/jellyfin","Config":{"Hostname":"jellyfin","Image":"lscr.io/linuxserver/jellyfin:latest","Labels":{"com.docker.compose.project":"media","com.docker.compose.service":"jellyfin"},"Env":["PUID=1000","PGID=1000","TZ=Etc/UTC"]},"Mounts":[{"Type":"volume","Name":"jellyfin_config","Source":"/var/lib/docker/volumes/jellyfin_config/_data","Destination":"/config","Driver":"local","Mode":"","RW":true,"Propagation":""},{"Type":"volume","Name":"jellyfin_cache","Source":"/var/lib/docker/volumes/jellyfin_cache/_data","Destination":"/cache","Driver":"local","Mode":"","RW":true,"Propagation":""},{"Type":"bind","Name":"","Source":"/mnt/media/jellyfin","Destination":"/media","Mode":"","RW":true,"Propagation":"rprivate"}]}
+{"Id":"e5b2f9c0a1d4","Name":"/jellyfin","Config":{"Hostname":"jellyfin","Image":"lscr.io/linuxserver/jellyfin:latest","Labels":{"com.docker.compose.project":"media","com.docker.compose.service":"jellyfin","com.docker.compose.project.working_dir":"/home/user/media","com.docker.compose.project.config_files":"docker-compose.yml,docker-compose.override.yml"},"Env":["PUID=1000","PGID=1000","TZ=Etc/UTC"]},"Mounts":[{"Type":"volume","Name":"jellyfin_config","Source":"/var/lib/docker/volumes/jellyfin_config/_data","Destination":"/config","Driver":"local","Mode":"","RW":true,"Propagation":""},{"Type":"volume","Name":"jellyfin_cache","Source":"/var/lib/docker/volumes/jellyfin_cache/_data","Destination":"/cache","Driver":"local","Mode":"","RW":true,"Propagation":""},{"Type":"bind","Name":"","Source":"/mnt/media/jellyfin","Destination":"/media","Mode":"","RW":true,"Propagation":"rprivate"}]}
 {"Id":"9d81b4a2c7e0","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16-alpine","Labels":{},"Env":["POSTGRES_PASSWORD=secret","PGDATA=/var/lib/postgresql/data"]},"Mounts":[{"Type":"volume","Name":"pgdata","Source":"/var/lib/docker/volumes/pgdata/_data","Destination":"/var/lib/postgresql/data","Driver":"local","Mode":"","RW":true,"Propagation":""},{"Type":"bind","Name":"","Source":"/dev/shm","Destination":"/dev/shm","Mode":"","RW":true,"Propagation":"rprivate"}]}
 {"Id":"3c44a6e1b92f","Name":"/transcode-worker","Config":{"Hostname":"transcode-worker","Image":"ghcr.io/home/ffmpeg-worker:release","Labels":{"com.docker.stack.namespace":"jobs"},"Env":[]},"Mounts":[{"Type":"tmpfs","Name":"","Source":"","Destination":"/scratch","Mode":"rw","RW":true,"Propagation":""},{"Type":"tmpfs","Name":"","Source":"","Destination":"/dev/shm","Mode":"rw","RW":true,"Propagation":""}]}
 TXT;
@@ -1775,4 +1780,159 @@ TXT;
     expect($symlinkToDirItem->is_not_backable)->toBeFalse();
     // Symlink to file should not be backable (is_not_backable = true)
     expect($symlinkToFileItem->is_not_backable)->toBeTrue();
+});
+
+it('captures docker compose project labels on Application during discovery', function () use ($paths, $dockerPs, $inspectOutput, $dfOutput, $tmpfsFindmnt): void {
+    HostFact::factory()->create([
+        'server_id' => $this->server->id,
+        'disk_layout' => ['lsblk' => [], 'findmnt' => $tmpfsFindmnt, 'df' => []],
+    ]);
+
+    $sizes = [
+        $paths['media'] => "10737418240\t{$paths['media']}\n",
+    ];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed,
+    );
+
+    (new StorageDiscoveryService($executor))->discover($this->server);
+
+    $jellyfin = Application::where('server_id', $this->server->id)->where('container_name', 'jellyfin')->firstOrFail();
+    $postgres = Application::where('server_id', $this->server->id)->where('container_name', 'postgres')->firstOrFail();
+    $worker = Application::where('server_id', $this->server->id)->where('container_name', 'transcode-worker')->firstOrFail();
+
+    // jellyfin has compose labels in the inspect fixture
+    expect($jellyfin->compose_project)->toBe('media')
+        ->and($jellyfin->compose_working_dir)->toBe('/home/user/media')
+        ->and($jellyfin->compose_config_files)->toBe(['docker-compose.yml', 'docker-compose.override.yml'])
+        // postgres has no compose labels
+        ->and($postgres->compose_project)->toBeNull()
+        ->and($postgres->compose_working_dir)->toBeNull()
+        ->and($postgres->compose_config_files)->toBeNull()
+        // worker has a different stack label, not compose
+        ->and($worker->compose_project)->toBeNull()
+        ->and($worker->compose_working_dir)->toBeNull()
+        ->and($worker->compose_config_files)->toBeNull();
+});
+
+it('refreshCapturedRuntimeEnvs updates compose columns on existing Application rows', function () use ($paths, $dockerPs, $inspectOutput, $dfOutput, $tmpfsFindmnt): void {
+    HostFact::factory()->create([
+        'server_id' => $this->server->id,
+        'disk_layout' => ['lsblk' => [], 'findmnt' => $tmpfsFindmnt, 'df' => []],
+    ]);
+
+    $sizes = [
+        $paths['media'] => "10737418240\t{$paths['media']}\n",
+    ];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed,
+    );
+
+    // First run - create applications
+    (new StorageDiscoveryService($executor))->discover($this->server);
+
+    $jellyfin = Application::where('server_id', $this->server->id)->where('container_name', 'jellyfin')->firstOrFail();
+
+    // Verify initial compose columns are populated by discovery
+    expect($jellyfin->compose_project)->toBe('media')
+        ->and($jellyfin->compose_working_dir)->toBe('/home/user/media')
+        ->and($jellyfin->compose_config_files)->toBe(['docker-compose.yml', 'docker-compose.override.yml']);
+
+    // NULL the compose columns to prove the refresh WRITES them (not just preserves them)
+    Application::where('server_id', $this->server->id)->where('container_name', 'jellyfin')
+        ->update(['compose_project' => null, 'compose_working_dir' => null, 'compose_config_files' => null]);
+
+    $jellyfin->refresh();
+    expect($jellyfin->compose_project)->toBeNull()
+        ->and($jellyfin->compose_working_dir)->toBeNull()
+        ->and($jellyfin->compose_config_files)->toBeNull();
+
+    // Now call refreshCapturedRuntimeEnvs directly (simulating backup time refresh)
+    $runner = new BackupRunner(
+        $executor,
+        app(ResticRepository::class),
+        app(DatabaseDumpEngine::class),
+        app(ResticWrapper::class),
+        app(AuditLogger::class)
+    );
+
+    // Use reflection to call the private method
+    $method = new ReflectionMethod($runner, 'refreshCapturedRuntimeEnvs');
+    $method->setAccessible(true);
+    $method->invoke($runner, $this->server);
+
+    $jellyfin->refresh();
+
+    // Values should be RESTORED from the container's labels by the refresh
+    expect($jellyfin->compose_project)->toBe('media')
+        ->and($jellyfin->compose_working_dir)->toBe('/home/user/media')
+        ->and($jellyfin->compose_config_files)->toBe(['docker-compose.yml', 'docker-compose.override.yml']);
+});
+
+it('refreshCapturedRuntimeEnvs handles missing compose labels gracefully', function (): void {
+    // Test with a container that has NO compose labels
+    $dockerPs = "postgres\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"postgres","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16-alpine","Labels":{},"Env":["POSTGRES_PASSWORD=secret"]},"Mounts":[{"Type":"volume","Name":"pgdata","Source":"/var/lib/docker/volumes/pgdata/_data","Destination":"/var/lib/postgresql/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $paths = [
+        'pgdata' => '/var/lib/docker/volumes/pgdata/_data',
+    ];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+VOLUME NAME   LINKS   SIZE
+pgdata 1 512 MB
+TXT;
+    $sizes = [];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed,
+    );
+
+    // First run - create application without compose labels
+    (new StorageDiscoveryService($executor))->discover($this->server);
+
+    $postgres = Application::where('server_id', $this->server->id)->where('container_name', 'postgres')->firstOrFail();
+
+    // Verify compose columns are null
+    expect($postgres->compose_project)->toBeNull()
+        ->and($postgres->compose_working_dir)->toBeNull()
+        ->and($postgres->compose_config_files)->toBeNull();
+
+    // Now call refreshCapturedRuntimeEnvs
+    $runner = new BackupRunner(
+        $executor,
+        app(ResticRepository::class),
+        app(DatabaseDumpEngine::class),
+        app(ResticWrapper::class),
+        app(AuditLogger::class)
+    );
+
+    $method = new ReflectionMethod($runner, 'refreshCapturedRuntimeEnvs');
+    $method->setAccessible(true);
+    $method->invoke($runner, $this->server);
+
+    $postgres->refresh();
+
+    // Values should still be null
+    expect($postgres->compose_project)->toBeNull()
+        ->and($postgres->compose_working_dir)->toBeNull()
+        ->and($postgres->compose_config_files)->toBeNull();
 });

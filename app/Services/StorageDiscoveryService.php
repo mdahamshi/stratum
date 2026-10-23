@@ -224,6 +224,13 @@ class StorageDiscoveryService
         $items = collect();
 
         foreach (ContainerMountParser::parse($inspect->stdout) as $container) {
+            $labels = $container['labels'];
+            $composeProject = $labels['com.docker.compose.project'] ?? null;
+            $composeWorkingDir = $labels['com.docker.compose.project.working_dir'] ?? null;
+            $composeConfigFiles = isset($labels['com.docker.compose.project.config_files'])
+                ? array_map('trim', explode(',', $labels['com.docker.compose.project.config_files']))
+                : null;
+
             $application = Application::updateOrCreate(
                 ['server_id' => $server->getKey(), 'container_name' => $container['container_name']],
                 [
@@ -232,6 +239,9 @@ class StorageDiscoveryService
                     'image' => $container['image'],
                     'metadata' => ['labels' => $container['labels']],
                     'runtime_env' => $container['env'],
+                    'compose_project' => $composeProject,
+                    'compose_working_dir' => $composeWorkingDir,
+                    'compose_config_files' => $composeConfigFiles,
                 ],
             );
 

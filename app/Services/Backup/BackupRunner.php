@@ -429,7 +429,7 @@ class BackupRunner
      *
      * Runs `docker ps -q` then `docker inspect --format '{{json .}}'` over the IDs,
      * parses with ContainerMountParser, and updates each Application by
-     * (server_id, container_name) with the parsed env list.
+     * (server_id, container_name) with the parsed env list and compose labels.
      *
      * Best-effort, never-throw: any failure is logged as a warning without env
      * values and the method returns silently — a failed refresh must never fail
@@ -467,13 +467,24 @@ class BackupRunner
                 }
 
                 $env = $container['env'];
+                $labels = $container['labels'];
+                $composeProject = $labels['com.docker.compose.project'] ?? null;
+                $composeWorkingDir = $labels['com.docker.compose.project.working_dir'] ?? null;
+                $composeConfigFiles = isset($labels['com.docker.compose.project.config_files'])
+                    ? array_map('trim', explode(',', $labels['com.docker.compose.project.config_files']))
+                    : null;
 
                 // Only update existing Application rows (discovery owns creation).
                 // Skip silently if no matching row exists — unknown containers do not
                 // create stub applications.
                 Application::where('server_id', $server->getKey())
                     ->where('container_name', $containerName)
-                    ->update(['runtime_env' => $env]);
+                    ->update([
+                        'runtime_env' => $env,
+                        'compose_project' => $composeProject,
+                        'compose_working_dir' => $composeWorkingDir,
+                        'compose_config_files' => $composeConfigFiles,
+                    ]);
             }
         } catch (\Throwable $e) {
             Log::warning('Failed to refresh captured runtime environments', [
