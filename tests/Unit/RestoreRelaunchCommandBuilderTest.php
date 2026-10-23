@@ -1,0 +1,193 @@
+<?php
+
+use App\Models\Application;
+use App\Models\StorageItem;
+use App\Support\RestoreRelaunchCommandBuilder;
+use Tests\TestCase;
+
+uses(TestCase::class);
+
+beforeEach(function (): void {
+    $this->builder = new RestoreRelaunchCommandBuilder;
+});
+
+test('build: returns docker run command with -e flags from runtime_env', function (): void {
+    $application = new Application([
+        'slug' => 'my-app',
+        'image' => 'nginx:latest',
+        'runtime_env' => ['ENV1=value1', 'ENV2=value with spaces'],
+    ]);
+
+    $command = $this->builder->build('/restored/tree', $application, [], ['/data/config', '/data/logs']);
+
+    expect($command)->toContain('docker run -d --name my-app-restored')
+        ->and($command)->toContain("-e 'ENV1=value1'")
+        ->and($command)->toContain("-e 'ENV2=value with spaces'")
+        ->and($command)->toContain("'nginx:latest'");
+});
+
+test('build: returns docker run command with -v flags prefixing host_path with target_path exactly once', function (): void {
+    $application = new Application([
+        'slug' => 'my-app',
+        'image' => 'nginx:latest',
+        'runtime_env' => [],
+    ]);
+
+    $storageItem1 = new StorageItem([
+        'application_id' => 1,
+        'host_path' => '/data/config',
+        'mount_path' => '/etc/nginx',
+    ]);
+
+    $storageItem2 = new StorageItem([
+        'application_id' => 1,
+        'host_path' => '/data/logs',
+        'mount_path' => '/var/log/nginx',
+    ]);
+
+    $command = $this->builder->build('/restored/tree', $application, [$storageItem1, $storageItem2], ['/data/config', '/data/logs']);
+
+    expect($command)->toContain("-v '/restored/tree/data/config':'/etc/nginx'")
+        ->and($command)->toContain("-v '/restored/tree/data/logs':'/var/log/nginx'")
+        ->and($command)->toContain("'nginx:latest'");
+});
+
+test('build: skips storage items with null host_path', function (): void {
+    $application = new Application([
+        'slug' => 'my-app',
+        'image' => 'nginx:latest',
+        'runtime_env' => [],
+    ]);
+
+    $storageItemWithHostPath = new StorageItem([
+        'application_id' => 1,
+        'host_path' => '/data/config',
+        'mount_path' => '/etc/nginx',
+    ]);
+
+    $storageItemWithoutHostPath = new StorageItem([
+        'application_id' => 1,
+        'host_path' => null,
+        'mount_path' => '/tmp/cache',
+    ]);
+
+    $command = $this->builder->build('/restored/tree', $application, [$storageItemWithHostPath, $storageItemWithoutHostPath], ['/data/config']);
+
+    expect($command)->toContain("-v '/restored/tree/data/config':'/etc/nginx'")
+        ->and($command)->not->toContain('/tmp/cache')
+        ->and($command)->toContain("'nginx:latest'");
+});
+
+test('build: image name is the last token', function (): void {
+    $application = new Application([
+        'slug' => 'my-app',
+        'image' => 'nginx:latest',
+        'runtime_env' => ['ENV1=value1'],
+    ]);
+
+    $storageItem = new StorageItem([
+        'application_id' => 1,
+        'host_path' => '/data/config',
+        'mount_path' => '/etc/nginx',
+    ]);
+
+    $command = $this->builder->build('/restored/tree', $application, [$storageItem], ['/data/config']);
+
+    // The image should be the last thing in the command
+    expect($command)->toEndWith("'nginx:latest'");
+});
+
+test('build: values are shell-quoted', function (): void {
+    $application = new Application([
+        'slug' => 'my-app',
+        'image' => 'nginx:latest',
+        'runtime_env' => ["ENV=val'ue", 'ENV2=value with "quotes"'],
+    ]);
+
+    $storageItem = new StorageItem([
+        'application_id' => 1,
+        'host_path' => "/data/path'with'quotes",
+        'mount_path' => '/mnt/target',
+    ]);
+
+    $command = $this->builder->build('/restored/tree', $application, [$storageItem], ["/data/path'with'quotes"]);
+
+    // Single quotes inside values should be escaped as '\''
+    expect($command)->toContain("-e 'ENV=val'\\''ue'")
+        ->and($command)->toContain('-e \'ENV2=value with "quotes"\'')
+        ->and($command)->toContain("-v '/restored/tree/data/path'\\''with'\\''quotes':'/mnt/target'")
+        ->and($command)->toContain("'nginx:latest'");
+});
+
+test('build: handles empty runtime_env gracefully', function (): void {
+    $application = new Application([
+        'slug' => 'my-app',
+        'image' => 'nginx:latest',
+        'runtime_env' => [],
+    ]);
+
+    $command = $this->builder->build('/restored/tree', $application, [], []);
+
+    expect($command)->toBe("docker run -d --name my-app-restored 'nginx:latest'");
+});
+
+test('build: handles null runtime_env gracefully', function (): void {
+    $application = new Application([
+        'slug' => 'my-app',
+        'image' => 'nginx:latest',
+        'runtime_env' => null,
+    ]);
+
+    $command = $this->builder->build('/restored/tree', $application, [], []);
+
+    expect($command)->toBe("docker run -d --name my-app-restored 'nginx:latest'");
+});
+
+test('build: emits no -v flag for storage items whose host_path is not in restoredPaths', function (): void {
+    $application = new Application([
+        'slug' => 'my-app',
+        'image' => 'nginx:latest',
+        'runtime_env' => [],
+    ]);
+
+    $includedItem = new StorageItem([
+        'application_id' => 1,
+        'host_path' => '/data/config',
+        'mount_path' => '/etc/nginx',
+    ]);
+
+    $excludedItem = new StorageItem([
+        'application_id' => 1,
+        'host_path' => '/data/cache',
+        'mount_path' => '/var/cache/nginx',
+    ]);
+
+    // Only /data/config is in the restored paths (simulating included=true in plan)
+    $command = $this->builder->build('/restored/tree', $application, [$includedItem, $excludedItem], ['/data/config']);
+
+    // The included item should have its mount
+    expect($command)->toContain("-v '/restored/tree/data/config':'/etc/nginx'")
+        // The excluded item should NOT have its mount
+        ->and($command)->not->toContain('/var/cache/nginx')
+        ->and($command)->not->toContain('/data/cache')
+        ->and($command)->toContain("'nginx:latest'");
+});
+
+test('build: empty restoredPaths produces no -v flags at all', function (): void {
+    $application = new Application([
+        'slug' => 'my-app',
+        'image' => 'nginx:latest',
+        'runtime_env' => [],
+    ]);
+
+    $storageItem = new StorageItem([
+        'application_id' => 1,
+        'host_path' => '/data/config',
+        'mount_path' => '/etc/nginx',
+    ]);
+
+    $command = $this->builder->build('/restored/tree', $application, [$storageItem], []);
+
+    expect($command)->not->toContain('-v')
+        ->and($command)->toBe("docker run -d --name my-app-restored 'nginx:latest'");
+});

@@ -6,6 +6,7 @@ use App\Enums\BackupStatus;
 use App\Enums\RestoreStatus;
 use App\Jobs\RunRestoreJob;
 use App\Livewire\Restore\FileBrowser;
+use App\Models\Application;
 use App\Models\Backup;
 use App\Models\Restore;
 use App\Models\Server;
@@ -171,6 +172,22 @@ new #[Title('Restore')] class extends Component {
         }
 
         return Restore::where('server_id', $this->selectedServer->id)->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))->with('backup')->orderByDesc('id')->limit(10)->get();
+    }
+
+    /**
+     * Applications for the selected server that have an image and non-empty runtime_env.
+     * Used for the Relaunch command section on COMPLETED restore rows.
+     *
+     * @return Collection<int, Application>
+     */
+    #[Computed]
+    public function relaunchableApplications(): Collection
+    {
+        if ($this->selectedServer === null) {
+            return collect();
+        }
+
+        return Application::where('server_id', $this->selectedServer->id)->whereNotNull('image')->whereNotNull('runtime_env')->whereRaw("runtime_env::text != '[]'")->get();
     }
 
     #[Computed]
@@ -623,6 +640,46 @@ new #[Title('Restore')] class extends Component {
                                     {{ $restore->started_at?->diffForHumans() ?? 'queued' }}
                                 </flux:text>
                             </div>
+
+                            {{-- Relaunch command section for COMPLETED restores --}}
+                            @if ($restore->status === RestoreStatus::COMPLETED && $restore->target_path)
+                                @if ($this->relaunchableApplications->isNotEmpty())
+                                    <div class="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800">
+                                        <flux:text size="sm" class="font-medium text-zinc-900 dark:text-zinc-100 mb-2">
+                                            {{ __('Relaunch command') }}
+                                        </flux:text>
+                                        @foreach ($this->relaunchableApplications as $app)
+                                            @php
+                                                $restoredPaths = [];
+                                                if ($restore->backup && $restore->backup->plan) {
+                                                    $restoredPaths = $restore->backup->plan->items()->where('included', true)->with('storageItem')->get()->map(fn($item) => $item->storageItem?->host_path)->filter(fn($path): bool => $path !== null)->values()->all();
+                                                }
+                                                $command = app(\App\Support\RestoreRelaunchCommandBuilder::class)->build($restore->target_path, $app, $app->storageItems()->whereNotNull('host_path')->get(), $restoredPaths);
+                                            @endphp
+                                            <div class="mb-3 last:mb-0">
+                                                <div class="flex items-center justify-between gap-2 mb-1">
+                                                    <flux:text size="sm" class="font-medium text-zinc-700 dark:text-zinc-300">
+                                                        {{ $app->name }} ({{ $app->image }})
+                                                    </flux:text>
+                                                    <flux:button variant="ghost" size="xs" x-data="{ copied: false }" x-on:click="navigator.clipboard.writeText(@js($command)); copied = true; setTimeout(() => copied = false, 2000)" class="text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300" aria-label="{{ __('Copy relaunch command for') }} {{ $app->name }}" data-test="copy-relaunch-command">
+                                                        <flux:icon.clipboard-document x-show="!copied" variant="mini" class="size-4" />
+                                                        <flux:icon.clipboard-document-check x-show="copied" variant="mini" class="size-4 text-recovery-teal" />
+                                                    </flux:button>
+                                                </div>
+                                                <div class="rounded-lg bg-zinc-100 px-3 py-2 font-mono text-sm dark:bg-zinc-800 overflow-x-auto whitespace-nowrap">
+                                                    {{ $command }}
+                                                </div>
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                @else
+                                    <div class="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800">
+                                        <flux:text size="sm" class="text-zinc-500">
+                                            {{ __('No captured runtime env — run discovery first') }}
+                                        </flux:text>
+                                    </div>
+                                @endif
+                            @endif
                         @endif
                     @empty
                         <flux:text size="sm" class="text-zinc-500">{{ __('No restores for this server yet.') }}

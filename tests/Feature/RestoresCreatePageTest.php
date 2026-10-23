@@ -5,10 +5,14 @@ use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\RestoreStatus;
 use App\Jobs\RunRestoreJob;
+use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupDestination;
+use App\Models\BackupPlan;
+use App\Models\BackupPlanItem;
 use App\Models\Restore;
 use App\Models\Server;
+use App\Models\StorageItem;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -646,4 +650,210 @@ test('dispatch apply-selection with over-cap paths → wizard refuses, modal sta
     expect($component->get('selectedBrowsePaths'))->toBe([])
         ->and($component->get('showBrowseModal'))->toBeTrue();
     $component->assertDispatched('toast', variant: 'error', text: 'Selection limit of 50 paths reached.');
+});
+
+/**
+ * Relaunch command section for COMPLETED restores.
+ */
+test('COMPLETED restore row shows Relaunch command section when applications have runtime_env', function (): void {
+    $application = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'my-app',
+        'name' => 'My Application',
+        'image' => 'nginx:latest',
+        'runtime_env' => ['ENV1=value1', 'ENV2=value2'],
+    ]);
+
+    $storageItem = StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $application->id,
+        'host_path' => '/data/config',
+        'mount_path' => '/etc/nginx',
+    ]);
+
+    // Create a plan with the storage item included
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'finalized_at' => now(),
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $storageItem->id,
+        'included' => true,
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+    ]);
+
+    // Associate the backup with the plan
+    $this->backup->update(['plan_id' => $plan->id]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    // Relaunch section should appear
+    $component->assertSee('Relaunch command')
+        ->assertSee('My Application (nginx:latest)')
+        ->assertSee('docker run -d --name my-app-restored')
+        ->assertSee("-e 'ENV1=value1'")
+        ->assertSee("-e 'ENV2=value2'")
+        ->assertSee("-v '/var/tmp/stratum/restores/1/1/1/data/config':'/etc/nginx'")
+        ->assertSee('data-test="copy-relaunch-command"', escape: false);
+});
+
+test('COMPLETED restore row does NOT show -v flag for storage items excluded from the plan (included=false)', function (): void {
+    $application = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'my-app',
+        'name' => 'My Application',
+        'image' => 'nginx:latest',
+        'runtime_env' => ['ENV1=value1'],
+    ]);
+
+    // Included storage item
+    $includedStorageItem = StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $application->id,
+        'host_path' => '/data/config',
+        'mount_path' => '/etc/nginx',
+    ]);
+
+    // Excluded storage item (cache)
+    $excludedStorageItem = StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $application->id,
+        'host_path' => '/data/cache',
+        'mount_path' => '/var/cache/nginx',
+    ]);
+
+    // Create a plan with ONLY the included item
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'finalized_at' => now(),
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $includedStorageItem->id,
+        'included' => true,
+    ]);
+    // Excluded item is in the plan but with included=false
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $excludedStorageItem->id,
+        'included' => false,
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+    ]);
+
+    // Associate the backup with the plan
+    $this->backup->update(['plan_id' => $plan->id]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    // Relaunch section should appear with ONLY the included item's mount
+    $component->assertSee('Relaunch command')
+        ->assertSee('My Application (nginx:latest)')
+        ->assertSee('docker run -d --name my-app-restored')
+        ->assertSee("-e 'ENV1=value1'")
+        ->assertSee("-v '/var/tmp/stratum/restores/1/1/1/data/config':'/etc/nginx'")
+        // The excluded item's mount should NOT appear
+        ->assertDontSee('/var/cache/nginx')
+        ->assertDontSee('/data/cache')
+        ->assertSee('data-test="copy-relaunch-command"', escape: false);
+});
+
+test('COMPLETED restore row shows empty state when no applications have runtime_env', function (): void {
+    // Application without image
+    Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'no-image',
+        'name' => 'No Image App',
+        'image' => null,
+        'runtime_env' => ['ENV1=value1'],
+    ]);
+
+    // Application with image but no runtime_env
+    Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'no-env',
+        'name' => 'No Env App',
+        'image' => 'nginx:latest',
+        'runtime_env' => [],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    // Empty state should appear
+    $component->assertSee('No captured runtime env — run discovery first')
+        ->assertDontSee('Relaunch command')
+        ->assertDontSee('docker run');
+});
+
+test('QUEUED restore row does NOT show Relaunch command section', function (): void {
+    $application = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'my-app',
+        'name' => 'My Application',
+        'image' => 'nginx:latest',
+        'runtime_env' => ['ENV1=value1'],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::QUEUED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    // Relaunch section should NOT appear
+    $component->assertDontSee('Relaunch command')
+        ->assertDontSee('docker run')
+        ->assertDontSee('data-test="copy-relaunch-command"', escape: false);
+});
+
+test('FAILED restore row does NOT show Relaunch command section', function (): void {
+    $application = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'my-app',
+        'name' => 'My Application',
+        'image' => 'nginx:latest',
+        'runtime_env' => ['ENV1=value1'],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::FAILED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'error' => 'Something went wrong',
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    // Relaunch section should NOT appear
+    $component->assertDontSee('Relaunch command')
+        ->assertDontSee('docker run')
+        ->assertDontSee('data-test="copy-relaunch-command"', escape: false);
 });
