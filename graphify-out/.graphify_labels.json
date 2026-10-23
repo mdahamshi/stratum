@@ -180,7 +180,6 @@
   "296": "metrics/⚡index.blade.php",
   "298": "alerts/⚡index.blade.php",
   "299": "stat-card.blade.php",
-  "301": "SshKeyGenerator",
   "307": "docker-build-push.sh",
   "310": "lint.sh",
   "311": "types.sh",
