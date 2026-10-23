@@ -1,6 +1,5 @@
 {
   "1": "DatabaseContainerDetector",
-  "2": "CronSchedule",
   "3": "Project Rules Index",
   "7": "Pest Framework",
   "8": "FileBrowser",
@@ -68,7 +67,6 @@
   "106": "Laravel 13",
   "109": "⚡show.blade.php",
   "111": "test-postgres.sh",
-  "113": "AlertEvaluator",
   "114": "ADR 0003: PostgreSQL for write model",
   "115": "Assertions Rule",
   "116": "Fakes, Mocks, and Determinism",
