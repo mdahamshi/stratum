@@ -185,6 +185,14 @@ Wrap restic, don't reinvent it — it already does dedup, encryption, and speaks
 Classification → Backup manifest → restic → S3-compatible destination
 ```
 Plus `pg_dump`/`mysqldump` for detected databases before the volume snapshot.
+Plus compose project files capture at discovery (docker inspect labels `com.docker.compose.project`, `com.docker.compose.project.working_dir`, `com.docker.compose.project.config_files`, plus `.env` sibling) — staged per-project, manifested as `compose_files` with verified/failed status, included in snapshot, restored via component presets (persistent-only and both include compose; database-only excludes compose).
+
+**Compose project files (Phase 6 item)**
+- Discovery capture: `docker inspect` labels `com.docker.compose.project`, `com.docker.compose.project.working_dir`, `com.docker.compose.project.config_files` + `.env` sibling
+- Staging: per-project dir under `config('backup.staging_dir')/{serverId}/{backupId}/compose/{project}`
+- Manifest: `Backup.manifest.compose_files` entries `{project, working_dir, files, status: verified|failed, reason}`
+- Backup-details display: compose files listed alongside db_dumps in backup details view
+- Restore: compose staging dir rides persistent-only and both component presets; database-only excludes; restore-view shows relaunch command + restore-ready compose download
 
 ## Phase 7 — Schedules & retention (Week 7)
 

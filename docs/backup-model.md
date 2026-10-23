@@ -102,7 +102,9 @@ The following decisions (D1–D6 from str-013) govern the backup engine's execut
 
 - **D4: Database dumps before volume snapshot** — Detect DB containers by parsing `docker ps --format '{{json .}}'` + `docker inspect` in PHP (image base: `postgres`, `mysql`/`mariadb`). Dump into per-run host staging dir (`config('backup.staging_dir')/{serverId}/{backupId}/dumps`, default `/var/tmp/stratum`). Use sidecar dump containers (`docker run -d ...`), NOT `docker exec`, to avoid blocking `exec` timeout; they are removed by the run's best-effort `docker rm -f` cleanup rather than `--rm`. Credentials derived from container env (`POSTGRES_USER`/`POSTGRES_DB`, `MYSQL_USER`/`MYSQL_DATABASE`/`MYSQL_ROOT_PASSWORD`); fallbacks per engine. Non-derivable creds or custom network → record `skipped` with reason. Per-container status (`ok`/`skipped`/`failed`) in `Backup.manifest.db_dumps`. If ALL detected DB dumps failed/skipped → run FAILED. That mapping is deliberate: failing the run rather than quietly backing up an un-dumped database follows the same philosophy as UNKNOWN paths blocking plan finalization — safe by default — and the per-container skip reasons surface on the Plans screen and via the completion notification (gf19h/gf19i). Staging dir mounted into restic container (`-v <stagedir>:/dumps:ro`) and backed up; cleaned up after run.
 
-- **D5: restic invocation + parsing** — `docker run -d --name ... -e <env> -v <path>:/host/path:ro ... restic/restic backup --json /host/path ... <dump-path>`. Parse final `summary` JSON line (message_type: "summary") for wire keys: `snapshot_id`, `files_new`, `data_added`, `total_files_processed`, `total_bytes_processed` → `Backup.manifest` (e.g. `manifest.snapshot`). Wire-to-manifest mapping:
+- **D4.1: Compose project files before volume snapshot** — Detect compose project files by parsing `docker inspect` labels `com.docker.compose.project`, `com.docker.compose.project.working_dir`, `com.docker.compose.project.config_files` on each container. Stage files into per-run host staging dir (`config('backup.staging_dir')/{serverId}/{backupId}/compose/{project}`). The `.env` sibling of the working dir is captured when present. Files are never classified, never tier-affecting, never plan-blocking. Per-project status in `Backup.manifest.compose_files` with entry shape: `{project, working_dir, files, status: verified|failed, reason}` — status `verified` when every listed file staged, `failed` with reason when one was unreadable. Staging dir mounted into restic container (`-v <stagedir>:/compose:ro`) and backed up; cleaned up after run.
+
+- **D5: restic invocation + parsing** — `docker run -d --name ... -e <env> -v <path>:/host/path:ro ... restic/restic backup --json /host/path ... <dump-path>`. Parse final `summary` JSON line (message_type: "summary") for wire keys: `snapshot_id`, `files_new`, `data_added`, `total_files_processed`, `total_bytes_processed` → `Backup.manifest` (e.g. `manifest.snapshot`, `manifest.db_dumps`, `manifest.compose_files`). Wire-to-manifest mapping:
   - `data_added` (wire) → `manifest.snapshot.bytes_added`
   - `total_files_processed` (wire) → `manifest.snapshot.total_files`
   - `total_bytes_processed` (wire) → `manifest.snapshot.total_bytes`
@@ -122,7 +124,7 @@ The following decisions (D1–D6 from str-013) govern the backup engine's execut
 
 **Tracked gap:** `repository_password` is stored plaintext at rest, and credentials reach the transient container through `-e` on the command string rather than an env file. Both gaps are explicitly deferred to Phase 12 (Security & hardening). Additionally, `SshConnection`'s failure exception messages embed the full command string — including `-e` credential assignments — which can flow into `manifest.error` (persisted) and the app log, violating the never-logged clause in D3. Standing rule (`docs/adr/0001`): exception messages that may embed commands are redacted at the source (`-e KEY=value` → `-e KEY=***`); no secondary scrubber at manifest-write time.
 
-Implementation: `app/Services/Backup/BackupRunner.php`, `app/Services/Backup/ResticWrapper.php`, `app/Services/Backup/ResticJsonParser.php`, `app/Services/Backup/DatabaseDumpEngine.php`, `app/Services/Backup/DatabaseContainerDetector.php`, `app/Services/Backup/ResticRepository.php`, `app/Jobs/RunBackupPlanJob.php`, `app/Enums/BackupDriver.php`, `config/backup.php`.
+Implementation: `app/Services/Backup/BackupRunner.php`, `app/Services/Backup/ResticWrapper.php`, `app/Services/Backup/ResticJsonParser.php`, `app/Services/Backup/DatabaseDumpEngine.php`, `app/Services/Backup/DatabaseContainerDetector.php`, `app/Services/Backup/ComposeStagingEngine.php`, `app/Services/Backup/ResticRepository.php`, `app/Jobs/RunBackupPlanJob.php`, `app/Enums/BackupDriver.php`, `config/backup.php`.
 
 ## 3. Schedules & retention (Phase 7)
 
@@ -198,7 +200,7 @@ A FAILED run never leaves its partial restored tree behind: `RestoreRunner`'s te
 
 `Restore.include_paths` (nullable JSON array) selects explicit paths from the snapshot, replacing the component-preset include derivation entirely.
 
-- **`include_paths === null`** (default) → component-preset behavior byte-identical: database-only restores the dump dir; persistent-only restores all snapshot paths except the dump dir; both restores everything (empty include list).
+- **`include_paths === null`** (default) → component-preset behavior byte-identical: database-only restores the dump dir; persistent-only restores all snapshot paths except the dump dir; both restores everything (empty include list). The compose staging dir (`backup.staging_dir/<server id>/<backup id>/compose`) is a snapshot path, so it automatically rides persistent-only and both component presets (only the dump dir is filtered from persistent-only); database-only restores exclude it.
 - **`include_paths === []`** (empty array) → `InvalidArgumentException` — an explicit selection of nothing is an error, never "restore everything".
 - **`include_paths` non-null, non-empty** → each path is validated against the SNAPSHOT (not the user string):
   - Must be absolute (starts with `/`)
@@ -210,7 +212,7 @@ A FAILED run never leaves its partial restored tree behind: `RestoreRunner`'s te
 - **Audit**: `include_paths_count` (int) is added to the `restore.run` audit context in BOTH the SUCCESS and FAILURE arms — count only, no paths, no secrets.
 - **Restic materializes the parent directory chain** of an included path under the target (e.g. including `/srv/app/data` creates `target/srv/app/data` with all intermediate directories). This is restic's documented restore behavior and is relied upon here.
 
-Implementation: `app/Services/Restore/RestoreRunner.php`, `app/Jobs/RunRestoreJob.php`, `app/Enums/RestoreStatus.php`.
+Implementation: `app/Services/Restore/RestoreRunner.php`, `app/Jobs/RunRestoreJob.php`, `app/Enums/RestoreStatus.php`. The `compose_files` manifest section is restored per the component presets above.
 
 ## 5. Relationship to the Disk Layout Advisor (Phase 4.5)
  
@@ -279,7 +281,7 @@ The following decisions (M1–M5 from str-065) govern the migration helper:
 
 - **M2 data model** — no new entity: `Restore` gains a nullable `target_server_id` FK to `servers` (nullOnDelete). Null = same-host restore (existing semantics, unchanged); non-null = migration to that host. `server_id` stays the source/owning server. This is a column addition to an existing RECOVERY-layer entity, the same documented evolution pattern as `previous_plan_id` (§1.2) and `preferred_backup_destination_id` (§3.3) — no new entity, no boundary move, frozen `architecture.md` is untouched.
 
-- **M3 scope** — server-scoped, not per-app/stack: `Application` rows are per-container (slug = image basename via `ContainerMountParser::imageSlug`), no compose-project grouping exists in the model, and inventing one is out of v1 scope. The copy set = the source server's latest finalized plan's included items plus all detected DB dumps — exactly what a snapshot already contains.
+- **M3 scope** — server-scoped, not per-app/stack: `Application` rows are per-container (slug = image basename via `ContainerMountParser::imageSlug`), compose-project grouping stays out of the model, but compose project FILES ride the copy set per-container exactly like DB dumps — captured at discovery from docker inspect labels `com.docker.compose.project`, `com.docker.compose.project.working_dir`, `com.docker.compose.project.config_files`, plus a `.env` sibling of the working dir when present; never classified, never tier-affecting, never plan-blocking; no compose-project entity. The copy set = the source server's latest finalized plan's included items plus all detected DB dumps plus all detected compose project files — exactly what a snapshot already contains.
 
 - **M4 freshness + destination** — at confirm the migration runs a NEW backup (copies current state; restic incremental makes it cheap when the server is already backed up) rather than reusing an older snapshot; the transport destination is the source server's `preferred_backup_destination_id` (no destination picker in the wizard).
 
