@@ -48,6 +48,7 @@ class BackupRunner
         protected ServerExecutor $executor,
         protected ResticRepository $resticRepository,
         protected DatabaseDumpEngine $dumpEngine,
+        protected ComposeStagingEngine $composeStagingEngine,
         protected ResticWrapper $resticWrapper,
         protected AuditLogger $audit,
         // Nullable-by-default so the hand-built runners in the test suite keep
@@ -115,6 +116,7 @@ class BackupRunner
                 : $this->createBackupRow($server, $destination, $plan);
 
             $stagingDir = $this->buildStagingDir($server->getKey(), $backup->getKey());
+            $composeStagingDir = $this->buildComposeStagingDir($server->getKey(), $backup->getKey());
 
             // Get included paths from plan items (includes path-boundary guard)
             $includedPaths = $this->getIncludedPaths($plan);
@@ -136,12 +138,15 @@ class BackupRunner
                 throw new \RuntimeException('All detected database dumps failed or were skipped');
             }
 
+            // Stage compose project files
+            $composeFileResults = $this->composeStagingEngine->runStaging($server, $backup->getKey(), $composeStagingDir);
+
             // Initialize restic repository
             $repoConfig = $this->resticRepository->build($destination);
             $this->resticWrapper->initIfNeeded($server, $repoConfig['env'], $backup->getKey());
 
-            // Prepare paths for restic: included host paths + staging dump dir
-            $resticPaths = array_merge($includedPaths, [$stagingDir]);
+            // Prepare paths for restic: included host paths + staging dump dir + compose staging dir
+            $resticPaths = array_merge($includedPaths, [$stagingDir, $composeStagingDir]);
 
             // Run restic backup
             $containerName = "stratum-restic-{$server->getKey()}-{$backup->getKey()}";
@@ -153,6 +158,7 @@ class BackupRunner
             // Build manifest
             $manifest = [
                 'db_dumps' => $dbDumpResults,
+                'compose_files' => $composeFileResults,
                 'snapshot' => [
                     'snapshot_id' => $resticResult['snapshot_id'],
                     'files_new' => $resticResult['files_new'],
@@ -209,6 +215,10 @@ class BackupRunner
                 if (isset($dbDumpResults)) {
                     $errorManifest['db_dumps'] = $dbDumpResults;
                 }
+                // Include compose_files results in the error manifest for the same reason.
+                if (isset($composeFileResults)) {
+                    $errorManifest['compose_files'] = $composeFileResults;
+                }
                 // Same scrubbed tail the FAILED row stores, so the audit row
                 // and the backup row can never disagree about what went wrong.
                 $error = ResticJsonParser::tailErrorOutput($e->getMessage());
@@ -248,9 +258,12 @@ class BackupRunner
         } finally {
             // Release the executor connection for this server
             $this->executor->disconnect($server);
-            // Best-effort cleanup of staging dir
+            // Best-effort cleanup of staging dirs
             if (isset($stagingDir)) {
                 $this->cleanupStagingDir($server, $stagingDir);
+            }
+            if (isset($composeStagingDir)) {
+                $this->cleanupStagingDir($server, $composeStagingDir);
             }
         }
     }
@@ -502,6 +515,16 @@ class BackupRunner
         $baseDir = Config::get('backup.staging_dir');
 
         return "{$baseDir}/{$serverId}/{$backupId}/dumps";
+    }
+
+    /**
+     * Build the staging directory path for compose files.
+     */
+    private function buildComposeStagingDir(int $serverId, int $backupId): string
+    {
+        $baseDir = Config::get('backup.staging_dir');
+
+        return "{$baseDir}/{$serverId}/{$backupId}/compose";
     }
 
     /**

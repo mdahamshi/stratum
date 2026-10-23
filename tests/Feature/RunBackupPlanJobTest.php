@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Notifications\BackupFailedNotification;
 use App\Services\AuditLogger;
 use App\Services\Backup\BackupRunner;
+use App\Services\Backup\ComposeStagingEngine;
 use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
@@ -131,6 +132,16 @@ function cannedFailingBackupExecutor(Server $server, array &$executed): array
                 return $defaults['staging_cleanup'];
             }
 
+            // compose staging dir mkdir
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+
+            // compose staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+
             if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
                 return new CommandResult(0, 'dump-container-id');
             }
@@ -238,6 +249,7 @@ it('a re-delivered RunBackupPlanJob is refused fail-closed without touching the 
         $executor,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
+        new ComposeStagingEngine($executor),
         new ResticWrapper($executor),
         app(AuditLogger::class),
     );
@@ -300,6 +312,7 @@ it('sends BackupFailedNotification on real runner failure (manual path with back
         $executor,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
+        new ComposeStagingEngine($executor),
         new ResticWrapper($executor),
         app(AuditLogger::class),
     );
@@ -360,6 +373,7 @@ it('flips ONLY its own row to FAILED, never a sibling in-flight row of the same 
         $executor,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
+        new ComposeStagingEngine($executor),
         new ResticWrapper($executor),
         app(AuditLogger::class),
     );
@@ -433,6 +447,7 @@ it('sends BackupFailedNotification on real runner failure (scheduled path - Crea
         $executor,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
+        new ComposeStagingEngine($executor),
         new ResticWrapper($executor),
         app(AuditLogger::class),
     );
@@ -479,6 +494,7 @@ it('exactly one notification per failed run (runner flips to FAILED, job catch r
         $executor,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
+        new ComposeStagingEngine($executor),
         new ResticWrapper($executor),
         app(AuditLogger::class),
     );
@@ -608,6 +624,7 @@ it('a FAILED backup writes one FAILURE audit row, attributed to the server owner
         $executor,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
+        new ComposeStagingEngine($executor),
         new ResticWrapper($executor),
         app(AuditLogger::class),
     );
@@ -663,6 +680,7 @@ it('a run blocked before adoption is not audited — nothing ran, nothing failed
         $executor,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
+        new ComposeStagingEngine($executor),
         new ResticWrapper($executor),
         app(AuditLogger::class),
     );
@@ -706,6 +724,7 @@ it('sends at most one BackupFailedNotification per plan per calendar day despite
         $executor1,
         new ResticRepository,
         new DatabaseDumpEngine($executor1),
+        new ComposeStagingEngine($executor1),
         new ResticWrapper($executor1),
         app(AuditLogger::class),
     );
@@ -739,6 +758,7 @@ it('sends at most one BackupFailedNotification per plan per calendar day despite
         $executor2,
         new ResticRepository,
         new DatabaseDumpEngine($executor2),
+        new ComposeStagingEngine($executor2),
         new ResticWrapper($executor2),
         app(AuditLogger::class),
     );

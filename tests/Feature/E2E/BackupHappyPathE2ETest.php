@@ -127,6 +127,8 @@ it('S1 asserts the exact command sequence for a run with one database', function
     //    tagged `--host 'stratum-<serverId>'` so per-host retention works.
     $restic = $fixture->wire->only('/restic\/restic:0.19.1 backup --json/');
 
+    $composeStaging = "/var/tmp/stratum/{$serverId}/{$backupId}/compose";
+
     expect($restic)->toBe(
         "docker run -d --name stratum-restic-{$serverId}-{$backupId}"
         ." -e RESTIC_REPOSITORY='s3:s3.eu-central-1.amazonaws.com/stratum-backups'"
@@ -136,8 +138,9 @@ it('S1 asserts the exact command sequence for a run with one database', function
         ." -v '/srv/jellyfin':'/srv/jellyfin':ro"
         ." -v '/var/lib/postgresql/data':'/var/lib/postgresql/data':ro"
         ." -v '{$staging}':'{$staging}':ro"
+        ." -v '{$composeStaging}':'{$composeStaging}':ro"
         ." restic/restic:0.19.1 backup --json --host 'stratum-{$serverId}'"
-        ." '/srv/jellyfin' '/var/lib/postgresql/data' '{$staging}'"
+        ." '/srv/jellyfin' '/var/lib/postgresql/data' '{$staging}' '{$composeStaging}'"
     );
 
     // 4. The snapshot listing is asked for BY ID — an unfiltered `snapshots
@@ -351,9 +354,12 @@ it('S5 quotes database credentials so shell metacharacters cannot execute', func
         fn (string $command): bool => ! str_starts_with($command, 'docker '),
     ));
 
-    expect($shellShaped)->toHaveCount(2)
-        ->and($shellShaped[0])->toStartWith('test -f ')
-        ->and($shellShaped[1])->toStartWith('rm -rf ');
+    // This scenario has NO compose apps, so compose staging creates only the base
+    // mkdir -p (no project mkdir). Cleanup runs for both staging and compose dirs.
+    expect($shellShaped)->toHaveCount(4)
+        ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'mkdir -p ')))->toHaveCount(1)
+        ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'test -f ')))->toHaveCount(1)
+        ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'rm -rf ')))->toHaveCount(2);
 });
 
 it('S5 edge: a password containing a single quote is escaped, not terminated', function (): void {
@@ -419,7 +425,9 @@ it('S15 edge: sibling paths sharing a string prefix are both snapshotted', funct
     // wrong reason.
     $launch = $fixture->wire->only('/restic\/restic:0.19.1 backup --json/');
 
+    $composeStaging = "/var/tmp/stratum/{$fixture->server->id}/{$queued->id}/compose";
+
     expect($launch)->toEndWith(
-        "backup --json --host 'stratum-{$fixture->server->id}' '/data' '/database' '".$fixture->stagingDirFor($queued)."'"
+        "backup --json --host 'stratum-{$fixture->server->id}' '/data' '/database' '".$fixture->stagingDirFor($queued)."' '{$composeStaging}'"
     );
 });

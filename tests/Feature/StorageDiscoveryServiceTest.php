@@ -12,6 +12,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Services\AuditLogger;
 use App\Services\Backup\BackupRunner;
+use App\Services\Backup\ComposeStagingEngine;
 use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
@@ -1862,6 +1863,7 @@ it('refreshCapturedRuntimeEnvs updates compose columns on existing Application r
         $executor,
         app(ResticRepository::class),
         app(DatabaseDumpEngine::class),
+        app(ComposeStagingEngine::class),
         app(ResticWrapper::class),
         app(AuditLogger::class)
     );
@@ -1921,6 +1923,7 @@ TXT;
         $executor,
         app(ResticRepository::class),
         app(DatabaseDumpEngine::class),
+        app(ComposeStagingEngine::class),
         app(ResticWrapper::class),
         app(AuditLogger::class)
     );

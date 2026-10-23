@@ -18,6 +18,7 @@ use App\Models\VerificationRun;
 use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
 use App\Services\Backup\BackupRunner;
+use App\Services\Backup\ComposeStagingEngine;
 use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
@@ -314,6 +315,16 @@ function cannedExecutionAlertBackupExecutor(Server $server, array &$executed): S
                 return new CommandResult(0, '');
             }
 
+            // compose staging dir mkdir
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+
+            // compose staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -401,6 +412,7 @@ it('a FAILED backup run writes exactly one BACKUP_FAILED alert with the scrubbed
         $executor,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
+        new ComposeStagingEngine($executor),
         new ResticWrapper($executor),
         app(AuditLogger::class),
     );

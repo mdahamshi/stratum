@@ -15,6 +15,7 @@ use App\Models\BackupDestination;
 use App\Models\Server;
 use App\Services\AuditLogger;
 use App\Services\Backup\BackupRunner;
+use App\Services\Backup\ComposeStagingEngine;
 use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
@@ -88,7 +89,7 @@ function leakCanaryExecutor(array &$executed, array $overrides = []): ServerExec
                 return new CommandResult(0, $config['docker_inspect']);
             }
 
-            if (str_contains($command, 'docker rm -f') || str_contains($command, 'rm -rf') || str_contains($command, 'docker kill')) {
+            if (str_contains($command, 'docker rm -f') || str_contains($command, 'rm -rf') || str_contains($command, 'docker kill') || str_starts_with($command, 'mkdir -p ')) {
                 return new CommandResult(0, '');
             }
 
@@ -152,6 +153,7 @@ it('keeps restic + S3 credentials out of Backup.manifest when the channel times 
         $executor,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
+        new ComposeStagingEngine($executor),
         new ResticWrapper($executor),
         app(AuditLogger::class),
     );
@@ -208,6 +210,7 @@ JSON,
         $executor,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
+        new ComposeStagingEngine($executor),
         new ResticWrapper($executor),
         app(AuditLogger::class),
     );
@@ -339,6 +342,7 @@ it('keeps credentials out of the backup failure log written by the job', functio
         $executor,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
+        new ComposeStagingEngine($executor),
         new ResticWrapper($executor),
         app(AuditLogger::class),
     );

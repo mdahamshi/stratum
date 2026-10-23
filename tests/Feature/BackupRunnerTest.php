@@ -20,6 +20,7 @@ use App\Models\StorageItem;
 use App\Notifications\BackupCompletedWithSkipsNotification;
 use App\Services\AuditLogger;
 use App\Services\Backup\BackupRunner;
+use App\Services\Backup\ComposeStagingEngine;
 use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
@@ -282,6 +283,16 @@ JSON,
                 return new CommandResult(0, '');
             }
 
+            // compose staging dir mkdir
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+
+            // compose staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -290,6 +301,21 @@ JSON,
         ->with($server);
 
     return [$executor];
+}
+
+/**
+ * Build a BackupRunner with the new constructor signature including ComposeStagingEngine.
+ */
+function makeBackupRunner(ServerExecutor $executor): BackupRunner
+{
+    return new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ComposeStagingEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
 }
 
 it('happy path: completes backup with manifest populated', function (): void {
@@ -306,13 +332,7 @@ JSON,
     $executed = [];
     [$executor] = cannedBackupExecutor($server, $executed, $config);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     $backup = $runner->run($server, $destination, $plan);
 
@@ -369,13 +389,7 @@ JSON,
     $executed = [];
     [$executor] = cannedBackupExecutor($server, $executed, $config);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     $backup = $runner->run($server, $destination, $plan);
 
@@ -414,13 +428,7 @@ JSON,
     $executed = [];
     [$executor] = cannedBackupExecutor($server, $executed, $config);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     $backup = $runner->run($server, $destination, $plan);
 
@@ -450,13 +458,7 @@ JSON,
     $executed = [];
     [$executor] = cannedBackupExecutor($server, $executed, $config);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     $backup = $runner->run($server, $destination, $plan);
 
@@ -541,13 +543,7 @@ it('a COMPLETED backup writes one SUCCESS audit row, attributed to the server ow
     $executed = [];
     [$executor] = cannedBackupExecutor($server, $executed, $config);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     $backup = $runner->run($server, $destination, $plan);
     expect($backup->status)->toBe(BackupStatus::COMPLETED);
@@ -578,13 +574,7 @@ it('a backup that fails mid-run writes one FAILURE audit row from the runner cat
     $executed = [];
     [$executor] = cannedBackupExecutor($server, $executed, $config);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     try {
         $runner->run($server, $destination, $plan);
@@ -622,13 +612,7 @@ it('restic non-zero exit: marks FAILED with error from docker logs', function ()
     $executed = [];
     [$executor] = cannedBackupExecutor($server, $executed, $config);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     try {
         $runner->run($server, $destination, $plan);
@@ -690,6 +674,9 @@ it('max run timeout: kills container and marks FAILED', function (): void {
             if (str_contains($command, 'docker rm -f')) {
                 return new CommandResult(0, '');
             }
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
             if (str_contains($command, 'rm -rf')) {
                 return new CommandResult(0, '');
             }
@@ -699,13 +686,7 @@ it('max run timeout: kills container and marks FAILED', function (): void {
 
     $executor->shouldReceive('disconnect')->once()->with($server);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     try {
         $runner->run($server, $destination, $plan);
@@ -737,13 +718,7 @@ it('already RUNNING row: refuses to start (no commands dispatched)', function ()
     $executor->shouldReceive('execute')->never();
     $executor->shouldReceive('disconnect')->once()->with($server);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     try {
         $runner->run($server, $destination, $plan);
@@ -838,6 +813,9 @@ JSON
             if (str_contains($command, 'docker rm -f stratum-restic-')) {
                 return new CommandResult(0, '');
             }
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
             if (str_contains($command, 'rm -rf')) {
                 return new CommandResult(0, '');
             }
@@ -849,13 +827,7 @@ JSON
         ->once()
         ->with(Mockery::on(fn ($disconnected) => $disconnected->id === $server->id));
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     // The real job seam carries the row identity from the dispatch into the runner.
     (new RunBackupPlanJob($plan->id, $destination->id, $queued->id))->handle($runner);
@@ -889,13 +861,7 @@ it('a QUEUED row for the same server/destination blocks a second run', function 
     $executor->shouldReceive('execute')->never();
     $executor->shouldReceive('disconnect')->once()->with($server);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     try {
         $runner->run($server, $destination, $plan);
@@ -929,13 +895,7 @@ it('refuses to adopt a handed-off row that is not QUEUED', function (): void {
     $executor->shouldReceive('execute')->never();
     $executor->shouldReceive('disconnect')->once()->with($server);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     try {
         $runner->run($server, $destination, $plan, $running);
@@ -959,13 +919,7 @@ it('plan not finalized: throws InvalidArgumentException', function (): void {
     $executor->shouldReceive('execute')->never();
     $executor->shouldReceive('disconnect')->once()->with($server);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     try {
         $runner->run($server, $destination, $unfinalizedPlan);
@@ -1014,13 +968,7 @@ JSON,
 
     $executor->shouldReceive('disconnect')->once()->with($server);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     try {
         $runner->run($server, $destination, $plan);
@@ -1074,13 +1022,7 @@ JSON,
 
     $executor->shouldReceive('disconnect')->once()->with($server);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     try {
         $runner->run($server, $destination, $plan);
@@ -1170,6 +1112,9 @@ JSON,
             if (str_contains($command, 'docker rm -f stratum-restic-')) {
                 return new CommandResult(0, '');
             }
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
             if (str_contains($command, 'rm -rf')) {
                 return new CommandResult(0, '');
             }
@@ -1179,13 +1124,7 @@ JSON,
 
     $executor->shouldReceive('disconnect')->once()->with($server);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     $backup = $runner->run($server, $destination, $plan);
 
@@ -1259,6 +1198,9 @@ it('unparseable restic JSON manifest: marks FAILED', function (): void {
             if (str_contains($command, 'docker rm -f stratum-restic-')) {
                 return new CommandResult(0, '');
             }
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
             if (str_contains($command, 'rm -rf')) {
                 return new CommandResult(0, '');
             }
@@ -1268,13 +1210,7 @@ it('unparseable restic JSON manifest: marks FAILED', function (): void {
 
     $executor->shouldReceive('disconnect')->once()->with($server);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     try {
         $runner->run($server, $destination, $plan);
@@ -1420,19 +1356,19 @@ JSON,
             if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-integrity-')) {
                 return new CommandResult(0, '');
             }
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+            if (str_contains($command, 'rm -rf')) {
+                return new CommandResult(0, '');
+            }
 
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
     $executor->shouldReceive('disconnect')->once()->with($server);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     $backup = $runner->run($server, $destination, $plan);
 
@@ -1572,6 +1508,16 @@ JSON,
                 return new CommandResult(0, '');
             }
 
+            // compose staging dir mkdir
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+
+            // compose staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -1579,13 +1525,7 @@ JSON,
         ->once()
         ->with($server);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     $backup = $runner->run($server, $destination, $plan);
 
@@ -1813,13 +1753,7 @@ it('orphaned RUNNING backup is reaped and new backup proceeds', function (): voi
         'docker_inspect' => '',
     ]);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     // This should succeed because the old RUNNING backup should be reaped.
     // The throwable is captured rather than allowed to abort the test: on a
@@ -1912,13 +1846,7 @@ it('reaps on its own threshold, not the raised poll budget', function (): void {
         'docker_inspect' => '',
     ]);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     $backup = $runner->run($server, $destination, $plan);
 
@@ -2012,13 +1940,7 @@ it('fresh RUNNING backup still triggers LogicException guard', function (): void
     $executor->shouldReceive('execute')->never();
     $executor->shouldReceive('disconnect')->once()->with($server);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     try {
         $runner->run($server, $destination, $plan);
@@ -2056,13 +1978,7 @@ it('reaped row carries the orphaned manifest note', function (): void {
         'docker_inspect' => '',
     ]);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     // This should succeed because the old RUNNING backup should be reaped
     $backup = $runner->run($server, $destination, $plan);
@@ -2111,13 +2027,7 @@ it('stale QUEUED backup is reaped and new backup proceeds', function (): void {
         'docker_inspect' => '',
     ]);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     // This should succeed because the stale QUEUED backup should be reaped.
     // Captured, not allowed to abort: a budget overrun must fail as the named
@@ -2203,13 +2113,7 @@ it('fresh QUEUED backup still triggers LogicException guard', function (): void 
     $executor->shouldReceive('execute')->never();
     $executor->shouldReceive('disconnect')->once()->with($server);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     try {
         $runner->run($server, $destination, $plan);
@@ -2289,13 +2193,7 @@ it('stale heartbeat RUNNING backup is reaped and re-dispatch is admitted', funct
         'docker_inspect' => '',
     ]);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     $backup = $runner->run($server, $destination, $plan);
     expect($backup->status)->toBe(BackupStatus::COMPLETED);
@@ -2399,13 +2297,7 @@ it('a live run heartbeats its own row from every poll loop while polling', funct
 JSON,
     ]);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     // Captured LIVE rather than read afterwards: the run's own COMPLETED write
     // overwrites the same column, so a post-hoc `updated_at` read cannot tell a
@@ -2480,13 +2372,7 @@ JSON,
         'restic_poll_times_out_once' => true,
     ]);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     $heartbeats = [];
     DB::listen(function (QueryExecuted $query) use (&$heartbeats, &$executed): void {
@@ -2657,6 +2543,10 @@ JSON
             if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
+            // compose staging dir mkdir
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
 
             // integrity check containers (stratum-integrity-) — pg_restore --list sidecar
             if (str_starts_with($command, 'docker rm -f stratum-integrity-')) {
@@ -2677,6 +2567,10 @@ JSON
             if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-integrity-')) {
                 return new CommandResult(0, '');
             }
+            // compose staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
 
             throw new RuntimeException("Unexpected command: {$command}");
         });
@@ -2686,13 +2580,7 @@ JSON
     // Fake notifications to assert they are sent
     Notification::fake();
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     $backup = $runner->run($server, $destination, $plan);
 
@@ -2833,6 +2721,10 @@ JSON
             if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
+            // compose staging dir mkdir
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
 
             // integrity check containers (stratum-integrity-) — pg_restore --list sidecar
             if (str_starts_with($command, 'docker rm -f stratum-integrity-')) {
@@ -2853,6 +2745,10 @@ JSON
             if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-integrity-')) {
                 return new CommandResult(0, '');
             }
+            // compose staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
 
             throw new RuntimeException("Unexpected command: {$command}");
         });
@@ -2862,13 +2758,7 @@ JSON
     // Fake notifications to assert none are sent
     Notification::fake();
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     $backup = $runner->run($server, $destination, $plan);
 
@@ -2985,13 +2875,7 @@ JSON,
     // Fake notifications to assert none are sent
     Notification::fake();
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     try {
         $runner->run($server, $destination, $plan);
@@ -3039,13 +2923,7 @@ it('disjoint included paths pass through untouched', function (): void {
     $executed = [];
     [$executor] = cannedBackupExecutor($server, $executed);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     $backup = $runner->run($server, $destination, $plan);
 
@@ -3107,13 +2985,7 @@ it('LogicException thrown when included path is a path-boundary descendant', fun
     $executed = [];
     [$executor] = cannedBackupExecutor($server, $executed);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     $caught = null;
     try {
@@ -3198,13 +3070,7 @@ it('path-boundary negative: /srv/data vs /srv/database share a plain prefix but 
     $executed = [];
     [$executor] = cannedBackupExecutor($server, $executed);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     // Passes through without a throw — the boundary logic itself under test
     $backup = $runner->run($server, $destination, $plan);
@@ -3239,13 +3105,7 @@ JSON,
     $executed = [];
     [$executor] = cannedBackupExecutor($server, $executed, $config);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     $backup = $runner->run($server, $destination, $plan);
 
@@ -3416,19 +3276,25 @@ JSON
             if (str_contains($command, 'docker kill')) {
                 return new CommandResult(0, '');
             }
+            // staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+            // compose staging dir mkdir
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+            // compose staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
 
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
     $executor->shouldReceive('disconnect')->once()->with($server);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     $backup = $runner->run($server, $destination, $plan);
 
@@ -3588,19 +3454,25 @@ JSON
             if (str_contains($command, 'docker kill')) {
                 return new CommandResult(0, '');
             }
+            // staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+            // compose staging dir mkdir
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+            // compose staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
 
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
     $executor->shouldReceive('disconnect')->once()->with($server);
 
-    $runner = new BackupRunner(
-        $executor,
-        new ResticRepository,
-        new DatabaseDumpEngine($executor),
-        new ResticWrapper($executor),
-        app(AuditLogger::class),
-    );
+    $runner = makeBackupRunner($executor);
 
     $backup = $runner->run($server, $destination, $plan);
 
@@ -3610,4 +3482,404 @@ JSON
     // The Application's runtime_env should remain UNCHANGED (old value preserved)
     $app->refresh();
     expect($app->runtime_env)->toContain('EXISTING_VAR=existing_value');
+});
+
+/**
+ * Compose staging integration tests at the RUNNER level.
+ * These prove the manifest compose_files block and dump-skip semantics
+ * using the existing createBackupTestFixtures/cannedBackupExecutor helpers.
+ */
+it('manifest gains compose_files block with status verified', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // Create an Application with compose config files
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'compose-app',
+        'compose_project' => 'myproject',
+        'compose_working_dir' => '/home/user/myproject',
+        'compose_config_files' => ['docker-compose.yml', 'docker-compose.override.yml'],
+    ]);
+
+    $config = [
+        'docker_ps' => "a1b2c3d4e5f6\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+        // Compose file reading: test -f, cat, base64 write
+        'compose_test_f_ok' => new CommandResult(0, "OK\n"),
+        'compose_cat_ok' => new CommandResult(0, "version: '3'\nservices:\n  app:\n    image: nginx\n"),
+        'compose_base64_write_ok' => new CommandResult(0, ''),
+    ];
+
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'docker ps -q')) {
+                return new CommandResult(0, $config['docker_ps']);
+            }
+            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
+                return new CommandResult(0, $config['docker_inspect']);
+            }
+            // Dump container launch
+            if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
+                return new CommandResult(0, 'dump-container-id');
+            }
+            // Dump container inspect (polling)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-dump-')) {
+                static $dumpPoll = 0;
+                $dumpPoll++;
+                if ($dumpPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            // Dump container logs
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-dump-')) {
+                return new CommandResult(0, '');
+            }
+            // test -f for dump file verification
+            if (str_contains($command, 'test -f') && str_contains($command, '.dump')) {
+                return new CommandResult(0, "OK\n");
+            }
+            // Dump container cleanup
+            if (str_contains($command, 'docker rm -f stratum-dump-')) {
+                return new CommandResult(0, '');
+            }
+            // restic cat config (probe)
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
+                return new CommandResult(0, 'probe-container-id');
+            }
+            // restic init
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
+                return new CommandResult(0, '');
+            }
+            // restic backup launch
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
+                return new CommandResult(0, 'container-id-123');
+            }
+            // docker inspect state for restic container (polling)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-') && ! str_contains($command, 'stratum-restic-init-') && ! str_contains($command, 'stratum-restic-snap-')) {
+                static $resticPoll = 0;
+                $resticPoll++;
+                if ($resticPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            // docker logs for restic
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-') && ! str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, <<<'JSON'
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
+JSON
+                );
+            }
+            // restic snapshots (snapshotPaths)
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                return new CommandResult(0, 'snapshots-container-id');
+            }
+            // docker inspect state for snapshots container
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
+                static $snapPoll = 0;
+                $snapPoll++;
+                if ($snapPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            // docker logs for snapshots container
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, '[]');
+            }
+            // docker rm -f snapshots container
+            if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
+                return new CommandResult(0, '');
+            }
+            // docker rm -f restic container
+            if (str_contains($command, 'docker rm -f stratum-restic-') && ! str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, '');
+            }
+            // staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+            // compose staging dir mkdir
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+            // compose staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+            // compose: test -f for compose files and .env (source check)
+            if (str_starts_with($command, 'test -f ') && (str_contains($command, '/home/user/myproject/') || str_contains($command, '.env')) && ! str_contains($command, '/compose/')) {
+                return $config['compose_test_f_ok'];
+            }
+            // compose: test -f for verify on staging destination
+            if (str_starts_with($command, 'test -f ') && str_contains($command, '/compose/') && str_contains($command, '&& echo OK')) {
+                return $config['compose_test_f_ok'];
+            }
+            // compose: cat for compose files and .env (source read)
+            if (str_starts_with($command, 'cat ') && (str_contains($command, '/home/user/myproject/') || str_contains($command, '.env'))) {
+                return $config['compose_cat_ok'];
+            }
+            // compose: base64 write to staging destination
+            if (str_contains($command, 'base64 -d >') && str_contains($command, '/compose/')) {
+                return $config['compose_base64_write_ok'];
+            }
+            // integrity check containers (stratum-integrity-) — pg_restore --list sidecar
+            if (str_starts_with($command, 'docker rm -f stratum-integrity-')) {
+                return new CommandResult(0, '');
+            }
+            if (str_starts_with($command, 'docker run -d --name stratum-integrity-')) {
+                return new CommandResult(0, 'integrity-container-id');
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-integrity-')) {
+                static $integrityPoll = 0;
+                $integrityPoll++;
+                if ($integrityPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-integrity-')) {
+                return new CommandResult(0, '');
+            }
+            // docker inspect --format '{{json .State}}' for restic container state polling (init container)
+            if (str_starts_with($command, "docker inspect --format '{{json .State}}'")) {
+                static $resticStatePoll = 0;
+                $resticStatePoll++;
+                if ($resticStatePoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $runner = makeBackupRunner($executor);
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED)
+        ->and($backup->manifest['compose_files'])->toHaveCount(1)
+        ->and($backup->manifest['compose_files'][0]['status'])->toBe('verified')
+        ->and($backup->manifest['compose_files'][0]['project'])->toBe('myproject')
+        ->and($backup->manifest['compose_files'][0]['files'])->not->toBeEmpty()
+        ->and($backup->manifest['compose_files'][0]['working_dir'])->toBe('/home/user/myproject');
+});
+
+it('compose file unreadable marks the entry failed and the backup still completes', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // Create an Application with compose config files
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'compose-app',
+        'compose_project' => 'myproject',
+        'compose_working_dir' => '/home/user/myproject',
+        'compose_config_files' => ['docker-compose.yml', 'missing.yml'],
+    ]);
+
+    $config = [
+        'docker_ps' => "a1b2c3d4e5f6\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+        // Compose file reading: test -f, cat, base64 write
+        'compose_test_f_ok' => new CommandResult(0, "OK\n"),
+        'compose_cat_ok' => new CommandResult(0, "version: '3'\nservices:\n  app:\n    image: nginx\n"),
+        'compose_cat_fail' => new CommandResult(1, 'No such file or directory'),
+        'compose_base64_write_ok' => new CommandResult(0, ''),
+    ];
+
+    $executed = [];
+    $composeFileIndex = 0;
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed, &$composeFileIndex): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'docker ps -q')) {
+                return new CommandResult(0, $config['docker_ps']);
+            }
+            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
+                return new CommandResult(0, $config['docker_inspect']);
+            }
+            // Dump container launch
+            if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
+                return new CommandResult(0, 'dump-container-id');
+            }
+            // Dump container inspect (polling)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-dump-')) {
+                static $dumpPoll = 0;
+                $dumpPoll++;
+                if ($dumpPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            // Dump container logs
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-dump-')) {
+                return new CommandResult(0, '');
+            }
+            // test -f for dump file verification
+            if (str_contains($command, 'test -f') && str_contains($command, '.dump')) {
+                return new CommandResult(0, "OK\n");
+            }
+            // Dump container cleanup
+            if (str_contains($command, 'docker rm -f stratum-dump-')) {
+                return new CommandResult(0, '');
+            }
+            // restic cat config (probe)
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
+                return new CommandResult(0, 'probe-container-id');
+            }
+            // restic init
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
+                return new CommandResult(0, '');
+            }
+            // restic backup launch
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
+                return new CommandResult(0, 'container-id-123');
+            }
+            // docker inspect state for restic container (polling)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-') && ! str_contains($command, 'stratum-restic-init-') && ! str_contains($command, 'stratum-restic-snap-')) {
+                static $resticPoll = 0;
+                $resticPoll++;
+                if ($resticPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            // docker logs for restic
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-') && ! str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, <<<'JSON'
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
+JSON
+                );
+            }
+            // restic snapshots (snapshotPaths)
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                return new CommandResult(0, 'snapshots-container-id');
+            }
+            // docker inspect state for snapshots container
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
+                static $snapPoll = 0;
+                $snapPoll++;
+                if ($snapPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            // docker logs for snapshots container
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, '[]');
+            }
+            // docker rm -f snapshots container
+            if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
+                return new CommandResult(0, '');
+            }
+            // docker rm -f restic container
+            if (str_contains($command, 'docker rm -f stratum-restic-') && ! str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, '');
+            }
+            // staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+            // compose staging dir mkdir
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+            // compose staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+            // compose: test -f for compose files and .env (source check)
+            if (str_starts_with($command, 'test -f ') && (str_contains($command, '/home/user/myproject/') || str_contains($command, '.env')) && ! str_contains($command, '/compose/')) {
+                return $config['compose_test_f_ok'];
+            }
+            // compose: test -f for verify on staging destination
+            if (str_starts_with($command, 'test -f ') && str_contains($command, '/compose/') && str_contains($command, '&& echo OK')) {
+                return $config['compose_test_f_ok'];
+            }
+            // compose: cat for compose files and .env - fail on the second compose file (missing.yml)
+            if (str_starts_with($command, 'cat ') && (str_contains($command, '/home/user/myproject/') || str_contains($command, '.env'))) {
+                $composeFileIndex++;
+                // Fail on the second compose file (missing.yml)
+                if ($composeFileIndex === 2 && str_contains($command, 'missing.yml')) {
+                    return $config['compose_cat_fail'];
+                }
+
+                return $config['compose_cat_ok'];
+            }
+            // compose: base64 write to staging destination
+            if (str_contains($command, 'base64 -d >') && str_contains($command, '/compose/')) {
+                return $config['compose_base64_write_ok'];
+            }
+            // integrity check containers (stratum-integrity-) — pg_restore --list sidecar
+            if (str_starts_with($command, 'docker rm -f stratum-integrity-')) {
+                return new CommandResult(0, '');
+            }
+            if (str_starts_with($command, 'docker run -d --name stratum-integrity-')) {
+                return new CommandResult(0, 'integrity-container-id');
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-integrity-')) {
+                static $integrityPoll = 0;
+                $integrityPoll++;
+                if ($integrityPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-integrity-')) {
+                return new CommandResult(0, '');
+            }
+            // docker inspect --format '{{json .State}}' for restic container state polling (init container)
+            if (str_starts_with($command, "docker inspect --format '{{json .State}}'")) {
+                static $resticStatePoll = 0;
+                $resticStatePoll++;
+                if ($resticStatePoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $runner = makeBackupRunner($executor);
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    // Backup still completes (dump-skip semantics — never abort the run)
+    expect($backup->status)->toBe(BackupStatus::COMPLETED)
+        ->and($backup->manifest['compose_files'])->toHaveCount(1)
+        ->and($backup->manifest['compose_files'][0]['status'])->toBe('failed')
+        ->and($backup->manifest['compose_files'][0]['reason'])->not->toBeNull()
+        ->and($backup->manifest['compose_files'][0]['reason'])->toContain('missing.yml')
+        ->and($backup->manifest['compose_files'][0]['project'])->toBe('myproject');
 });

@@ -9,6 +9,7 @@ use App\Models\Backup;
 use App\Models\Server;
 use App\Services\AuditLogger;
 use App\Services\Backup\BackupRunner;
+use App\Services\Backup\ComposeStagingEngine;
 use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
@@ -109,6 +110,7 @@ function runBackupAndReadDumpReason(array $overrides): string
         $executor,
         new ResticRepository,
         new DatabaseDumpEngine($executor),
+        new ComposeStagingEngine($executor),
         new ResticWrapper($executor),
         app(AuditLogger::class),
     );

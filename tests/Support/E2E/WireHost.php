@@ -284,6 +284,11 @@ final class WireHost
             return $this->rmRf(unquote($m['path']));
         }
 
+        if (preg_match("/^mkdir -p (?<path>'.+')$/", $normalised, $m) === 1) {
+            // mkdir -p is a no-op for the wire host - directories are virtual
+            return new CommandResult(0, '');
+        }
+
         throw new UnexpectedWireCommand($command);
     }
 
