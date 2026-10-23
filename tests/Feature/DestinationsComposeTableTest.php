@@ -1,0 +1,60 @@
+<?php
+
+use App\Enums\BackupStatus;
+use App\Models\Backup;
+use App\Models\BackupDestination;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
+
+uses(RefreshDatabase::class);
+
+it('renders a row per compose_files entry', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'manifest' => [
+            'compose_files' => [
+                ['project' => 'myproj', 'files' => ['/a/docker-compose.yml'], 'status' => 'ok', 'reason' => 'backed up'],
+            ],
+        ],
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertSee('Compose Files')
+        ->assertSee('myproj')
+        ->assertSee('ok');
+});
+
+it('omits the section when no compose_files key', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'manifest' => ['snapshot' => ['snapshot_id' => 'x']],
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertDontSee('Compose Files');
+});
+
+it('maps compose status colors including verified', function (): void {
+    $component = Livewire::test('pages::backups.destinations');
+
+    expect($component->instance()->getDbDumpStatusColor('verified'))->toBe('green');
+    expect($component->instance()->getDbDumpStatusColor('ok'))->toBe('green');
+    expect($component->instance()->getDbDumpStatusColor('skipped'))->toBe('amber');
+    expect($component->instance()->getDbDumpStatusColor('failed'))->toBe('red');
+    expect($component->instance()->getDbDumpStatusColor('nope'))->toBe('gray');
+});
