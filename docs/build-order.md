@@ -271,3 +271,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-23 task-224 .env.example: APP_NAME defaults to Storvanta (af27f3e0e11c69189cc23c143d3e92071730f28a)
 - 2026-10-23 task-226 Report preview: normalize drifted dark: twins so the paper renders identically in both modes (74e3018eed45a93f551e556724acd5243ab190a4)
 - 2026-10-23 task-227 Report export: coverage grid gap to the 1rem evidence rhythm (5d3a0fb8335d78b73642151bfddd854873d6a2d7)
+- 2026-10-23 task-228 Page-header action rows: wrap on mobile (server show, report, servers index, backup destinations) (3e4a8c5b13783f10a7213fd96bc2094807d2e472)
