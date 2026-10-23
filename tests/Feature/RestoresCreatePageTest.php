@@ -1,5 +1,7 @@
 <?php
 
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
@@ -14,6 +16,7 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
+use App\Services\Backup\ResticRepository;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
@@ -856,4 +859,140 @@ test('FAILED restore row does NOT show Relaunch command section', function (): v
     $component->assertDontSee('Relaunch command')
         ->assertDontSee('docker run')
         ->assertDontSee('data-test="copy-relaunch-command"', escape: false);
+});
+
+/**
+ * Canned ServerExecutor for restic dump via RemoteContainerProbe.
+ */
+function cannedDumpExecutor(array &$executed, array $overrides = []): ServerExecutor
+{
+    $config = array_merge([
+        'dump_launch' => new CommandResult(0, 'dump-container-id'),
+        'dump_state_running' => '{"Running":true,"ExitCode":0}',
+        'dump_state_stopped' => '{"Running":false,"ExitCode":0}',
+        'dump_logs' => '',
+        'dump_launch_stderr' => null,
+    ], $overrides);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_starts_with($command, 'docker kill')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'restic/restic') && str_contains($command, ' dump ')) {
+                if ($config['dump_launch_stderr'] !== null) {
+                    return new CommandResult(1, '', $config['dump_launch_stderr']);
+                }
+
+                return $config['dump_launch'];
+            }
+
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-dump-')) {
+                static $dumpPoll = 0;
+                $dumpPoll++;
+
+                return new CommandResult(0, $dumpPoll === 1 ? $config['dump_state_running'] : $config['dump_state_stopped']);
+            }
+
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-dump-')) {
+                return new CommandResult(0, $config['dump_logs']);
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->zeroOrMoreTimes()
+        ->with(Mockery::type(Server::class));
+
+    return $executor;
+}
+
+test('COMPLETED restore: owner can download rewritten compose, non-owner gets 403, FAILED still shows error, dump failure surfaces', function (): void {
+    config(['backup.staging_dir' => '/var/tmp/stratum', 'backup.poll_interval_ms' => 1, 'backup.max_run_seconds' => 10, 'restore.browse_max_output_bytes' => 2097152]);
+
+    $composeYaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - /data/app:/var/www\n    environment:\n      FOO: bar\n    ports:\n      - '80:80'\n    networks:\n      - webnet\n";
+
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'host_path' => '/data/app',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+    ]);
+    $this->backup->update([
+        'manifest' => ['compose_files' => [['files' => ['/docker-compose.yml']]]],
+    ]);
+
+    // (c) FAILED restore row still renders its error text (pins the restored display)
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::FAILED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/2',
+        'error' => 'boom failure',
+    ]);
+
+    Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->assertSee('boom failure');
+
+    // (a) owner + COMPLETED restore: stub dump
+    $executed = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed, ['dump_logs' => $composeYaml]));
+    app()->instance(ResticRepository::class, new ResticRepository);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $component->call('downloadCompose', $restore->id);
+    $component->assertFileDownloaded('compose.yml');
+    $download = $component->instance()->effects['download'] ?? ($component->effects['download'] ?? null);
+    // Try to get from effects
+    $effects = method_exists($component, 'payload') ? $component->payload()['effects'] ?? [] : ($component->effects ?? []);
+    // fallback
+    $content = $effects['download']['content'] ?? null;
+    if (is_string($content)) {
+        $content = base64_decode($content);
+    }
+    expect($content)->toContain('/var/tmp/stratum/restores/1/1/1/data/app:/var/www')
+        ->and($content)->toContain('FOO: bar');
+
+    // (b) non-owner: the action aborts 403
+    $otherUser = User::factory()->create();
+    $this->actingAs($otherUser);
+    Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->call('downloadCompose', $restore->id)
+        ->assertStatus(403);
+
+    // reset to owner
+    $this->actingAs($this->user);
+
+    // (d) dump failure surfaces: when the stubbed dump flow exits non-zero, the action produces an error
+    $restore2 = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/3',
+    ]);
+    $executed2 = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed2, ['dump_state_stopped' => '{"Running":false,"ExitCode":1}', 'dump_logs' => 'some error']));
+    $this->expectException(Throwable::class);
+    Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->call('downloadCompose', $restore2->id);
 });

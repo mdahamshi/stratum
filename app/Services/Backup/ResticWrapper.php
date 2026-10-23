@@ -536,6 +536,66 @@ class ResticWrapper
      *
      * @param  array<string, string>  $env
      */
+    /**
+     * Dump a single file from a restic snapshot to stdout.
+     *
+     * @param  array<string, string>  $env
+     */
+    public function dump(Server $server, string $snapshotId, string $path, array $env, bool $noLock = false): string
+    {
+        if (trim($snapshotId) === '') {
+            throw new \InvalidArgumentException('Snapshot ID must not be empty');
+        }
+
+        $resticImage = Config::get('backup.restic_image');
+        $containerName = 'stratum-restic-dump-'.uniqid();
+
+        $lockFlag = $noLock ? ' --no-lock' : '';
+        $resticCmd = 'dump '.ShellQuote::quote($snapshotId).' '.ShellQuote::quote($path).$lockFlag;
+
+        $cmd = $this->buildResticCommand($containerName, $env, $resticCmd, $resticImage);
+
+        $options = PollOptions::simple();
+
+        try {
+            $pollResult = $this->probe->runAndPoll($server, $containerName, $cmd, $options);
+
+            if ($pollResult->health_status === 'launch_failed') {
+                throw new \RuntimeException("Failed to launch restic dump container: {$pollResult->launch_error}");
+            }
+
+            $maxOutputBytes = (int) Config::get('restore.browse_max_output_bytes');
+            $logsResult = $this->executor->execute($server, "docker logs {$containerName} 2>&1 | head -c {$maxOutputBytes}");
+            $rawLogs = $logsResult->stdout;
+
+            if ($pollResult->timed_out) {
+                throw new \RuntimeException('restic dump timed out after max run time');
+            }
+
+            if ($pollResult->exit_code !== 0) {
+                $errorTail = ResticJsonParser::tailErrorOutput($rawLogs);
+
+                if (
+                    str_contains($errorTail, 'unable to create lock')
+                    || str_contains($errorTail, 'repository is already locked')
+                    || str_contains($errorTail, 'lock on backend already exists')
+                    || str_contains($errorTail, 'Is there another process')
+                ) {
+                    throw new ResticRepositoryBusyException;
+                }
+
+                throw new \RuntimeException("restic dump failed with exit code {$pollResult->exit_code}: {$errorTail}");
+            }
+
+            return $rawLogs;
+        } finally {
+            $this->probe->cleanupContainer($server, $containerName);
+        }
+    }
+
+    /**
+     * @param  array<string, string>  $env
+     */
     private function buildResticCommand(
         string $containerName,
         array $env,

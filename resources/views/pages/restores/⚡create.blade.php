@@ -174,6 +174,43 @@ new #[Title('Restore')] class extends Component {
         return Restore::where('server_id', $this->selectedServer->id)->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))->with('backup')->orderByDesc('id')->limit(10)->get();
     }
 
+    public function downloadCompose(int $restoreId)
+    {
+        $restore = Restore::findOrFail($restoreId);
+        abort_unless($restore->backup?->destination?->user_id === Auth::id(), 403);
+        abort_unless($restore->status === RestoreStatus::COMPLETED, 403);
+
+        $targetPath = (string) $restore->target_path;
+        $hostPaths = $restore->backup?->server?->storageItems?->pluck('host_path')->filter()->values()->all() ?? [];
+        $rewriter = new \App\Services\Restore\RestoreComposeRewriter($targetPath, $hostPaths);
+
+        $backup = $restore->backup;
+        $server = $backup?->server;
+        $repoConfig = app(\App\Services\Backup\ResticRepository::class)->build($backup->destination);
+        $env = $repoConfig['env'];
+        $restic = app(\App\Services\Backup\ResticWrapper::class);
+
+        $manifest = $backup->manifest ?? [];
+        $composeEntries = $manifest['compose_files'] ?? [];
+        $documents = [];
+        foreach ($composeEntries as $entry) {
+            foreach ($entry['files'] ?? [] as $filePath) {
+                // restic dump of compose file from the backup snapshot
+                $dumped = $restic->dump($server, (string) $backup->snapshot_id, (string) $filePath, $env);
+                $documents[] = $rewriter->rewrite($dumped);
+            }
+        }
+        $rewritten = implode("\n---\n", $documents);
+
+        return response()->streamDownload(
+            function () use ($rewritten): void {
+                echo $rewritten;
+            },
+            'compose.yml',
+            ['Content-Type' => 'text/yaml'],
+        );
+    }
+
     /**
      * Applications for the selected server that have an image and non-empty runtime_env.
      * Used for the Relaunch command section on COMPLETED restore rows.
@@ -634,6 +671,12 @@ new #[Title('Restore')] class extends Component {
                                         <flux:text size="sm" class="block truncate text-red-600 dark:text-red-400">
                                             {{ $restore->error }}
                                         </flux:text>
+                                    @endif
+                                    @if ($restore->status === RestoreStatus::COMPLETED)
+                                        <div class="mt-2">
+                                            <button type="button" wire:click="downloadCompose({{ $restore->id }})" class="text-sm font-medium text-[#2563EB] dark:text-blue-400">Download compose</button>
+                                            <flux:text size="sm" class="text-zinc-500">Named docker volumes are left as-is and need manual handling.</flux:text>
+                                        </div>
                                     @endif
                                 </div>
                                 <flux:text size="sm" class="shrink-0 text-zinc-500">

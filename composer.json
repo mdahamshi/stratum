@@ -2,7 +2,7 @@
     "$schema": "https://getcomposer.org/schema.json",
     "name": "stratum/storage-aware-backup",
     "type": "project",
-    "description": "Storage-aware backup and recovery SaaS — classify storage before backing up, verify recovery after.",
+    "description": "Storage-aware backup and recovery SaaS \u2014 classify storage before backing up, verify recovery after.",
     "keywords": [
         "laravel",
         "framework"
@@ -18,7 +18,8 @@
         "livewire/blaze": "^1.0",
         "livewire/flux": "^2.13.1",
         "livewire/livewire": "^4.1",
-        "phpseclib/phpseclib": "^4.0"
+        "phpseclib/phpseclib": "^4.0",
+        "symfony/yaml": "^8.1"
     },
     "require-dev": {
         "fakerphp/faker": "^1.24",
