@@ -277,3 +277,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-23 task-235 Restore view: relaunch docker run command with copy button (3f42bf6b4bfe807a5f434635faa396158d80bb4b)
 - 2026-10-23 task-231 Discovery: persist compose labels into new Application columns (5c62430bd8d6cfb522238ae69a3a75515703a391)
 - 2026-10-23 task-232 Backup: ComposeStagingEngine stages compose files into snapshot + manifest (d3e99135988b497f0758982c2f1e827b80db3e4b)
+- 2026-10-23 task-233 Backup details: compose_files table (display-only) (bf226bffac6ee5c6abb886f78be5db4c72224a91)
