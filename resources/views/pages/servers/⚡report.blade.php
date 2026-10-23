@@ -189,12 +189,12 @@ new #[Title('Report')] class extends Component {
         <flux:breadcrumbs.item>{{ __('Report') }}</flux:breadcrumbs.item>
     </flux:breadcrumbs>
 
-    <div class="flex items-center justify-between mb-4 print:hidden">
+    <div class="flex flex-col gap-3 items-start sm:flex-row sm:items-center sm:justify-between mb-4 print:hidden">
         <div>
             <flux:heading level="1" class="mb-1">{{ $server->name }}</flux:heading>
             <flux:subheading>{{ __('Report generated :time', ['time' => $this->generatedAt]) }}</flux:subheading>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
             @if ($this->stratumVersion !== null)
                 <flux:badge variant="outline" class="text-xs">{{ $this->stratumVersion }}</flux:badge>
             @endif

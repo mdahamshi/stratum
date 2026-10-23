@@ -561,7 +561,7 @@ new #[Title('Server')] class extends Component {
         <flux:breadcrumbs.item>{{ $server->name }}</flux:breadcrumbs.item>
     </flux:breadcrumbs>
 
-    <div class="flex items-start justify-between gap-4">
+    <div class="flex flex-col gap-3 items-start sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div>
             <div class="flex items-center gap-3">
                 <flux:heading level="1">{{ $server->name }}</flux:heading>
@@ -582,7 +582,7 @@ new #[Title('Server')] class extends Component {
             @endif
         </div>
 
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
             <flux:button wire:click="reScan" variant="primary" loading="reScan" data-test="re-scan" icon="arrow-path">
                 {{ __('Re-scan') }}
             </flux:button>

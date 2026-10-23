@@ -34,7 +34,7 @@ new #[Title('Servers')] class extends Component {
 ?>
 
 <section class="w-full">
-    <div class="flex items-center justify-between">
+    <div class="flex flex-col gap-3 items-start sm:flex-row sm:items-center sm:justify-between">
         <div>
             <flux:heading level="1" class="mb-2">{{ __('Servers') }}</flux:heading>
             <flux:subheading>{{ __('Guard the hosts you back up and recover') }}</flux:subheading>

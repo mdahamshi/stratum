@@ -718,7 +718,7 @@ new #[Title('Backup Destinations')] class extends Component {
 ?>
 
 <section class="w-full">
-    <div class="flex items-center justify-between mb-6">
+    <div class="flex flex-col gap-3 items-start sm:flex-row sm:items-center sm:justify-between mb-6">
         <div>
             <flux:heading level="1" class="mb-2">{{ __('Backups') }}</flux:heading>
             <flux:subheading>{{ __('Manage backup destinations and view run history') }}</flux:subheading>
