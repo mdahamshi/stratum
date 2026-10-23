@@ -274,3 +274,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-23 task-228 Page-header action rows: wrap on mobile (server show, report, servers index, backup destinations) (3e4a8c5b13783f10a7213fd96bc2094807d2e472)
 - 2026-10-23 task-229 Primary action accent: bind --color-accent to Access Blue (Storvanta identity) (58e566a943f5b82cc69596462454b0ebe4b3b285)
 - 2026-10-23 task-230 Docs: compose project files join the backup copy set (backup-model + roadmap) (156bb393ec7a2ab545c3773d86e8ae2797110db1)
+- 2026-10-23 task-235 Restore view: relaunch docker run command with copy button (3f42bf6b4bfe807a5f434635faa396158d80bb4b)
