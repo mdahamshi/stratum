@@ -5,11 +5,20 @@ use App\Contracts\ServerExecutor;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
+use App\Enums\DataNature;
+use App\Enums\Policy;
+use App\Enums\Tier;
+use App\Models\Application;
 use App\Models\AuditLog;
 use App\Models\Backup;
+use App\Models\BackupPlan;
+use App\Models\BackupPlanItem;
+use App\Models\Classification;
+use App\Models\DiskUsageSnapshot;
 use App\Models\RecoveryScore;
 use App\Models\Report;
 use App\Models\Server;
+use App\Models\StorageItem;
 use App\Models\User;
 use App\Services\Reports\ReportExporter;
 use App\Services\Reports\ReportSnapshotBuilder;
@@ -23,8 +32,8 @@ use Mockery;
 beforeEach(function (): void {
     $this->user = User::factory()->create();
     $this->otherUser = User::factory()->create();
-    $this->server = Server::factory()->create(['user_id' => $this->user->id]);
-    $this->otherServer = Server::factory()->create(['user_id' => $this->otherUser->id]);
+    $this->server = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Test Server']);
+    $this->otherServer = Server::factory()->create(['user_id' => $this->otherUser->id, 'name' => 'Other Server']);
     $this->calculator = app(RecoveryScoreCalculator::class);
     $this->cadence = app(VerificationCadence::class);
     $this->builder = new ReportSnapshotBuilder($this->calculator, $this->cadence);
@@ -46,8 +55,11 @@ describe('ReportExporter', function (): void {
 
         // Required content
         expect($html)->toContain($this->server->name);
-        expect($html)->toContain('1 KB'); // backup_bytes humanized
-        expect($html)->toContain('2 KB'); // transfer_bytes humanized
+        expect($html)->toContain('1 KB'); // stored_bytes humanized (first-run fallback)
+        expect($html)->toContain('2 KB'); // scanned_bytes humanized
+        expect($html)->toContain('Stored (snapshot)');
+        expect($html)->toContain('Scanned (data paths)');
+        expect($html)->toContain('Full-disk backup would be');
         expect($html)->toContain('100'); // total score
         expect($html)->toContain('Generated'); // timestamp
         expect($html)->toContain('Restore verified'); // recovery status
@@ -55,6 +67,8 @@ describe('ReportExporter', function (): void {
         expect($html)->toContain('What is protected'); // coverage section
         expect($html)->toContain('Needs review'); // unresolved coverage
         expect($html)->toContain('regenerable data'); // derived rationale
+        expect($html)->not->toContain('Added by latest backup');
+        expect($html)->not->toContain('Transferred');
     });
 
     it('html(): renders no external references when attribution_url is empty', function (): void {
@@ -199,6 +213,103 @@ describe('ReportExporter', function (): void {
 
         expect($markdown)->toContain('No score yet');
         expect($markdown)->toContain('Status: No score yet');
+    });
+
+    describe('Savings funnel exports', function (): void {
+        it('html, markdown, and json exports carry the funnel values', function (): void {
+            $server = Server::factory()->create(['user_id' => $this->user->id]);
+
+            $application = Application::factory()->create(['server_id' => $server->id]);
+            $storageItem = StorageItem::factory()->forApplication($application, 'persistent_data', '/var/lib/persistent')->create([
+                'host_path' => '/var/lib/persistent',
+            ]);
+            Classification::factory()->create([
+                'storage_item_id' => $storageItem->id,
+                'data_nature' => DataNature::PERSISTENT,
+                'tier' => Tier::EXPLICIT,
+            ]);
+
+            $plan = BackupPlan::factory()->create([
+                'server_id' => $server->id,
+                'finalized_at' => now()->subDay(),
+                'blocked_reason' => null,
+                'excluded_size_bytes' => null,
+            ]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $storageItem->id,
+                'policy' => Policy::REQUIRED,
+                'included' => true,
+            ]);
+
+            DiskUsageSnapshot::factory()->create([
+                'server_id' => $server->id,
+                'filesystem' => 'ext4',
+                'mount_target' => '/',
+                'used_bytes' => 10_000_000,
+                'total_bytes' => 50_000_000,
+                'recorded_at' => now(),
+            ]);
+
+            Backup::factory()->create([
+                'server_id' => $server->id,
+                'plan_id' => $plan->id,
+                'status' => BackupStatus::COMPLETED,
+                'completed_at' => now()->subHour(),
+                'manifest' => [
+                    'db_dumps' => [['status' => 'ok']],
+                    'snapshot' => [
+                        'bytes_added' => 2_000_000,
+                        'stored_bytes' => 2_000_000,
+                        'total_bytes' => 4_000_000,
+                    ],
+                    'snapshot_paths' => ['/var/lib/persistent'],
+                ],
+            ]);
+
+            $report = $this->builder->build($server);
+
+            $html = $this->exporter->html($report);
+            $markdown = $this->exporter->markdown($report);
+            $json = json_decode($this->exporter->json($report), true);
+
+            // HTML export: headline + funnel rows, legacy labels removed
+            expect($html)->toContain('Full-disk backup would be');
+            expect($html)->toContain('9.54 MB');
+            expect($html)->toContain('Storvanta stored');
+            expect($html)->toContain('1.91 MB');
+            expect($html)->toContain('80% smaller');
+            expect($html)->toContain('Full-disk baseline (df)');
+            expect($html)->toContain('Scanned (data paths)');
+            expect($html)->toContain('Excluded by classification (estimate)');
+            expect($html)->toContain('Stored (snapshot)');
+            expect($html)->toContain('3.81 MB');
+            expect($html)->toContain('—');
+            expect($html)->toContain('We only scan 40% of the disk');
+            expect($html)->not->toContain('Added by latest backup');
+            expect($html)->not->toContain('Transferred');
+
+            // Markdown export: one headline sentence + list block
+            expect($markdown)->toContain('## Storage');
+            expect($markdown)->toContain('Full-disk backup would be 9.54 MB; Storvanta stored 1.91 MB — 80% smaller.');
+            expect($markdown)->toContain('- Full-disk baseline (df): 9.54 MB');
+            expect($markdown)->toContain('- Scanned (data paths): 3.81 MB — we only scan 40% of the disk');
+            expect($markdown)->toContain('- Stored (snapshot): 1.91 MB');
+            expect($markdown)->not->toContain('Added by latest backup');
+            expect($markdown)->not->toContain('Transferred');
+
+            // JSON export: savings object inside the frozen payload
+            expect($json['payload']['storage']['savings'])->toEqual([
+                'baseline_bytes' => 10_000_000,
+                'scanned_bytes' => 4_000_000,
+                'stored_bytes' => 2_000_000,
+                'stored_source' => 'latest',
+                'reduction_pct' => 80,
+                'coverage_pct' => 40,
+                'excluded_bytes' => null,
+            ]);
+        });
     });
 
     describe('Snapshot-divergence limitations', function (): void {

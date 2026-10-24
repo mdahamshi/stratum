@@ -84,9 +84,26 @@ describe('ReportSnapshotBuilder', function (): void {
         // Limitations is array
         expect($payload['limitations'])->toBeArray();
 
-        // Storage keys (only measured ones present: backup_bytes, transfer_bytes)
+        // Storage keys (only measured ones present: backup_bytes, transfer_bytes, plus the savings block)
         $storageKeys = array_keys($payload['storage']);
-        expect(array_diff($storageKeys, ['backup_bytes', 'transfer_bytes']))->toBeEmpty();
+        expect(array_diff($storageKeys, ['backup_bytes', 'transfer_bytes', 'savings']))->toBeEmpty();
+
+        // Savings block carries the full funnel shape, all nullable until measured.
+        // Full fixture has no disk-usage snapshots (baseline null) but a backup
+        // snapshot, so scanned/stored are measured via the manifest.
+        expect(array_keys($payload['storage']['savings']))->toEqual([
+            'baseline_bytes',
+            'scanned_bytes',
+            'stored_bytes',
+            'stored_source',
+            'reduction_pct',
+            'coverage_pct',
+            'excluded_bytes',
+        ]);
+        expect($payload['storage']['savings']['baseline_bytes'])->toBeNull();
+        expect($payload['storage']['savings']['scanned_bytes'])->toBe(2048);
+        expect($payload['storage']['savings']['stored_bytes'])->toBe(1024);
+        expect($payload['storage']['savings']['stored_source'])->toBe('first_run');
     });
 
     it('measured-only: with no backup/verification rows the corresponding keys are absent, and json_encode contains no identifiers', function (): void {

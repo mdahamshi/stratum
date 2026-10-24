@@ -204,16 +204,55 @@ class ReportExporter
         // Storage
         $lines[] = '## Storage';
         $lines[] = '';
-        if (isset($payload['storage']) && is_array($payload['storage']) && count($payload['storage']) > 0) {
-            $storage = $payload['storage'];
-            if (isset($storage['backup_bytes'])) {
-                $lines[] = 'Added by latest backup: '.ByteSize::from($storage['backup_bytes'])->toNullableHuman();
-            }
-            if (isset($storage['transfer_bytes'])) {
-                $lines[] = 'Transferred: '.ByteSize::from($storage['transfer_bytes'])->toNullableHuman();
-            }
-        } else {
+        $savings = $payload['storage']['savings'] ?? [];
+        if (! is_array($savings)) {
+            $savings = [];
+        }
+        $baseline = $savings['baseline_bytes'] ?? null;
+        $scanned = $savings['scanned_bytes'] ?? null;
+        $excluded = $savings['excluded_bytes'] ?? null;
+        $stored = $savings['stored_bytes'] ?? null;
+        $reductionPct = $savings['reduction_pct'] ?? null;
+
+        $hasSavingsValues = $baseline !== null
+            || $scanned !== null
+            || $excluded !== null
+            || $stored !== null;
+
+        if (! $hasSavingsValues) {
             $lines[] = 'Not measured';
+        } else {
+            // Headline sentence
+            $headlineParts = [];
+            if ($baseline !== null) {
+                $headlineParts[] = 'Full-disk backup would be '.ByteSize::from($baseline)->toHuman();
+            }
+            if ($stored !== null) {
+                $headlineParts[] = 'Storvanta stored '.ByteSize::from($stored)->toHuman();
+            }
+            $headline = implode('; ', $headlineParts);
+            if ($reductionPct !== null) {
+                $headline .= ' — '.$reductionPct.'% smaller';
+            }
+            $lines[] = $headline.'.';
+
+            // Funnel list block — only measured values are emitted
+            $rows = [
+                'Full-disk baseline (df)' => $baseline,
+                'Scanned (data paths)' => $scanned,
+                'Excluded by classification (estimate)' => $excluded,
+                'Stored (snapshot)' => $stored,
+            ];
+            $coveragePct = $savings['coverage_pct'] ?? null;
+            foreach ($rows as $label => $bytes) {
+                if ($bytes !== null) {
+                    $line = '- '.$label.': '.ByteSize::from($bytes)->toHuman();
+                    if ($label === 'Scanned (data paths)' && $coveragePct !== null) {
+                        $line .= ' — we only scan '.$coveragePct.'% of the disk';
+                    }
+                    $lines[] = $line;
+                }
+            }
         }
         $lines[] = '';
 

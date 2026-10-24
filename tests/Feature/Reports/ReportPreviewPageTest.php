@@ -14,6 +14,7 @@ use App\Models\Backup;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
 use App\Models\Classification;
+use App\Models\DiskUsageSnapshot;
 use App\Models\RecoveryScore;
 use App\Models\Report;
 use App\Models\Server;
@@ -31,8 +32,8 @@ use Mockery;
 beforeEach(function (): void {
     $this->user = User::factory()->create();
     $this->otherUser = User::factory()->create();
-    $this->server = Server::factory()->create(['user_id' => $this->user->id]);
-    $this->otherServer = Server::factory()->create(['user_id' => $this->otherUser->id]);
+    $this->server = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Test Server']);
+    $this->otherServer = Server::factory()->create(['user_id' => $this->otherUser->id, 'name' => 'Other Server']);
     $this->calculator = app(RecoveryScoreCalculator::class);
     $this->cadence = app(VerificationCadence::class);
     $this->builder = new ReportSnapshotBuilder($this->calculator, $this->cadence);
@@ -90,8 +91,14 @@ describe('Report Preview Page', function (): void {
                 ->assertSee('Unresolved') // coverage heading
                 ->assertSee('Passed') // latest_restore_test status
                 ->assertSee('30m00s') // rto_seconds formatted
-                ->assertSee('1 KB') // backup_bytes humanized
-                ->assertSee('2 KB'); // transfer_bytes humanized
+                ->assertSee('Full-disk backup would be') // savings headline
+                ->assertSee('Storvanta stored') // savings headline
+                ->assertSee('Full-disk baseline (df)') // funnel row label
+                ->assertSee('Scanned (data paths)') // funnel row label (total_bytes)
+                ->assertSee('Excluded by classification (estimate)') // funnel row label
+                ->assertSee('Stored (snapshot)') // funnel row label (first-run bytes_added)
+                ->assertSee('1 KB') // stored_bytes humanized
+                ->assertSee('2 KB'); // scanned_bytes humanized
         });
 
         it('renders "No score yet" when score is omitted from payload', function (): void {
@@ -123,26 +130,122 @@ describe('Report Preview Page', function (): void {
                 ->assertSee('Not measured');
         });
 
-        it('displays stratum_version in header when set', function (): void {
-            createMinimalFixture($this->server);
-            Config::set('stratum.version', '1.2.3');
-            $report = $this->builder->build($this->server);
-            Config::set('stratum.version', null);
+        describe('Savings funnel', function (): void {
+            it('renders headline percentage and funnel row labels/values from a fixture-filled snapshot', function (): void {
+                $application = Application::factory()->create(['server_id' => $this->server->id]);
 
-            Livewire::actingAs($this->user)
-                ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
-                ->assertStatus(200)
-                ->assertSee('1.2.3');
-        });
+                $storageItem = StorageItem::factory()->forApplication($application, 'persistent_data', '/var/lib/persistent')->create([
+                    'host_path' => '/var/lib/persistent',
+                ]);
+                Classification::factory()->create([
+                    'storage_item_id' => $storageItem->id,
+                    'data_nature' => DataNature::PERSISTENT,
+                    'tier' => Tier::EXPLICIT,
+                ]);
 
-        it('does not display stratum_version in header when null', function (): void {
-            createMinimalFixture($this->server);
-            $report = $this->builder->build($this->server);
+                $plan = BackupPlan::factory()->create([
+                    'server_id' => $this->server->id,
+                    'finalized_at' => now()->subDay(),
+                    'blocked_reason' => null,
+                    'excluded_size_bytes' => null,
+                ]);
 
-            Livewire::actingAs($this->user)
-                ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
-                ->assertStatus(200)
-                ->assertDontSee('1.2.3'); // Just ensuring no version shows when null
+                BackupPlanItem::factory()->create([
+                    'plan_id' => $plan->id,
+                    'storage_item_id' => $storageItem->id,
+                    'policy' => Policy::REQUIRED,
+                    'included' => true,
+                ]);
+
+                // Baseline (df): 10 MB on an ext4 filesystem mounted at /
+                DiskUsageSnapshot::factory()->create([
+                    'server_id' => $this->server->id,
+                    'filesystem' => 'ext4',
+                    'mount_target' => '/',
+                    'used_bytes' => 10_000_000,
+                    'total_bytes' => 50_000_000,
+                    'recorded_at' => now(),
+                ]);
+
+                $backup = Backup::factory()->create([
+                    'server_id' => $this->server->id,
+                    'plan_id' => $plan->id,
+                    'status' => BackupStatus::COMPLETED,
+                    'completed_at' => now()->subHour(),
+                    'manifest' => [
+                        'db_dumps' => [['status' => 'ok']],
+                        'snapshot' => [
+                            'bytes_added' => 2_000_000,
+                            'stored_bytes' => 2_000_000,
+                            'total_bytes' => 4_000_000,
+                        ],
+                        'snapshot_paths' => ['/var/lib/persistent'],
+                    ],
+                ]);
+
+                $report = $this->builder->build($this->server);
+
+                expect($report->payload['storage']['savings']['baseline_bytes'])->toBe(10_000_000);
+                expect($report->payload['storage']['savings']['scanned_bytes'])->toBe(4_000_000);
+                expect($report->payload['storage']['savings']['stored_bytes'])->toBe(2_000_000);
+                expect($report->payload['storage']['savings']['reduction_pct'])->toBe(80);
+
+                Livewire::actingAs($this->user)
+                    ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
+                    ->assertStatus(200)
+                    ->assertSee('Full-disk backup would be')
+                    ->assertSee('9.54 MB') // baseline humanized
+                    ->assertSee('Storvanta stored')
+                    ->assertSee('1.91 MB') // stored humanized
+                    ->assertSee('80% smaller')
+                    ->assertSee('We only scan 40% of the disk')
+                    ->assertSee('Full-disk baseline (df)')
+                    ->assertSee('Scanned (data paths)')
+                    ->assertSee('Excluded by classification (estimate)')
+                    ->assertSee('Stored (snapshot)')
+                    ->assertSee('3.81 MB') // scanned humanized
+                    ->assertSee('—') // excluded_bytes is null
+                    ->assertDontSee('Added by latest backup')
+                    ->assertDontSee('Transferred');
+            });
+
+            it('renders "Not measured" when the savings funnel is fully null', function (): void {
+                createMinimalFixture($this->server);
+                $report = $this->builder->build($this->server);
+
+                expect($report->payload['storage']['savings']['baseline_bytes'])->toBeNull();
+                expect($report->payload['storage']['savings']['stored_bytes'])->toBeNull();
+
+                Livewire::actingAs($this->user)
+                    ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
+                    ->assertStatus(200)
+                    ->assertSee('Not measured')
+                    ->assertDontSee('Added by latest backup')
+                    ->assertDontSee('Transferred')
+                    ->assertDontSee('We only scan');
+            });
+
+            it('displays stratum_version in header when set', function (): void {
+                createMinimalFixture($this->server);
+                Config::set('stratum.version', '1.2.3');
+                $report = $this->builder->build($this->server);
+                Config::set('stratum.version', null);
+
+                Livewire::actingAs($this->user)
+                    ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
+                    ->assertStatus(200)
+                    ->assertSee('1.2.3');
+            });
+
+            it('does not display stratum_version in header when null', function (): void {
+                createMinimalFixture($this->server);
+                $report = $this->builder->build($this->server);
+
+                Livewire::actingAs($this->user)
+                    ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
+                    ->assertStatus(200)
+                    ->assertDontSee('1.2.3'); // Just ensuring no version shows when null
+            });
         });
     });
 

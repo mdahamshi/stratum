@@ -9,6 +9,7 @@ use App\Models\RecoveryScore;
 use App\Models\Report;
 use App\Models\Server;
 use App\Models\VerificationRun;
+use App\Services\Backup\BackupSavings;
 use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\VerificationCadence;
 use Illuminate\Support\Facades\Config;
@@ -66,7 +67,7 @@ class ReportSnapshotBuilder
         }
 
         $payload['limitations'] = $this->buildLimitationsPayload($latestRecoveryScore, $latestFinalizedPlan, $latestRestoreTest);
-        $payload['storage'] = $this->buildStoragePayload($latestBackup);
+        $payload['storage'] = $this->buildStoragePayload($latestBackup, $server);
 
         return Report::create([
             'server_id' => $server->id,
@@ -247,9 +248,9 @@ class ReportSnapshotBuilder
     }
 
     /**
-     * @return array{backup_bytes?: int, transfer_bytes?: int}
+     * @return array{backup_bytes?: int, transfer_bytes?: int, savings: array{baseline_bytes: ?int, scanned_bytes: ?int, stored_bytes: ?int, stored_source: string|null, reduction_pct: ?int, coverage_pct: ?int, excluded_bytes: ?int}}
      */
-    private function buildStoragePayload(?Backup $backup): array
+    private function buildStoragePayload(?Backup $backup, Server $server): array
     {
         $storage = [];
 
@@ -264,6 +265,10 @@ class ReportSnapshotBuilder
                 $storage['transfer_bytes'] = (int) $snapshot['total_bytes'];
             }
         }
+
+        // Savings funnel from the domain savings service (resolved via the container).
+        // Always emitted so the report can render "Not measured" when nothing was scanned yet.
+        $storage['savings'] = app(BackupSavings::class)->forServer($server);
 
         return $storage;
     }
