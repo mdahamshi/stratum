@@ -722,7 +722,7 @@ new #[Title('Restore')] class extends Component {
                                     @endif
                                     @if ($restore->status === RestoreStatus::COMPLETED)
                                         <div class="mt-2">
-                                            <button type="button" wire:click="downloadCompose({{ $restore->id }})" class="text-sm font-medium text-[#2563EB] dark:text-blue-400">Download compose</button>
+                                            <flux:button variant="ghost" size="xs" wire:click="downloadCompose({{ $restore->id }})" data-test="download-compose" class="text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300">Download compose</flux:button>
                                             <flux:text size="sm" class="text-zinc-500">Named docker volumes are left as-is and need manual handling.</flux:text>
                                         </div>
                                     @endif

@@ -288,3 +288,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-24 task-242 Verification page: in-flight cards become the shared sticky bar
 - 2026-10-24 task-243 Server show: scan-progress card becomes the shared sticky bar
 - 2026-10-24 task-244 Restore page: live in-flight history row joined by the shared sticky bar
+- 2026-10-24 task-246 Restore history: Download compose becomes a visible ghost button with a DOM test

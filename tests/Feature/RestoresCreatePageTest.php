@@ -1065,3 +1065,36 @@ test('dismiss lifecycle: dismissRestoreBar hides bar, and after restore terminal
         ->assertSee('1 restore running for Home')
         ->assertSee('RUNNING', escape: false);
 });
+
+/**
+ * RED-FIRST: COMPLETED restore row renders Download compose as a Flux ghost button
+ * with data-test="download-compose" and wire:click="downloadCompose(...)".
+ * The current markup uses a bare <button> with only inline classes — no data-test,
+ * no variant/size, and no hover feedback. This test must fail before the fix.
+ */
+test('COMPLETED restore row renders Download compose as Flux ghost button with data-test and wire:click', function (): void {
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    // The button should be a Flux ghost button (xs size) with data-test and wire:click
+    // Flux compiles variant="ghost" size="xs" into CSS classes:
+    // - h-6 text-xs (xs size)
+    // - bg-transparent hover:bg-zinc-800/5 (ghost variant)
+    // - data-flux-button marker
+    $component->assertSee('data-test="download-compose"', escape: false)
+        ->assertSee('wire:click="downloadCompose('.$restore->id.')"', escape: false)
+        ->assertSee('data-flux-button', escape: false)
+        ->assertSee('h-6', escape: false)
+        ->assertSee('text-xs', escape: false)
+        ->assertSee('bg-transparent', escape: false);
+
+    // The hint text should still render beside the button, unmodified
+    $component->assertSee('Named docker volumes are left as-is and need manual handling.');
+});
