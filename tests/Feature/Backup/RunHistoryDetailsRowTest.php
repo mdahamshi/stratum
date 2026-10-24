@@ -230,3 +230,28 @@ it('truncates snapshot_id to 12 chars with copy affordance in manifest summary',
         ->assertSeeHtml('x-data="{ copied: false }"')
         ->assertSeeHtml('data-test="copy-snapshot-id-');
 });
+
+it('renders the details container with dark-mode text color for readability', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    $backup = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'manifest' => [
+            'snapshot' => [
+                'snapshot_id' => 'abc123def456',
+                'files_new' => 12,
+                'bytes_added' => 2048,
+                'total_files' => 40,
+                'total_bytes' => 40960,
+            ],
+        ],
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertSeeHtml('class="space-y-4 dark:text-zinc-300"');
+});

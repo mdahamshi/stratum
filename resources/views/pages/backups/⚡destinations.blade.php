@@ -1030,7 +1030,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                  $expandedBackupId is not in scope and throws, hiding the row. --}}
                             <tr wire:show="$wire.expandedBackupId === {{ $backup->id }}" class="bg-zinc-50 dark:bg-zinc-800/50">
                                 <td colspan="10" class="px-4 py-4">
-                                    <div class="space-y-4">
+                                    <div class="space-y-4 dark:text-zinc-300">
                                         @php
                                             $dbDumps = $this->getDbDumpStatus($backup);
                                             $composeFiles = $this->getComposeFiles($backup);
