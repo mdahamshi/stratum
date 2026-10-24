@@ -1,0 +1,253 @@
+<?php
+
+namespace Tests\Unit\Backup;
+
+use App\Models\Application;
+use App\Models\Backup;
+use App\Models\BackupDestination;
+use App\Models\BackupPlan;
+use App\Models\BackupPlanItem;
+use App\Models\Classification;
+use App\Models\DiskUsageSnapshot;
+use App\Models\Server;
+use App\Models\StorageItem;
+use App\Services\Backup\BackupSavings;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+uses(TestCase::class, RefreshDatabase::class);
+
+it('latest-run stored_bytes wins', function (): void {
+    $server = Server::factory()->create();
+    $app = Application::factory()->create(['server_id' => $server->id]);
+    $item = StorageItem::factory()->forApplication($app, 'data', '/data')->create([
+        'server_id' => $server->id,
+        'host_path' => '/data',
+    ]);
+
+    $plan = BackupPlan::factory()->create(['server_id' => $server->id, 'finalized_at' => now()]);
+    $classification = Classification::factory()->create();
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $item->id,
+        'classification_id' => $classification->id,
+        'included' => true,
+    ]);
+
+    $destination = BackupDestination::factory()->create();
+
+    DiskUsageSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'filesystem' => '/dev/sda1',
+        'mount_target' => '/data',
+        'used_bytes' => 1000,
+        'recorded_at' => now(),
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'completed_at' => now()->subMinutes(10),
+        'manifest' => [
+            'snapshot' => [
+                'total_bytes' => 800,
+                'stored_bytes' => 200,
+            ],
+        ],
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'completed_at' => now(),
+        'manifest' => [
+            'snapshot' => [
+                'total_bytes' => 900,
+                'stored_bytes' => 300,
+            ],
+        ],
+    ]);
+
+    $result = app(BackupSavings::class)->forServer($server);
+
+    expect($result['stored_bytes'])->toBe(300)
+        ->and($result['stored_source'])->toBe('latest')
+        ->and($result['scanned_bytes'])->toBe(900)
+        ->and($result['baseline_bytes'])->toBe(1000);
+});
+
+it('fallback to first-run bytes_added when latest lacks stored_bytes', function (): void {
+    $server = Server::factory()->create();
+    $app = Application::factory()->create(['server_id' => $server->id]);
+    $item = StorageItem::factory()->forApplication($app, 'data', '/data')->create([
+        'server_id' => $server->id,
+        'host_path' => '/data',
+    ]);
+
+    $plan = BackupPlan::factory()->create(['server_id' => $server->id, 'finalized_at' => now()]);
+    $classification = Classification::factory()->create();
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $item->id,
+        'classification_id' => $classification->id,
+        'included' => true,
+    ]);
+
+    $destination = BackupDestination::factory()->create();
+
+    DiskUsageSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'filesystem' => '/dev/sda1',
+        'mount_target' => '/data',
+        'used_bytes' => 2000,
+        'recorded_at' => now(),
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'completed_at' => now()->subHours(2),
+        'manifest' => [
+            'snapshot' => [
+                'total_bytes' => 1500,
+                'bytes_added' => 500,
+            ],
+        ],
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'completed_at' => now()->subHour(),
+        'manifest' => [
+            'snapshot' => [
+                'total_bytes' => 1600,
+            ],
+        ],
+    ]);
+
+    $result = app(BackupSavings::class)->forServer($server);
+
+    expect($result['stored_bytes'])->toBe(500)
+        ->and($result['stored_source'])->toBe('first_run')
+        ->and($result['scanned_bytes'])->toBe(1600);
+});
+
+it('missing baseline -> nulls', function (): void {
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create();
+
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'completed_at' => now(),
+        'manifest' => [
+            'snapshot' => [
+                'total_bytes' => 800,
+                'stored_bytes' => 200,
+            ],
+        ],
+    ]);
+
+    $result = app(BackupSavings::class)->forServer($server);
+
+    expect($result['baseline_bytes'])->toBeNull()
+        ->and($result['reduction_pct'])->toBeNull()
+        ->and($result['coverage_pct'])->toBeNull();
+});
+
+it('exact rounding math on a chosen pair', function (): void {
+    $server = Server::factory()->create();
+    $app = Application::factory()->create(['server_id' => $server->id]);
+    $item = StorageItem::factory()->forApplication($app, 'data', '/data')->create([
+        'server_id' => $server->id,
+        'host_path' => '/data',
+    ]);
+
+    $plan = BackupPlan::factory()->create(['server_id' => $server->id, 'finalized_at' => now()]);
+    $classification = Classification::factory()->create();
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $item->id,
+        'classification_id' => $classification->id,
+        'included' => true,
+    ]);
+
+    $destination = BackupDestination::factory()->create();
+
+    DiskUsageSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'filesystem' => '/dev/sda1',
+        'mount_target' => '/data',
+        'used_bytes' => 1000,
+        'recorded_at' => now(),
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'completed_at' => now(),
+        'manifest' => [
+            'snapshot' => [
+                'total_bytes' => 333,
+                'stored_bytes' => 333,
+            ],
+        ],
+    ]);
+
+    $result = app(BackupSavings::class)->forServer($server);
+
+    expect($result['reduction_pct'])->toBe(67)
+        ->and($result['coverage_pct'])->toBe(33);
+});
+
+it('excluded_bytes flows from a finalized plan', function (): void {
+    $server = Server::factory()->create();
+    $app = Application::factory()->create(['server_id' => $server->id]);
+    $item = StorageItem::factory()->forApplication($app, 'data', '/data')->create([
+        'server_id' => $server->id,
+        'host_path' => '/data',
+    ]);
+
+    $plan = BackupPlan::factory()->create(['server_id' => $server->id, 'finalized_at' => now()]);
+    $classification = Classification::factory()->create();
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $item->id,
+        'classification_id' => $classification->id,
+        'included' => true,
+    ]);
+
+    $destination = BackupDestination::factory()->create();
+
+    DiskUsageSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'filesystem' => '/dev/sda1',
+        'mount_target' => '/data',
+        'used_bytes' => 1000,
+        'recorded_at' => now(),
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'completed_at' => now(),
+        'manifest' => [
+            'snapshot' => [
+                'total_bytes' => 500,
+                'stored_bytes' => 100,
+            ],
+        ],
+    ]);
+
+    BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+        'excluded_size_bytes' => 777,
+    ]);
+
+    $result = app(BackupSavings::class)->forServer($server);
+
+    expect($result['excluded_bytes'])->toBe(777);
+});
