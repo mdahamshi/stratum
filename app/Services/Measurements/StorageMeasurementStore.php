@@ -39,9 +39,10 @@ class StorageMeasurementStore
     /**
      * Record a disk usage snapshot for a server mount target.
      */
-    public function recordDiskUsage(Server $server, string $mountTarget, int $usedBytes, int $totalBytes): void
+    public function recordDiskUsage(Server $server, string $mountTarget, int $usedBytes, int $totalBytes, ?string $filesystem = null): void
     {
         $server->diskUsageSnapshots()->create([
+            'filesystem' => $filesystem,
             'mount_target' => $mountTarget,
             'used_bytes' => $usedBytes,
             'total_bytes' => $totalBytes,

@@ -329,4 +329,6 @@ it('parses df output with various filesystem names', function (): void {
     expect($snapshots)->toHaveCount(3);
     $targets = $snapshots->pluck('mount_target')->sort()->values()->all();
     expect($targets)->toBe(['/', '/mnt/data', '/run']);
+    $rootSnapshot = $snapshots->firstWhere('mount_target', '/');
+    expect($rootSnapshot->filesystem)->toBe('/dev/mapper/vg0-root');
 });

@@ -12,13 +12,14 @@ use Illuminate\Support\Carbon;
 /**
  * @property int $id
  * @property int $server_id
+ * @property string|null $filesystem
  * @property string $mount_target
  * @property int $used_bytes
  * @property int $total_bytes
  * @property Carbon $recorded_at
  * @property-read Server $server
  */
-#[Fillable(['server_id', 'mount_target', 'used_bytes', 'total_bytes', 'recorded_at'])]
+#[Fillable(['server_id', 'filesystem', 'mount_target', 'used_bytes', 'total_bytes', 'recorded_at'])]
 class DiskUsageSnapshot extends Model
 {
     /** @use HasFactory<DiskUsageSnapshotFactory> */

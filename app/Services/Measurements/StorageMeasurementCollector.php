@@ -187,6 +187,7 @@ class StorageMeasurementCollector
                 $mount['mount_target'],
                 $mount['used_bytes'],
                 $mount['total_bytes'],
+                $mount['filesystem'],
             );
             $measured++;
         }
@@ -197,7 +198,7 @@ class StorageMeasurementCollector
     /**
      * Parse POSIX `df -B1 -P` output.
      *
-     * @return list<array{mount_target: string, used_bytes: int, total_bytes: int}>
+     * @return list<array{filesystem: string, mount_target: string, used_bytes: int, total_bytes: int}>
      */
     private function parseDfOutput(string $rawOutput): array
     {
@@ -217,6 +218,7 @@ class StorageMeasurementCollector
                 continue;
             }
 
+            $filesystem = $parts[0];
             $used = (int) $parts[2];
             $available = (int) $parts[3];
             $mountTarget = $parts[5];
@@ -232,6 +234,7 @@ class StorageMeasurementCollector
             }
 
             $rows[] = [
+                'filesystem' => $filesystem,
                 'mount_target' => $mountTarget,
                 'used_bytes' => $used,
                 'total_bytes' => $total,

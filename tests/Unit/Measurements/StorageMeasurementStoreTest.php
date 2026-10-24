@@ -89,10 +89,10 @@ it('prunes item snapshots older than 30 days', function () use ($store): void {
 
 it('records disk usage and retrieves latest with percentage', function () use ($store): void {
     Carbon::setTestNow(now()->subHours(2));
-    $store->recordDiskUsage($this->server, '/mnt/data', 500_000_000_000, 1_000_000_000_000);
+    $store->recordDiskUsage($this->server, '/mnt/data', 500_000_000_000, 1_000_000_000_000, '/dev/sda1');
 
     Carbon::setTestNow(now());
-    $store->recordDiskUsage($this->server, '/mnt/data', 600_000_000_000, 1_000_000_000_000);
+    $store->recordDiskUsage($this->server, '/mnt/data', 600_000_000_000, 1_000_000_000_000, '/dev/sda1');
 
     $latest = $store->latestDiskUsage($this->server, '/mnt/data');
 
@@ -100,6 +100,12 @@ it('records disk usage and retrieves latest with percentage', function () use ($
         ->and($latest['used_bytes'])->toBe(600_000_000_000)
         ->and($latest['total_bytes'])->toBe(1_000_000_000_000)
         ->and($latest['used_pct'])->toBe(60.0);
+
+    $snapshot = DiskUsageSnapshot::where('server_id', $this->server->id)
+        ->where('mount_target', '/mnt/data')
+        ->latest('recorded_at')
+        ->first();
+    expect($snapshot->filesystem)->toBe('/dev/sda1');
 });
 
 it('returns null for latestDiskUsage when never measured', function () use ($store): void {
