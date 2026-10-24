@@ -160,6 +160,12 @@ class BackupRunner
             // Get snapshot paths for verification
             $snapshotPaths = $this->resticWrapper->snapshotPaths($server, $resticResult['snapshot_id'], $repoConfig['env'], $backup->getKey());
 
+            $storedBytes = null;
+            $summary = ResticJsonParser::parseSnapshotSummary($this->resticWrapper->lastSnapshotLogs ?? '');
+            if ($summary !== null) {
+                $storedBytes = $summary['total_blob_size'];
+            }
+
             // Build manifest
             $manifest = [
                 'db_dumps' => $dbDumpResults,
@@ -170,6 +176,7 @@ class BackupRunner
                     'bytes_added' => $resticResult['bytes_added'],
                     'total_files' => $resticResult['total_files'],
                     'total_bytes' => $resticResult['total_bytes'],
+                    'stored_bytes' => $storedBytes,
                 ],
                 'snapshot_paths' => $snapshotPaths,
             ];

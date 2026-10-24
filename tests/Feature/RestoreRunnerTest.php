@@ -95,7 +95,7 @@ function cannedRestoreExecutor(
             }
 
             // restic snapshots launch
-            if (str_contains($command, 'restic/restic') && str_contains($command, "snapshots 'abc123' --json")) {
+            if (str_contains($command, 'restic/restic') && str_contains($command, "snapshots --summary 'abc123' --json")) {
                 return $config['snapshots_launch'];
             }
 
@@ -236,7 +236,7 @@ function cannedCrossHostRestoreExecutor(
             }
 
             // restic snapshots launch
-            if (str_contains($command, 'restic/restic') && str_contains($command, "snapshots 'abc123' --json")) {
+            if (str_contains($command, 'restic/restic') && str_contains($command, "snapshots --summary 'abc123' --json")) {
                 return $config['snapshots_launch'];
             }
 
@@ -414,7 +414,7 @@ it('happy path: restores into fresh target and marks COMPLETED', function (): vo
         ->and($restore->completed_at)->not->toBeNull();
 
     // Snapshots probe ran to resolve includes
-    expect(collect($executed)->filter(fn ($c) => str_contains($c, "snapshots 'abc123' --json"))->count())->toBe(1);
+    expect(collect($executed)->filter(fn ($c) => str_contains($c, "snapshots --summary 'abc123' --json"))->count())->toBe(1);
 
     // Restore launched with --target + host bind mount; never in-place
     $restoreCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values();
@@ -666,8 +666,8 @@ describe('Cross-host restore (target_server_id set)', function (): void {
             ->and($restore->completed_at)->not->toBeNull();
 
         // Snapshots probe ran on TARGET server
-        expect(collect($targetExecuted)->filter(fn ($c) => str_contains($c, "snapshots 'abc123' --json"))->count())->toBe(1);
-        expect(collect($sourceExecuted)->filter(fn ($c) => str_contains($c, "snapshots 'abc123' --json"))->count())->toBe(0);
+        expect(collect($targetExecuted)->filter(fn ($c) => str_contains($c, "snapshots --summary 'abc123' --json"))->count())->toBe(1);
+        expect(collect($sourceExecuted)->filter(fn ($c) => str_contains($c, "snapshots --summary 'abc123' --json"))->count())->toBe(0);
 
         // Restore launched on TARGET server
         $restoreCmds = collect($targetExecuted)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values();

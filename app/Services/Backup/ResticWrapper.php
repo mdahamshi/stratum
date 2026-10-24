@@ -10,6 +10,7 @@ use App\Services\PollOptions;
 use App\Services\RemoteContainerProbe;
 use App\Support\ShellQuote;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Wraps restic operations via ephemeral Docker containers.
@@ -27,6 +28,8 @@ use Illuminate\Support\Facades\Config;
  */
 class ResticWrapper
 {
+    public ?string $lastSnapshotLogs = null;
+
     public function __construct(
         protected ServerExecutor $executor,
         protected ?RemoteContainerProbe $probe = null,
@@ -207,13 +210,12 @@ class ResticWrapper
         bool $noLock = false,
     ): array {
         $resticImage = Config::get('backup.restic_image');
-        $containerName = 'stratum-restic-snap-'.uniqid();
-
-        $lockFlag = $noLock ? ' --no-lock' : '';
-        $cmd = $this->buildResticCommand($containerName, $env, 'snapshots '.ShellQuote::quote($snapshotId)."{$lockFlag} --json", $resticImage);
-
-        // Run and poll via the shared probe
         $options = $pollOptions ?? PollOptions::forBackup($backupId ?? 0);
+        $lockFlag = $noLock ? ' --no-lock' : '';
+
+        $containerName = 'stratum-restic-snap-'.uniqid();
+        $cmd = $this->buildResticCommand($containerName, $env, 'snapshots --summary '.ShellQuote::quote($snapshotId)."{$lockFlag} --json", $resticImage);
+
         try {
             $pollResult = $this->probe->runAndPoll($server, $containerName, $cmd, $options);
 
@@ -229,13 +231,51 @@ class ResticWrapper
             }
 
             if ($pollResult->exit_code !== 0) {
-                $errorTail = ResticJsonParser::tailErrorOutput($rawLogs);
-                throw new \RuntimeException("restic snapshots failed with exit code {$pollResult->exit_code}: {$errorTail}");
+                $this->probe->cleanupContainer($server, $containerName);
+                Log::warning('restic snapshots with --summary failed, retrying without --summary', [
+                    'snapshot_id' => $snapshotId,
+                ]);
+                $containerNameRetry = 'stratum-restic-snap-'.uniqid();
+                $cmdRetry = $this->buildResticCommand($containerNameRetry, $env, 'snapshots '.ShellQuote::quote($snapshotId)."{$lockFlag} --json", $resticImage);
+
+                try {
+                    $pollResult = $this->probe->runAndPoll($server, $containerNameRetry, $cmdRetry, $options);
+
+                    if ($pollResult->health_status === 'launch_failed') {
+                        throw new \RuntimeException("Failed to launch restic snapshots container: {$pollResult->launch_error}");
+                    }
+
+                    $logsResult = $this->executor->execute($server, "docker logs {$containerNameRetry} 2>&1");
+                    $rawLogs = $logsResult->stdout;
+
+                    if ($pollResult->timed_out) {
+                        throw new \RuntimeException('restic snapshots timed out after max run time');
+                    }
+
+                    if ($pollResult->exit_code !== 0) {
+                        $errorTail = ResticJsonParser::tailErrorOutput($rawLogs);
+                        throw new \RuntimeException("restic snapshots failed with exit code {$pollResult->exit_code}: {$errorTail}");
+                    }
+
+                    $paths = ResticJsonParser::parseSnapshotPaths($rawLogs);
+                    $this->probe->cleanupContainer($server, $containerNameRetry);
+                    $this->lastSnapshotLogs = $rawLogs;
+
+                    return $paths;
+                } catch (\Throwable $e) {
+                    $this->probe->cleanupContainer($server, $containerNameRetry);
+                    throw $e;
+                }
             }
 
-            return ResticJsonParser::parseSnapshotPaths($rawLogs);
-        } finally {
+            $paths = ResticJsonParser::parseSnapshotPaths($rawLogs);
             $this->probe->cleanupContainer($server, $containerName);
+            $this->lastSnapshotLogs = $rawLogs;
+
+            return $paths;
+        } catch (\Throwable $e) {
+            $this->probe->cleanupContainer($server, $containerName);
+            throw $e;
         }
     }
 

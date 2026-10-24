@@ -818,7 +818,7 @@ it('B2E-10 records the actual behaviour when the snapshot id is empty', function
     );
 
     // The query really was unfiltered...
-    expect($fixture->wire->only('/restic\/restic:0.19.1 snapshots/'))->toContain("snapshots '' --json")
+    expect($fixture->wire->only('/restic\/restic:0.19.1 snapshots/'))->toContain("snapshots --summary '' --json")
         // ...and the answer is the OLDEST snapshot's paths, silently.
         ->and($paths)->toBe(['/srv/old-app']);
 });

@@ -292,3 +292,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-24 task-245 Run History details panel: dark-mode text twin so compose/db/manifest values render readable
 - 2026-10-24 task-247 Restore history: wire:key on every row so poll morphs never replace completed-row elements
 - 2026-10-24 task-248 Sticky in-flight bars actually stick: display:contents on the four poll wrappers
+- 2026-10-24 task-249 ResticWrapper requests stored snapshot size via --summary

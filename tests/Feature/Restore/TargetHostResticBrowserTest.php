@@ -171,11 +171,11 @@ describe('TargetHostResticBrowser browse path', function (): void {
             ->and($call['options']->pollIntervalMs)->toBe(300)
             ->and($call['options']->heartbeat)->toBeNull();
 
-        // Verify --no-lock flag in snapshots command
-        if (! str_contains($call['command'], "snapshots 'a08a0e4a' --no-lock --json")) {
+        // Verify --summary --no-lock flags in snapshots command
+        if (! str_contains($call['command'], "snapshots --summary 'a08a0e4a' --no-lock --json")) {
             dump('Actual command:', $call['command']);
         }
-        expect($call['command'])->toContain("snapshots 'a08a0e4a' --no-lock --json");
+        expect($call['command'])->toContain("snapshots --summary 'a08a0e4a' --no-lock --json");
     });
 
     it('listDirectory passes --no-lock on ls command', function (): void {

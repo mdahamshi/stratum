@@ -152,7 +152,7 @@ it('S1 asserts the exact command sequence for a run with one database', function
     //    --json` returns every snapshot and parseSnapshotPaths reads [0],
     //    which would be the oldest (B2E-10).
     expect($fixture->wire->only('/restic\/restic:0.19.1 snapshots/'))
-        ->toEndWith("restic/restic:0.19.1 snapshots '{$backup->snapshot_id}' --json");
+        ->toEndWith("restic/restic:0.19.1 snapshots --summary '{$backup->snapshot_id}' --json");
 
     // 5. The staging dir is removed, and only the run's own subdirectory.
     expect($commands)

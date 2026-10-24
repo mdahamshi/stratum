@@ -28,6 +28,7 @@ use App\Services\Backup\StaleInFlightBackupReaper;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Tests\Support\E2E\WireFixtures;
 
 /**
  * Feature tests for BackupRunner.
@@ -588,6 +589,8 @@ it('happy path: completes backup with manifest populated', function (): void {
         'docker_inspect' => <<<'JSON'
 {"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
 JSON,
+        // docker logs for snapshots — --summary shape the snapshot parser reads
+        'docker_snapshots_logs' => WireFixtures::resticSnapshotsLog('abc123', ['/mnt/data/test-app']),
     ];
 
     $executed = [];
@@ -602,6 +605,7 @@ JSON,
         ->and($backup->manifest['snapshot']['snapshot_id'])->toBe('abc123')
         ->and($backup->manifest['snapshot']['files_new'])->toBe(5)
         ->and($backup->manifest['snapshot']['bytes_added'])->toBe(1024)
+        ->and($backup->manifest['snapshot']['stored_bytes'])->toBe(1234567890)
         ->and($backup->manifest['db_dumps'])->toHaveCount(1)
         ->and($backup->manifest['db_dumps'][0]['status'])->toBe('ok')
         ->and($backup->completed_at)->not->toBeNull();
@@ -622,8 +626,10 @@ JSON,
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_ends_with(trim($c), 'init'))->count())->toBe(1);
     // restic backup launch
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'backup --json'))->count())->toBe(1);
-    // restic snapshots launch (for snapshotPaths)
-    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'snapshots') && str_contains($c, '--json'))->count())->toBe(1);
+    // restic snapshots launch (for snapshotPaths) — must carry --summary
+    $snapCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'snapshots') && str_contains($c, '--json'))->values()->all();
+    expect($snapCmds)->toHaveCount(1);
+    expect($snapCmds[0])->toContain('--summary');
     // Polling — backup restic container polls (not probe/init stratum-restic-init- or snapshots)
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker inspect --format') && str_contains($c, 'stratum-restic-') && ! str_contains($c, 'stratum-restic-init-') && ! str_contains($c, 'stratum-restic-snap-'))->count())->toBe(2);
     // Snapshots container polling

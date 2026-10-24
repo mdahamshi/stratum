@@ -232,7 +232,8 @@ final class WireFixtures
     /**
      * restic snapshots <id> --json: a single JSON array, which is what
      * ResticJsonParser::parseSnapshotPaths() json_decodes whole (any trailing
-     * text would make it return [] and silently empty snapshot_paths).
+     * text would make it return [] and silently empty snapshot_paths). With
+     * --summary the snapshot object includes a `summary` key (restic 0.19.1).
      *
      * The excluded-paths field carries restic's real Snapshot json tag
      * `excludes` (restic v0.17.0 internal/restic/snapshot.go:24), never
@@ -245,6 +246,7 @@ final class WireFixtures
         array $paths,
         string $host = 'stratum-1',
         string $time = '2026-10-03T09:19:41.882103117Z',
+        int $totalBlobSize = 1234567890,
     ): string {
         return self::json([[
             'time' => $time,
@@ -260,6 +262,9 @@ final class WireFixtures
             'tags' => [],
             'parent' => substr(hash('sha256', 'parent-'.$snapshotId), 0, 64),
             'original' => null,
+            'summary' => [
+                'total_blob_size' => $totalBlobSize,
+            ],
         ]]);
     }
 

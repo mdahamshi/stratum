@@ -303,4 +303,29 @@ JSON;
 
         $this->assertSame(['/a', '/b'], ResticJsonParser::parseSnapshotPaths($rawOutput));
     }
+
+    public function test_parse_snapshot_summary_total_blob_size_present(): void
+    {
+        $rawOutput = '[{"paths":["/a"],"summary":{"total_blob_size":123456}}]';
+
+        $result = ResticJsonParser::parseSnapshotSummary($rawOutput);
+
+        $this->assertIsArray($result);
+        $this->assertSame(123456, $result['total_blob_size']);
+    }
+
+    public function test_parse_snapshot_summary_absent(): void
+    {
+        $rawOutput = '[{"paths":["/a"]}]';
+
+        $this->assertNull(ResticJsonParser::parseSnapshotSummary($rawOutput));
+    }
+
+    public function test_parse_snapshot_summary_malformed_or_empty_returns_null(): void
+    {
+        $this->assertNull(ResticJsonParser::parseSnapshotSummary(''));
+        $this->assertNull(ResticJsonParser::parseSnapshotSummary('not json'));
+        $this->assertNull(ResticJsonParser::parseSnapshotSummary('[]'));
+        $this->assertNull(ResticJsonParser::parseSnapshotSummary('[{"paths":[]}]'));
+    }
 }

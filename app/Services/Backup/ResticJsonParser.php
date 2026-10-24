@@ -176,6 +176,45 @@ class ResticJsonParser
     }
 
     /**
+     * Parse `restic snapshots --summary <id> --json` output and return the snapshot's total blob size.
+     *
+     * @param  string  $rawOutput  Raw stdout from `docker logs`
+     * @return array{total_blob_size: ?int}|null
+     */
+    public static function parseSnapshotSummary(string $rawOutput): ?array
+    {
+        $data = json_decode(trim($rawOutput), true);
+
+        if (! is_array($data) || ! isset($data[0]) || ! is_array($data[0])) {
+            return null;
+        }
+
+        if (! isset($data[0]['summary']) || ! is_array($data[0]['summary'])) {
+            return null;
+        }
+
+        if (! array_key_exists('total_blob_size', $data[0]['summary'])) {
+            return null;
+        }
+
+        $totalBlobSize = $data[0]['summary']['total_blob_size'];
+
+        if ($totalBlobSize === null) {
+            return ['total_blob_size' => null];
+        }
+
+        if (is_int($totalBlobSize) || is_float($totalBlobSize)) {
+            return ['total_blob_size' => (int) $totalBlobSize];
+        }
+
+        if (is_numeric($totalBlobSize)) {
+            return ['total_blob_size' => (int) $totalBlobSize];
+        }
+
+        return null;
+    }
+
+    /**
      * Parse docker inspect --format '{{json .State}}' output (basic version).
      *
      * @param  string  $rawOutput  Raw stdout from docker inspect
