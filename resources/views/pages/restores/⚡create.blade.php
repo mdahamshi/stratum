@@ -698,13 +698,15 @@ new #[Title('Restore')] class extends Component {
                 <div class="mt-3" @if ($this->hasRunningRestore) wire:poll.3s @endif data-test="restore-history">
                     @forelse ($this->recentRestores as $restore)
                         @if (in_array($restore->status, [RestoreStatus::QUEUED, RestoreStatus::RUNNING]))
-                            <x-ops.in-flight variant="row" :label="'#' . $restore->id . ' · backup #' . $restore->backup_id" :badgeLabel="strtoupper($restore->status->value)" :badgeColor="$this->getStatusColor($restore->status)" data-test="restore-history-row">
-                                <flux:text size="sm" class="block truncate font-mono text-zinc-500">
-                                    {{ $restore->target_path ?? '—' }}
-                                </flux:text>
-                            </x-ops.in-flight>
+                            <div wire:key="restore-{{ $restore->id }}">
+                                <x-ops.in-flight variant="row" :label="'#' . $restore->id . ' · backup #' . $restore->backup_id" :badgeLabel="strtoupper($restore->status->value)" :badgeColor="$this->getStatusColor($restore->status)" data-test="restore-history-row">
+                                    <flux:text size="sm" class="block truncate font-mono text-zinc-500">
+                                        {{ $restore->target_path ?? '—' }}
+                                    </flux:text>
+                                </x-ops.in-flight>
+                            </div>
                         @else
-                            <div class="flex items-center justify-between gap-4 border-b border-zinc-100 py-2 last:border-0 dark:border-zinc-800">
+                            <div wire:key="restore-{{ $restore->id }}" class="flex items-center justify-between gap-4 border-b border-zinc-100 py-2 last:border-0 dark:border-zinc-800">
                                 <div class="min-w-0">
                                     <flux:text class="font-medium">
                                         #{{ $restore->id }} · backup #{{ $restore->backup_id }}

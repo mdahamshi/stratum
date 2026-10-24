@@ -1098,3 +1098,38 @@ test('COMPLETED restore row renders Download compose as Flux ghost button with d
     // The hint text should still render beside the button, unmodified
     $component->assertSee('Named docker volumes are left as-is and need manual handling.');
 });
+
+/**
+ * RED-FIRST: history rows must carry stable wire:key identities so that
+ * the wire:poll.3s morph never replaces an unchanged COMPLETED row's
+ * element mid-click (eating the Download compose click).
+ * One QUEUED and one COMPLETED restore for the selected server → the
+ * in-flight row's wrapper and the completed row's div each have
+ * wire:key="restore-<id>".
+ */
+test('history rows have stable wire:key per restore id (QUEUED wrapper + COMPLETED row)', function (): void {
+    // Create a QUEUED restore (in-flight)
+    $queuedRestore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::QUEUED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+    ]);
+
+    // Create a COMPLETED restore
+    $completedRestore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/2',
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    // QUEUED row: the x-ops.in-flight component is wrapped in a div with wire:key
+    $component->assertSee('wire:key="restore-'.$queuedRestore->id.'"', escape: false);
+
+    // COMPLETED row: the row div itself has wire:key
+    $component->assertSee('wire:key="restore-'.$completedRestore->id.'"', escape: false);
+});
