@@ -161,14 +161,35 @@ class ComposeStagingEngine
         // First check if file exists
         $testResult = $this->executor->execute($server, 'test -f '.ShellQuote::quote($sourcePath).' && echo OK');
 
+        // If test -f fails, try stat to classify the failure
         if ($testResult->failed() || trim($testResult->stdout) !== 'OK') {
+            // Execute stat to determine if file exists but is unreadable
+            $statResult = $this->executor->execute($server, 'stat '.ShellQuote::quote($sourcePath));
+
+            // If stat shows "Permission denied" (in stdout or stderr), file exists but is unreadable -> try docker sidecar read
+            $statOutput = $statResult->stdout.' '.$statResult->stderr;
+            if (str_contains($statOutput, 'Permission denied')) {
+                $sidecarResult = $this->readViaDockerSidecar($server, $sourcePath);
+                if ($sidecarResult['success'] && isset($sidecarResult['content'])) {
+                    // Stage the content from sidecar read
+                    return $this->writeAndVerify($server, $sidecarResult['content'], $destPath);
+                }
+
+                // Sidecar also failed - fail with combined reason
+                return [
+                    'success' => false,
+                    'reason' => 'unreadable directly and via docker sidecar: '.($sidecarResult['reason'] ?? 'unknown error'),
+                ];
+            }
+
+            // stat didn't show permission denied (or stat itself failed) -> file is absent
             return [
                 'success' => false,
                 'reason' => 'No such file or directory',
             ];
         }
 
-        // Read file content
+        // Happy path: file is readable directly
         $catResult = $this->executor->execute($server, 'cat '.ShellQuote::quote($sourcePath));
 
         if ($catResult->failed()) {
@@ -180,6 +201,64 @@ class ComposeStagingEngine
 
         // Write to destination using base64 to avoid shell escaping issues
         $content = $catResult->stdout;
+        $encodedContent = base64_encode($content);
+        $writeResult = $this->executor->execute($server, 'echo '.ShellQuote::quote($encodedContent).' | base64 -d > '.ShellQuote::quote($destPath));
+
+        if ($writeResult->failed()) {
+            return [
+                'success' => false,
+                'reason' => $writeResult->stderr ?: 'Failed to write file',
+            ];
+        }
+
+        // Verify write
+        $verifyResult = $this->executor->execute($server, 'test -f '.ShellQuote::quote($destPath).' && echo OK');
+        if ($verifyResult->failed() || trim($verifyResult->stdout) !== 'OK') {
+            return [
+                'success' => false,
+                'reason' => 'File not created at destination',
+            ];
+        }
+
+        return ['success' => true];
+    }
+
+    /**
+     * Read a file via docker sidecar using the restic image.
+     *
+     * @return array{success: bool, content?: string, reason?: string}
+     */
+    private function readViaDockerSidecar(Server $server, string $sourcePath): array
+    {
+        $parentDir = dirname($sourcePath);
+        $basename = basename($sourcePath);
+        $resticImage = Config::get('backup.restic_image', 'restic/restic:0.19.1');
+
+        // docker run --rm --entrypoint cat -v <parentDir>:/src:ro <image> /src/<basename>
+        $command = 'docker run --rm --entrypoint cat -v '.ShellQuote::quote($parentDir).':/src:ro '.ShellQuote::quote($resticImage).' /src/'.ShellQuote::quote($basename);
+
+        $result = $this->executor->execute($server, $command);
+
+        if ($result->failed()) {
+            return [
+                'success' => false,
+                'reason' => $result->stderr ?: 'docker sidecar read failed',
+            ];
+        }
+
+        return [
+            'success' => true,
+            'content' => $result->stdout,
+        ];
+    }
+
+    /**
+     * Write content to destination and verify.
+     *
+     * @return array{success: bool, reason?: string}
+     */
+    private function writeAndVerify(Server $server, string $content, string $destPath): array
+    {
         $encodedContent = base64_encode($content);
         $writeResult = $this->executor->execute($server, 'echo '.ShellQuote::quote($encodedContent).' | base64 -d > '.ShellQuote::quote($destPath));
 
