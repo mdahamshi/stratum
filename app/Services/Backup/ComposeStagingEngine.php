@@ -38,7 +38,7 @@ class ComposeStagingEngine
     {
         $applications = Application::where('server_id', $server->getKey())
             ->whereNotNull('compose_config_files')
-            ->whereRaw("compose_config_files::jsonb != '[]'::jsonb")
+            ->whereJsonLength('compose_config_files', '>', 0)
             ->get();
 
         /** @var list<array{project: string, working_dir: string, files: list<string>, status: 'verified'|'failed', reason?: string}> $results */
