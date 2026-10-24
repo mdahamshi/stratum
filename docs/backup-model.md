@@ -288,3 +288,23 @@ The following decisions (M1–M5 from str-065) govern the migration helper:
 - **M5 safety** — the restore lands in a fresh directory on the target (`restore.base_dir`, keyed by target server id); the source is never modified (architecture rule 9 — never in-place). Guards: target owned by the same user; target not the source; target `connection_status` CONNECTED; source latest plan finalized (`finalized_at` set, `blocked_reason` null); preferred destination set; no RUNNING Backup for (source, destination); no QUEUED/RUNNING Restore executing on the target.
 
 Implementation: `app/Services/Restore/RestoreRunner.php` (migration code path behind `target_server_id`), `app/Jobs/RunRestoreJob.php` (dispatch with target server), `app/Models/Restore.php` (new FK), migration for `restores.target_server_id`.
+## 7. Run provenance
+
+Backups carry a `trigger` and `triggered_by` (migration `database/migrations/2026_10_24_120000_add_trigger_to_backups_table.php`: nullable string + nullable users FK with `nullOnDelete`). `App\Enums\BackupTrigger` stores `scheduled` and `manual`; labels are `Scheduled`/`Manual`.
+
+- Scheduled rows are created by `app/Services/DuePlanScheduler.php` (`QUEUED`, trigger `SCHEDULED`, `triggered_by` null).
+- Manual rows are created by the plans page's run-backup action (`resources/views/pages/plans/⚡index.blade.php` — `QUEUED`, trigger `MANUAL`, `triggered_by` `Auth::id()`), consumed by `app/Jobs/RunBackupPlanJob.php`.
+- Rows created through `app/Services/Backup/BackupRunner.php::createBackupRow()` carry neither value, so run history renders `—`.
+
+## 8. Backup savings model
+
+- `baseline` = `app/Services/Measurements/DiskFootprintCalculator.php::forServer()` — newest df row per `mount_target`; only filesystems hosting an included plan item or `config('backup.staging_dir')` count; `overlay`/`tmpfs`/`devtmpfs`/`proc`/`sysfs`/`cgroup`/`lxcfs`/`loop` and `nfs`/`nfs4`/`cifs`/`smbfs`/`9p` are excluded; `MAX` `used_bytes` per filesystem, summed; mount target `/` hosts every absolute path.
+- `scanned` = `manifest.snapshot.total_bytes` (restic `total_bytes_processed`).
+- `stored` = `manifest.snapshot.stored_bytes` (restic `snapshots --summary` `total_blob_size`) with the first-run fallback to the earliest `COMPLETED` backup whose `manifest.snapshot.bytes_added > 0`, recorded as `stored_source='first_run'`.
+- `reduction_pct` = `round((baseline − stored)/baseline × 100)` when both > 0.
+- `coverage_pct` = `round(scanned/baseline × 100)` when both > 0.
+- `excluded_bytes` = the latest finalized unblocked plan's `excluded_size_bytes`.
+
+`0%` is a real result; a null (rendered `—`) means genuinely missing data. Defined by `app/Services/Backup/BackupSavings.php`.
+
+Consumers: the report page + HTML/Markdown/JSON exports, the dashboard card, the server show card, and the metrics card.

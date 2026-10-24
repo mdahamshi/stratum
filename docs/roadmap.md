@@ -358,7 +358,7 @@ Zerobyte and raw restic already do "schedule + encrypt + ship to S3" well and fo
 
 ```
 Classification accuracy (UNKNOWN rate trending down over time)
-Average PBS/vzdump backup size reduction for Proxmox users who run the Disk Layout Advisor
+Observed stored-vs-baseline reduction plus the plan-time excluded estimate
 Time to first successful backup
 Restore success rate
 Verified-restore pass rate + average RTO
