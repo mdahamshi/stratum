@@ -299,3 +299,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-25 task-253 Run history: Scanned/Stored relabel, Stored value, trigger pill + Trigger field
 - 2026-10-25 task-254 Report: savings funnel (headline reduction, baseline/scanned/excluded/stored) + exports
 - 2026-10-25 task-255 Dashboard: observed saving vs full disk joins the size-saved card
+- 2026-10-25 task-256 Server show: savings card

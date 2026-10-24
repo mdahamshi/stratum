@@ -1,10 +1,15 @@
 <?php
 
+use App\Enums\BackupStatus;
 use App\Enums\ServerConnectionStatus;
 use App\Enums\SizeUnresolvedReason;
 use App\Jobs\ServerDiscoveryJob;
 use App\Models\Application;
+use App\Models\Backup;
+use App\Models\BackupPlan;
+use App\Models\DiskUsageSnapshot;
 use App\Models\HostFact;
+use App\Models\Report;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
@@ -429,6 +434,69 @@ test('a CONNECTING server renders the sticky in-flight bar with correct label', 
     Livewire::test('pages::servers.show', ['server' => $server])
         ->assertSee('scan-in-flight-bar')
         ->assertSee('Connecting to host…');
+});
+
+test('backup savings card renders computed values with baseline and latest backup', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    DiskUsageSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'filesystem' => 'ext4',
+        'mount_target' => '/',
+        'used_bytes' => 10_000_000,
+        'total_bytes' => 50_000_000,
+        'recorded_at' => now(),
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'manifest' => [
+            'snapshot' => [
+                'total_bytes' => 4_000_000,
+                'stored_bytes' => 2_000_000,
+            ],
+        ],
+        'completed_at' => now(),
+    ]);
+
+    BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+        'excluded_size_bytes' => 1_000_000,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk()
+        ->assertSee('80% smaller than a full-disk backup')
+        ->assertSee('1.91 MB stored of 9.54 MB full-disk footprint')
+        ->assertSee('Scanned 3.81 MB')
+        ->assertSee('Excluded est.');
+});
+
+test('backup savings card shows not measured yet when no measurements exist', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk()
+        ->assertSee('Not measured yet');
+});
+
+test('backup savings card links to latest report when not measured yet and report exists', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $report = Report::factory()->create(['server_id' => $server->id, 'created_at' => now()]);
+
+    $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk()
+        ->assertSee('Not measured yet')
+        ->assertSee(route('servers.report', [$server, $report]));
 });
 
 test('scan bar dismiss lifecycle: dismiss hides bar, new scan re-shows it', function (): void {

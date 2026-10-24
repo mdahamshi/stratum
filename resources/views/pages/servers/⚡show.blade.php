@@ -9,12 +9,15 @@ use App\Enums\ServerConnectionStatus;
 use App\Jobs\ServerDiscoveryJob;
 use App\Models\DiskLayoutAdvisory;
 use App\Models\HostFact;
+use App\Models\Report;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
 use App\Services\AuditLogger;
+use App\Services\Backup\BackupSavings;
 use App\Services\DiskLayout\EscalationResolver;
 use App\Services\DiskLayout\ScriptGenerator;
+use App\Support\ByteSize;
 use Flux\Flux;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -142,6 +145,21 @@ new #[Title('Server')] class extends Component {
     /**
      * The server's most recent probe facts, if any.
      */
+    #[Computed]
+    public function backupSavings(): array
+    {
+        return app(BackupSavings::class)->forServer($this->server);
+    }
+
+    /**
+     * The server's latest report, if any.
+     */
+    #[Computed]
+    public function latestReport(): ?Report
+    {
+        return $this->server->reports()->latest('created_at')->first();
+    }
+
     #[Computed]
     public function hostFact(): ?HostFact
     {
@@ -646,6 +664,40 @@ new #[Title('Server')] class extends Component {
             </flux:button>
         </flux:callout>
     @endif
+
+    @php
+        $backupSavings = $this->backupSavings;
+    @endphp
+
+    <div class="mt-8">
+        <flux:heading level="2" class="mb-3">{{ __('Backup savings') }}</flux:heading>
+
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <flux:card class="p-4">
+                @if ($backupSavings['baseline_bytes'] === null && $backupSavings['stored_bytes'] === null)
+                    @if ($this->latestReport)
+                        <flux:text>
+                            <a href="{{ route('servers.report', [$server, $this->latestReport]) }}" class="text-inherit underline underline-offset-2">
+                                {{ __('Not measured yet') }}
+                            </a>
+                        </flux:text>
+                    @else
+                        <flux:text>{{ __('Not measured yet') }}</flux:text>
+                    @endif
+                @else
+                    <flux:heading level="3">{{ $backupSavings['reduction_pct'] ?? '—' }}% {{ __('smaller than a full-disk backup') }}</flux:heading>
+                    <flux:text class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+                        {{ __(':stored stored of :baseline full-disk footprint', ['stored' => ByteSize::from($backupSavings['stored_bytes'])->toNullableHuman(), 'baseline' => ByteSize::from($backupSavings['baseline_bytes'])->toNullableHuman()]) }}
+                    </flux:text>
+                    <flux:text class="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
+                        {{ __('Scanned') }} {{ ByteSize::from($backupSavings['scanned_bytes'])->toNullableHuman() }}
+                        ·
+                        {{ __('Excluded est.') }} {{ ByteSize::from($backupSavings['excluded_bytes'])->toNullableHuman() }}
+                    </flux:text>
+                @endif
+            </flux:card>
+        </div>
+    </div>
 
     @if ($this->hostFact)
         <div class="mt-8">
