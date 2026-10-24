@@ -29,6 +29,7 @@ new #[Title('Restore')] class extends Component {
     public bool $showBrowseModal = false;
     /** @var list<string> */
     public array $selectedBrowsePaths = [];
+    public bool $restoreBarDismissed = false;
 
     /**
      * The authenticated user's servers that have at least one restorable
@@ -234,10 +235,35 @@ new #[Title('Restore')] class extends Component {
             return false;
         }
 
-        return Restore::executingOn($this->selectedServer)
+        $exists = Restore::executingOn($this->selectedServer)
             ->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))
             ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
             ->exists();
+
+        // Reset dismiss flag when no in-flight restore exists, so the bar
+        // reappears automatically when a new restore starts.
+        if (!$exists) {
+            $this->restoreBarDismissed = false;
+        }
+
+        return $exists;
+    }
+
+    /**
+     * Get the newest in-flight restore for the selected server.
+     */
+    #[Computed]
+    public function newestInFlightRestore(): ?Restore
+    {
+        if ($this->selectedServer === null) {
+            return null;
+        }
+
+        return Restore::executingOn($this->selectedServer)
+            ->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))
+            ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
+            ->latest('id')
+            ->first();
     }
 
     /**
@@ -364,6 +390,14 @@ new #[Title('Restore')] class extends Component {
     public function closeConfirm(): void
     {
         $this->showConfirmModal = false;
+    }
+
+    /**
+     * Dismiss the sticky in-flight restore bar.
+     */
+    public function dismissRestoreBar(): void
+    {
+        $this->restoreBarDismissed = true;
     }
 
     public function getStatusColor(RestoreStatus $status): string
@@ -500,6 +534,20 @@ new #[Title('Restore')] class extends Component {
                 </flux:button>
             </div>
         @else
+            {{-- In-flight restore sticky bar --}}
+            <div wire:poll.3s>
+                @if ($this->hasRunningRestore && !$this->restoreBarDismissed)
+                    @php
+                        $latestRestore = $this->newestInFlightRestore;
+                        $label = '1 restore running for ' . $this->selectedServer->name;
+                        $badgeLabel = $latestRestore ? strtoupper($latestRestore->status->value) : '';
+                        $badgeColor = $latestRestore ? $this->getStatusColor($latestRestore->status) : 'zinc';
+                    @endphp
+                    <x-ops.in-flight variant="sticky" :label="$label" :badgeLabel="$badgeLabel" :badgeColor="$badgeColor" :dismiss="'dismissRestoreBar'" data-test="restore-in-flight-bar">
+                    </x-ops.in-flight>
+                @endif
+            </div>
+
             <flux:card>
                 <div class="grid gap-6 sm:grid-cols-2">
                     <flux:field>

@@ -996,3 +996,72 @@ test('COMPLETED restore: owner can download rewritten compose, non-owner gets 40
         ->set('serverId', $this->server->id)
         ->call('downloadCompose', $restore2->id);
 });
+
+/**
+ * RESTORE IN-FLIGHT STICKY BAR TESTS (task-244)
+ */
+test('RUNNING restore → page renders sticky in-flight bar with server name', function (): void {
+    Queue::fake();
+
+    $runningRestore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::RUNNING,
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $component->assertSee('data-test="restore-in-flight-bar"', escape: false)
+        ->assertSee('1 restore running for Home')
+        ->assertSee('RUNNING', escape: false);
+});
+
+test('no in-flight restore → sticky bar anchor is absent', function (): void {
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $component->assertDontSee('data-test="restore-in-flight-bar"', escape: false);
+});
+
+test('dismiss lifecycle: dismissRestoreBar hides bar, and after restore terminalizes + new one starts, bar re-appears', function (): void {
+    Queue::fake();
+
+    // Create a RUNNING restore
+    $runningRestore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::RUNNING,
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    // Bar is initially visible
+    $component->assertSee('data-test="restore-in-flight-bar"', escape: false);
+
+    // Call dismiss action
+    $component->call('dismissRestoreBar');
+
+    // Bar is hidden after dismiss
+    $component->assertDontSee('data-test="restore-in-flight-bar"', escape: false);
+
+    // Terminalize the restore (set to COMPLETED)
+    $runningRestore->update(['status' => RestoreStatus::COMPLETED, 'completed_at' => now()]);
+
+    // Start a new restore
+    $newRestore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::RUNNING,
+    ]);
+
+    // Re-mount component to refresh state (simulates poll)
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    // Bar should re-appear for the new restore
+    $component->assertSee('data-test="restore-in-flight-bar"', escape: false)
+        ->assertSee('1 restore running for Home')
+        ->assertSee('RUNNING', escape: false);
+});
