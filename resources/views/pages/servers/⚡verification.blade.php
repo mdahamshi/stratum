@@ -322,7 +322,7 @@ new #[Title('Verification')] class extends Component {
     <flux:subheading>{{ __('Verification') }}</flux:subheading>
 
     {{-- In-Flight Operations Sticky Bar --}}
-    <div wire:poll.5s="clearPendingIfStale" @if ($this->shouldShowOpsBar) data-test="in-flight-bar" @endif>
+    <div wire:poll.5s="clearPendingIfStale" class="contents" @if ($this->shouldShowOpsBar) data-test="in-flight-bar" @endif>
         @if ($this->shouldShowOpsBar)
             <x-ops.in-flight variant="sticky" :label="$this->opsBarLabel" :badgeLabel="$this->opsBarBadgeLabel" :badgeColor="$this->opsBarBadgeColor" :dismiss="'dismissOpsBar'">
                 {{-- Slot content can be added here if needed --}}

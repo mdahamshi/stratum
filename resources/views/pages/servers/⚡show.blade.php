@@ -627,7 +627,7 @@ new #[Title('Server')] class extends Component {
 
     {{-- Sticky in-flight scan bar (shows while scan is active and not dismissed) --}}
     @if ($server->connection_status?->isActive() && !$this->scanBarDismissed)
-        <div wire:poll.2s data-test="scan-in-flight-bar">
+        <div wire:poll.2s class="contents" data-test="scan-in-flight-bar">
             <x-ops.in-flight variant="sticky" :dismiss="'dismissScanBar'" :label="$server->connection_status === \App\Enums\ServerConnectionStatus::DISCOVERING ? __('Discovering storage…') : __('Connecting to host…')">
                 {{ __('This page refreshes itself while the scan runs.') }}
             </x-ops.in-flight>

@@ -535,7 +535,7 @@ new #[Title('Restore')] class extends Component {
             </div>
         @else
             {{-- In-flight restore sticky bar --}}
-            <div wire:poll.3s>
+            <div wire:poll.3s class="contents">
                 @if ($this->hasRunningRestore && !$this->restoreBarDismissed)
                     @php
                         $latestRestore = $this->newestInFlightRestore;

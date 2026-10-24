@@ -22,6 +22,8 @@
  *                                wire:click="{{ $dismiss }}" and aria-label 'Dismiss'.
  *                                Only applies to the 'sticky' variant.
  *
+ * Positioning: the sticky bar pins within its parent box — the poll wrapper (or any direct parent) must be boxless (display: contents) or span the full page height; never leave the bar inside a bar-height wrapper.
+ *
  * The consuming page owns the `wire:poll` wrapper and any `data-test` anchors; the
  * component renders neither. Extra attributes are forwarded to the root element.
  */

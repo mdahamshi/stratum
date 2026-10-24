@@ -510,7 +510,7 @@ new #[Title('Backup Plans')] class extends Component {
     </div>
 
     {{-- In-flight backup indicator (live polling) --}}
-    <div wire:poll.3s>
+    <div wire:poll.3s class="contents">
         @if ($this->inFlightBackups->isNotEmpty() && !$this->inFlightBarDismissed)
             @php
                 $latest = $this->inFlightBackups->first();
