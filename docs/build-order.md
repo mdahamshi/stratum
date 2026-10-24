@@ -282,3 +282,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-24 task-239 BackupRunner pre-creates the staging tree before any container mounts it (2ff7831af785745b6264346588f4808ae1837b75)
 - 2026-10-24 task-236 Hygiene: swap whereRaw JSONB not-empty idiom for whereJsonLength (774bacfd688802ff9f9439ab9a0110c60328f78b)
 - 2026-10-24 task-237 Hygiene: remove ReflectionMethod::setAccessible() calls (PHP 8.5 deprecated) (c256e159a677b12430af1c7e0028be475fc86fd8)
+- 2026-10-24 task-238 Hygiene: dedupe the runner-level compose canned executor stub in BackupRunnerTest (6053310c482b18569c5b1a821260f84b49f33275)
