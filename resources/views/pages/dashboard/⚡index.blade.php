@@ -9,6 +9,7 @@ use App\Models\Classification;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\VerificationRun;
+use App\Services\Backup\BackupSavings;
 use App\Support\ByteSize;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
@@ -164,6 +165,47 @@ new #[Title('Dashboard')] class extends Component {
     }
 
     /**
+     * Aggregated observed saving vs full disk across the user's servers.
+     *
+     * @return array{observed_line: string|null}
+     */
+    #[Computed]
+    public function observedBackupSaving(): array
+    {
+        $servers = Server::where('user_id', Auth::id())->get();
+
+        $sumBaseline = 0;
+        $sumStored = 0;
+        $contributes = false;
+
+        foreach ($servers as $server) {
+            $result = app(BackupSavings::class)->forServer($server);
+            $baselineBytes = $result['baseline_bytes'] ?? null;
+            $storedBytes = $result['stored_bytes'] ?? null;
+
+            if (is_int($baselineBytes) && is_int($storedBytes)) {
+                $sumBaseline += $baselineBytes;
+                $sumStored += $storedBytes;
+                $contributes = true;
+            }
+        }
+
+        if (!$contributes || $sumBaseline <= 0) {
+            return [
+                'observed_line' => null,
+            ];
+        }
+
+        $pct = (int) round((($sumBaseline - $sumStored) / $sumBaseline) * 100);
+        $storedHuman = ByteSize::from($sumStored)->toHuman();
+        $baselineHuman = ByteSize::from($sumBaseline)->toHuman();
+
+        return [
+            'observed_line' => "Observed saving vs full disk: {$pct}% ({$storedHuman} of {$baselineHuman})",
+        ];
+    }
+
+    /**
      * Classification health summary: counts by Tier and DataNature for the authenticated user's storage items.
      * Returns latest classification per item (by id) and aggregates counts.
      *
@@ -262,6 +304,15 @@ new #[Title('Dashboard')] class extends Component {
                 @else
                     <div class="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
                         <a href="{{ route('plans.index') }}" class="underline hover:no-underline">{{ __('no sized plan yet') }}</a>
+                    </div>
+                @endif
+                @if ($this->observedBackupSaving['observed_line'])
+                    <div class="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+                        {{ $this->observedBackupSaving['observed_line'] }}
+                    </div>
+                @else
+                    <div class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+                        —
                     </div>
                 @endif
             </x-stat-card>

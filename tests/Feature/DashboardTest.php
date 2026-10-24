@@ -1,19 +1,19 @@
 <?php
 
+use App\Enums\BackupStatus;
 use App\Enums\DataNature;
 use App\Enums\Policy;
 use App\Enums\Tier;
 use App\Enums\VerificationRunStatus;
+use App\Models\Backup;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
 use App\Models\Classification;
+use App\Models\DiskUsageSnapshot;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
 use App\Models\VerificationRun;
-use Illuminate\Foundation\Testing\RefreshDatabase;
-
-uses(RefreshDatabase::class);
 
 test('guests are redirected to the login page', function () {
     $response = $this->get(route('dashboard'));
@@ -488,4 +488,46 @@ test('dashboard ignores non-finalized plans', function () {
     $response->assertSee('2 GB');
     $response->assertSee('20%'); // 2/10 = 20%
     $response->assertDontSee('100 GB');
+});
+
+test('dashboard shows observed saving vs full disk from disk usage and completed backup', function () {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    DiskUsageSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'filesystem' => 'ext4',
+        'mount_target' => '/',
+        'used_bytes' => 10_000_000,
+        'total_bytes' => 50_000_000,
+        'recorded_at' => now(),
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'manifest' => [
+            'snapshot' => [
+                'total_bytes' => 4_000_000,
+                'stored_bytes' => 2_000_000,
+            ],
+        ],
+    ]);
+
+    $this->actingAs($user);
+
+    $response = $this->get(route('dashboard'));
+
+    $response->assertSee('Observed saving vs full disk: 80% (1.91 MB of 9.54 MB)');
+});
+
+test('dashboard does not show observed saving when no disk usage snapshot and no backup', function () {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $this->actingAs($user);
+
+    $response = $this->get(route('dashboard'));
+
+    $response->assertDontSee('Observed saving vs full disk');
 });
