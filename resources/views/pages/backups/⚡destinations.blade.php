@@ -202,7 +202,7 @@ new #[Title('Backup Destinations')] class extends Component {
     {
         $query = Backup::query()
             ->whereHas('destination', fn($q) => $q->where('user_id', Auth::id()))
-            ->with(['server', 'destination', 'plan'])
+            ->with(['server', 'destination', 'plan', 'triggeredBy'])
             ->when($this->historySearch, function ($q) {
                 $q->where(function ($query) {
                     $query
@@ -974,9 +974,16 @@ new #[Title('Backup Destinations')] class extends Component {
                         @foreach ($this->backupHistory as $backup)
                             <flux:table.row :key="$backup->id" class="cursor-pointer" wire:click="toggleDetails({{ $backup->id }})">
                                 <flux:table.cell>
-                                    <flux:badge :color="$backup->status->badgeColor()">
-                                        {{ $backup->status->label() }}
-                                    </flux:badge>
+                                    <div class="flex items-center gap-2">
+                                        <flux:badge :color="$backup->status->badgeColor()">
+                                            {{ $backup->status->label() }}
+                                        </flux:badge>
+                                        @if ($backup->trigger !== null)
+                                            <flux:badge size="sm" color="zinc">
+                                                {{ \App\Enums\BackupTrigger::labels()[$backup->trigger->value] ?? $backup->trigger->label() }}
+                                            </flux:badge>
+                                        @endif
+                                    </div>
                                 </flux:table.cell>
                                 <flux:table.cell>{{ $backup->server?->name ?? '—' }}</flux:table.cell>
                                 <flux:table.cell>{{ $backup->destination?->name ?? '—' }}</flux:table.cell>
@@ -1109,9 +1116,33 @@ new #[Title('Backup Destinations')] class extends Component {
                                                 </div>
                                                 <div class="md:col-span-2">
                                                     <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">
-                                                        {{ __('Total Size') }}</flux:text>
+                                                        {{ __('Scanned') }}</flux:text>
                                                     <div class="font-mono text-sm">
                                                         {{ ByteSize::from($backup->manifest['snapshot']['total_bytes'] ?? 0)->toNullableHuman() }}
+                                                    </div>
+                                                </div>
+                                                <div>
+                                                    <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">
+                                                        {{ __('Stored (snapshot)') }}</flux:text>
+                                                    <div class="font-mono text-sm">
+                                                        @if (isset($backup->manifest['snapshot']['stored_bytes']))
+                                                            {{ ByteSize::from($backup->manifest['snapshot']['stored_bytes'])->toNullableHuman() }}
+                                                        @else
+                                                            —
+                                                        @endif
+                                                    </div>
+                                                </div>
+                                                <div class="md:col-span-2">
+                                                    <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">
+                                                        {{ __('Trigger') }}</flux:text>
+                                                    <div class="font-mono text-sm">
+                                                        @if ($backup->trigger === null)
+                                                            —
+                                                        @elseif ($backup->trigger === \App\Enums\BackupTrigger::MANUAL)
+                                                            Manual — by {{ $backup->triggeredBy?->name ?? '—' }}
+                                                        @else
+                                                            {{ \App\Enums\BackupTrigger::labels()[$backup->trigger->value] ?? $backup->trigger->label() }}
+                                                        @endif
                                                     </div>
                                                 </div>
                                             </div>

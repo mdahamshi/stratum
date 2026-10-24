@@ -296,3 +296,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-24 task-251 Backups record their trigger: SCHEDULED vs MANUAL + triggered_by
 - 2026-10-24 task-250 DF baseline: unique backed-up disks only (filesystem column + DiskFootprint service)
 - 2026-10-24 task-252 BackupSavings: server savings math (baseline, scanned, stored, reduction, coverage, plan-excluded)
+- 2026-10-25 task-253 Run history: Scanned/Stored relabel, Stored value, trigger pill + Trigger field

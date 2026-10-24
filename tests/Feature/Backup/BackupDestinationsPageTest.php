@@ -3,6 +3,7 @@
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
+use App\Enums\BackupTrigger;
 use App\Enums\RestoreStatus;
 use App\Enums\ServerConnectionStatus;
 use App\Models\Backup;
@@ -647,6 +648,94 @@ it('shows a queued backup in history before any worker has started it', function
         'Queued',
         $destination->name,
     ]);
+});
+
+it('renders scanned, stored, and trigger info in run history', function (): void {
+    $user = User::factory()->create(['name' => 'Ada Operator']);
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+    ]);
+
+    // Oldest first so the history list (started_at desc, id desc) renders:
+    // legacy, manual, scheduled.
+    $scheduled = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'trigger' => BackupTrigger::SCHEDULED,
+        'started_at' => now()->subHours(3),
+        'manifest' => [
+            'snapshot' => [
+                'snapshot_id' => 'scheduled-snapshot',
+                'total_bytes' => 10485760,
+                'stored_bytes' => 5242880,
+            ],
+        ],
+    ]);
+
+    $manual = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'trigger' => BackupTrigger::MANUAL,
+        'triggered_by' => $user->id,
+        'started_at' => now()->subHours(2),
+        'manifest' => [
+            'snapshot' => [
+                'snapshot_id' => 'manual-snapshot',
+                'total_bytes' => 2097152,
+                'stored_bytes' => 1048576,
+            ],
+        ],
+    ]);
+
+    // Legacy row: null trigger and no stored_bytes in the manifest.
+    $legacy = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'trigger' => null,
+        'started_at' => now()->subHour(),
+        'manifest' => [
+            'snapshot' => [
+                'snapshot_id' => 'legacy-snapshot',
+                'total_bytes' => 1048576,
+            ],
+        ],
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history');
+
+    // The row list shows a pill beside the status for each trigger label.
+    $component->assertSeeInOrder(['Manual', 'Scheduled']);
+
+    // Open manual row's panel
+    $component->call('toggleDetails', $manual->id)
+        ->assertSee('Scanned')
+        ->assertSee('2 MB')
+        ->assertSee('Stored (snapshot)')
+        ->assertSee('1 MB')
+        ->assertSee('Trigger')
+        ->assertSee('Manual — by Ada Operator');
+
+    // Open scheduled row's panel
+    $component->call('toggleDetails', $scheduled->id)
+        ->assertSee('Scanned')
+        ->assertSee('10 MB')
+        ->assertSee('Stored (snapshot)')
+        ->assertSee('5 MB')
+        ->assertSee('Trigger')
+        ->assertSee('Scheduled');
+
+    // Open legacy row's panel
+    $component->call('toggleDetails', $legacy->id)
+        ->assertSee('Stored (snapshot)')
+        ->assertSee('Trigger');
+
+    // Legacy row renders no trigger pill beside its status badge.
+    preg_match(
+        '/<tr\b[^>]*?\bwire:click="toggleDetails\\('.$legacy->id.'\\)"[^>]*>.*?<\/tr>/s',
+        $component->html(),
+        $matches
+    );
+    expect(str_contains($matches[0] ?? '', '>Scheduled<') || str_contains($matches[0] ?? '', '>Manual<'))->toBeFalse();
 });
 
 it('persists repository changes on edit', function (): void {
