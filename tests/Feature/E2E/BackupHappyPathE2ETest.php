@@ -99,12 +99,17 @@ it('S1 asserts the exact command sequence for a run with one database', function
 
     $commands = $fixture->wire->commands();
 
+    // 0. Pre-create the dumps staging directory as the SSH user (docker creates
+    //    nonexistent bind-mount sources as root, which broke the non-root compose
+    //    mkdir and cleanup rm -rf). This command is now first.
+    expect($commands[0])->toBe("mkdir -p '{$staging}'");
+
     // 1. Detection: the ID list first, then ONE inspect per line of JSON.
     //    Splitting the JSON on whitespace instead would fragment it (see the
     //    comment on BackupRunner::detectDatabases).
-    expect($commands[0])->toBe('docker ps -q')
-        ->and($commands[1])->toStartWith("docker inspect --format '{{json .}}' ")
-        ->and($commands[1])->toEndWith(WireFixtures::containerId('app:pg-main'));
+    expect($commands[1])->toBe('docker ps -q')
+        ->and($commands[2])->toStartWith("docker inspect --format '{{json .}}' ")
+        ->and($commands[2])->toEndWith(WireFixtures::containerId('app:pg-main'));
 
     // 2. The dump sidecar: named after the TARGET CONTAINER (not the image
     //    slug — two postgres containers share slug `postgres`), pre-cleaned,
@@ -347,17 +352,19 @@ it('S5 quotes database credentials so shell metacharacters cannot execute', func
         ->and($inner[6])->toBe('app db')
         ->and($inner[7])->toBe('-Fc');
 
-    // And the run only ever issued the three shell commands the pipeline
+    // And the run only ever issued the shell commands the pipeline
     // issues — nothing injected its way onto the wire.
     $shellShaped = array_values(array_filter(
         $fixture->wire->commands(),
         fn (string $command): bool => ! str_starts_with($command, 'docker '),
     ));
 
-    // This scenario has NO compose apps, so compose staging creates only the base
-    // mkdir -p (no project mkdir). Cleanup runs for both staging and compose dirs.
-    expect($shellShaped)->toHaveCount(4)
-        ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'mkdir -p ')))->toHaveCount(1)
+    // This scenario has NO compose apps. The dumps staging dir is pre-created
+    // (mkdir -p), then compose staging creates the base mkdir -p (no project mkdir).
+    // Cleanup runs for both staging and compose dirs (2 rm -rf).
+    // Plus the dump file verification (test -f).
+    expect($shellShaped)->toHaveCount(5)
+        ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'mkdir -p ')))->toHaveCount(2)
         ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'test -f ')))->toHaveCount(1)
         ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'rm -rf ')))->toHaveCount(2);
 });

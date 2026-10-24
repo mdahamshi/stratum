@@ -83,6 +83,11 @@ function executionSeamBackupExecutor(array &$executed, array $overrides = []): S
                 return new CommandResult(0, '');
             }
 
+            // dumps staging dir mkdir (pre-create before dump containers)
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 

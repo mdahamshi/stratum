@@ -137,6 +137,11 @@ function cannedFailingBackupExecutor(Server $server, array &$executed): array
                 return new CommandResult(0, '');
             }
 
+            // dumps staging dir mkdir (pre-create before dump containers)
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+
             // compose staging dir cleanup
             if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
                 return new CommandResult(0, '');

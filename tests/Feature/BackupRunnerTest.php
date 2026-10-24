@@ -288,6 +288,11 @@ JSON,
                 return new CommandResult(0, '');
             }
 
+            // dumps staging dir mkdir (pre-create before dump containers)
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+
             // compose staging dir cleanup
             if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
                 return new CommandResult(0, '');
@@ -372,6 +377,46 @@ JSON,
     // cleanup (probe rm, init rm, backup start rm, backup end rm, snapshots start rm, snapshots end rm)
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f stratum-restic-'))->count())->toBe(6);
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'rm -rf') && str_contains($c, '/dumps'))->count())->toBe(1);
+});
+
+it('pre-creates the dumps staging directory before launching dump containers', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $config = [
+        'docker_ps' => "a1b2c3d4e5f6\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+    ];
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config);
+
+    $runner = makeBackupRunner($executor);
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED);
+
+    // Find the index of the mkdir -p command for the dumps staging dir
+    $mkdirIndex = null;
+    $dumpRunIndex = null;
+    foreach ($executed as $index => $command) {
+        if ($mkdirIndex === null && str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
+            $mkdirIndex = $index;
+        }
+        if ($dumpRunIndex === null && str_starts_with($command, 'docker run -d --name stratum-dump-')) {
+            $dumpRunIndex = $index;
+        }
+    }
+
+    // Assert mkdir was called
+    expect($mkdirIndex)->not->toBeNull();
+    // Assert dump container was launched
+    expect($dumpRunIndex)->not->toBeNull();
+    // Assert mkdir comes before the first dump container launch
+    expect($mkdirIndex)->toBeLessThan($dumpRunIndex);
 });
 
 it('two same-image postgres containers produce two distinct dump files, both ok', function (): void {
@@ -677,6 +722,11 @@ it('max run timeout: kills container and marks FAILED', function (): void {
             if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
                 return new CommandResult(0, '');
             }
+
+            // dumps staging dir mkdir (pre-create before dump containers)
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
             if (str_contains($command, 'rm -rf')) {
                 return new CommandResult(0, '');
             }
@@ -816,6 +866,11 @@ JSON
             if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
                 return new CommandResult(0, '');
             }
+
+            // dumps staging dir mkdir (pre-create before dump containers)
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
             if (str_contains($command, 'rm -rf')) {
                 return new CommandResult(0, '');
             }
@@ -952,6 +1007,10 @@ JSON,
             if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
                 return new CommandResult(0, $config['docker_inspect']);
             }
+            // dumps staging dir mkdir (pre-create before dump containers)
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
             // Dump container launch - simulate failure
             if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
                 return new CommandResult(1, 'failed to start');
@@ -1008,6 +1067,10 @@ JSON,
             }
             if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
                 return new CommandResult(0, $config['docker_inspect']);
+            }
+            // dumps staging dir mkdir (pre-create before dump containers)
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
             }
             // No dump containers launched because no credentials derivable
             if (str_contains($command, 'docker rm -f')) {
@@ -1115,6 +1178,11 @@ JSON,
             if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
                 return new CommandResult(0, '');
             }
+
+            // dumps staging dir mkdir (pre-create before dump containers)
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
             if (str_contains($command, 'rm -rf')) {
                 return new CommandResult(0, '');
             }
@@ -1199,6 +1267,11 @@ it('unparseable restic JSON manifest: marks FAILED', function (): void {
                 return new CommandResult(0, '');
             }
             if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+
+            // dumps staging dir mkdir (pre-create before dump containers)
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
             if (str_contains($command, 'rm -rf')) {
@@ -1359,6 +1432,11 @@ JSON,
             if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
                 return new CommandResult(0, '');
             }
+
+            // dumps staging dir mkdir (pre-create before dump containers)
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
             if (str_contains($command, 'rm -rf')) {
                 return new CommandResult(0, '');
             }
@@ -1510,6 +1588,11 @@ JSON,
 
             // compose staging dir mkdir
             if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+
+            // dumps staging dir mkdir (pre-create before dump containers)
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
 
@@ -2548,6 +2631,11 @@ JSON
                 return new CommandResult(0, '');
             }
 
+            // dumps staging dir mkdir (pre-create before dump containers)
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+
             // integrity check containers (stratum-integrity-) — pg_restore --list sidecar
             if (str_starts_with($command, 'docker rm -f stratum-integrity-')) {
                 return new CommandResult(0, '');
@@ -2723,6 +2811,11 @@ JSON
             }
             // compose staging dir mkdir
             if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+
+            // dumps staging dir mkdir (pre-create before dump containers)
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
 
@@ -3284,6 +3377,11 @@ JSON
             if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
                 return new CommandResult(0, '');
             }
+
+            // dumps staging dir mkdir (pre-create before dump containers)
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
             // compose staging dir cleanup
             if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
                 return new CommandResult(0, '');
@@ -3462,6 +3560,11 @@ JSON
             if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
                 return new CommandResult(0, '');
             }
+
+            // dumps staging dir mkdir (pre-create before dump containers)
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
             // compose staging dir cleanup
             if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
                 return new CommandResult(0, '');
@@ -3613,6 +3716,11 @@ JSON
             }
             // compose staging dir mkdir
             if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+
+            // dumps staging dir mkdir (pre-create before dump containers)
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
             // compose staging dir cleanup
@@ -3808,6 +3916,11 @@ JSON
             }
             // compose staging dir mkdir
             if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+
+            // dumps staging dir mkdir (pre-create before dump containers)
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
             // compose staging dir cleanup

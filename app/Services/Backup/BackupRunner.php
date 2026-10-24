@@ -118,6 +118,11 @@ class BackupRunner
             $stagingDir = $this->buildStagingDir($server->getKey(), $backup->getKey());
             $composeStagingDir = $this->buildComposeStagingDir($server->getKey(), $backup->getKey());
 
+            // Pre-create the staging tree as the SSH user. Docker creates nonexistent
+            // bind-mount sources as root, which left the staging tree root-owned and
+            // broke the non-root compose mkdir and the cleanup rm -rf (user-reported 2026-10-24).
+            $this->executor->execute($server, 'mkdir -p '.ShellQuote::quote($stagingDir));
+
             // Get included paths from plan items (includes path-boundary guard)
             $includedPaths = $this->getIncludedPaths($plan);
 
