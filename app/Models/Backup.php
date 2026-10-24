@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\BackupStatus;
+use App\Enums\BackupTrigger;
 use Database\Factories\BackupFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -33,6 +34,8 @@ use Illuminate\Support\Carbon;
     'started_at',
     'completed_at',
     'manifest',
+    'trigger',
+    'triggered_by',
 ])]
 class Backup extends Model
 {
@@ -57,6 +60,12 @@ class Backup extends Model
         return $this->belongsTo(BackupDestination::class);
     }
 
+    /** @return BelongsTo<User, $this> */
+    public function triggeredBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'triggered_by');
+    }
+
     /** @return HasMany<Restore, $this> */
     public function restores(): HasMany
     {
@@ -72,6 +81,7 @@ class Backup extends Model
     {
         return [
             'status' => BackupStatus::class,
+            'trigger' => BackupTrigger::class,
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
             'manifest' => 'array',

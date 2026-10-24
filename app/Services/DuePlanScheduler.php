@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\BackupStatus;
+use App\Enums\BackupTrigger;
 use App\Jobs\RunBackupPlanJob;
 use App\Models\Backup;
 use App\Models\BackupPlan;
@@ -178,6 +179,8 @@ class DuePlanScheduler
                 'plan_id' => $plan->id,
                 'destination_id' => $destination->id,
                 'status' => BackupStatus::QUEUED,
+                'trigger' => BackupTrigger::SCHEDULED,
+                'triggered_by' => null,
                 'started_at' => null,
                 'completed_at' => null,
                 'manifest' => null,

@@ -3,6 +3,7 @@
 namespace App\Support\Database;
 
 use App\Enums\BackupStatus;
+use App\Enums\BackupTrigger;
 use App\Enums\DataNature;
 use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\Policy;
@@ -11,7 +12,9 @@ use App\Enums\ServerConnectionStatus;
 use App\Enums\Tier;
 use App\Enums\VerificationRunStatus;
 use BackedEnum;
+use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 
 /**
@@ -67,6 +70,7 @@ final class EnumCheckConstraints
             ],
             'backups' => [
                 ['column' => 'status', 'enum' => BackupStatus::class],
+                ['column' => 'trigger', 'enum' => BackupTrigger::class],
             ],
             'restores' => [
                 ['column' => 'status', 'enum' => RestoreStatus::class],
@@ -123,7 +127,11 @@ final class EnumCheckConstraints
     /**
      * The shared body of refresh()/add()/drop().
      *
-     * On pgsql/mysql each constraint is altered independently.
+     * On pgsql/mysql each constraint is altered independently. Idempotency is
+     * existence-based: a constraint that is known to be absent is skipped on drop
+     * and a constraint that is known to be present is skipped on add, so a real
+     * failure (bad expression, permissions) still throws — only known-absent /
+     * known-present constraints are skipped.
      */
     private static function apply(bool $drop, bool $add, ?string $table, ?string $connection): void
     {
@@ -141,13 +149,17 @@ final class EnumCheckConstraints
 
         foreach ($tables as $name) {
             foreach ($constrained[$name] as ['column' => $column, 'enum' => $enum]) {
+                if (! Schema::hasColumn($name, $column)) {
+                    continue;
+                }
+
                 $constraint = self::constraintName($name, $column);
 
-                if ($drop) {
+                if ($drop && self::constraintExists($name, $constraint, $db)) {
                     $db->statement(sprintf('alter table "%s" drop constraint "%s"', $name, $constraint));
                 }
 
-                if ($add) {
+                if ($add && ! self::constraintExists($name, $constraint, $db)) {
                     $db->statement(sprintf(
                         'alter table "%s" add constraint "%s" check (%s)',
                         $name,
@@ -157,6 +169,34 @@ final class EnumCheckConstraints
                 }
             }
         }
+    }
+
+    /**
+     * Whether the named CHECK constraint already exists on the live schema.
+     *
+     * pgsql consults pg_constraint; mysql consults information_schema.TABLE_CONSTRAINTS.
+     * The driver guard in apply() already fired before this is reached, so no
+     * other driver can land here — there is nothing to return for one.
+     */
+    private static function constraintExists(string $table, string $constraint, Connection $db): bool
+    {
+        $driver = $db->getDriverName();
+
+        if ($driver === 'pgsql') {
+            $row = $db->selectOne(
+                'select exists (select 1 from pg_constraint where conname = ? and conrelid = ?::regclass) as constraint_exists',
+                [$constraint, $table],
+            );
+
+            return (bool) ($row->constraint_exists ?? false);
+        }
+
+        $row = $db->selectOne(
+            'select exists (select 1 from information_schema.TABLE_CONSTRAINTS where TABLE_SCHEMA = ? and TABLE_NAME = ? and CONSTRAINT_NAME = ?) as constraint_exists',
+            [$db->getDatabaseName(), $table, $constraint],
+        );
+
+        return (bool) ($row->constraint_exists ?? false);
     }
 
     /**

@@ -3,6 +3,7 @@
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
+use App\Enums\BackupTrigger;
 use App\Enums\DataNature;
 use App\Enums\Tier;
 use App\Jobs\RunBackupPlanJob;
@@ -422,7 +423,9 @@ test('run backup now: creates the row QUEUED before any worker runs, and hands i
     expect($queued->status)->toBe(BackupStatus::QUEUED)
         ->and($queued->started_at)->toBeNull()
         ->and($queued->completed_at)->toBeNull()
-        ->and($queued->plan_id)->toBe($plan->id);
+        ->and($queued->plan_id)->toBe($plan->id)
+        ->and($queued->trigger?->value ?? $queued->trigger)->toBe(BackupTrigger::MANUAL->value)
+        ->and($queued->triggered_by)->toBe($this->user->id);
 
     // The job carries the row's identity — the runner adopts it, no re-derivation.
     Queue::assertPushed(RunBackupPlanJob::class, function ($job) use ($plan, $destination, $queued) {

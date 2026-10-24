@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\BackupStatus;
+use App\Enums\BackupTrigger;
 use App\Jobs\CreateBackupJob;
 use App\Jobs\RunBackupPlanJob;
 use App\Models\Backup;
@@ -56,6 +57,11 @@ it('dispatches RunBackupPlanJob for a due finalized enabled plan', function (): 
     Queue::assertPushed(RunBackupPlanJob::class, function (RunBackupPlanJob $job) use ($plan, $destination): bool {
         return $job->planId === $plan->id && $job->destinationId === $destination->id;
     });
+
+    $backup = Backup::where('plan_id', $plan->id)->first();
+    expect($backup)->not->toBeNull()
+        ->and($backup->trigger?->value ?? $backup->trigger)->toBe(BackupTrigger::SCHEDULED->value)
+        ->and($backup->triggered_by)->toBeNull();
 });
 
 it('does not dispatch when plan is not finalized', function (): void {

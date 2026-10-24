@@ -338,6 +338,8 @@ new #[Title('Backup Plans')] class extends Component {
                     'plan_id' => $plan->id,
                     'destination_id' => $destination->id,
                     'status' => BackupStatus::QUEUED,
+                    'trigger' => \App\Enums\BackupTrigger::MANUAL,
+                    'triggered_by' => Auth::id(),
                     'started_at' => null,
                     'manifest' => [
                         'db_dumps' => [],
