@@ -309,6 +309,262 @@ JSON,
 }
 
 /**
+ * Build a canned ServerExecutor for compose staging backup operations.
+ *
+ * This helper consolidates the common compose-staging mock logic used by
+ * the two runner-level compose tests. It handles:
+ * - docker ps / inspect
+ * - dump container launch, polling, logs, cleanup
+ * - restic probe, init, backup launch, polling, logs, snapshots, cleanup
+ * - integrity check containers
+ * - compose staging dir mkdir/cleanup
+ * - dumps staging dir mkdir/cleanup
+ * - compose file operations (test -f, cat, base64 write)
+ *
+ * Override any config key to customize behavior for specific test scenarios.
+ */
+function cannedComposeBackupExecutor(
+    Server $server,
+    array &$executed,
+    array $overrides = []
+): ServerExecutor {
+    $defaults = [
+        // docker ps -q
+        'docker_ps' => '',
+        // docker inspect --format '{{json .}}'
+        'docker_inspect' => '',
+        // docker rm -f (generic cleanup)
+        'docker_rm' => new CommandResult(0, ''),
+        // restic cat config (probe)
+        'restic_cat_config' => new CommandResult(0, 'probe-container-id'),
+        // restic init
+        'restic_init' => new CommandResult(0, ''),
+        // restic backup launch
+        'restic_backup_launch' => new CommandResult(0, 'container-id-123'),
+        // restic snapshots launch
+        'restic_snapshots_launch' => new CommandResult(0, 'snapshots-container-id'),
+        // docker logs for restic backup
+        'docker_restic_logs' => <<<'JSON'
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
+JSON,
+        // docker logs for snapshots
+        'docker_snapshots_logs' => '[]',
+        // docker logs for dump containers
+        'docker_dump_logs' => '',
+        // docker logs for integrity containers
+        'docker_integrity_logs' => '',
+        // Compose file operations
+        'compose_test_f_ok' => new CommandResult(0, "OK\n"),
+        'compose_cat_ok' => new CommandResult(0, "version: '3'\nservices:\n  app:\n    image: nginx\n"),
+        'compose_cat_fail' => new CommandResult(1, 'No such file or directory'),
+        'compose_base64_write_ok' => new CommandResult(0, ''),
+        // docker inspect state responses
+        'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
+        'docker_inspect_state_stopped' => '{"Running":false,"ExitCode":0}',
+    ];
+
+    $config = array_merge($defaults, $overrides);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
+            $executed[] = $command;
+
+            // docker ps -q
+            if (str_starts_with($command, 'docker ps -q')) {
+                return new CommandResult(0, $config['docker_ps']);
+            }
+
+            // docker inspect --format '{{json .}}' for container detection
+            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
+                return new CommandResult(0, $config['docker_inspect']);
+            }
+
+            // docker run -d for dump containers
+            if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
+                return new CommandResult(0, 'dump-container-id');
+            }
+
+            // docker inspect state for dump container (polling)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-dump-')) {
+                static $dumpPoll = 0;
+                $dumpPoll++;
+                if ($dumpPoll === 1) {
+                    return new CommandResult(0, $config['docker_inspect_state_running']);
+                }
+
+                return new CommandResult(0, $config['docker_inspect_state_stopped']);
+            }
+
+            // docker logs for dump container
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-dump-')) {
+                return new CommandResult(0, $config['docker_dump_logs']);
+            }
+
+            // test -f for dump file verification
+            if (str_contains($command, 'test -f') && str_contains($command, '.dump')) {
+                return new CommandResult(0, "OK\n");
+            }
+
+            // docker rm -f for dump containers
+            if (str_starts_with($command, 'docker rm -f stratum-dump-')) {
+                return $config['docker_rm'];
+            }
+
+            // restic cat config (probe)
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
+                return $config['restic_cat_config'];
+            }
+
+            // restic init
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
+                return $config['restic_init'];
+            }
+
+            // restic backup launch
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
+                return $config['restic_backup_launch'];
+            }
+
+            // docker inspect state for restic container (polling) - main backup container
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-') && ! str_contains($command, 'stratum-restic-init-') && ! str_contains($command, 'stratum-restic-snap-')) {
+                static $resticPoll = 0;
+                $resticPoll++;
+                if ($resticPoll === 1) {
+                    return new CommandResult(0, $config['docker_inspect_state_running']);
+                }
+
+                return new CommandResult(0, $config['docker_inspect_state_stopped']);
+            }
+
+            // docker logs for restic backup container
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-') && ! str_contains($command, 'stratum-restic-snap-') && ! str_contains($command, 'stratum-restic-init-')) {
+                return new CommandResult(0, $config['docker_restic_logs']);
+            }
+
+            // restic snapshots (snapshotPaths)
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                return $config['restic_snapshots_launch'];
+            }
+
+            // docker inspect state for snapshots container (polling)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
+                static $snapPoll = 0;
+                $snapPoll++;
+                if ($snapPoll === 1) {
+                    return new CommandResult(0, $config['docker_inspect_state_running']);
+                }
+
+                return new CommandResult(0, $config['docker_inspect_state_stopped']);
+            }
+
+            // docker logs for snapshots container
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, $config['docker_snapshots_logs']);
+            }
+
+            // docker rm -f snapshots container
+            if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
+                return $config['docker_rm'];
+            }
+
+            // docker rm -f restic container (backup container, not snapshots)
+            if (str_contains($command, 'docker rm -f stratum-restic-') && ! str_contains($command, 'stratum-restic-snap-') && ! str_contains($command, 'stratum-restic-init-')) {
+                return $config['docker_rm'];
+            }
+
+            // staging dir cleanup (dumps)
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+
+            // compose staging dir mkdir
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+
+            // dumps staging dir mkdir (pre-create before dump containers)
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+
+            // compose staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+
+            // compose: test -f for compose files and .env (source check)
+            if (str_starts_with($command, 'test -f ') && (str_contains($command, '/home/user/myproject/') || str_contains($command, '.env')) && ! str_contains($command, '/compose/')) {
+                return $config['compose_test_f_ok'];
+            }
+
+            // compose: test -f for verify on staging destination
+            if (str_starts_with($command, 'test -f ') && str_contains($command, '/compose/') && str_contains($command, '&& echo OK')) {
+                return $config['compose_test_f_ok'];
+            }
+
+            // compose: cat for compose files and .env (source read)
+            if (str_starts_with($command, 'cat ') && (str_contains($command, '/home/user/myproject/') || str_contains($command, '.env'))) {
+                if (isset($config['compose_cat_handler']) && is_callable($config['compose_cat_handler'])) {
+                    return $config['compose_cat_handler']($command, $config);
+                }
+
+                return $config['compose_cat_ok'];
+            }
+
+            // compose: base64 write to staging destination
+            if (str_contains($command, 'base64 -d >') && str_contains($command, '/compose/')) {
+                return $config['compose_base64_write_ok'];
+            }
+
+            // integrity check containers (stratum-integrity-) — pg_restore --list sidecar
+            if (str_starts_with($command, 'docker rm -f stratum-integrity-')) {
+                return $config['docker_rm'];
+            }
+            if (str_starts_with($command, 'docker run -d --name stratum-integrity-')) {
+                return new CommandResult(0, 'integrity-container-id');
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-integrity-')) {
+                static $integrityPoll = 0;
+                $integrityPoll++;
+                if ($integrityPoll === 1) {
+                    return new CommandResult(0, $config['docker_inspect_state_running']);
+                }
+
+                return new CommandResult(0, $config['docker_inspect_state_stopped']);
+            }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-integrity-')) {
+                return new CommandResult(0, $config['docker_integrity_logs']);
+            }
+
+            // docker inspect --format '{{json .State}}' for restic container state polling (init container)
+            if (str_starts_with($command, "docker inspect --format '{{json .State}}'")) {
+                static $resticStatePoll = 0;
+                $resticStatePoll++;
+                if ($resticStatePoll === 1) {
+                    return new CommandResult(0, $config['docker_inspect_state_running']);
+                }
+
+                return new CommandResult(0, $config['docker_inspect_state_stopped']);
+            }
+
+            // docker kill — the poll-loop timeout cleanup
+            if (str_starts_with($command, 'docker kill ')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->once()
+        ->with($server);
+
+    return $executor;
+}
+
+/**
  * Build a BackupRunner with the new constructor signature including ComposeStagingEngine.
  */
 function makeBackupRunner(ServerExecutor $executor): BackupRunner
@@ -3590,7 +3846,7 @@ JSON
 /**
  * Compose staging integration tests at the RUNNER level.
  * These prove the manifest compose_files block and dump-skip semantics
- * using the existing createBackupTestFixtures/cannedBackupExecutor helpers.
+ * using the cannedComposeBackupExecutor helper.
  */
 it('manifest gains compose_files block with status verified', function (): void {
     config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
@@ -3617,166 +3873,7 @@ JSON,
     ];
 
     $executed = [];
-    $executor = Mockery::mock(ServerExecutor::class);
-
-    $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
-            $executed[] = $command;
-
-            if (str_starts_with($command, 'docker ps -q')) {
-                return new CommandResult(0, $config['docker_ps']);
-            }
-            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
-                return new CommandResult(0, $config['docker_inspect']);
-            }
-            // Dump container launch
-            if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
-                return new CommandResult(0, 'dump-container-id');
-            }
-            // Dump container inspect (polling)
-            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-dump-')) {
-                static $dumpPoll = 0;
-                $dumpPoll++;
-                if ($dumpPoll === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-            // Dump container logs
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-dump-')) {
-                return new CommandResult(0, '');
-            }
-            // test -f for dump file verification
-            if (str_contains($command, 'test -f') && str_contains($command, '.dump')) {
-                return new CommandResult(0, "OK\n");
-            }
-            // Dump container cleanup
-            if (str_contains($command, 'docker rm -f stratum-dump-')) {
-                return new CommandResult(0, '');
-            }
-            // restic cat config (probe)
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
-                return new CommandResult(0, 'probe-container-id');
-            }
-            // restic init
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
-                return new CommandResult(0, '');
-            }
-            // restic backup launch
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
-                return new CommandResult(0, 'container-id-123');
-            }
-            // docker inspect state for restic container (polling)
-            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-') && ! str_contains($command, 'stratum-restic-init-') && ! str_contains($command, 'stratum-restic-snap-')) {
-                static $resticPoll = 0;
-                $resticPoll++;
-                if ($resticPoll === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-            // docker logs for restic
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-') && ! str_contains($command, 'stratum-restic-snap-')) {
-                return new CommandResult(0, <<<'JSON'
-{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
-JSON
-                );
-            }
-            // restic snapshots (snapshotPaths)
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
-                return new CommandResult(0, 'snapshots-container-id');
-            }
-            // docker inspect state for snapshots container
-            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
-                static $snapPoll = 0;
-                $snapPoll++;
-                if ($snapPoll === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-            // docker logs for snapshots container
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
-                return new CommandResult(0, '[]');
-            }
-            // docker rm -f snapshots container
-            if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
-                return new CommandResult(0, '');
-            }
-            // docker rm -f restic container
-            if (str_contains($command, 'docker rm -f stratum-restic-') && ! str_contains($command, 'stratum-restic-snap-')) {
-                return new CommandResult(0, '');
-            }
-            // staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
-                return new CommandResult(0, '');
-            }
-            // compose staging dir mkdir
-            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
-                return new CommandResult(0, '');
-            }
-
-            // dumps staging dir mkdir (pre-create before dump containers)
-            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
-                return new CommandResult(0, '');
-            }
-            // compose staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
-                return new CommandResult(0, '');
-            }
-            // compose: test -f for compose files and .env (source check)
-            if (str_starts_with($command, 'test -f ') && (str_contains($command, '/home/user/myproject/') || str_contains($command, '.env')) && ! str_contains($command, '/compose/')) {
-                return $config['compose_test_f_ok'];
-            }
-            // compose: test -f for verify on staging destination
-            if (str_starts_with($command, 'test -f ') && str_contains($command, '/compose/') && str_contains($command, '&& echo OK')) {
-                return $config['compose_test_f_ok'];
-            }
-            // compose: cat for compose files and .env (source read)
-            if (str_starts_with($command, 'cat ') && (str_contains($command, '/home/user/myproject/') || str_contains($command, '.env'))) {
-                return $config['compose_cat_ok'];
-            }
-            // compose: base64 write to staging destination
-            if (str_contains($command, 'base64 -d >') && str_contains($command, '/compose/')) {
-                return $config['compose_base64_write_ok'];
-            }
-            // integrity check containers (stratum-integrity-) — pg_restore --list sidecar
-            if (str_starts_with($command, 'docker rm -f stratum-integrity-')) {
-                return new CommandResult(0, '');
-            }
-            if (str_starts_with($command, 'docker run -d --name stratum-integrity-')) {
-                return new CommandResult(0, 'integrity-container-id');
-            }
-            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-integrity-')) {
-                static $integrityPoll = 0;
-                $integrityPoll++;
-                if ($integrityPoll === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-integrity-')) {
-                return new CommandResult(0, '');
-            }
-            // docker inspect --format '{{json .State}}' for restic container state polling (init container)
-            if (str_starts_with($command, "docker inspect --format '{{json .State}}'")) {
-                static $resticStatePoll = 0;
-                $resticStatePoll++;
-                if ($resticStatePoll === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-
-            throw new RuntimeException("Unexpected command: {$command}");
-        });
-
-    $executor->shouldReceive('disconnect')->once()->with($server);
+    $executor = cannedComposeBackupExecutor($server, $executed, $config);
 
     $runner = makeBackupRunner($executor);
 
@@ -3803,6 +3900,8 @@ it('compose file unreadable marks the entry failed and the backup still complete
         'compose_config_files' => ['docker-compose.yml', 'missing.yml'],
     ]);
 
+    $composeFileIndex = 0;
+
     $config = [
         'docker_ps' => "a1b2c3d4e5f6\n",
         'docker_inspect' => <<<'JSON'
@@ -3813,176 +3912,20 @@ JSON,
         'compose_cat_ok' => new CommandResult(0, "version: '3'\nservices:\n  app:\n    image: nginx\n"),
         'compose_cat_fail' => new CommandResult(1, 'No such file or directory'),
         'compose_base64_write_ok' => new CommandResult(0, ''),
+        // Custom handler to fail on the second compose file (missing.yml)
+        'compose_cat_handler' => function ($command, $config) use (&$composeFileIndex) {
+            $composeFileIndex++;
+            // Fail on the second compose file (missing.yml)
+            if ($composeFileIndex === 2 && str_contains($command, 'missing.yml')) {
+                return $config['compose_cat_fail'];
+            }
+
+            return $config['compose_cat_ok'];
+        },
     ];
 
     $executed = [];
-    $composeFileIndex = 0;
-    $executor = Mockery::mock(ServerExecutor::class);
-
-    $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use ($config, &$executed, &$composeFileIndex): CommandResult {
-            $executed[] = $command;
-
-            if (str_starts_with($command, 'docker ps -q')) {
-                return new CommandResult(0, $config['docker_ps']);
-            }
-            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
-                return new CommandResult(0, $config['docker_inspect']);
-            }
-            // Dump container launch
-            if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
-                return new CommandResult(0, 'dump-container-id');
-            }
-            // Dump container inspect (polling)
-            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-dump-')) {
-                static $dumpPoll = 0;
-                $dumpPoll++;
-                if ($dumpPoll === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-            // Dump container logs
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-dump-')) {
-                return new CommandResult(0, '');
-            }
-            // test -f for dump file verification
-            if (str_contains($command, 'test -f') && str_contains($command, '.dump')) {
-                return new CommandResult(0, "OK\n");
-            }
-            // Dump container cleanup
-            if (str_contains($command, 'docker rm -f stratum-dump-')) {
-                return new CommandResult(0, '');
-            }
-            // restic cat config (probe)
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
-                return new CommandResult(0, 'probe-container-id');
-            }
-            // restic init
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
-                return new CommandResult(0, '');
-            }
-            // restic backup launch
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
-                return new CommandResult(0, 'container-id-123');
-            }
-            // docker inspect state for restic container (polling)
-            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-') && ! str_contains($command, 'stratum-restic-init-') && ! str_contains($command, 'stratum-restic-snap-')) {
-                static $resticPoll = 0;
-                $resticPoll++;
-                if ($resticPoll === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-            // docker logs for restic
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-') && ! str_contains($command, 'stratum-restic-snap-')) {
-                return new CommandResult(0, <<<'JSON'
-{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
-JSON
-                );
-            }
-            // restic snapshots (snapshotPaths)
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
-                return new CommandResult(0, 'snapshots-container-id');
-            }
-            // docker inspect state for snapshots container
-            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
-                static $snapPoll = 0;
-                $snapPoll++;
-                if ($snapPoll === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-            // docker logs for snapshots container
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
-                return new CommandResult(0, '[]');
-            }
-            // docker rm -f snapshots container
-            if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
-                return new CommandResult(0, '');
-            }
-            // docker rm -f restic container
-            if (str_contains($command, 'docker rm -f stratum-restic-') && ! str_contains($command, 'stratum-restic-snap-')) {
-                return new CommandResult(0, '');
-            }
-            // staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
-                return new CommandResult(0, '');
-            }
-            // compose staging dir mkdir
-            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
-                return new CommandResult(0, '');
-            }
-
-            // dumps staging dir mkdir (pre-create before dump containers)
-            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
-                return new CommandResult(0, '');
-            }
-            // compose staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
-                return new CommandResult(0, '');
-            }
-            // compose: test -f for compose files and .env (source check)
-            if (str_starts_with($command, 'test -f ') && (str_contains($command, '/home/user/myproject/') || str_contains($command, '.env')) && ! str_contains($command, '/compose/')) {
-                return $config['compose_test_f_ok'];
-            }
-            // compose: test -f for verify on staging destination
-            if (str_starts_with($command, 'test -f ') && str_contains($command, '/compose/') && str_contains($command, '&& echo OK')) {
-                return $config['compose_test_f_ok'];
-            }
-            // compose: cat for compose files and .env - fail on the second compose file (missing.yml)
-            if (str_starts_with($command, 'cat ') && (str_contains($command, '/home/user/myproject/') || str_contains($command, '.env'))) {
-                $composeFileIndex++;
-                // Fail on the second compose file (missing.yml)
-                if ($composeFileIndex === 2 && str_contains($command, 'missing.yml')) {
-                    return $config['compose_cat_fail'];
-                }
-
-                return $config['compose_cat_ok'];
-            }
-            // compose: base64 write to staging destination
-            if (str_contains($command, 'base64 -d >') && str_contains($command, '/compose/')) {
-                return $config['compose_base64_write_ok'];
-            }
-            // integrity check containers (stratum-integrity-) — pg_restore --list sidecar
-            if (str_starts_with($command, 'docker rm -f stratum-integrity-')) {
-                return new CommandResult(0, '');
-            }
-            if (str_starts_with($command, 'docker run -d --name stratum-integrity-')) {
-                return new CommandResult(0, 'integrity-container-id');
-            }
-            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-integrity-')) {
-                static $integrityPoll = 0;
-                $integrityPoll++;
-                if ($integrityPoll === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-integrity-')) {
-                return new CommandResult(0, '');
-            }
-            // docker inspect --format '{{json .State}}' for restic container state polling (init container)
-            if (str_starts_with($command, "docker inspect --format '{{json .State}}'")) {
-                static $resticStatePoll = 0;
-                $resticStatePoll++;
-                if ($resticStatePoll === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-
-            throw new RuntimeException("Unexpected command: {$command}");
-        });
-
-    $executor->shouldReceive('disconnect')->once()->with($server);
+    $executor = cannedComposeBackupExecutor($server, $executed, $config);
 
     $runner = makeBackupRunner($executor);
 
