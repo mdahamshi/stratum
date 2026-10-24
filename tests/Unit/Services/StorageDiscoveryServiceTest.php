@@ -15,7 +15,6 @@ class StorageDiscoveryServiceUnitTest extends TestCase
     {
         $this->service = new StorageDiscoveryService($this->createMock(ServerExecutor::class));
         $this->groupByLongestPrefixMethod = new ReflectionMethod(StorageDiscoveryService::class, 'groupByLongestPrefix');
-        $this->groupByLongestPrefixMethod->setAccessible(true);
     }
 
     private function groupByLongestPrefix(array $hostPaths, array $items, callable $pathOf): array

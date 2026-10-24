@@ -19,7 +19,6 @@ function invokeMountScopeFor(StorageDiscoveryService $service, ?string $hostPath
 {
     $reflection = new ReflectionClass($service);
     $method = $reflection->getMethod('mountScopeFor');
-    $method->setAccessible(true);
 
     return $method->invoke($service, $hostPath, $findmnt);
 }

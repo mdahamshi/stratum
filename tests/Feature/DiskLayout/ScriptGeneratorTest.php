@@ -37,7 +37,6 @@ it('derives correct disk device from attach position for VM', function (): void 
     // Using reflection to test private method
     $reflection = new ReflectionClass(ScriptGenerator::class);
     $method = $reflection->getMethod('deriveDiskDevice');
-    $method->setAccessible(true);
 
     expect($method->invoke(null, 'VM', 'scsi1'))->toBe('/dev/sdb');
     expect($method->invoke(null, 'VM', 'virtio1'))->toBe('/dev/vdb');
@@ -48,7 +47,6 @@ it('derives correct disk device from attach position for VM', function (): void 
 it('derives correct disk device from attach position for LXC', function (): void {
     $reflection = new ReflectionClass(ScriptGenerator::class);
     $method = $reflection->getMethod('deriveDiskDevice');
-    $method->setAccessible(true);
 
     expect($method->invoke(null, 'LXC', 'scsi1'))->toBe('/dev/sdb');
     expect($method->invoke(null, 'LXC', 'virtio1'))->toBe('/dev/vdb');

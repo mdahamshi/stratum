@@ -1870,7 +1870,6 @@ it('refreshCapturedRuntimeEnvs updates compose columns on existing Application r
 
     // Use reflection to call the private method
     $method = new ReflectionMethod($runner, 'refreshCapturedRuntimeEnvs');
-    $method->setAccessible(true);
     $method->invoke($runner, $this->server);
 
     $jellyfin->refresh();
@@ -1929,7 +1928,6 @@ TXT;
     );
 
     $method = new ReflectionMethod($runner, 'refreshCapturedRuntimeEnvs');
-    $method->setAccessible(true);
     $method->invoke($runner, $this->server);
 
     $postgres->refresh();
