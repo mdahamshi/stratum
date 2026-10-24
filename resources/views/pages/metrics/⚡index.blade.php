@@ -2,6 +2,7 @@
 
 use App\Models\DailyMetricSnapshot;
 use App\Models\Server;
+use App\Services\Backup\BackupSavings;
 use App\Support\ByteSize;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -62,27 +63,6 @@ new #[Title('Metrics')] class extends Component {
     public function unknownRateTrend(Server $server): array
     {
         return $server->metricSnapshots->map(fn(DailyMetricSnapshot $s) => $this->unknownRate($s))->values()->toArray();
-    }
-
-    /**
-     * Calculate backup size reduction percentage from snapshots.
-     * Reduction = (excluded_bytes / (included_bytes + excluded_bytes)) * 100
-     */
-    public function backupSizeReduction(Server $server): ?float
-    {
-        $latest = $server->metricSnapshots->last();
-
-        if (!$latest || !$latest->included_bytes || !$latest->excluded_bytes) {
-            return null;
-        }
-
-        $total = $latest->included_bytes + $latest->excluded_bytes;
-
-        if ($total === 0) {
-            return null;
-        }
-
-        return round(($latest->excluded_bytes / $total) * 100, 1);
     }
 
     /**
@@ -191,11 +171,33 @@ new #[Title('Metrics')] class extends Component {
 
                         {{-- Backup Size Reduction --}}
                         @php
-                            $reduction = $this->backupSizeReduction($server);
-                            $latest = $snapshots->last();
+                            $savings = app(BackupSavings::class)->forServer($server);
+                            $baselineBytes = $savings['baseline_bytes'] ?? null;
+                            $storedBytes = $savings['stored_bytes'] ?? null;
+                            $reductionPct = $savings['reduction_pct'] ?? null;
+                            $coveragePct = $savings['coverage_pct'] ?? null;
+
+                            $hasData = $reductionPct !== null || $baselineBytes !== null || $storedBytes !== null;
+                            $zeroState = $reductionPct === null && $baselineBytes === null && $storedBytes === null;
+
+                            if ($reductionPct !== null) {
+                                $value = $reductionPct . '%';
+                            } elseif ($hasData) {
+                                $value = '—';
+                            } else {
+                                $value = null;
+                            }
+
+                            $subValue = null;
+                            if (!$zeroState) {
+                                $subValue = $this->formatBytes($storedBytes) . ' stored of ' . $this->formatBytes($baselineBytes);
+                                if ($coveragePct !== null) {
+                                    $subValue .= ' · We only scan ' . $coveragePct . '% of the disk';
+                                }
+                            }
                         @endphp
-                        <x-stat-card title="{{ __('Backup Size Reduction') }}" description="{{ __('Excluded bytes as % of total') }}" :value="$reduction !== null ? $reduction . '%' : null" :subValue="$reduction !== null ? $this->formatBytes($latest?->excluded_bytes) . ' excluded of ' . $this->formatBytes(($latest?->included_bytes ?? 0) + ($latest?->excluded_bytes ?? 0)) : null" color="emerald" value-size="3xl" variant="metric">
-                            @if ($reduction === null)
+                        <x-stat-card title="{{ __('Backup Size Reduction') }}" description="{{ __('Stored vs full-disk footprint') }}" :value="$value" :subValue="$subValue" color="emerald" value-size="3xl" variant="metric">
+                            @if ($zeroState)
                                 <flux:text class="text-zinc-400 dark:text-zinc-500">{{ __('Insufficient data') }}
                                 </flux:text>
                             @endif

@@ -1,6 +1,10 @@
 <?php
 
+use App\Enums\BackupStatus;
+use App\Models\Backup;
+use App\Models\BackupDestination;
 use App\Models\DailyMetricSnapshot;
+use App\Models\DiskUsageSnapshot;
 use App\Models\Server;
 use App\Models\User;
 
@@ -64,18 +68,12 @@ test('an authenticated user can view their own metrics with snapshots', function
         ->assertSee('web.example.com')
         // UNKNOWN rate trend - 3 data points should render sparkline
         ->assertSee('UNKNOWN Rate Trend')
-        // Backup size reduction - 3 GB excluded of 10 GB total = 30%
-        ->assertSee('Backup Size Reduction')
-        ->assertSee('30%')
         // Restore success rate - latest snapshot: 2 successful out of 3 total = 66.7%
         ->assertSee('Restore Success Rate')
         ->assertSee('66.7%')
         // Verified-restore pass rate - latest snapshot: 4 passed out of 4 total = 100%
         ->assertSee('Verified-Restore Pass Rate')
-        ->assertSee('100%')
-        // Byte values formatted via ByteSize
-        ->assertSee('3 GB')
-        ->assertSee('10 GB');
+        ->assertSee('100%');
 });
 
 test('a user cannot see another user server metrics', function (): void {
@@ -269,9 +267,7 @@ test('byte values render via ByteSize human format', function (): void {
     $this->actingAs($user)
         ->get(route('metrics.index'))
         ->assertOk()
-        ->assertSee('1.5 GB')
-        ->assertSee('2 GB')
-        ->assertSee('7 GB'); // 5 + 2 = 7 GB total
+        ->assertSee('1.5 GB');
 });
 
 test('metrics navigation item appears in sidebar', function (): void {
@@ -281,4 +277,97 @@ test('metrics navigation item appears in sidebar', function (): void {
     $this->get(route('dashboard'))
         ->assertOk()
         ->assertSee('Metrics', false);
+});
+
+test('backup size reduction shows 80% with df snapshot and completed backup manifest', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    DailyMetricSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'recorded_at' => now(),
+    ]);
+
+    DiskUsageSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'filesystem' => 'ext4',
+        'mount_target' => '/',
+        'used_bytes' => 10_000_000,
+        'total_bytes' => 50_000_000,
+        'recorded_at' => now(),
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => BackupDestination::factory()->create()->id,
+        'status' => BackupStatus::COMPLETED,
+        'completed_at' => now(),
+        'manifest' => [
+            'snapshot' => [
+                'total_bytes' => 4_000_000,
+                'stored_bytes' => 2_000_000,
+            ],
+        ],
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('metrics.index'))
+        ->assertOk()
+        ->assertSee('Backup Size Reduction')
+        ->assertSee('Stored vs full-disk footprint')
+        ->assertSee('80%')
+        ->assertSee('1.91 MB stored of 9.54 MB')
+        ->assertSee('We only scan 40% of the disk');
+});
+
+test('backup size reduction shows 0% when stored equals baseline', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    DailyMetricSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'recorded_at' => now(),
+    ]);
+
+    DiskUsageSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'filesystem' => 'ext4',
+        'mount_target' => '/',
+        'used_bytes' => 10_000_000,
+        'total_bytes' => 50_000_000,
+        'recorded_at' => now(),
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => BackupDestination::factory()->create()->id,
+        'status' => BackupStatus::COMPLETED,
+        'completed_at' => now(),
+        'manifest' => [
+            'snapshot' => [
+                'total_bytes' => 4_000_000,
+                'stored_bytes' => 10_000_000,
+            ],
+        ],
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('metrics.index'))
+        ->assertOk()
+        ->assertSee('0%');
+});
+
+test('backup size reduction shows insufficient data with no df snapshot and no backup', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    DailyMetricSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'recorded_at' => now(),
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('metrics.index'))
+        ->assertOk()
+        ->assertSee('Insufficient data');
 });
