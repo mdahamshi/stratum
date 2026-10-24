@@ -27,6 +27,7 @@ new #[Title('Verification')] class extends Component {
 
     public bool $verificationPending = false;
     public bool $integrityPending = false;
+    public bool $opsBarDismissed = false;
 
     public function mount(Server $server): void
     {
@@ -80,6 +81,70 @@ new #[Title('Verification')] class extends Component {
     }
 
     /**
+     * Check if the sticky in-flight operations bar should be shown.
+     */
+    #[Computed]
+    public function shouldShowOpsBar(): bool
+    {
+        return ($this->hasInFlightVerificationRun || $this->hasInFlightIntegrityRun) && !$this->opsBarDismissed;
+    }
+
+    /**
+     * Get the label for the sticky in-flight operations bar.
+     */
+    #[Computed]
+    public function opsBarLabel(): string
+    {
+        if ($this->hasInFlightVerificationRun && $this->hasInFlightIntegrityRun) {
+            return __('2 checks running — latest: Verification run in progress');
+        }
+
+        if ($this->hasInFlightVerificationRun) {
+            return __('Verification run in progress');
+        }
+
+        if ($this->hasInFlightIntegrityRun) {
+            return __('Integrity check in progress');
+        }
+
+        return '';
+    }
+
+    /**
+     * Get the badge label for the sticky in-flight operations bar.
+     */
+    #[Computed]
+    public function opsBarBadgeLabel(): ?string
+    {
+        if ($this->hasInFlightVerificationRun) {
+            return $this->inFlightVerificationRun->status->label();
+        }
+
+        if ($this->hasInFlightIntegrityRun) {
+            return $this->inFlightIntegrityRun->status->label();
+        }
+
+        return null;
+    }
+
+    /**
+     * Get the badge color for the sticky in-flight operations bar.
+     */
+    #[Computed]
+    public function opsBarBadgeColor(): ?string
+    {
+        if ($this->hasInFlightVerificationRun) {
+            return $this->inFlightVerificationRun->status->badgeColor();
+        }
+
+        if ($this->hasInFlightIntegrityRun) {
+            return $this->inFlightIntegrityRun->status->badgeColor();
+        }
+
+        return null;
+    }
+
+    /**
      * Trigger an on-demand RESTORE_TEST verification run.
      */
     public function runVerificationNow(AuditLogger $audit): void
@@ -122,6 +187,14 @@ new #[Title('Verification')] class extends Component {
     }
 
     /**
+     * Dismiss the in-flight operations sticky bar.
+     */
+    public function dismissOpsBar(): void
+    {
+        $this->opsBarDismissed = true;
+    }
+
+    /**
      * Clear the pending flag if no run materializes within a bounded window
      * (same stale-window thinking as isScanActive()).
      * Clears each pending flag independently when its own kind shows in-flight.
@@ -151,6 +224,12 @@ new #[Title('Verification')] class extends Component {
             }
 
             $this->integrityPending = false;
+        }
+
+        // Reset the ops bar dismissal when both in-flight runs have cleared,
+        // so the next in-flight run re-shows the bar.
+        if (!$this->hasInFlightVerificationRun && !$this->hasInFlightIntegrityRun) {
+            $this->opsBarDismissed = false;
         }
     }
 
@@ -242,6 +321,15 @@ new #[Title('Verification')] class extends Component {
     <flux:heading level="1" class="mb-2">{{ $server->name }}</flux:heading>
     <flux:subheading>{{ __('Verification') }}</flux:subheading>
 
+    {{-- In-Flight Operations Sticky Bar --}}
+    <div wire:poll.5s="clearPendingIfStale" @if ($this->shouldShowOpsBar) data-test="in-flight-bar" @endif>
+        @if ($this->shouldShowOpsBar)
+            <x-ops.in-flight variant="sticky" :label="$this->opsBarLabel" :badgeLabel="$this->opsBarBadgeLabel" :badgeColor="$this->opsBarBadgeColor" :dismiss="'dismissOpsBar'">
+                {{-- Slot content can be added here if needed --}}
+            </x-ops.in-flight>
+        @endif
+    </div>
+
     {{-- Recovery Score Card --}}
     <div class="mt-8">
         @if ($this->score)
@@ -272,13 +360,7 @@ new #[Title('Verification')] class extends Component {
 
     {{-- Run Verification Now Trigger --}}
     <div class="mt-6">
-        @if ($this->hasInFlightVerificationRun)
-            <div wire:poll.5s data-test="verification-run-progress">
-                <x-ops.in-flight variant="card" label="{{ __('Verification run in progress') }}" :badgeLabel="$this->inFlightVerificationRun->status->label()" :badgeColor="$this->inFlightVerificationRun->status->badgeColor()" data-test="verification-run-in-flight">
-                    {{ __('A restore test is currently running. This page refreshes automatically.') }}
-                </x-ops.in-flight>
-            </div>
-        @elseif ($this->verificationPending)
+        @if ($this->verificationPending)
             <div wire:poll.5s="clearPendingIfStale" data-test="verification-run-pending">
                 <x-ops.in-flight variant="card" label="{{ __('Starting verification…') }}" badgeLabel="{{ __('Queued') }}" badgeColor="zinc" data-test="verification-run-pending-card">
                     {{ __('The verification run has been queued. Waiting for it to start…') }}
@@ -293,13 +375,7 @@ new #[Title('Verification')] class extends Component {
 
     {{-- Run Integrity Check Now Trigger --}}
     <div class="mt-6">
-        @if ($this->hasInFlightIntegrityRun)
-            <div wire:poll.5s data-test="integrity-run-progress">
-                <x-ops.in-flight variant="card" label="{{ __('Integrity check in progress') }}" :badgeLabel="$this->inFlightIntegrityRun->status->label()" :badgeColor="$this->inFlightIntegrityRun->status->badgeColor()" data-test="integrity-run-in-flight">
-                    {{ __('An integrity check is currently running. This page refreshes automatically.') }}
-                </x-ops.in-flight>
-            </div>
-        @elseif ($this->integrityPending)
+        @if ($this->integrityPending)
             <div wire:poll.5s="clearPendingIfStale" data-test="integrity-run-pending">
                 <x-ops.in-flight variant="card" label="{{ __('Starting integrity check…') }}" badgeLabel="{{ __('Queued') }}" badgeColor="zinc" data-test="integrity-run-pending-card">
                     {{ __('The integrity check has been queued. Waiting for it to start…') }}

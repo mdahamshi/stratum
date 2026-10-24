@@ -15,6 +15,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
 use App\Models\VerificationRun;
+use Livewire\Livewire;
 
 uses()->group('verification');
 
@@ -322,4 +323,165 @@ it('guest users are redirected to login', function (): void {
 
     $this->get(route('servers.verification', $server))
         ->assertRedirect(route('login'));
+});
+
+it('in-flight RESTORE_TEST run renders the sticky bar with correct label and badge', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'is_proxmox_guest' => false,
+    ]);
+
+    // Create an in-flight RESTORE_TEST run
+    VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::RUNNING,
+        'started_at' => now()->subMinutes(2),
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('servers.verification', $server))
+        ->assertOk()
+        ->assertSee('in-flight-bar', false) // data-test attribute
+        ->assertSee('Verification run in progress')
+        ->assertSee('Running'); // badge label from status
+});
+
+it('in-flight INTEGRITY run renders the sticky bar with correct label and badge', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'is_proxmox_guest' => false,
+    ]);
+
+    // Create an in-flight INTEGRITY run
+    VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::INTEGRITY,
+        'status' => VerificationRunStatus::QUEUED,
+        'started_at' => now()->subMinutes(1),
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('servers.verification', $server))
+        ->assertOk()
+        ->assertSee('in-flight-bar', false) // data-test attribute
+        ->assertSee('Integrity check in progress')
+        ->assertSee('Queued'); // badge label from status
+});
+
+it('both in-flight runs render the sticky bar with combined label and restore-test badge', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'is_proxmox_guest' => false,
+    ]);
+
+    // Create both in-flight runs
+    VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::RUNNING,
+        'started_at' => now()->subMinutes(2),
+    ]);
+
+    VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::INTEGRITY,
+        'status' => VerificationRunStatus::QUEUED,
+        'started_at' => now()->subMinutes(1),
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('servers.verification', $server))
+        ->assertOk()
+        ->assertSee('in-flight-bar', false) // data-test attribute
+        ->assertSee('2 checks running — latest: Verification run in progress')
+        ->assertSee('Running'); // badge from restore-test run (latest)
+});
+
+it('neither in-flight run hides the sticky bar', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'is_proxmox_guest' => false,
+    ]);
+
+    // No in-flight runs, only completed ones
+    VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now()->subDays(1),
+        'completed_at' => now()->subDays(1)->addMinutes(5),
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('servers.verification', $server))
+        ->assertOk()
+        ->assertDontSee('in-flight-bar', false); // data-test attribute should not be present
+});
+
+it('dismiss lifecycle: bar hides on dismiss and re-appears on new in-flight run after clear', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'is_proxmox_guest' => false,
+    ]);
+
+    // Create an in-flight RESTORE_TEST run
+    $run = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::RUNNING,
+        'started_at' => now()->subMinutes(2),
+    ]);
+
+    // First, verify bar is visible
+    $this->actingAs($user)
+        ->get(route('servers.verification', $server))
+        ->assertOk()
+        ->assertSee('in-flight-bar', false)
+        ->assertSee('Verification run in progress');
+
+    // Now test via Livewire component test to test the dismiss action
+    $component = Livewire::test('pages::servers.verification', ['server' => $server])
+        ->assertSee('in-flight-bar')
+        ->call('dismissOpsBar')
+        ->assertDontSee('in-flight-bar');
+
+    // Mark the run as completed (terminal)
+    $run->update([
+        'status' => VerificationRunStatus::PASSED,
+        'completed_at' => now(),
+    ]);
+
+    // Call clearPendingIfStale (which is the poll method) to reset the dismissal flag
+    $component->call('clearPendingIfStale');
+
+    // Create a NEW in-flight run
+    $newRun = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::RUNNING,
+        'started_at' => now()->subMinutes(1),
+    ]);
+
+    // Re-mount the component to pick up the new run
+    $component = Livewire::test('pages::servers.verification', ['server' => $server]);
+
+    // The bar should re-appear
+    $component->assertSee('in-flight-bar')
+        ->assertSee('Verification run in progress');
 });

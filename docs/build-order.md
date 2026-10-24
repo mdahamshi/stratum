@@ -285,3 +285,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-24 task-238 Hygiene: dedupe the runner-level compose canned executor stub in BackupRunnerTest (6053310c482b18569c5b1a821260f84b49f33275)
 - 2026-10-24 task-240 ComposeStagingEngine stages unreadable files via a docker sidecar read (45c9fcad5436b38ca30b0b26bc02d4e5fd5f41d9)
 - 2026-10-24 task-241 Plans page: sticky dismissible in-flight bar via a shared sticky variant
+- 2026-10-24 task-242 Verification page: in-flight cards become the shared sticky bar
