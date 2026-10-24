@@ -1120,3 +1120,228 @@ test('in-flight indicator renders nothing when no backup is in flight', function
         ->assertDontSee('data-test="in-flight-backup"', false)
         ->assertDontSee('refreshing live');
 });
+
+// ===== Sticky In-Flight Bar Tests (task-241) =====
+
+test('one QUEUED in-flight backup renders the sticky bar with correct label and badge', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    app(PlanFinalization::class)->finalize($plan);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'driver' => 's3',
+        'bucket' => 'my-bucket',
+        'region' => 'us-east-1',
+        'name' => 'Test Destination',
+    ]);
+
+    // Create a QUEUED backup
+    $queuedBackup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->assertSee('data-test="in-flight-backup"', false)
+        ->assertSee('1 backup running for '.$this->server->name.' → '.$destination->name)
+        ->assertSee('Queued')
+        ->assertSee('refreshing live');
+});
+
+test('two in-flight backups on two different servers render count and latest server name', function (): void {
+    // Create a second server for the same user
+    $secondServer = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Second Server']);
+
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    app(PlanFinalization::class)->finalize($plan);
+
+    // Create a plan for the second server
+    $postgres = Application::factory()->create([
+        'server_id' => $secondServer->id,
+        'slug' => 'postgres',
+        'name' => 'Postgres',
+    ]);
+
+    $pgDataItem = StorageItem::factory()->forApplication($postgres, 'pg_data', '/var/lib/postgresql/data')
+        ->create(['server_id' => $secondServer->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $pgDataItem->id,
+        'reason' => 'CONFIDENT via curated rule: postgres:/var/lib/postgresql/data',
+    ]);
+
+    $secondPlan = app(BackupPlanBuilder::class)->build($secondServer);
+    app(PlanFinalization::class)->finalize($secondPlan);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'driver' => 's3',
+        'bucket' => 'my-bucket',
+        'region' => 'us-east-1',
+        'name' => 'Test Destination',
+    ]);
+
+    // Create two QUEUED backups - first on first server, second on second server
+    // The second one (higher ID) should be the "latest"
+    $firstBackup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    $secondBackup = Backup::factory()->create([
+        'server_id' => $secondServer->id,
+        'plan_id' => $secondPlan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    // Ensure second backup has higher ID (created later)
+    expect($secondBackup->id)->toBeGreaterThan($firstBackup->id);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->assertSee('data-test="in-flight-backup"', false)
+        ->assertSee('2 backups running — latest: '.$secondServer->name.' → '.$destination->name)
+        ->assertSee('Queued')
+        ->assertSee('refreshing live');
+});
+
+test('no in-flight backup does not render the sticky bar', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->assertDontSee('data-test="in-flight-backup"', false)
+        ->assertDontSee('refreshing live');
+});
+
+test('dismiss lifecycle: dismiss hides bar, new in-flight backup re-shows it', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    app(PlanFinalization::class)->finalize($plan);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'driver' => 's3',
+        'bucket' => 'my-bucket',
+        'region' => 'us-east-1',
+        'name' => 'Test Destination',
+    ]);
+
+    // Create a QUEUED backup
+    $queuedBackup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::plans.index')
+        ->assertSee('data-test="in-flight-backup"', false);
+
+    // Dismiss the bar
+    $component->call('dismissInFlightBar')
+        ->assertDontSee('data-test="in-flight-backup"', false);
+
+    // Now terminalize the first backup (mark as COMPLETED)
+    $queuedBackup->update([
+        'status' => BackupStatus::COMPLETED,
+        'started_at' => now()->subHour(),
+        'completed_at' => now()->subMinutes(55),
+        'manifest' => ['snapshot' => ['snapshot_id' => 'abc123'], 'db_dumps' => []],
+    ]);
+
+    // Simulate a poll cycle: re-render when collection is empty
+    // This triggers inFlightBackups computed which resets inFlightBarDismissed to false
+    $component->call('toggleServer', $this->server->id)
+        ->assertDontSee('data-test="in-flight-backup"', false);
+
+    // Create a NEW QUEUED backup
+    $newQueuedBackup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    // Re-render by toggling server again - bar should reappear
+    $component->call('toggleServer', $this->server->id)
+        ->assertSee('data-test="in-flight-backup"', false)
+        ->assertSee('1 backup running for '.$this->server->name.' → '.$destination->name)
+        ->assertSee('Queued');
+});

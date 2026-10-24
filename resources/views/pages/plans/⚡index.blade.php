@@ -58,12 +58,29 @@ new #[Title('Backup Plans')] class extends Component {
         $this->expandedPlanDiffs = in_array($planId, $this->expandedPlanDiffs, true) ? array_values(array_diff($this->expandedPlanDiffs, [$planId])) : [...$this->expandedPlanDiffs, $planId];
     }
 
+    /**
+     * Dismiss the sticky in-flight bar.
+     *
+     * The bar will reappear automatically when a new in-flight backup starts
+     * (the flag is reset in inFlightBackups when the collection is empty).
+     */
+    public function dismissInFlightBar(): void
+    {
+        $this->inFlightBarDismissed = true;
+    }
+
     // Manual backup trigger state
     public $showRunBackupModal = false;
 
     public ?BackupPlan $runningBackupPlan = null;
 
     public ?int $selectedDestinationId = null;
+
+    /**
+     * Whether the sticky in-flight bar has been dismissed by the user.
+     * Reset to false when a new in-flight backup appears.
+     */
+    public bool $inFlightBarDismissed = false;
 
     /**
      * The authenticated user's servers, each with its LATEST backup plan
@@ -133,21 +150,32 @@ new #[Title('Backup Plans')] class extends Component {
     }
 
     /**
-     * The newest in-flight backup (QUEUED or RUNNING) for the authenticated user's servers.
+     * All in-flight backups (QUEUED or RUNNING) for the authenticated user's servers.
      *
      * Mirrors the tenancy scoping from recentRestores in resources/views/pages/restores/⚡create.blade.php
      * (user-visible data rides plan.server.user_id).
      *
-     * @return Backup|null
+     * Resets the dismiss flag when no in-flight backups exist, so the bar
+     * reappears automatically when a new backup starts.
+     *
+     * @return Collection<int, Backup>
      */
     #[Computed]
-    public function runningBackup(): ?Backup
+    public function inFlightBackups(): Collection
     {
-        return Backup::whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
+        $backups = Backup::whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
             ->whereHas('plan.server', fn($q) => $q->where('user_id', Auth::id()))
             ->with('plan.server', 'destination')
-            ->latest('id')
-            ->first();
+            ->orderByDesc('id')
+            ->get();
+
+        // Reset dismiss flag when no in-flight backups exist, so the bar
+        // reappears automatically when a new backup starts.
+        if ($backups->isEmpty()) {
+            $this->inFlightBarDismissed = false;
+        }
+
+        return $backups;
     }
 
     #[Computed]
@@ -483,12 +511,25 @@ new #[Title('Backup Plans')] class extends Component {
 
     {{-- In-flight backup indicator (live polling) --}}
     <div wire:poll.3s>
-        @if ($this->runningBackup)
-            <x-ops.in-flight variant="card" :label="__('Backup :status for :server → :destination', [
-                'status' => $this->runningBackup->status->label(),
-                'server' => $this->runningBackup->plan->server->name,
-                'destination' => $this->runningBackup->destination->name,
-            ])" :badgeLabel="$this->runningBackup->status->label()" :badgeColor="$this->runningBackup->status->badgeColor()" data-test="in-flight-backup">
+        @if ($this->inFlightBackups->isNotEmpty() && !$this->inFlightBarDismissed)
+            @php
+                $latest = $this->inFlightBackups->first();
+                $count = $this->inFlightBackups->count();
+                $label =
+                    $count === 1
+                        ? __('1 backup running for :server → :destination', [
+                            'server' => $latest->plan->server->name,
+                            'destination' => $latest->destination->name,
+                        ])
+                        : __(':count backups running — latest: :server → :destination', [
+                            'count' => $count,
+                            'server' => $latest->plan->server->name,
+                            'destination' => $latest->destination->name,
+                        ]);
+                $badgeLabel = $latest->status->label();
+                $badgeColor = $latest->status->badgeColor();
+            @endphp
+            <x-ops.in-flight variant="sticky" :label="$label" :badgeLabel="$badgeLabel" :badgeColor="$badgeColor" :dismiss="'dismissInFlightBar'" data-test="in-flight-backup">
                 {{ __('refreshing live') }}
             </x-ops.in-flight>
         @endif
