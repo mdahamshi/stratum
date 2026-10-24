@@ -170,7 +170,7 @@ test('a server mid-scan renders the live scanning panel that polls for progress'
     $this->actingAs($user);
 
     Livewire::test('pages::servers.show', ['server' => $server])
-        ->assertSee('scan-progress-panel')
+        ->assertSee('scan-in-flight-bar')
         ->assertSee('Discovering storage…')
         ->assertSee('wire:poll');
 
@@ -197,7 +197,7 @@ test('a failed scan renders the error callout and retry button, and retryScan re
         ->assertSee('scan-failed')
         ->assertSee('SSH handshake failed: connection refused')
         ->assertSee('retry-scan')
-        ->assertDontSee('scan-progress-panel');
+        ->assertDontSee('scan-in-flight-bar');
 
     Livewire::test('pages::servers.show', ['server' => $server])
         ->call('retryScan')
@@ -407,4 +407,63 @@ test('stale items expander shows singular label when only one stale item exists'
         ->assertOk()
         ->assertSee('1 stale mount')
         ->assertDontSee('1 stale mounts');
+});
+
+test('a DISCOVERING server renders the sticky in-flight bar with correct label', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'connection_status' => 'discovering']);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->assertSee('scan-in-flight-bar')
+        ->assertSee('Discovering storage…');
+});
+
+test('a CONNECTING server renders the sticky in-flight bar with correct label', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'connection_status' => 'connecting']);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->assertSee('scan-in-flight-bar')
+        ->assertSee('Connecting to host…');
+});
+
+test('scan bar dismiss lifecycle: dismiss hides bar, new scan re-shows it', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'connection_status' => 'discovering']);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.show', ['server' => $server])
+        ->assertSee('scan-in-flight-bar')
+        ->assertSee('Discovering storage…');
+
+    // Dismiss the bar
+    $component->call('dismissScanBar')
+        ->assertDontSee('scan-in-flight-bar');
+
+    // Simulate scan completing (connection_status becomes CONNECTED)
+    $server->update(['connection_status' => 'connected']);
+
+    // Refresh component - bar should not show because scan is not active
+    Livewire::test('pages::servers.show', ['server' => $server->fresh()])
+        ->assertDontSee('scan-in-flight-bar');
+
+    // Start a new scan (reScan) - this resets scanBarDismissed to false
+    Queue::fake();
+
+    Livewire::test('pages::servers.show', ['server' => $server->fresh()])
+        ->call('reScan')
+        ->assertHasNoErrors();
+
+    // After reScan, the server status is CONNECTING and scanBarDismissed is reset
+    $server->refresh();
+
+    // The bar should re-appear because a new scan started
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->assertSee('scan-in-flight-bar')
+        ->assertSee('Connecting to host…');
 });

@@ -37,6 +37,13 @@ new #[Title('Server')] class extends Component {
 
     public bool $showStaleItems = false;
 
+    public bool $scanBarDismissed = false;
+
+    public function dismissScanBar(): void
+    {
+        $this->scanBarDismissed = true;
+    }
+
     public function mount(Server $server): void
     {
         $this->authorize('view', $server);
@@ -534,6 +541,8 @@ new #[Title('Server')] class extends Component {
 
         ServerDiscoveryJob::dispatch($this->server);
 
+        $this->scanBarDismissed = false;
+
         unset($this->hostFact, $this->storageItems, $this->flaggedItems, $this->diskLayoutAdvisories);
     }
 
@@ -616,9 +625,10 @@ new #[Title('Server')] class extends Component {
         </div>
     </div>
 
-    @if ($server->connection_status?->isActive())
-        <div wire:poll.2s data-test="scan-progress">
-            <x-ops.in-flight variant="card" :label="$server->connection_status === \App\Enums\ServerConnectionStatus::DISCOVERING ? __('Discovering storage…') : __('Connecting to host…')" class="mt-8" data-test="scan-progress-panel">
+    {{-- Sticky in-flight scan bar (shows while scan is active and not dismissed) --}}
+    @if ($server->connection_status?->isActive() && !$this->scanBarDismissed)
+        <div wire:poll.2s data-test="scan-in-flight-bar">
+            <x-ops.in-flight variant="sticky" :dismiss="'dismissScanBar'" :label="$server->connection_status === \App\Enums\ServerConnectionStatus::DISCOVERING ? __('Discovering storage…') : __('Connecting to host…')">
                 {{ __('This page refreshes itself while the scan runs.') }}
             </x-ops.in-flight>
         </div>
