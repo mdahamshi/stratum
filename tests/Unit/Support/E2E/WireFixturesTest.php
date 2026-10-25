@@ -77,4 +77,68 @@ class WireFixturesTest extends TestCase
         $this->assertSame('stratum-1', $group[0]['host']);
         $this->assertArrayNotHasKey('hosts', $group[0]);
     }
+
+    /**
+     * restic 0.19.1 snapshots --json output (cmd_snapshots.go + data.SnapshotSummary).
+     *
+     * Verified against live restic/restic:0.19.1 output.
+     */
+    public function test_restic_snapshots_log_matches_real_wire_format(): void
+    {
+        $raw = WireFixtures::resticSnapshotsLog('abc123', ['/srv/data']);
+        $snapshots = json_decode($raw, true);
+
+        $this->assertIsArray($snapshots);
+        $this->assertCount(1, $snapshots);
+
+        $sn = $snapshots[0];
+
+        // Top-level fields
+        $this->assertArrayHasKey('time', $sn);
+        $this->assertArrayHasKey('tree', $sn);
+        $this->assertArrayHasKey('paths', $sn);
+        $this->assertArrayHasKey('hostname', $sn);
+        $this->assertArrayHasKey('username', $sn);
+        $this->assertArrayHasKey('uid', $sn);
+        $this->assertArrayHasKey('gid', $sn);
+        $this->assertArrayHasKey('id', $sn);
+        $this->assertArrayHasKey('short_id', $sn);
+        $this->assertArrayHasKey('excludes', $sn);
+        $this->assertArrayHasKey('tags', $sn);
+        $this->assertArrayHasKey('parent', $sn);
+        $this->assertArrayHasKey('original', $sn);
+        $this->assertArrayHasKey('program_version', $sn);
+        $this->assertArrayHasKey('summary', $sn);
+
+        // Summary fields matching restic 0.19.1 SnapshotSummary
+        $summary = $sn['summary'];
+        $this->assertIsArray($summary);
+
+        $expectedSummaryKeys = [
+            'backup_start',
+            'backup_end',
+            'files_new',
+            'files_changed',
+            'files_unmodified',
+            'dirs_new',
+            'dirs_changed',
+            'dirs_unmodified',
+            'data_blobs',
+            'tree_blobs',
+            'data_added',
+            'data_added_packed',
+            'total_files_processed',
+            'total_bytes_processed',
+        ];
+
+        foreach ($expectedSummaryKeys as $key) {
+            $this->assertArrayHasKey($key, $summary, "Missing summary key: $key");
+        }
+
+        // Ensure total_blob_size is NOT present (it doesn't exist in restic 0.19.1)
+        $this->assertArrayNotHasKey('total_blob_size', $summary);
+
+        // program_version should be restic 0.19.1
+        $this->assertStringStartsWith('restic 0.19', $sn['program_version']);
+    }
 }

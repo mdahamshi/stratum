@@ -304,14 +304,15 @@ JSON;
         $this->assertSame(['/a', '/b'], ResticJsonParser::parseSnapshotPaths($rawOutput));
     }
 
-    public function test_parse_snapshot_summary_total_blob_size_present(): void
+    public function test_parse_snapshot_summary_stored_bytes_present(): void
     {
-        $rawOutput = '[{"paths":["/a"],"summary":{"total_blob_size":123456}}]';
+        // restic 0.19.1 summary has data_added_packed, not total_blob_size
+        $rawOutput = '[{"paths":["/a"],"summary":{"data_added_packed":650}}]';
 
         $result = ResticJsonParser::parseSnapshotSummary($rawOutput);
 
         $this->assertIsArray($result);
-        $this->assertSame(123456, $result['total_blob_size']);
+        $this->assertSame(650, $result['stored_bytes']);
     }
 
     public function test_parse_snapshot_summary_absent(): void
@@ -327,5 +328,7 @@ JSON;
         $this->assertNull(ResticJsonParser::parseSnapshotSummary('not json'));
         $this->assertNull(ResticJsonParser::parseSnapshotSummary('[]'));
         $this->assertNull(ResticJsonParser::parseSnapshotSummary('[{"paths":[]}]'));
+        // Missing data_added_packed in summary
+        $this->assertNull(ResticJsonParser::parseSnapshotSummary('[{"paths":["/a"],"summary":{}}]'));
     }
 }

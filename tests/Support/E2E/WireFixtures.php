@@ -232,8 +232,18 @@ final class WireFixtures
     /**
      * restic snapshots <id> --json: a single JSON array, which is what
      * ResticJsonParser::parseSnapshotPaths() json_decodes whole (any trailing
-     * text would make it return [] and silently empty snapshot_paths). With
-     * --summary the snapshot object includes a `summary` key (restic 0.19.1).
+     * text would make it return [] and silently empty snapshot_paths).
+     *
+     * The snapshot object includes a `summary` key matching restic 0.19.1's
+     * SnapshotSummary struct (internal/data/snapshot.go). The summary contains:
+     *   - backup_start, backup_end (timestamps)
+     *   - files_new, files_changed, files_unmodified
+     *   - dirs_new, dirs_changed, dirs_unmodified
+     *   - data_blobs, tree_blobs
+     *   - data_added (unpacked bytes added)
+     *   - data_added_packed (packed/compressed bytes added in repo) -- this is
+     *     the closest analogue to "stored bytes"
+     *   - total_files_processed, total_bytes_processed
      *
      * The excluded-paths field carries restic's real Snapshot json tag
      * `excludes` (restic v0.17.0 internal/restic/snapshot.go:24), never
@@ -246,8 +256,11 @@ final class WireFixtures
         array $paths,
         string $host = 'stratum-1',
         string $time = '2026-10-03T09:19:41.882103117Z',
-        int $totalBlobSize = 1234567890,
+        int $dataAddedPacked = 650,
     ): string {
+        $backupStart = $time;
+        $backupEnd = date('c', strtotime($time) + 1); // ~1 second later
+
         return self::json([[
             'time' => $time,
             'tree' => substr(hash('sha256', 'tree-'.$snapshotId), 0, 64),
@@ -262,8 +275,22 @@ final class WireFixtures
             'tags' => [],
             'parent' => substr(hash('sha256', 'parent-'.$snapshotId), 0, 64),
             'original' => null,
+            'program_version' => 'restic 0.19.1',
             'summary' => [
-                'total_blob_size' => $totalBlobSize,
+                'backup_start' => $backupStart,
+                'backup_end' => $backupEnd,
+                'files_new' => count($paths) > 0 ? 1 : 0,
+                'files_changed' => 0,
+                'files_unmodified' => 0,
+                'dirs_new' => count($paths) > 0 ? 1 : 0,
+                'dirs_changed' => 0,
+                'dirs_unmodified' => 0,
+                'data_blobs' => 1,
+                'tree_blobs' => 2,
+                'data_added' => 674,
+                'data_added_packed' => $dataAddedPacked,
+                'total_files_processed' => count($paths) > 0 ? 1 : 0,
+                'total_bytes_processed' => 13,
             ],
         ]]);
     }

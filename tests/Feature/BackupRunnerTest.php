@@ -605,7 +605,7 @@ JSON,
         ->and($backup->manifest['snapshot']['snapshot_id'])->toBe('abc123')
         ->and($backup->manifest['snapshot']['files_new'])->toBe(5)
         ->and($backup->manifest['snapshot']['bytes_added'])->toBe(1024)
-        ->and($backup->manifest['snapshot']['stored_bytes'])->toBe(1234567890)
+        ->and($backup->manifest['snapshot']['stored_bytes'])->toBe(650)
         ->and($backup->manifest['db_dumps'])->toHaveCount(1)
         ->and($backup->manifest['db_dumps'][0]['status'])->toBe('ok')
         ->and($backup->completed_at)->not->toBeNull();

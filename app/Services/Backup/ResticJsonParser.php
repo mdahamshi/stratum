@@ -176,10 +176,14 @@ class ResticJsonParser
     }
 
     /**
-     * Parse `restic snapshots --summary <id> --json` output and return the snapshot's total blob size.
+     * Parse `restic snapshots <id> --json` output and return the snapshot's stored bytes.
+     *
+     * restic 0.19.1's SnapshotSummary (internal/data/snapshot.go) does not have
+     * a `total_blob_size` field. The closest analogue is `data_added_packed`
+     * — the packed/compressed size of data added to the repository.
      *
      * @param  string  $rawOutput  Raw stdout from `docker logs`
-     * @return array{total_blob_size: ?int}|null
+     * @return array{stored_bytes: ?int}|null
      */
     public static function parseSnapshotSummary(string $rawOutput): ?array
     {
@@ -193,22 +197,22 @@ class ResticJsonParser
             return null;
         }
 
-        if (! array_key_exists('total_blob_size', $data[0]['summary'])) {
+        if (! array_key_exists('data_added_packed', $data[0]['summary'])) {
             return null;
         }
 
-        $totalBlobSize = $data[0]['summary']['total_blob_size'];
+        $storedBytes = $data[0]['summary']['data_added_packed'];
 
-        if ($totalBlobSize === null) {
-            return ['total_blob_size' => null];
+        if ($storedBytes === null) {
+            return ['stored_bytes' => null];
         }
 
-        if (is_int($totalBlobSize) || is_float($totalBlobSize)) {
-            return ['total_blob_size' => (int) $totalBlobSize];
+        if (is_int($storedBytes) || is_float($storedBytes)) {
+            return ['stored_bytes' => (int) $storedBytes];
         }
 
-        if (is_numeric($totalBlobSize)) {
-            return ['total_blob_size' => (int) $totalBlobSize];
+        if (is_numeric($storedBytes)) {
+            return ['stored_bytes' => (int) $storedBytes];
         }
 
         return null;

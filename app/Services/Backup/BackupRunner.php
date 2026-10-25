@@ -163,7 +163,7 @@ class BackupRunner
             $storedBytes = null;
             $summary = ResticJsonParser::parseSnapshotSummary($this->resticWrapper->lastSnapshotLogs ?? '');
             if ($summary !== null) {
-                $storedBytes = $summary['total_blob_size'];
+                $storedBytes = $summary['stored_bytes'];
             }
 
             // Build manifest
