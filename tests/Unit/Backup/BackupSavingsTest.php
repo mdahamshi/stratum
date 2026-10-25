@@ -251,3 +251,68 @@ it('excluded_bytes flows from a finalized plan', function (): void {
 
     expect($result['excluded_bytes'])->toBe(777);
 });
+
+it('no completed backup and no finalized plan -> all metrics null', function (): void {
+    $server = Server::factory()->create();
+
+    $result = app(BackupSavings::class)->forServer($server);
+
+    expect($result['scanned_bytes'])->toBeNull()
+        ->and($result['stored_bytes'])->toBeNull()
+        ->and($result['stored_source'])->toBeNull()
+        ->and($result['reduction_pct'])->toBeNull()
+        ->and($result['coverage_pct'])->toBeNull()
+        ->and($result['excluded_bytes'])->toBeNull();
+});
+
+it('completed backup with total_bytes but no stored_bytes and no bytes_added -> stored_bytes and stored_source null', function (): void {
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create();
+
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'completed_at' => now(),
+        'manifest' => [
+            'snapshot' => [
+                'total_bytes' => 800,
+            ],
+        ],
+    ]);
+
+    $result = app(BackupSavings::class)->forServer($server);
+
+    expect($result['stored_bytes'])->toBeNull()
+        ->and($result['stored_source'])->toBeNull()
+        ->and($result['scanned_bytes'])->toBe(800);
+});
+
+it('finalized plan with blocked_reason set and excluded_size_bytes = 777 -> excluded_bytes null', function (): void {
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create();
+
+    // Create a completed backup so scanned_bytes is not null
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'completed_at' => now(),
+        'manifest' => [
+            'snapshot' => [
+                'total_bytes' => 500,
+                'stored_bytes' => 100,
+            ],
+        ],
+    ]);
+
+    // A blocked plan is NOT the latest unblocked plan - so excluded_bytes should be null
+    BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => 'unknown_volume_detected',
+        'excluded_size_bytes' => 777,
+    ]);
+
+    $result = app(BackupSavings::class)->forServer($server);
+
+    expect($result['excluded_bytes'])->toBeNull();
+});

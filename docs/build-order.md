@@ -306,3 +306,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-25 task-279 Report: move the savings headline out of the storage dl
 - 2026-10-25 task-280 Metrics 0% test: assert the reduction card value, not a substring of 40%
 - 2026-10-25 task-281 Trigger migration rollback preserves the backups status CHECK constraint
+- 2026-10-25 task-282 BackupSavings: pin the null and blocked-plan truth
