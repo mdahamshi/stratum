@@ -42,33 +42,25 @@ class DiskFootprintCalculator
                 ->values();
         }
 
-        // For each distinct mount_target, take that mount's newest row
-        $mountTargets = DiskUsageSnapshot::where('server_id', $server->id)
-            ->distinct()
-            ->pluck('mount_target');
+        // Single query: get newest row per mount_target using window function
+        // ROW_NUMBER() OVER (PARTITION BY mount_target ORDER BY recorded_at DESC, id DESC)
+        $snapshots = DiskUsageSnapshot::query()
+            ->fromSub(function ($query) use ($server): void {
+                $query->from('disk_usage_snapshots')
+                    ->selectRaw('
+                        disk_usage_snapshots.*,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY mount_target
+                            ORDER BY recorded_at DESC, id DESC
+                        ) as rn
+                    ')
+                    ->where('server_id', $server->id);
+            }, 'ranked')
+            ->where('rn', 1)
+            ->get();
 
-        if ($mountTargets->isEmpty()) {
+        if ($snapshots->isEmpty()) {
             return null;
-        }
-
-        $snapshots = collect();
-        foreach ($mountTargets as $mountTarget) {
-            $newestForMount = DiskUsageSnapshot::where('server_id', $server->id)
-                ->where('mount_target', $mountTarget)
-                ->max('recorded_at');
-
-            if ($newestForMount === null) {
-                continue;
-            }
-
-            $snapshot = DiskUsageSnapshot::where('server_id', $server->id)
-                ->where('mount_target', $mountTarget)
-                ->where('recorded_at', $newestForMount)
-                ->first();
-
-            if ($snapshot) {
-                $snapshots->push($snapshot);
-            }
         }
 
         // First pass: find which filesystems host included items or staging root

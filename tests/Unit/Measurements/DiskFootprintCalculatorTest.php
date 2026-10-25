@@ -10,6 +10,7 @@ use App\Models\StorageItem;
 use App\Services\Measurements\DiskFootprintCalculator;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 uses(TestCase::class);
@@ -277,4 +278,80 @@ it('counts mount hosting staging root with no included plan items', function ():
 
     $calc = app(DiskFootprintCalculator::class);
     expect($calc->forServer($server))->toBe(4000);
+});
+
+it('resolves newest row per mount in a bounded number of queries', function (): void {
+    $server = Server::factory()->create();
+    $app = Application::factory()->create(['server_id' => $server->id]);
+
+    $itemA = StorageItem::factory()->forApplication($app, 'data1', '/data1')->create([
+        'server_id' => $server->id,
+        'host_path' => '/mnt/a/app',
+    ]);
+    $itemB = StorageItem::factory()->forApplication($app, 'data2', '/data2')->create([
+        'server_id' => $server->id,
+        'host_path' => '/mnt/b/app',
+    ]);
+
+    $plan = BackupPlan::factory()->create(['server_id' => $server->id, 'finalized_at' => now()]);
+    $classification = Classification::factory()->create();
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $itemA->id,
+        'classification_id' => $classification->id,
+        'included' => true,
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $itemB->id,
+        'classification_id' => $classification->id,
+        'included' => true,
+    ]);
+
+    // Mount A: older row (should be ignored)
+    DiskUsageSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'filesystem' => '/dev/sda1',
+        'mount_target' => '/mnt/a',
+        'used_bytes' => 500,
+        'total_bytes' => 2000,
+        'recorded_at' => now()->subMinutes(2),
+    ]);
+    // Mount A: newer row (should be used)
+    DiskUsageSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'filesystem' => '/dev/sda1',
+        'mount_target' => '/mnt/a',
+        'used_bytes' => 1000,
+        'total_bytes' => 2000,
+        'recorded_at' => now()->subMinute(),
+    ]);
+    // Mount B: single row
+    DiskUsageSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'filesystem' => '/dev/sdb1',
+        'mount_target' => '/mnt/b',
+        'used_bytes' => 2000,
+        'total_bytes' => 4000,
+        'recorded_at' => now(),
+    ]);
+
+    $calc = app(DiskFootprintCalculator::class);
+
+    DB::enableQueryLog();
+    $result = $calc->forServer($server);
+    $queries = DB::getQueryLog();
+
+    // With the old implementation, this would run 1 query for distinct mount targets
+    // + 2 queries per mount (max + first) = 5 queries for snapshot resolution
+    // With the new single-query implementation, it should be 1 query for snapshots
+    // Plus queries for backup plan, items, etc. (outside snapshot resolution)
+    // We filter to only count queries against disk_usage_snapshots
+    $snapshotQueries = array_filter($queries, fn ($q) => str_contains($q['query'], 'disk_usage_snapshots'));
+
+    // Should be at most 2 queries against disk_usage_snapshots:
+    // 1 for the newest-per-mount query, 1 for the distinct mount_targets (if still used)
+    // or ideally just 1 with a fully optimized approach
+    expect(count($snapshotQueries))->toBeLessThanOrEqual(2);
+    expect($result)->toBe(3000);
 });

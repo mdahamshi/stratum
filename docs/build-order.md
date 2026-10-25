@@ -313,3 +313,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-25 task-286 Server show: assert the full normalized savings funnel line
 - 2026-10-25 task-287 EnumCheckConstraints: pin idempotent add/drop and missing-column skip
 - 2026-10-25 task-288 ResticWrapper: retry snapshots without --summary only on flag rejection
+- 2026-10-25 task-289 DiskFootprintCalculator: resolve newest-per-mount in one query
