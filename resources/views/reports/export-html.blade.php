@@ -772,15 +772,17 @@
                             $coveragePct = $savings['coverage_pct'] ?? null;
                             $funnelIsEmpty = $baselineBytes === null && $scannedBytes === null && $excludedBytes === null && $storedBytes === null;
                         @endphp
-                        <p class="mb-1 text-sm font-medium">
-                            {{ __('Full-disk backup would be :baseline; Storvanta stored :stored', [
-                                'baseline' => \App\Support\ByteSize::from($baselineBytes)->toNullableHuman(),
-                                'stored' => \App\Support\ByteSize::from($storedBytes)->toNullableHuman(),
-                            ]) }}
-                            @if ($reductionPct !== null)
-                                <span class="font-mono"> — {{ $reductionPct }}% smaller</span>
-                            @endif
-                        </p>
+                        @if (!$funnelIsEmpty)
+                            <p class="mb-1 text-sm font-medium">
+                                {{ __('Full-disk backup would be :baseline; Storvanta stored :stored', [
+                                    'baseline' => \App\Support\ByteSize::from($baselineBytes)->toNullableHuman(),
+                                    'stored' => \App\Support\ByteSize::from($storedBytes)->toNullableHuman(),
+                                ]) }}
+                                @if ($reductionPct !== null)
+                                    <span class="font-mono"> — {{ $reductionPct }}% smaller</span>
+                                @endif
+                            </p>
+                        @endif
                         <div class="storage-grid">
                             @if ($funnelIsEmpty)
                                 <div class="storage-item">

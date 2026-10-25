@@ -479,17 +479,19 @@ new #[Title('Report')] class extends Component {
                     @endphp
 
                     {{-- Headline --}}
-                    <p class="mb-2 text-sm font-semibold text-zinc-900 dark:text-zinc-900">
-                        {{ __('Full-disk backup would be :baseline; Storvanta stored :stored', [
-                            'baseline' => ByteSize::from($baselineBytes)->toNullableHuman(),
-                            'stored' => ByteSize::from($storedBytes)->toNullableHuman(),
-                        ]) }}
-                        @if ($reductionPct !== null)
-                            <span class="font-mono tabular-nums text-zinc-700 dark:text-zinc-700">
-                                — {{ $reductionPct }}% {{ __('smaller') }}
-                            </span>
-                        @endif
-                    </p>
+                    @if (!$funnelIsEmpty)
+                        <p class="mb-2 text-sm font-semibold text-zinc-900 dark:text-zinc-900">
+                            {{ __('Full-disk backup would be :baseline; Storvanta stored :stored', [
+                                'baseline' => ByteSize::from($baselineBytes)->toNullableHuman(),
+                                'stored' => ByteSize::from($storedBytes)->toNullableHuman(),
+                            ]) }}
+                            @if ($reductionPct !== null)
+                                <span class="font-mono tabular-nums text-zinc-700 dark:text-zinc-700">
+                                    — {{ $reductionPct }}% {{ __('smaller') }}
+                                </span>
+                            @endif
+                        </p>
+                    @endif
                 @endif
 
                 <dl class="space-y-3 text-sm">

@@ -315,3 +315,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-25 task-288 ResticWrapper: retry snapshots without --summary only on flag rejection
 - 2026-10-25 task-289 DiskFootprintCalculator: resolve newest-per-mount in one query
 - 2026-10-25 task-290 BackupSavings: select only the earliest qualifying first-run row
+- 2026-10-25 task-291 Reports: omit the savings headline when the funnel is fully null

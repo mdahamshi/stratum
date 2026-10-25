@@ -220,6 +220,8 @@ describe('Report Preview Page', function (): void {
                     ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
                     ->assertStatus(200)
                     ->assertSee('Not measured')
+                    ->assertDontSee('Full-disk backup would be')
+                    ->assertDontSee('Storvanta stored')
                     ->assertDontSee('Added by latest backup')
                     ->assertDontSee('Transferred')
                     ->assertDontSee('We only scan');

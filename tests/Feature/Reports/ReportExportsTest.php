@@ -352,6 +352,29 @@ describe('ReportExporter', function (): void {
             expect($json['payload']['storage']['transfer_bytes'])->toBe(2048);
             expect($json['payload']['storage'])->not->toHaveKey('savings');
         });
+
+        it('html export renders "Not measured" and omits headline when savings funnel is fully null', function (): void {
+            $server = Server::factory()->create(['user_id' => $this->user->id]);
+            createMinimalFixture($server);
+            $report = $this->builder->build($server);
+
+            // Verify the savings funnel is fully null
+            expect($report->payload['storage']['savings']['baseline_bytes'])->toBeNull();
+            expect($report->payload['storage']['savings']['scanned_bytes'])->toBeNull();
+            expect($report->payload['storage']['savings']['excluded_bytes'])->toBeNull();
+            expect($report->payload['storage']['savings']['stored_bytes'])->toBeNull();
+
+            $html = $this->exporter->html($report);
+
+            // Should render "Not measured"
+            expect($html)->toContain('Not measured');
+            // Should NOT render the savings headline
+            expect($html)->not->toContain('Full-disk backup would be');
+            expect($html)->not->toContain('Storvanta stored');
+            // Should NOT render legacy labels
+            expect($html)->not->toContain('Added by latest backup');
+            expect($html)->not->toContain('Transferred');
+        });
     });
 
     describe('Snapshot-divergence limitations', function (): void {
