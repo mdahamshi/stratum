@@ -1,17 +1,17 @@
 # Graph Report - stratum  (2026-10-25)
 
 ## Corpus Check
-- 843 files · ~530,775 words
+- 843 files · ~530,818 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 27 file(s) not represented in the graph (top: (none) 19, .shell 3, .example 1)
 
 ## Summary
-- 7169 nodes · 16045 edges · 475 communities (269 shown, 206 thin omitted)
-- Extraction: 89% EXTRACTED · 11% INFERRED · 0% AMBIGUOUS · INFERRED: 1776 edges (avg confidence: 0.89)
+- 7169 nodes · 16046 edges · 471 communities (268 shown, 203 thin omitted)
+- Extraction: 89% EXTRACTED · 11% INFERRED · 0% AMBIGUOUS · INFERRED: 1777 edges (avg confidence: 0.89)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `3b0d3e42`
+- Built from commit: `f68d0496`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -218,7 +218,6 @@
 - CleanupOldBackupsJob
 - Two-Step Script Flow (host/guest split)
 - SweepRestoreTreesJobTest.php
-- ServerConnectionStatus
 - DuSizeParser
 - .verification
 - SshConnectionTest.php
@@ -274,6 +273,7 @@
 - Laravel Fortify Development skill
 - MountType
 - .count
+- HostKeyAcceptUiTest.php
 - NotBackablePathMatcherTest.php
 - ClassificationFactory.php
 - 2026_09_04_000002_add_discovery_signals_to_storage_items_table.php
@@ -304,7 +304,7 @@
 - ResticWrapper
 - StorageItem
 - Routing and Controller Best Practices
-- DiskLayoutAdvisoryStatus
+- Laravel / Livewire conventions
 - Illuminate\Database\Migrations\Migration
 - ⚡report.blade.php
 - Engineering Review — 2026-10-02
@@ -351,7 +351,6 @@
 - 2026_09_10_222836_add_user_id_to_backup_destinations_table.php
 - RestoreComposeRewriter
 - Laravel Fortify Development Skill
-- BackupTrigger
 - 2026_09_01_000008_create_backup_plan_items_table.php
 - 9. Suggested remediation batching
 - 2026_09_01_000016_add_original_tier_to_user_classification_corrections_table.php
@@ -378,7 +377,6 @@
 - 2026_09_04_000003_rekey_storage_items_and_add_is_stale_table.php
 - 2026_09_07_000001_add_mount_type_to_storage_items_table.php
 - 2026_10_14_000000_add_include_paths_to_restores_table.php
-- 7 — Restore
 - UI Foundations
 - 2026_09_07_000003_add_size_unresolved_reason_to_storage_items_table.php
 - HostFactSeeder
@@ -479,7 +477,7 @@
 - **Laravel best-practices rule index** — skills_laravel_best_practices_skill, skills_laravel_best_practices_rules_advanced_queries, skills_laravel_best_practices_rules_architecture, skills_laravel_best_practices_rules_blade_views, skills_laravel_best_practices_rules_caching, skills_laravel_best_practices_rules_collections, skills_laravel_best_practices_rules_config, skills_laravel_best_practices_rules_db_performance, skills_laravel_best_practices_rules_eloquent, skills_laravel_best_practices_rules_error_handling, skills_laravel_best_practices_rules_events_notifications, skills_laravel_best_practices_rules_http_client, skills_laravel_best_practices_rules_mail, skills_laravel_best_practices_rules_migrations, skills_laravel_best_practices_rules_queue_jobs, skills_laravel_best_practices_rules_routing [INFERRED 0.95]
 - **Testing Best Practices Rule Suite** — _agents_skills_testing_best_practices_skill_skill, _agents_skills_testing_best_practices_rules_finding_features_finding_features, _agents_skills_testing_best_practices_rules_naming_naming, _agents_skills_testing_best_practices_rules_assertions_assertions, _agents_skills_testing_best_practices_rules_endpoint_tests_endpoint_tests, _agents_skills_testing_best_practices_rules_isolation_isolation, _agents_skills_testing_best_practices_rules_performance_performance, _agents_skills_testing_best_practices_rules_review_review [INFERRED 0.95]
 
-## Communities (475 total, 206 thin omitted)
+## Communities (471 total, 203 thin omitted)
 
 ### Community 0 - "Report"
 Cohesion: 0.32
@@ -730,7 +728,7 @@ Cohesion: 0.22
 Nodes (9): Security Best Practices, Authorization (Policies & Gates), CSRF Protection, Encrypted Attribute Casts, Mass Assignment Protection, Endpoint Tests Rule, Endpoint Coverage, Policy-Level Authorization Tests (+1 more)
 
 ### Community 72 - "Restore"
-Cohesion: 0.09
+Cohesion: 0.10
 Nodes (15): Restore, {closure#11}(), {closure#12}(), {closure#14}(), {closure#15}(), {closure#16}(), {closure#17}(), {closure#18}() (+7 more)
 
 ### Community 73 - ".parse"
@@ -747,7 +745,7 @@ Nodes (10): Domain Docs, Frozen Spec, AgentServerExecutor, Architecture Spec, Ba
 
 ### Community 76 - "RestoresCreatePageTest.php"
 Cohesion: 0.05
-Nodes (17): RunRestoreJob, {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#17}(), {closure#18}() (+9 more)
+Nodes (19): RunRestoreJob, §7 completion notes (2026-09-12), 7 — Restore, {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}() (+11 more)
 
 ### Community 77 - "Queue and Job Best Practices"
 Cohesion: 0.22
@@ -1149,10 +1147,6 @@ Nodes (12): CleanupOldBackupsJob, BackupStatus Enum, Per-Destination Retention, 
 Cohesion: 0.17
 Nodes (6): {closure#1}(), {closure#2}(), {closure#3}(), {closure#5}(), {closure#6}(), {closure#7}()
 
-### Community 256 - "ServerConnectionStatus"
-Cohesion: 0.13
-Nodes (12): Boolean column naming convention, Index naming convention, Laravel / Livewire conventions, Run pest through bin/ci/test-postgres.sh, never direct, Unconsulted policies tracking rule, ServerConnectionStatus, CONNECTED, CONNECTING (+4 more)
-
 ### Community 257 - "DuSizeParser"
 Cohesion: 0.22
 Nodes (7): DuSizeParser, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}()
@@ -1282,7 +1276,7 @@ Cohesion: 0.29
 Nodes (3): DatabaseSeeder, Method and searches, ID AUD-03-04 · bucket SHOULD-FIX · category: write-only column · location: database/migrations/2026_09_14_000001_create_alerts_table.php:17 (`context` json column), app/Services/Alerts/AlertEvaluator.php:86,159,254 (writer), app/Models/Alert.php:29,58 (fillable + `array` cast) · evidence: every alert is persisted with a structured `context` payload — `growth_bytes`, `window_hours`, `used_pct`, `mount`, `contributions` (the named-cause list), `data_nature`, `threshold_bytes` / `threshold_pct` — but no production code reads it: `resources/views/pages/alerts/⚡index.blade.php:95-102` renders only `alert_type`, `message` and `created_at`, and there is no `->context` / `['context']` read in `app/` or `resources/` (the only occurrences are the writer and the model's fillable/cast). The page even advertises "Named-cause alerts" (blade:63) while the structured causes it stores are never surfaced · impact: A JSON column is written on every alert and cast on every read for no consumer; because `AlertEvaluator::formatDiskUsageMessage()` already folds the contributions into `message`, the structured payload is pure redundancy today and drifts from the prose as the two evolve independently · proposed fix: Either render `context.contributions`/`threshold_pct` in the alerts table (using the column as designed), or stop writing/casting `context` and drop the column · size: M · depends-on: none · confidence: VERIFIED
 
 ### Community 318 - "RestoreStatus"
-Cohesion: 0.12
+Cohesion: 0.08
 Nodes (8): RestoreStatus, COMPLETED, FAILED, QUEUED, RUNNING, InFlightReaper, StaleInFlightRestoreReaper, {closure#1}()
 
 ### Community 319 - "Laravel Fortify Development skill"
@@ -1296,6 +1290,10 @@ Nodes (4): MountType, BIND, TMPFS, VOLUME
 ### Community 321 - ".count"
 Cohesion: 0.16
 Nodes (11): StorageSignalParser, {closure#85}(), {closure#92}(), {closure#8}(), {closure#5}(), {closure#1}(), {closure#2}(), {closure#3}() (+3 more)
+
+### Community 322 - "HostKeyAcceptUiTest.php"
+Cohesion: 0.09
+Nodes (7): ServerConnectionStatus, CONNECTED, CONNECTING, DISCOVERING, FAILED, HOST_KEY_MISMATCH, PENDING
 
 ### Community 323 - "NotBackablePathMatcherTest.php"
 Cohesion: 0.49
@@ -1377,9 +1375,9 @@ Nodes (8): .backup-policy file, Bind mount, Classification, DataNature, Named vo
 Cohesion: 0.33
 Nodes (5): Routing and Controller Best Practices, Controllers focused on HTTP concerns, Implicit route model binding, Resource controllers, Scoped nested bindings
 
-### Community 361 - "DiskLayoutAdvisoryStatus"
-Cohesion: 0.18
-Nodes (7): DiskLayoutAdvisoryStatus, DETECTED, RESTORE_VERIFIED, SCRIPT_GENERATED, STALE, USER_CONFIRMED_RUN, 4 — Disk Layout Advisor (Proxmox wedge)
+### Community 361 - "Laravel / Livewire conventions"
+Cohesion: 0.09
+Nodes (15): Boolean column naming convention, Index naming convention, Laravel / Livewire conventions, Run pest through bin/ci/test-postgres.sh, never direct, Unconsulted policies tracking rule, BackupTrigger, MANUAL, SCHEDULED (+7 more)
 
 ### Community 362 - "Illuminate\Database\Migrations\Migration"
 Cohesion: 0.10
@@ -1505,10 +1503,6 @@ Nodes (4): RestoreComposeRewriter, {closure#1}(), {closure#2}(), {closure#3}()
 Cohesion: 0.46
 Nodes (8): app/Actions/Fortify Action Classes, Laravel Fortify Development Skill, Fortify Email Verification, Fortify Headless Authentication Backend, Passkeys (WebAuthn), Fortify Login Rate Limiting, Fortify SPA Authentication Mode, Two-Factor Authentication (2FA/TOTP)
 
-### Community 419 - "BackupTrigger"
-Cohesion: 0.33
-Nodes (3): BackupTrigger, MANUAL, SCHEDULED
-
 ### Community 421 - "9. Suggested remediation batching"
 Cohesion: 0.33
 Nodes (6): 9. Suggested remediation batching, Batch B — must-fix, scheduling correctness, Batch C — should-fix, fail-opens and correctness, Batch D — should-fix, schema and efficiency, Batch E — needs a doc decision before code, Ordering note
@@ -1566,21 +1560,21 @@ Nodes (3): DiskLayoutAdvisory Model, Restore-Safety Procedure Check, Restore-Saf
 ## Knowledge Gaps
 - **614 isolated node(s):** `VOLUME_GROWTH`, `DISK_USAGE`, `REQUIRED_MOUNT_GONE`, `BACKUP_FAILED`, `RESTORE_FAILED` (+609 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2960 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **206 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **203 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Server` connect `RemoteTreeSweeperTest.php` to `.run`, `RestoreTargetServerTest.php`, `BackupFailureModesE2ETest.php`, `DestinationConnectionTesterTest.php`, `FileBrowser`, `AppServiceProvider.php`, `ServersCreateTest.php`, `StorageMeasurementStore`, `DataNature`, `SshServerExecutorTest.php`, `Server`, `Policy`, `ScriptGeneratorTest.php`, `VerificationRunStatus`, `StorageDiscoveryService`, `DestinationTestConnectionUiTest.php`, `User`, `makeRestoreTestRunner`, `BackupPlanItem`, `Session: Full backup-pipeline review (design / bugs / gaps / holes) + end-to-end verification — REPORT + TESTS ONLY`, `PlanScheduleCardTest.php`, `VerificationCadenceTest.php`, `DashboardTest.php`, `RunVerificationNowUiTest.php`, `CommandResult`, `Illuminate\Support\Collection`, `ServerExecutor`, `ControlPlaneResticBrowserTest.php`, `ClassificationResultsPageTest.php`, `Restore`, `RestoresCreatePageTest.php`, `BackupPlanItem`, `ClassificationResolution`, `RunMigrationJobTest.php`, `AlertEvaluator`, `ResticRepositoryBusyException`, `RemoteContainerProbeTest.php`, `StorageItem`, `IntegrityRunnerTest.php`, `PlanDiffViewTest.php`, `Backup`, `.execute`, `StorageMeasurementStoreTest.php`, `BackupDestination`, `Illuminate\Foundation\Testing\RefreshDatabase`, `ExecutionAlertsTest.php`, `RecoveryScoreCalculatorTest.php`, `Illuminate\Contracts\Queue\ShouldQueue`, `MountSourceResolver`, `RestoreRunnerTest.php`, `BackupDestinationsPageTest.php`, `CommandResult`, `MetricsCollectorTest.php`, `Illuminate\Support\Facades\Config`, `SshServerExecutor`, `SshConnection`, `CollectStorageMeasurementsJob`, `ServerOwnedModelPoliciesTest.php`, `RecoveryScoreModifiersTest.php`, `Carbon\Carbon`, `.parse`, `RemoteTreeSweeper`, `ComposeStagingEngine`, `PlanReviewSurfacingTest.php`, `HostFact`, `RestoreSafetyCheckerTest.php`, `PlanFinalizationScreenTest.php`, `MetricsIndexPageTest.php`, `ScratchRetentionSweeper`, `ReportPreviewPageTest.php`, `RestoreFileBrowserTest.php`, `RestoreSafetyChecker`, `RestoreTreeRetention`, `VerificationRunsJobsTest.php`, `ServerDiscoveryJob`, `BackupPlan`, `DiskLayoutAdvisoryUiTest.php`, `RunVerificationNowJobTest.php`, `CleanupOldBackupsJob`, `SweepRestoreTreesJobTest.php`, `DuSizeParser`, `RestoreRunner`, `.detect`, `ResticProcessResult`, `RestoreTestRunner`, `Livewire\Livewire`, `EscalationResolverTest.php`, `InFlightReaperTest.php`, `HostConnectionTesterTest.php`, `RestoreIncludePathsTest.php`, `RunBackupPlanJob`, `RealisticWireExecutor`, `TargetHostResticBrowserTest.php`, `ClassificationEngineTest.php`, `AlertEvaluatorTest.php`, `WireHost.php`, `Application`, `BackupPipelineLiveE2ETest.php`, `AuditLogger`, `BackupPlanReviewScreenTest.php`, `VerificationRun`, `RestoreAdversarialSweepTest.php`, `OwnsViaServerTest.php`, `RestoreStatus`, `.count`, `HostKeyAcceptUiTest.php`, `ServerPreferredDestinationTest.php`, `BackupRetentionRestoreScoreE2ETest.php`, `RestoreTreeSweeper`, `StaleInFlightBackupReaper`, `ClassificationEditCorrectionTest.php`, `ClassificationsReclassifyTest.php`, `MigrationWizardPageTest.php`, `ProxmoxGuestType`, `RunBackupPlanJobTest.php`, `ResticWrapper`, `ClassificationLikelyOverrideTest.php`, `BackupSavingsTest.php`, `ClassificationLikelyConfirmationTest.php`, `ServerExecutor`, `VerificationRunLifecycleTest.php`, `ResticWrapperListDirectoryTest.php`, `BackupPlanLatestFinalizedTest.php`, `AlertFactory.php`, `RecoveryScoreCardTest.php`, `AlertsIndexPageTest.php`, `SshKeysManageTest.php`, `ProxmoxGuestType`, `Pest.php`, `ServersIndexPageTest.php`, `BackupDestinationOwnershipTest.php`, `Symfony\Component\Process\Process`, `ServerVerificationPageTest.php`, `UserSshKeyTest.php`, `ServerPolicyTest.php`, `ServerSeeder.php`?**
-  _High betweenness centrality (0.215) - this node is a cross-community bridge._
+- **Why does `Server` connect `RemoteTreeSweeperTest.php` to `.run`, `RestoreTargetServerTest.php`, `BackupFailureModesE2ETest.php`, `DestinationConnectionTesterTest.php`, `FileBrowser`, `AppServiceProvider.php`, `ServersCreateTest.php`, `StorageMeasurementStore`, `DataNature`, `SshServerExecutorTest.php`, `Server`, `Policy`, `ScriptGeneratorTest.php`, `VerificationRunStatus`, `StorageDiscoveryService`, `DestinationTestConnectionUiTest.php`, `User`, `makeRestoreTestRunner`, `BackupPlanItem`, `Session: Full backup-pipeline review (design / bugs / gaps / holes) + end-to-end verification — REPORT + TESTS ONLY`, `PlanScheduleCardTest.php`, `VerificationCadenceTest.php`, `DashboardTest.php`, `RunVerificationNowUiTest.php`, `CommandResult`, `Illuminate\Support\Collection`, `ServerExecutor`, `ControlPlaneResticBrowserTest.php`, `ClassificationResultsPageTest.php`, `Restore`, `RestoresCreatePageTest.php`, `BackupPlanItem`, `ClassificationResolution`, `RunMigrationJobTest.php`, `AlertEvaluator`, `ResticRepositoryBusyException`, `RemoteContainerProbeTest.php`, `StorageItem`, `IntegrityRunnerTest.php`, `PlanDiffViewTest.php`, `Backup`, `.execute`, `StorageMeasurementStoreTest.php`, `BackupDestination`, `Illuminate\Foundation\Testing\RefreshDatabase`, `ExecutionAlertsTest.php`, `RecoveryScoreCalculatorTest.php`, `Illuminate\Contracts\Queue\ShouldQueue`, `MountSourceResolver`, `RestoreRunnerTest.php`, `BackupDestinationsPageTest.php`, `CommandResult`, `MetricsCollectorTest.php`, `Illuminate\Support\Facades\Config`, `SshServerExecutor`, `SshConnection`, `CollectStorageMeasurementsJob`, `ServerOwnedModelPoliciesTest.php`, `RecoveryScoreModifiersTest.php`, `.parse`, `RemoteTreeSweeper`, `ComposeStagingEngine`, `PlanReviewSurfacingTest.php`, `HostFact`, `RestoreSafetyCheckerTest.php`, `PlanFinalizationScreenTest.php`, `MetricsIndexPageTest.php`, `ScratchRetentionSweeper`, `ReportPreviewPageTest.php`, `RestoreFileBrowserTest.php`, `RestoreSafetyChecker`, `RestoreTreeRetention`, `VerificationRunsJobsTest.php`, `ServerDiscoveryJob`, `BackupPlan`, `DiskLayoutAdvisoryUiTest.php`, `RunVerificationNowJobTest.php`, `CleanupOldBackupsJob`, `SweepRestoreTreesJobTest.php`, `DuSizeParser`, `RestoreRunner`, `.detect`, `ResticProcessResult`, `RestoreTestRunner`, `Livewire\Livewire`, `EscalationResolverTest.php`, `InFlightReaperTest.php`, `HostConnectionTesterTest.php`, `RestoreIncludePathsTest.php`, `RunBackupPlanJob`, `RealisticWireExecutor`, `TargetHostResticBrowserTest.php`, `ClassificationEngineTest.php`, `AlertEvaluatorTest.php`, `WireHost.php`, `Application`, `BackupPipelineLiveE2ETest.php`, `AuditLogger`, `BackupPlanReviewScreenTest.php`, `VerificationRun`, `RestoreAdversarialSweepTest.php`, `OwnsViaServerTest.php`, `RestoreStatus`, `.count`, `HostKeyAcceptUiTest.php`, `ServerPreferredDestinationTest.php`, `BackupRetentionRestoreScoreE2ETest.php`, `RestoreTreeSweeper`, `StaleInFlightBackupReaper`, `ClassificationEditCorrectionTest.php`, `ClassificationsReclassifyTest.php`, `MigrationWizardPageTest.php`, `ProxmoxGuestType`, `RunBackupPlanJobTest.php`, `ResticWrapper`, `ClassificationLikelyOverrideTest.php`, `BackupSavingsTest.php`, `ClassificationLikelyConfirmationTest.php`, `ServerExecutor`, `VerificationRunLifecycleTest.php`, `ResticWrapperListDirectoryTest.php`, `BackupPlanLatestFinalizedTest.php`, `AlertFactory.php`, `RecoveryScoreCardTest.php`, `AlertsIndexPageTest.php`, `SshKeysManageTest.php`, `ProxmoxGuestType`, `Pest.php`, `ServersIndexPageTest.php`, `BackupDestinationOwnershipTest.php`, `Symfony\Component\Process\Process`, `ServerVerificationPageTest.php`, `UserSshKeyTest.php`, `ServerPolicyTest.php`, `ServerSeeder.php`?**
+  _High betweenness centrality (0.218) - this node is a cross-community bridge._
 - **Are the 7 inferred relationships involving `Server` (e.g. with `ID AUD-02-09 · bucket IDEA · category: latent / policy registered but never consulted in production · locations: app/Policies/{HostFact,Application,StorageItem,BackupPlanItem,Backup,Restore,Alert,VerificationRun,RecoveryScore,DiskLayoutAdvisory,UserClassificationCorrection}Policy.php · evidence: all 16 policies are registered as model → policy maps in `AppServiceProvider::boot()` (app/Providers/AppServiceProvider.php:203-218). Only five are ever consulted by production code: `ServerPolicy`, `ClassificationPolicy`, `BackupPlanPolicy`, `BackupDestinationPolicy`, `UserSshKeyPolicy` (the sole targets of `$this->authorize(...)` in `app/` and `resources/views/`, e.g. of the 11 unused ones `Server`/`Classification`/`BackupPlan`/`BackupDestination` appear at resources/views/pages/backups/⚡destinations.blade.php:179,215,257,345 and resources/views/pages/classifications/⚡index.blade.php:183). The other 11 are exercised only by `tests/Feature/Authorization/ServerOwnedModelPoliciesTest.php` via `registerAuthorizationProbe()` (tests/TestCase.php:38) and `Gate::forUser()->denies(...)`. No `Gate::allows|denies|authorize`, `@can`, or `->can(` call site in `app/ resources/views/` names those 11 models · impact: Latent, not dead — the policies are real and tested, but no production route currently gates on them, so ownership of those records is enforced only transitively (through their owning `Server`) or not at all. This is the same "registered-but-unconsulted" shape as AUD-01-02 (`BackupDestinationPolicy::viewAny`) · proposed fix: Keep the policies (they are the intended authorization surface for not-yet-built routes), but track the gap: audit which of the 11 models are reachable without a production gate before shipping any route that returns them, and reference this finding from the phase that adds those routes. · size: M · depends-on: AUD-01-02 (same class of gap) · confidence: VERIFIED` and `ID AUD-04-09 · bucket IDEA · category: duplicated authorization pattern across policies · location: app/Policies/{Alert,Application,BackupPlanItem,BackupPlan,Backup,Classification,DiskLayoutAdvisory,HostFact,RecoveryScore,Restore,StorageItem,VerificationRun}Policy.php (each :25 `private function ownsServer()`), plus ServerPolicy.php:42, UserClassificationCorrectionPolicy.php:25 and UserSshKeyPolicy.php:30 (`owns`) · evidence: all fifteen policies define a private ownership guard returning `$user->id === $model->server?->user_id` (or `->user_id` for the directly-owned `Server`/`UserSshKey`) and a `view`/`update`/`delete` triad that delegates to it verbatim (e.g. `AlertPolicy.php:10-25`) · impact: fifteen near-identical files; a change to the ownership rule (an admin bypass, a shared-team rule, a soft-delete-aware check) must be applied fifteen times. This is distinct from AUD-02-09, which flags policies that are *never consulted* — the duplication here is in the policies that are · proposed fix: an `OwnsViaServer` trait (or base policy) requiring a `protected function serverOf(Model): ?Server` hook, with the triad supplied once · size: M · depends-on: none (AUD-02-09 is the orthogonal "unconsulted policies" finding) · confidence: VERIFIED.`) actually correct?**
   _`Server` has 7 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `VOLUME_GROWTH`, `DISK_USAGE`, `REQUIRED_MOUNT_GONE` to the rest of the system?**
   _614 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `DatabaseContainerDetector` be split into smaller, more focused modules?**
   _Cohesion score 0.09743589743589744 - nodes in this community are weakly interconnected._
-- **Why does `StorageItem` connect `StorageItem` to `ServerConnectionStatus`, `DuSizeParser`, `AlertFactory.php`, `RecoveryScoreCalculatorTest.php`, `BackupPlanItemFactory.php`, `AlertsIndexPageTest.php`, `AppServiceProvider.php`, `MountSourceResolver`, `DataNature`, `StorageMeasurementStore`, `EscalationResolverTest.php`, `Policy`, `Pest.php`, `ScriptGeneratorTest.php`, `BackupDestinationOwnershipTest.php`, `StorageDiscoveryService`, `CommandResult`, `.resolve`, `User`, `MetricsCollectorTest.php`, `Illuminate\Support\Facades\Config`, `Illuminate\Database\Seeder`, `RunBackupPlanJob`, `ServerVerificationPageTest.php`, `makeRestoreTestRunner`, `CuratedRuleMatcherTest.php`, `ClassificationEngineTest.php`, `Illuminate\Support\Facades\DB`, `AlertEvaluatorTest.php`, `.adjust`, `BackupPlanItem`, `ServerOwnedModelPoliciesTest.php`, `RecoveryScoreModifiersTest.php`, `Application`, `BackupPipelineLiveE2ETest.php`, `ClassificationEngine`, `HostFact`, `PlanReviewSurfacingTest.php`, `RestoreSafetyCheckerTest.php`, `BackupPlanReviewScreenTest.php`, `PlanFinalizationScreenTest.php`, `ReportPreviewPageTest.php`, `DashboardTest.php`, `Illuminate\Support\Collection`, `MountType`, `ServerExecutor`, `NotBackablePathMatcherTest.php`, `ClassificationFactory.php`, `ClassificationResultsPageTest.php`, `RestoresCreatePageTest.php`, `HeuristicPatternMatcher`, `ClassificationEditCorrectionTest.php`, `ClassificationsReclassifyTest.php`, `MigrationWizardPageTest.php`, `BackupPlanItem`, `ClassificationResolution`, `AlertEvaluator`, `ServerDiscoveryJob`, `BackupPlan`, `ClassificationLikelyOverrideTest.php`, `BackupSavingsTest.php`, `DiskLayoutAdvisoryUiTest.php`, `Engineering Review — 2026-10-02`, `PlanDiffViewTest.php`, `.execute`, `ClassificationLikelyConfirmationTest.php`, `ServerExecutor`, `StorageMeasurementStoreTest.php`, `ByteSize`?**
-  _High betweenness centrality (0.058) - this node is a cross-community bridge._
+- **Why does `StorageItem` connect `StorageItem` to `DuSizeParser`, `AlertFactory.php`, `RecoveryScoreCalculatorTest.php`, `BackupPlanItemFactory.php`, `AlertsIndexPageTest.php`, `AppServiceProvider.php`, `MountSourceResolver`, `DataNature`, `StorageMeasurementStore`, `EscalationResolverTest.php`, `Policy`, `Pest.php`, `ScriptGeneratorTest.php`, `BackupDestinationOwnershipTest.php`, `StorageDiscoveryService`, `CommandResult`, `.resolve`, `User`, `MetricsCollectorTest.php`, `Illuminate\Support\Facades\Config`, `Illuminate\Database\Seeder`, `RunBackupPlanJob`, `ServerVerificationPageTest.php`, `makeRestoreTestRunner`, `CuratedRuleMatcherTest.php`, `ClassificationEngineTest.php`, `Illuminate\Support\Facades\DB`, `AlertEvaluatorTest.php`, `.adjust`, `BackupPlanItem`, `ServerOwnedModelPoliciesTest.php`, `RecoveryScoreModifiersTest.php`, `Application`, `BackupPipelineLiveE2ETest.php`, `ClassificationEngine`, `HostFact`, `PlanReviewSurfacingTest.php`, `RestoreSafetyCheckerTest.php`, `BackupPlanReviewScreenTest.php`, `PlanFinalizationScreenTest.php`, `ReportPreviewPageTest.php`, `DashboardTest.php`, `Illuminate\Support\Collection`, `MountType`, `ServerExecutor`, `NotBackablePathMatcherTest.php`, `ClassificationFactory.php`, `ClassificationResultsPageTest.php`, `RestoresCreatePageTest.php`, `HeuristicPatternMatcher`, `ClassificationEditCorrectionTest.php`, `ClassificationsReclassifyTest.php`, `MigrationWizardPageTest.php`, `BackupPlanItem`, `ClassificationResolution`, `AlertEvaluator`, `ServerDiscoveryJob`, `BackupPlan`, `ClassificationLikelyOverrideTest.php`, `BackupSavingsTest.php`, `Laravel / Livewire conventions`, `DiskLayoutAdvisoryUiTest.php`, `Engineering Review — 2026-10-02`, `PlanDiffViewTest.php`, `.execute`, `ClassificationLikelyConfirmationTest.php`, `ServerExecutor`, `StorageMeasurementStoreTest.php`, `ByteSize`?**
+  _High betweenness centrality (0.059) - this node is a cross-community bridge._
 
 ### Low-confidence Hints
 _AMBIGUOUS edges — the extractor was unsure. Verify before acting on these._
