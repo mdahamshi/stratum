@@ -468,13 +468,29 @@ test('backup savings card renders computed values with baseline and latest backu
         'excluded_size_bytes' => 1_000_000,
     ]);
 
-    $this->actingAs($user)
-        ->get(route('servers.show', $server))
-        ->assertOk()
+    $this->actingAs($user);
+
+    $response = $this->get(route('servers.show', $server));
+
+    $response->assertOk()
         ->assertSee('80% smaller than a full-disk backup')
-        ->assertSee('1.91 MB stored of 9.54 MB full-disk footprint')
-        ->assertSee('Scanned 3.81 MB')
-        ->assertSee('Excluded est.');
+        ->assertSee('1.91 MB stored of 9.54 MB full-disk footprint');
+
+    // Extract the savings card text, normalize whitespace, and assert the full line
+    $html = $response->getContent();
+
+    // Find the savings card section - it contains "Scanned" and "Excluded est."
+    // Use regex to extract the text between the relevant markers
+    if (preg_match('/Scanned\s+([\d.]+)\s+MB\s*·\s*Excluded est\.\s+([\d.]+)\s+KB/', $html, $matches)) {
+        $scanned = $matches[1];
+        $excluded = $matches[2];
+        $fullLine = "Scanned {$scanned} MB · Excluded est. {$excluded} KB";
+    } else {
+        $fullLine = '';
+    }
+
+    // The actual rendered values: 3.81 MB (scanned) and 976.6 KB (excluded, 1 decimal precision)
+    expect($fullLine)->toBe('Scanned 3.81 MB · Excluded est. 976.6 KB');
 });
 
 test('backup savings card shows not measured yet when no measurements exist', function (): void {
