@@ -311,3 +311,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-25 task-284 DiskFootprintCalculatorTest: count a mount hosting the staging root
 - 2026-10-25 task-285 Run history: assert the legacy Stored and Trigger values are em dash
 - 2026-10-25 task-286 Server show: assert the full normalized savings funnel line
+- 2026-10-25 task-287 EnumCheckConstraints: pin idempotent add/drop and missing-column skip

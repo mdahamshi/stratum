@@ -10,6 +10,7 @@ use App\Enums\Tier;
 use App\Enums\VerificationRunStatus;
 use App\Support\Database\EnumCheckConstraints;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Check if a CHECK constraint exists on a table.
@@ -151,4 +152,60 @@ test('EnumCheckConstraints can drop a single column constraint', function () use
     // Verify status constraint still exists, trigger is gone
     expect($constraintExists('backups', 'chk_backups_status'))->toBeTrue();
     expect($constraintExists('backups', 'chk_backups_trigger'))->toBeFalse();
+});
+
+test('add() is idempotent: calling add twice does not throw and leaves exactly one constraint per column', function () use ($constraintExists): void {
+    // Both constraints already exist from migrations
+
+    // First add() call - should not throw even though constraints exist
+    EnumCheckConstraints::add('backups');
+
+    // Second add() call - should also not throw
+    EnumCheckConstraints::add('backups');
+
+    // Verify exactly one of each constraint exists
+    expect($constraintExists('backups', 'chk_backups_status'))->toBeTrue();
+    expect($constraintExists('backups', 'chk_backups_trigger'))->toBeTrue();
+});
+
+test('drop() is idempotent: calling drop twice does not throw', function () use ($constraintExists): void {
+    // Both constraints already exist from migrations
+
+    // First drop() call
+    EnumCheckConstraints::drop('backups');
+
+    // Verify both constraints are dropped
+    expect($constraintExists('backups', 'chk_backups_status'))->toBeFalse();
+    expect($constraintExists('backups', 'chk_backups_trigger'))->toBeFalse();
+
+    // Second drop() call - should not throw even though constraints are already gone
+    EnumCheckConstraints::drop('backups');
+
+    // Verify constraints are still gone
+    expect($constraintExists('backups', 'chk_backups_status'))->toBeFalse();
+    expect($constraintExists('backups', 'chk_backups_trigger'))->toBeFalse();
+});
+
+test('add() skips missing columns: with trigger column dropped, add does not throw and installs status constraint', function () use ($constraintExists): void {
+    // Both constraints already exist from migrations
+
+    // Drop the trigger column (simulate a migration that removes the column)
+    DB::statement('alter table "backups" drop column "trigger"');
+
+    // Verify the column is gone
+    expect(Schema::hasColumn('backups', 'trigger'))->toBeFalse();
+
+    // add() should not throw and should install only the status constraint
+    EnumCheckConstraints::add('backups');
+
+    // Verify status constraint exists
+    expect($constraintExists('backups', 'chk_backups_status'))->toBeTrue();
+    // Verify trigger constraint does NOT exist (column was missing, so skipped)
+    expect($constraintExists('backups', 'chk_backups_trigger'))->toBeFalse();
+
+    // Restore the trigger column for other tests
+    DB::statement('alter table "backups" add column "trigger" varchar(255) not null default \'manual\'');
+    // Re-add the trigger constraint
+    EnumCheckConstraints::add('backups');
+    expect($constraintExists('backups', 'chk_backups_trigger'))->toBeTrue();
 });
