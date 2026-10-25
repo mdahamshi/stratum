@@ -18,9 +18,9 @@ class BackupSavings
      *   stored_source: 'latest'|null, reduction_pct: ?int, coverage_pct: ?int,
      *   excluded_bytes: ?int}
      */
-    public function forServer(Server $server): array
+    public function forServer(Server $server, ?int $baselineBytes = null): array
     {
-        $baselineBytes = app(DiskFootprintCalculator::class)->forServer($server);
+        $baselineBytes ??= app(DiskFootprintCalculator::class)->forServer($server);
 
         $latestCompleted = $this->scoreCalculator->latestCompletedBackup($server);
 

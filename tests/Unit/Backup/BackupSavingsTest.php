@@ -200,12 +200,20 @@ it('no completed backup and no finalized plan -> all metrics null', function ():
 
     $result = app(BackupSavings::class)->forServer($server);
 
-    expect($result['scanned_bytes'])->toBeNull()
+    expect($result['baseline_bytes'])->toBeNull()
+        ->and($result['scanned_bytes'])->toBeNull()
         ->and($result['stored_bytes'])->toBeNull()
         ->and($result['stored_source'])->toBeNull()
         ->and($result['reduction_pct'])->toBeNull()
         ->and($result['coverage_pct'])->toBeNull()
         ->and($result['excluded_bytes'])->toBeNull();
+});
+
+it('uses a precomputed baseline when one is passed', function (): void {
+    $server = Server::factory()->create();
+
+    expect(app(BackupSavings::class)->forServer($server)['baseline_bytes'])->toBeNull()
+        ->and(app(BackupSavings::class)->forServer($server, 1_000_000)['baseline_bytes'])->toBe(1_000_000);
 });
 
 it('completed backup with total_bytes but no stored_bytes and no bytes_added -> stored_bytes and stored_source null', function (): void {

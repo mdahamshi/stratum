@@ -149,9 +149,15 @@ new #[Title('Server')] class extends Component {
      * The age of the full-disk baseline measurement backing the backup savings card.
      */
     #[Computed]
+    public function diskFootprint(): array
+    {
+        return app(DiskFootprintCalculator::class)->footprint($this->server);
+    }
+
+    #[Computed]
     public function baselineMeasuredAt(): ?\Illuminate\Support\Carbon
     {
-        return app(DiskFootprintCalculator::class)->footprint($this->server)['measured_at'];
+        return $this->diskFootprint['measured_at'];
     }
 
     /**
@@ -160,7 +166,7 @@ new #[Title('Server')] class extends Component {
     #[Computed]
     public function backupSavings(): array
     {
-        return app(BackupSavings::class)->forServer($this->server);
+        return app(BackupSavings::class)->forServer($this->server, $this->diskFootprint['bytes']);
     }
 
     /**
