@@ -21,8 +21,8 @@
                 <flux:icon.chart-bar class="size-5 text-recovery-teal" aria-hidden="true" />
             </div>
             <div>
-                <flux:heading level="2">Backup savings</flux:heading>
-                <flux:text class="text-sm text-zinc-500 dark:text-zinc-400">Storage optimization</flux:text>
+                <flux:heading level="2">{{ __('Backup savings') }}</flux:heading>
+                <flux:text class="text-sm text-zinc-500 dark:text-zinc-400">{{ __('Storage optimization') }}</flux:text>
             </div>
         </div>
     </div>
@@ -30,33 +30,33 @@
     @if ($nothingMeasured)
         @if ($reportUrl)
             <flux:text>
-                <a href="{{ $reportUrl }}" class="text-inherit underline underline-offset-2">Not measured yet</a>
+                <a href="{{ $reportUrl }}" class="text-inherit underline underline-offset-2">{{ __('Not measured yet') }}</a>
             </flux:text>
         @else
-            <flux:text>Not measured yet</flux:text>
+            <flux:text>{{ __('Not measured yet') }}</flux:text>
         @endif
     @else
         @if (is_int($pct) && $pct >= 0)
             <div class="mt-6 flex flex-wrap items-end gap-x-4 gap-y-1">
                 <div class="text-5xl font-bold tracking-tight tabular-nums {{ $pct > 0 ? 'text-recovery-teal' : 'text-zinc-400 dark:text-zinc-500' }}">{{ $pct }}%</div>
                 <div>
-                    <flux:heading level="3">Less data backed up</flux:heading>
-                    <flux:text class="text-sm text-zinc-500 dark:text-zinc-400">Compared with a full-disk backup</flux:text>
+                    <flux:heading level="3">{{ __('Less data backed up') }}</flux:heading>
+                    <flux:text class="text-sm text-zinc-500 dark:text-zinc-400">{{ __('Compared with a full-disk backup') }}</flux:text>
                 </div>
             </div>
         @elseif (!is_int($pct) || $pct < 0)
             <p class="mt-6 text-sm text-zinc-500 dark:text-zinc-400">
                 @if ($pct === null)
-                    Size reduction is not available yet.
+                    {{ __('Size reduction is not available yet.') }}
                 @else
-                    Backup size is larger than the full-disk baseline.
+                    {{ __('Backup size is larger than the full-disk baseline.') }}
                 @endif
             </p>
         @endif
 
         <div class="mt-6">
             <div class="flex items-baseline justify-between gap-3">
-                <span class="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Actual backup</span>
+                <span class="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{{ __('Actual backup') }}</span>
                 <span class="font-semibold tabular-nums text-zinc-900 dark:text-white">{{ $storedHuman }}</span>
             </div>
             @if ($barPercent !== null)
@@ -65,7 +65,7 @@
                 </div>
             @endif
             <div class="flex items-baseline justify-between gap-3">
-                <span class="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Full-disk baseline</span>
+                <span class="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{{ __('Full-disk baseline') }}</span>
                 <span class="font-semibold tabular-nums text-zinc-900 dark:text-white">{{ $baselineHuman }}</span>
             </div>
             @if ($baselineMeasuredAt !== null)
@@ -78,11 +78,11 @@
         <div class="mt-6 border-t border-zinc-200 pt-5 dark:border-white/10">
             <div class="grid grid-cols-2 gap-4">
                 <div>
-                    <div class="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Scanned</div>
+                    <div class="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{{ __('Scanned') }}</div>
                     <div class="mt-1 text-sm font-semibold tabular-nums text-zinc-900 dark:text-white">{{ $scannedHuman }}</div>
                 </div>
                 <div>
-                    <div class="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Estimated excluded</div>
+                    <div class="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{{ __('Estimated excluded') }}</div>
                     <div class="mt-1 text-sm font-semibold tabular-nums text-zinc-900 dark:text-white">{{ $excludedHuman }}</div>
                 </div>
             </div>
@@ -90,7 +90,7 @@
 
         <div class="mt-5 flex items-start gap-2 text-xs text-zinc-500 dark:text-zinc-400">
             <flux:icon.information-circle variant="mini" class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <span>A smaller backup doesn't prove it can be restored — verify restores to confirm.</span>
+            <span>{{ __('A smaller backup doesn\'t prove it can be restored — verify restores to confirm.') }}</span>
         </div>
     @endif
 </flux:card>
