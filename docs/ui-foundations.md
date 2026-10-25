@@ -269,6 +269,7 @@ header) is an intentional context difference, not drift.
 ## General screen rules
 - **Responsive:** Flux sidebar owns mobile collapse; grids follow the `sm:grid-cols-2 lg:grid-cols-4` rhythm like the server host-facts grid. Tables scroll inside `ui-table-scroll-area`; never a separate mobile table layout.
 - **Dark/light:** Flux native `dark:` variants — every color carries its `dark:` pair. `html.dark` is the default shell; appearance via `window.Flux.applyAppearance`. Eyeball every new screen in both themes.
+- **Copy:** wrap every user-facing string in `__()` (`{{ __('Storage optimization') }}`), passing dynamic values as named parameters (`{{ __('Measured :age', ['age' => $age]) }}`) — never string concatenation, so the string stays one translatable unit.
 
 ## What NOT to do
 
