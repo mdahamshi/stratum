@@ -259,3 +259,22 @@ it('uses the newest row per mount and sums across mounts', function (): void {
     // If it incorrectly used older row for mount A: 500 + 2000 = 2500
     expect($calc->forServer($server))->toBe(3000);
 });
+
+it('counts mount hosting staging root with no included plan items', function (): void {
+    $server = Server::factory()->create();
+
+    // No backup plan with included items - staging root should still be counted
+
+    // Mount /var/tmp hosts the default staging_dir /var/tmp/stratum
+    DiskUsageSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'filesystem' => '/dev/sdd1',
+        'mount_target' => '/var/tmp',
+        'used_bytes' => 4000,
+        'total_bytes' => 8000,
+        'recorded_at' => now(),
+    ]);
+
+    $calc = app(DiskFootprintCalculator::class);
+    expect($calc->forServer($server))->toBe(4000);
+});
