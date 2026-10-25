@@ -117,11 +117,12 @@ final class EnumCheckConstraints
      * mirror of `add()`, and what a migration's `down()` calls.
      *
      * @param  string|null  $table  a single constrained table, or null for all of them
+     * @param  string|null  $column  a single constrained column on that table, or null for all of them
      * @param  string|null  $connection  a connection other than the default
      */
-    public static function drop(?string $table = null, ?string $connection = null): void
+    public static function drop(?string $table = null, ?string $column = null, ?string $connection = null): void
     {
-        self::apply(drop: true, add: false, table: $table, connection: $connection);
+        self::apply(drop: true, add: false, table: $table, column: $column, connection: $connection);
     }
 
     /**
@@ -133,7 +134,7 @@ final class EnumCheckConstraints
      * failure (bad expression, permissions) still throws — only known-absent /
      * known-present constraints are skipped.
      */
-    private static function apply(bool $drop, bool $add, ?string $table, ?string $connection): void
+    private static function apply(bool $drop, bool $add, ?string $table, ?string $column = null, ?string $connection = null): void
     {
         $constrained = self::constrained();
         $tables = self::resolve($constrained, $table);
@@ -148,12 +149,17 @@ final class EnumCheckConstraints
         }
 
         foreach ($tables as $name) {
-            foreach ($constrained[$name] as ['column' => $column, 'enum' => $enum]) {
-                if (! Schema::hasColumn($name, $column)) {
+            foreach ($constrained[$name] as ['column' => $col, 'enum' => $enum]) {
+                // If a specific column was requested, skip others
+                if ($column !== null && $col !== $column) {
                     continue;
                 }
 
-                $constraint = self::constraintName($name, $column);
+                if (! Schema::hasColumn($name, $col)) {
+                    continue;
+                }
+
+                $constraint = self::constraintName($name, $col);
 
                 if ($drop && self::constraintExists($name, $constraint, $db)) {
                     $db->statement(sprintf('alter table "%s" drop constraint "%s"', $name, $constraint));
@@ -164,7 +170,7 @@ final class EnumCheckConstraints
                         'alter table "%s" add constraint "%s" check (%s)',
                         $name,
                         $constraint,
-                        self::checkExpression($column, $enum),
+                        self::checkExpression($col, $enum),
                     ));
                 }
             }

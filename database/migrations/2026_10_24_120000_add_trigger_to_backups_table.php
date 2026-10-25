@@ -20,7 +20,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        EnumCheckConstraints::drop('backups');
+        EnumCheckConstraints::drop('backups', 'trigger');
 
         Schema::table('backups', function (Blueprint $table): void {
             $table->dropForeign(['triggered_by']);

@@ -9,6 +9,30 @@ use App\Enums\ServerConnectionStatus;
 use App\Enums\Tier;
 use App\Enums\VerificationRunStatus;
 use App\Support\Database\EnumCheckConstraints;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Check if a CHECK constraint exists on a table.
+ */
+$constraintExists = function (string $table, string $constraint): bool {
+    $driver = DB::connection()->getDriverName();
+
+    if ($driver === 'pgsql') {
+        $row = DB::selectOne(
+            'select exists (select 1 from pg_constraint where conname = ? and conrelid = ?::regclass) as constraint_exists',
+            [$constraint, $table],
+        );
+
+        return (bool) ($row->constraint_exists ?? false);
+    }
+
+    $row = DB::selectOne(
+        'select exists (select 1 from information_schema.TABLE_CONSTRAINTS where TABLE_SCHEMA = ? and TABLE_NAME = ? and CONSTRAINT_NAME = ?) as constraint_exists',
+        [DB::connection()->getDatabaseName(), $table, $constraint],
+    );
+
+    return (bool) ($row->constraint_exists ?? false);
+};
 
 /*
  * GF-31 — `EnumCheckConstraints` is the one canonical way a migration touches
@@ -92,4 +116,39 @@ test('the generated value domain is the enum own case list, so a new case cannot
 test('a table outside the constrained set is refused rather than silently refreshed', function (): void {
     expect(fn () => EnumCheckConstraints::refresh('classifications_audit_log'))
         ->toThrow(RuntimeException::class);
+});
+
+test('trigger migration rollback preserves backups.status constraint while dropping trigger constraint', function () use ($constraintExists): void {
+    // The test runs inside the RefreshDatabase transaction - all migrations are already applied
+    // Load and run the trigger migration's down() to simulate rollback
+    $triggerMigration = require database_path('migrations/2026_10_24_120000_add_trigger_to_backups_table.php');
+    $triggerMigration->down();
+
+    // Verify chk_backups_status still exists (was NOT dropped)
+    expect($constraintExists('backups', 'chk_backups_status'))->toBeTrue();
+    // Verify chk_backups_trigger was dropped
+    expect($constraintExists('backups', 'chk_backups_trigger'))->toBeFalse();
+
+    // Run up() again to re-add the trigger column and its constraint
+    $triggerMigration->up();
+
+    // Verify both constraints exist again
+    expect($constraintExists('backups', 'chk_backups_status'))->toBeTrue();
+    expect($constraintExists('backups', 'chk_backups_trigger'))->toBeTrue();
+});
+
+test('EnumCheckConstraints can drop a single column constraint', function () use ($constraintExists): void {
+    // The test runs inside the RefreshDatabase transaction - all migrations are already applied
+    // Both constraints (status and trigger) already exist on the backups table
+
+    // Verify both backups constraints exist
+    expect($constraintExists('backups', 'chk_backups_status'))->toBeTrue();
+    expect($constraintExists('backups', 'chk_backups_trigger'))->toBeTrue();
+
+    // Drop only the trigger constraint
+    EnumCheckConstraints::drop('backups', 'trigger');
+
+    // Verify status constraint still exists, trigger is gone
+    expect($constraintExists('backups', 'chk_backups_status'))->toBeTrue();
+    expect($constraintExists('backups', 'chk_backups_trigger'))->toBeFalse();
 });
