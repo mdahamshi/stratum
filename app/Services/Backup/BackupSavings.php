@@ -49,20 +49,10 @@ class BackupSavings
                 ->where('server_id', $server->id)
                 ->where('status', BackupStatus::COMPLETED)
                 ->whereNotNull('completed_at')
+                ->whereRaw("manifest->'snapshot'->>'bytes_added' IS NOT NULL AND (manifest->'snapshot'->>'bytes_added')::int > 0")
                 ->orderBy('completed_at')
                 ->orderBy('id')
-                ->get()
-                ->first(function (Backup $backup): bool {
-                    if (! is_array($backup->manifest)) {
-                        return false;
-                    }
-                    $snapshot = $backup->manifest['snapshot'] ?? null;
-                    if (! is_array($snapshot)) {
-                        return false;
-                    }
-
-                    return isset($snapshot['bytes_added']) && is_numeric($snapshot['bytes_added']) && (int) $snapshot['bytes_added'] > 0;
-                });
+                ->first();
 
             if ($firstRun && is_array($firstRun->manifest)) {
                 $snapshot = $firstRun->manifest['snapshot'] ?? null;
