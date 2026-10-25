@@ -76,63 +76,6 @@ it('latest-run stored_bytes wins', function (): void {
         ->and($result['baseline_bytes'])->toBe(1000);
 });
 
-it('fallback to first-run bytes_added when latest lacks stored_bytes', function (): void {
-    $server = Server::factory()->create();
-    $app = Application::factory()->create(['server_id' => $server->id]);
-    $item = StorageItem::factory()->forApplication($app, 'data', '/data')->create([
-        'server_id' => $server->id,
-        'host_path' => '/data',
-    ]);
-
-    $plan = BackupPlan::factory()->create(['server_id' => $server->id, 'finalized_at' => now()]);
-    $classification = Classification::factory()->create();
-    BackupPlanItem::factory()->create([
-        'plan_id' => $plan->id,
-        'storage_item_id' => $item->id,
-        'classification_id' => $classification->id,
-        'included' => true,
-    ]);
-
-    $destination = BackupDestination::factory()->create();
-
-    DiskUsageSnapshot::factory()->create([
-        'server_id' => $server->id,
-        'filesystem' => '/dev/sda1',
-        'mount_target' => '/data',
-        'used_bytes' => 2000,
-        'recorded_at' => now(),
-    ]);
-
-    Backup::factory()->create([
-        'server_id' => $server->id,
-        'destination_id' => $destination->id,
-        'completed_at' => now()->subHours(2),
-        'manifest' => [
-            'snapshot' => [
-                'total_bytes' => 1500,
-                'bytes_added' => 500,
-            ],
-        ],
-    ]);
-
-    Backup::factory()->create([
-        'server_id' => $server->id,
-        'destination_id' => $destination->id,
-        'completed_at' => now()->subHour(),
-        'manifest' => [
-            'snapshot' => [
-                'total_bytes' => 1600,
-            ],
-        ],
-    ]);
-
-    $result = app(BackupSavings::class)->forServer($server);
-
-    expect($result['stored_bytes'])->toBe(500)
-        ->and($result['stored_source'])->toBe('first_run')
-        ->and($result['scanned_bytes'])->toBe(1600);
-});
-
 it('missing baseline -> nulls', function (): void {
     $server = Server::factory()->create();
     $destination = BackupDestination::factory()->create();
@@ -317,7 +260,7 @@ it('finalized plan with blocked_reason set and excluded_size_bytes = 777 -> excl
     expect($result['excluded_bytes'])->toBeNull();
 });
 
-it('first-run fallback selects earliest qualifying row when multiple have bytes_added', function (): void {
+it('latest completed backup without stored_bytes ignores older bytes_added', function (): void {
     $server = Server::factory()->create();
     $destination = BackupDestination::factory()->create();
 
@@ -329,20 +272,20 @@ it('first-run fallback selects earliest qualifying row when multiple have bytes_
         'recorded_at' => now(),
     ]);
 
-    // Earlier backup (should win) - has bytes_added
+    // Older completed backup WITH bytes_added (should be IGNORED after the change)
     Backup::factory()->create([
         'server_id' => $server->id,
         'destination_id' => $destination->id,
-        'completed_at' => now()->subHours(3),
+        'completed_at' => now()->subHours(2),
         'manifest' => [
             'snapshot' => [
                 'total_bytes' => 1500,
-                'bytes_added' => 300,
+                'bytes_added' => 500,
             ],
         ],
     ]);
 
-    // Later backup - also has bytes_added (should NOT win because earlier one qualifies)
+    // Latest completed backup WITH total_bytes but NO stored_bytes
     Backup::factory()->create([
         'server_id' => $server->id,
         'destination_id' => $destination->id,
@@ -350,78 +293,15 @@ it('first-run fallback selects earliest qualifying row when multiple have bytes_
         'manifest' => [
             'snapshot' => [
                 'total_bytes' => 1600,
-                'bytes_added' => 800,
-            ],
-        ],
-    ]);
-
-    // Another even later backup - no bytes_added (no stored_bytes either)
-    Backup::factory()->create([
-        'server_id' => $server->id,
-        'destination_id' => $destination->id,
-        'completed_at' => now(),
-        'manifest' => [
-            'snapshot' => [
-                'total_bytes' => 1700,
             ],
         ],
     ]);
 
     $result = app(BackupSavings::class)->forServer($server);
 
-    // The earliest qualifying row (300) should win, not the later one (800)
-    expect($result['stored_bytes'])->toBe(300)
-        ->and($result['stored_source'])->toBe('first_run')
-        ->and($result['scanned_bytes'])->toBe(1700);
-});
-
-it('first-run fallback does not hydrate all completed backups (model-hydration assertion)', function (): void {
-    $server = Server::factory()->create();
-    $destination = BackupDestination::factory()->create();
-
-    DiskUsageSnapshot::factory()->create([
-        'server_id' => $server->id,
-        'filesystem' => '/dev/sda1',
-        'mount_target' => '/data',
-        'used_bytes' => 2000,
-        'recorded_at' => now(),
-    ]);
-
-    // Create 10 completed backups with various manifest states
-    for ($i = 1; $i <= 10; $i++) {
-        Backup::factory()->create([
-            'server_id' => $server->id,
-            'destination_id' => $destination->id,
-            'completed_at' => now()->subHours(11 - $i),
-            'manifest' => [
-                'snapshot' => [
-                    'total_bytes' => 1000 + $i * 100,
-                    'bytes_added' => $i <= 5 ? $i * 50 : null, // Only first 5 have bytes_added
-                ],
-            ],
-        ]);
-    }
-
-    // Count the number of Backup models hydrated during the fallback
-    // Using a static property on the test class to avoid closure scope issues
-    static $hydratedCount = 0;
-    $hydratedCount = 0;
-
-    Backup::observe(new class
-    {
-        public function retrieved($model): void
-        {
-            global $hydratedCount;
-            $hydratedCount++;
-        }
-    });
-
-    $result = app(BackupSavings::class)->forServer($server);
-
-    // The earliest qualifying row has bytes_added=50 (i=1), so only 1 row should be hydrated for the fallback
-    // (not all 10 completed backups). Plus 1 for latestCompletedBackup = 2 total.
-    // Use $GLOBALS to access the global variable
-    expect($GLOBALS['hydratedCount'] ?? 0)->toBe(2)
-        ->and($result['stored_bytes'])->toBe(50)
-        ->and($result['stored_source'])->toBe('first_run');
+    // After the change: stored_bytes and stored_source should be null (no fallback)
+    // Before the change: this would return 500 from the older backup's bytes_added
+    expect($result['stored_bytes'])->toBeNull()
+        ->and($result['stored_source'])->toBeNull()
+        ->and($result['scanned_bytes'])->toBe(1600);
 });

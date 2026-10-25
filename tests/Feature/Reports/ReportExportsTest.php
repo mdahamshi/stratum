@@ -55,7 +55,7 @@ describe('ReportExporter', function (): void {
 
         // Required content
         expect($html)->toContain($this->server->name);
-        expect($html)->toContain('1 KB'); // stored_bytes humanized (first-run fallback)
+        expect($html)->toContain('1 KB'); // stored_bytes humanized (measured footprint)
         expect($html)->toContain('2 KB'); // scanned_bytes humanized
         expect($html)->toContain('Stored (snapshot)');
         expect($html)->toContain('Scanned (data paths)');

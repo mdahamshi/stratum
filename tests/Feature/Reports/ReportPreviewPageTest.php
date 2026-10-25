@@ -96,7 +96,7 @@ describe('Report Preview Page', function (): void {
                 ->assertSee('Full-disk baseline (df)') // funnel row label
                 ->assertSee('Scanned (data paths)') // funnel row label (total_bytes)
                 ->assertSee('Excluded by classification (estimate)') // funnel row label
-                ->assertSee('Stored (snapshot)') // funnel row label (first-run bytes_added)
+                ->assertSee('Stored (snapshot)') // funnel row label (measured snapshot footprint)
                 ->assertSee('1 KB') // stored_bytes humanized
                 ->assertSee('2 KB'); // scanned_bytes humanized
         });

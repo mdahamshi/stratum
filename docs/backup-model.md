@@ -300,7 +300,7 @@ Backups carry a `trigger` and `triggered_by` (migration `database/migrations/202
 
 - `baseline` = `app/Services/Measurements/DiskFootprintCalculator.php::forServer()` — newest df row per `mount_target`; only filesystems hosting an included plan item or `config('backup.staging_dir')` count; `overlay`/`tmpfs`/`devtmpfs`/`proc`/`sysfs`/`cgroup`/`lxcfs`/`loop` and `nfs`/`nfs4`/`cifs`/`smbfs`/`9p` are excluded; `MAX` `used_bytes` per filesystem, summed; mount target `/` hosts every absolute path.
 - `scanned` = `manifest.snapshot.total_bytes` (restic `total_bytes_processed`).
-- `stored` = `manifest.snapshot.stored_bytes` from `restic stats --mode raw-data` `total_size`, with the first-run fallback to the earliest `COMPLETED` backup whose `manifest.snapshot.bytes_added > 0`, recorded as `stored_source='first_run'`.
+- `stored` = `manifest.snapshot.stored_bytes` from `restic stats --mode raw-data` `total_size`.
 - `reduction_pct` = `round((baseline − stored)/baseline × 100)` when both > 0.
 - `coverage_pct` = `round(scanned/baseline × 100)` when both > 0.
 - `excluded_bytes` = the latest finalized unblocked plan's `excluded_size_bytes`.

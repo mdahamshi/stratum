@@ -2,8 +2,6 @@
 
 namespace App\Services\Backup;
 
-use App\Enums\BackupStatus;
-use App\Models\Backup;
 use App\Models\BackupPlan;
 use App\Models\Server;
 use App\Services\Measurements\DiskFootprintCalculator;
@@ -17,7 +15,7 @@ class BackupSavings
 
     /**
      * @return array{baseline_bytes: ?int, scanned_bytes: ?int, stored_bytes: ?int,
-     *   stored_source: 'latest'|'first_run'|null, reduction_pct: ?int, coverage_pct: ?int,
+     *   stored_source: 'latest'|null, reduction_pct: ?int, coverage_pct: ?int,
      *   excluded_bytes: ?int}
      */
     public function forServer(Server $server): array
@@ -40,25 +38,6 @@ class BackupSavings
                 if (isset($snapshot['stored_bytes']) && is_numeric($snapshot['stored_bytes'])) {
                     $storedBytes = (int) $snapshot['stored_bytes'];
                     $storedSource = 'latest';
-                }
-            }
-        }
-
-        if ($storedBytes === null) {
-            $firstRun = Backup::query()
-                ->where('server_id', $server->id)
-                ->where('status', BackupStatus::COMPLETED)
-                ->whereNotNull('completed_at')
-                ->whereRaw("manifest->'snapshot'->>'bytes_added' IS NOT NULL AND (manifest->'snapshot'->>'bytes_added')::int > 0")
-                ->orderBy('completed_at')
-                ->orderBy('id')
-                ->first();
-
-            if ($firstRun && is_array($firstRun->manifest)) {
-                $snapshot = $firstRun->manifest['snapshot'] ?? null;
-                if (is_array($snapshot) && isset($snapshot['bytes_added']) && is_numeric($snapshot['bytes_added'])) {
-                    $storedBytes = (int) $snapshot['bytes_added'];
-                    $storedSource = 'first_run';
                 }
             }
         }

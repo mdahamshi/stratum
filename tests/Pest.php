@@ -532,7 +532,7 @@ function createFullFixture(Server $server): void
         'completed_at' => now()->subHour(),
         'manifest' => [
             'db_dumps' => [['status' => 'ok']],
-            'snapshot' => ['bytes_added' => 1024, 'total_bytes' => 2048],
+            'snapshot' => ['bytes_added' => 1024, 'stored_bytes' => 1024, 'total_bytes' => 2048],
             'snapshot_paths' => ['/var/lib/persistent'],
         ],
     ]);
@@ -657,7 +657,7 @@ function createDivergenceFixture(
             'completed_at' => now()->subHour(),
             'manifest' => [
                 'db_dumps' => [['status' => 'ok']],
-                'snapshot' => ['bytes_added' => 1024, 'total_bytes' => 2048],
+                'snapshot' => ['bytes_added' => 1024, 'stored_bytes' => 1024, 'total_bytes' => 2048],
                 'snapshot_paths' => $snapshotPaths,
             ],
         ]);
