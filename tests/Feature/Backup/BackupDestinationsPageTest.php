@@ -729,6 +729,40 @@ it('renders scanned, stored, and trigger info in run history', function (): void
         ->assertSee('Stored (snapshot)')
         ->assertSee('Trigger');
 
+    // Isolate the legacy panel's details section from the HTML
+    $html = $component->html();
+
+    // Find the expanded row for the legacy backup (wire:show="$wire.expandedBackupId === {$legacy->id}")
+    // The attribute value in HTML has escaped quotes: wire:show="\$wire.expandedBackupId === 3"
+    preg_match(
+        '/<tr\b[^>]*wire:show=\\"\\$wire\.expandedBackupId === '.$legacy->id.'\\"[^>]*>.*?<\/tr>/s',
+        $html,
+        $panelMatches
+    );
+
+    $legacyPanelHtml = $panelMatches[0] ?? '';
+
+    // Legacy row: stored_bytes is not set, so Stored (snapshot) value must be exactly em dash (—)
+    // Capture the div.font-mono.text-sm immediately after the "Stored (snapshot)" label
+    // Blade @if/@else generates <!--[if BLOCK]><![endif]--> comments, so strip them out
+    preg_match(
+        '/Stored \(snapshot\)<\/p>.*?<div class="font-mono text-sm">(.*?)<\/div>/s',
+        $legacyPanelHtml,
+        $storedMatches
+    );
+    $storedValue = trim(preg_replace('/<!--\[if (BLOCK|ENDBLOCK)\]><!\[endif\]-->/', '', $storedMatches[1] ?? ''));
+    expect($storedValue)->toBe('—');
+
+    // Legacy row: trigger is null, so Trigger value must be exactly em dash (—)
+    // Capture the div.font-mono.text-sm immediately after the "Trigger" label
+    preg_match(
+        '/Trigger<\/p>.*?<div class="font-mono text-sm">(.*?)<\/div>/s',
+        $legacyPanelHtml,
+        $triggerMatches
+    );
+    $triggerValue = trim(preg_replace('/<!--\[if (BLOCK|ENDBLOCK)\]><!\[endif\]-->/', '', $triggerMatches[1] ?? ''));
+    expect($triggerValue)->toBe('—');
+
     // Legacy row renders no trigger pill beside its status badge.
     preg_match(
         '/<tr\b[^>]*?\bwire:click="toggleDetails\\('.$legacy->id.'\\)"[^>]*>.*?<\/tr>/s',
