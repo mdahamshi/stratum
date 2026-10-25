@@ -91,12 +91,7 @@ describe('Report Preview Page', function (): void {
                 ->assertSee('Unresolved') // coverage heading
                 ->assertSee('Passed') // latest_restore_test status
                 ->assertSee('30m00s') // rto_seconds formatted
-                ->assertSee('Full-disk backup would be') // savings headline
-                ->assertSee('Storvanta stored') // savings headline
-                ->assertSee('Full-disk baseline (df)') // funnel row label
-                ->assertSee('Scanned (data paths)') // funnel row label (total_bytes)
-                ->assertSee('Excluded by classification (estimate)') // funnel row label
-                ->assertSee('Stored (snapshot)') // funnel row label (measured snapshot footprint)
+                ->assertSee('data-test="backup-savings-card"', false)
                 ->assertSee('1 KB') // stored_bytes humanized
                 ->assertSee('2 KB'); // scanned_bytes humanized
         });
@@ -131,7 +126,7 @@ describe('Report Preview Page', function (): void {
         });
 
         describe('Savings funnel', function (): void {
-            it('renders headline percentage and funnel row labels/values from a fixture-filled snapshot', function (): void {
+            it('renders the savings hero card from a fixture-filled snapshot', function (): void {
                 $application = Application::factory()->create(['server_id' => $this->server->id]);
 
                 $storageItem = StorageItem::factory()->forApplication($application, 'persistent_data', '/var/lib/persistent')->create([
@@ -193,20 +188,19 @@ describe('Report Preview Page', function (): void {
                 Livewire::actingAs($this->user)
                     ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
                     ->assertStatus(200)
-                    ->assertSee('Full-disk backup would be')
+                    ->assertSee('80%')
                     ->assertSee('9.54 MB') // baseline humanized
-                    ->assertSee('Storvanta stored')
                     ->assertSee('1.91 MB') // stored humanized
-                    ->assertSee('80% smaller')
-                    ->assertSee('We only scan 40% of the disk')
-                    ->assertSee('Full-disk baseline (df)')
-                    ->assertSee('Scanned (data paths)')
-                    ->assertSee('Excluded by classification (estimate)')
-                    ->assertSee('Stored (snapshot)')
                     ->assertSee('3.81 MB') // scanned humanized
-                    ->assertSee('—') // excluded_bytes is null
+                    ->assertDontSee('Full-disk backup would be')
+                    ->assertDontSee('Full-disk baseline (df)')
+                    ->assertDontSee('Scanned (data paths)')
+                    ->assertDontSee('Excluded by classification (estimate)')
+                    ->assertDontSee('Stored (snapshot)')
+                    ->assertDontSee('We only scan')
                     ->assertDontSee('Added by latest backup')
-                    ->assertDontSee('Transferred');
+                    ->assertDontSee('Transferred')
+                    ->assertSee('data-test="backup-savings-card"', false);
             });
 
             it('renders "Not measured" when the savings funnel is fully null', function (): void {
@@ -224,7 +218,8 @@ describe('Report Preview Page', function (): void {
                     ->assertDontSee('Storvanta stored')
                     ->assertDontSee('Added by latest backup')
                     ->assertDontSee('Transferred')
-                    ->assertDontSee('We only scan');
+                    ->assertDontSee('We only scan')
+                    ->assertDontSee('data-test="backup-savings-card"', false);
             });
 
             it('renders legacy storage payload with backup_bytes and transfer_bytes when savings is absent', function (): void {
@@ -252,7 +247,8 @@ describe('Report Preview Page', function (): void {
                     ->assertSee('Transferred')
                     ->assertSee('2 KB')
                     ->assertDontSee('Full-disk backup would be')
-                    ->assertDontSee('Savings funnel');
+                    ->assertDontSee('Savings funnel')
+                    ->assertDontSee('data-test="backup-savings-card"', false);
             });
 
             it('renders legacy storage payload with only backup_bytes (no transfer_bytes, no savings)', function (): void {
@@ -276,7 +272,8 @@ describe('Report Preview Page', function (): void {
                     ->assertSee('Transferred')
                     ->assertSee('Not measured')  // transfer_bytes falls back to Not measured
                     ->assertDontSee('Full-disk backup would be')
-                    ->assertDontSee('Savings funnel');
+                    ->assertDontSee('Savings funnel')
+                    ->assertDontSee('data-test="backup-savings-card"', false);
             });
 
             it('displays stratum_version in header when set', function (): void {
@@ -301,7 +298,7 @@ describe('Report Preview Page', function (): void {
                     ->assertDontSee('1.2.3'); // Just ensuring no version shows when null
             });
 
-            it('has valid HTML structure: headline outside dl, dl contains only div/dt/dd children', function (): void {
+            it('has valid HTML structure: savings card is a direct child of the storage section', function (): void {
                 // Create a fixture with savings data to trigger the savings funnel
                 $application = Application::factory()->create(['server_id' => $this->server->id]);
 
@@ -375,43 +372,61 @@ describe('Report Preview Page', function (): void {
                 $storageSection = $storageHeading->parentNode;
                 expect($storageSection)->not->toBeNull();
 
-                // Find the dl element inside the storage section
+                // The card should be a direct child of the storage section
+                $card = $xpath->query('.//*[@data-test="backup-savings-card"]', $storageSection)->item(0);
+                expect($card)->not->toBeNull();
+                expect($card->parentNode)->toBe($storageSection);
+
+                // No dl should render for non-empty savings fixture
                 $dl = $xpath->query('.//dl', $storageSection)->item(0);
-                expect($dl)->not->toBeNull();
-
-                // Find the headline p (should be immediately before the dl, not inside it)
-                $headlineP = $xpath->query('.//p[contains(text(), "Full-disk backup would be")]', $storageSection)->item(0);
-                expect($headlineP)->not->toBeNull('Headline should exist in storage section');
-
-                // Verify headline is a direct child of the section, not inside the dl
-                expect($headlineP->parentNode)->toBe($storageSection, 'Headline should be direct child of section, not inside dl');
-
-                // Verify headline comes immediately before the dl (accounting for whitespace text nodes and conditional comments)
-                $prevSibling = $dl->previousSibling;
-                while ($prevSibling && (
-                    ($prevSibling->nodeType === XML_TEXT_NODE && trim($prevSibling->textContent) === '') ||
-                    $prevSibling->nodeType === XML_COMMENT_NODE
-                )) {
-                    $prevSibling = $prevSibling->previousSibling;
-                }
-                expect($prevSibling)->toBe($headlineP, 'Headline should immediately precede the dl');
-
-                // Verify dl contains no p elements
-                $pInDl = $xpath->query('.//p', $dl);
-                expect($pInDl->count())->toBe(0, 'dl should not contain any p elements');
-
-                // Verify dl children are only div (wrapping dt/dd) and text nodes
-                $childElements = [];
-                foreach ($dl->childNodes as $child) {
-                    if ($child->nodeType === XML_ELEMENT_NODE) {
-                        $childElements[] = $child->tagName;
-                    }
-                }
-                // All element children of dl should be div (wrapping dt/dd pairs)
-                foreach ($childElements as $tagName) {
-                    expect($tagName)->toBe('div', 'dl should only contain div elements as direct children');
-                }
+                expect($dl)->toBeNull();
             });
+        });
+    });
+
+    describe('Backup savings card color modes', function (): void {
+        $savings = [
+            'baseline_bytes' => 10_000_000,
+            'scanned_bytes' => 4_000_000,
+            'stored_bytes' => 2_000_000,
+            'excluded_bytes' => 1_000_000,
+            'reduction_pct' => 80,
+            'stored_source' => 'latest',
+            'coverage_pct' => 40,
+        ];
+
+        it('renders the savings hero card with same-value paper-mode color twins', function () use ($savings): void {
+            $view = $this->blade('<x-backup-savings-card :savings="$savings" :paper="true" />', ['savings' => $savings]);
+
+            $view->assertSee('80%')
+                ->assertSee('Less data backed up')
+                ->assertSee('1.91 MB')
+                ->assertSee('9.54 MB')
+                ->assertSee('3.81 MB')
+                ->assertSee('976.6 KB')
+                ->assertSee('bg-white dark:bg-white')
+                ->assertSee('text-zinc-900 dark:text-zinc-900')
+                ->assertSee('text-zinc-500 dark:text-zinc-500')
+                ->assertSee('bg-zinc-200 dark:bg-zinc-200')
+                ->assertSee('border-zinc-200 pt-5 dark:border-zinc-200')
+                ->assertSee('text-[#10796b]')
+                ->assertSee('bg-[#10796b]/10')
+                ->assertSee('border-zinc-200 dark:border-zinc-200')
+                ->assertDontSee('text-zinc-900 dark:text-white')
+                ->assertDontSee('text-zinc-500 dark:text-zinc-400')
+                ->assertDontSee('bg-zinc-200 dark:bg-white/10')
+                ->assertDontSee('border-zinc-200 pt-5 dark:border-white/10')
+                ->assertDontSee('text-recovery-teal');
+        });
+
+        it('renders the unchanged app-mode color defaults without paper', function () use ($savings): void {
+            $view = $this->blade('<x-backup-savings-card :savings="$savings" />', ['savings' => $savings]);
+
+            $view->assertSee('text-zinc-900 dark:text-white')
+                ->assertSee('text-zinc-500 dark:text-zinc-400')
+                ->assertSee('bg-zinc-200 dark:bg-white/10')
+                ->assertSee('border-zinc-200 pt-5 dark:border-white/10')
+                ->assertSee('text-recovery-teal');
         });
     });
 

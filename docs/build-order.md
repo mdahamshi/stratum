@@ -329,3 +329,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-25 master ui-foundations: document the __() copy rule (master commit, no task)
 - 2026-10-25 task-295 Dashboard: aggregate observed savings through the shared hero card
 - 2026-10-25 task-296 Metrics: per-server savings through the shared hero card
+- 2026-10-25 task-297 Report preview: render the savings hero card on the report paper
