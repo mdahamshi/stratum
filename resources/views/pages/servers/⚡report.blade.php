@@ -459,39 +459,41 @@ new #[Title('Report')] class extends Component {
             <section class="mb-8" aria-labelledby="storage-heading">
                 <h2 id="storage-heading" class="text-lg font-semibold text-zinc-900 dark:text-zinc-900 mb-4">
                     {{ __('Storage') }}</h2>
-                <dl class="space-y-3 text-sm">
+                @php
+                    $storage = $this->payload['storage'];
+                    $savings = $storage['savings'] ?? null;
+                    $hasSavings = is_array($savings);
+                    $backupBytes = $storage['backup_bytes'] ?? null;
+                    $transferBytes = $storage['transfer_bytes'] ?? null;
+                @endphp
+
+                @if ($hasSavings)
                     @php
-                        $storage = $this->payload['storage'];
-                        $savings = $storage['savings'] ?? null;
-                        $hasSavings = is_array($savings);
-                        $backupBytes = $storage['backup_bytes'] ?? null;
-                        $transferBytes = $storage['transfer_bytes'] ?? null;
+                        $baselineBytes = $savings['baseline_bytes'] ?? null;
+                        $scannedBytes = $savings['scanned_bytes'] ?? null;
+                        $excludedBytes = $savings['excluded_bytes'] ?? null;
+                        $storedBytes = $savings['stored_bytes'] ?? null;
+                        $reductionPct = $savings['reduction_pct'] ?? null;
+                        $coveragePct = $savings['coverage_pct'] ?? null;
+                        $funnelIsEmpty = $baselineBytes === null && $scannedBytes === null && $excludedBytes === null && $storedBytes === null;
                     @endphp
 
+                    {{-- Headline --}}
+                    <p class="mb-2 text-sm font-semibold text-zinc-900 dark:text-zinc-900">
+                        {{ __('Full-disk backup would be :baseline; Storvanta stored :stored', [
+                            'baseline' => ByteSize::from($baselineBytes)->toNullableHuman(),
+                            'stored' => ByteSize::from($storedBytes)->toNullableHuman(),
+                        ]) }}
+                        @if ($reductionPct !== null)
+                            <span class="font-mono tabular-nums text-zinc-700 dark:text-zinc-700">
+                                — {{ $reductionPct }}% {{ __('smaller') }}
+                            </span>
+                        @endif
+                    </p>
+                @endif
+
+                <dl class="space-y-3 text-sm">
                     @if ($hasSavings)
-                        @php
-                            $baselineBytes = $savings['baseline_bytes'] ?? null;
-                            $scannedBytes = $savings['scanned_bytes'] ?? null;
-                            $excludedBytes = $savings['excluded_bytes'] ?? null;
-                            $storedBytes = $savings['stored_bytes'] ?? null;
-                            $reductionPct = $savings['reduction_pct'] ?? null;
-                            $coveragePct = $savings['coverage_pct'] ?? null;
-                            $funnelIsEmpty = $baselineBytes === null && $scannedBytes === null && $excludedBytes === null && $storedBytes === null;
-                        @endphp
-
-                        {{-- Headline --}}
-                        <p class="mb-2 text-sm font-semibold text-zinc-900 dark:text-zinc-900">
-                            {{ __('Full-disk backup would be :baseline; Storvanta stored :stored', [
-                                'baseline' => ByteSize::from($baselineBytes)->toNullableHuman(),
-                                'stored' => ByteSize::from($storedBytes)->toNullableHuman(),
-                            ]) }}
-                            @if ($reductionPct !== null)
-                                <span class="font-mono tabular-nums text-zinc-700 dark:text-zinc-700">
-                                    — {{ $reductionPct }}% {{ __('smaller') }}
-                                </span>
-                            @endif
-                        </p>
-
                         {{-- Funnel rows --}}
                         @if ($funnelIsEmpty)
                             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-50 dark:bg-zinc-50 print:bg-zinc-50">

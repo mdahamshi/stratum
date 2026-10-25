@@ -298,6 +298,118 @@ describe('Report Preview Page', function (): void {
                     ->assertStatus(200)
                     ->assertDontSee('1.2.3'); // Just ensuring no version shows when null
             });
+
+            it('has valid HTML structure: headline outside dl, dl contains only div/dt/dd children', function (): void {
+                // Create a fixture with savings data to trigger the savings funnel
+                $application = Application::factory()->create(['server_id' => $this->server->id]);
+
+                $storageItem = StorageItem::factory()->forApplication($application, 'persistent_data', '/var/lib/persistent')->create([
+                    'host_path' => '/var/lib/persistent',
+                ]);
+                Classification::factory()->create([
+                    'storage_item_id' => $storageItem->id,
+                    'data_nature' => DataNature::PERSISTENT,
+                    'tier' => Tier::EXPLICIT,
+                ]);
+
+                $plan = BackupPlan::factory()->create([
+                    'server_id' => $this->server->id,
+                    'finalized_at' => now()->subDay(),
+                    'blocked_reason' => null,
+                    'excluded_size_bytes' => null,
+                ]);
+
+                BackupPlanItem::factory()->create([
+                    'plan_id' => $plan->id,
+                    'storage_item_id' => $storageItem->id,
+                    'policy' => Policy::REQUIRED,
+                    'included' => true,
+                ]);
+
+                DiskUsageSnapshot::factory()->create([
+                    'server_id' => $this->server->id,
+                    'filesystem' => 'ext4',
+                    'mount_target' => '/',
+                    'used_bytes' => 10_000_000,
+                    'total_bytes' => 50_000_000,
+                    'recorded_at' => now(),
+                ]);
+
+                $backup = Backup::factory()->create([
+                    'server_id' => $this->server->id,
+                    'plan_id' => $plan->id,
+                    'status' => BackupStatus::COMPLETED,
+                    'completed_at' => now()->subHour(),
+                    'manifest' => [
+                        'db_dumps' => [['status' => 'ok']],
+                        'snapshot' => [
+                            'bytes_added' => 2_000_000,
+                            'stored_bytes' => 2_000_000,
+                            'total_bytes' => 4_000_000,
+                        ],
+                        'snapshot_paths' => ['/var/lib/persistent'],
+                    ],
+                ]);
+
+                $report = $this->builder->build($this->server);
+
+                $component = Livewire::actingAs($this->user)
+                    ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
+                    ->assertStatus(200);
+
+                $html = $component->html();
+
+                // Parse the HTML to verify structure
+                $dom = new DOMDocument;
+                libxml_use_internal_errors(true);
+                $dom->loadHTML($html);
+                libxml_clear_errors();
+
+                // Find the storage section by its heading
+                $xpath = new DOMXPath($dom);
+                $storageHeading = $xpath->query('//h2[@id="storage-heading"]')->item(0);
+                expect($storageHeading)->not->toBeNull();
+
+                $storageSection = $storageHeading->parentNode;
+                expect($storageSection)->not->toBeNull();
+
+                // Find the dl element inside the storage section
+                $dl = $xpath->query('.//dl', $storageSection)->item(0);
+                expect($dl)->not->toBeNull();
+
+                // Find the headline p (should be immediately before the dl, not inside it)
+                $headlineP = $xpath->query('.//p[contains(text(), "Full-disk backup would be")]', $storageSection)->item(0);
+                expect($headlineP)->not->toBeNull('Headline should exist in storage section');
+
+                // Verify headline is a direct child of the section, not inside the dl
+                expect($headlineP->parentNode)->toBe($storageSection, 'Headline should be direct child of section, not inside dl');
+
+                // Verify headline comes immediately before the dl (accounting for whitespace text nodes and conditional comments)
+                $prevSibling = $dl->previousSibling;
+                while ($prevSibling && (
+                    ($prevSibling->nodeType === XML_TEXT_NODE && trim($prevSibling->textContent) === '') ||
+                    $prevSibling->nodeType === XML_COMMENT_NODE
+                )) {
+                    $prevSibling = $prevSibling->previousSibling;
+                }
+                expect($prevSibling)->toBe($headlineP, 'Headline should immediately precede the dl');
+
+                // Verify dl contains no p elements
+                $pInDl = $xpath->query('.//p', $dl);
+                expect($pInDl->count())->toBe(0, 'dl should not contain any p elements');
+
+                // Verify dl children are only div (wrapping dt/dd) and text nodes
+                $childElements = [];
+                foreach ($dl->childNodes as $child) {
+                    if ($child->nodeType === XML_ELEMENT_NODE) {
+                        $childElements[] = $child->tagName;
+                    }
+                }
+                // All element children of dl should be div (wrapping dt/dd pairs)
+                foreach ($childElements as $tagName) {
+                    expect($tagName)->toBe('div', 'dl should only contain div elements as direct children');
+                }
+            });
         });
     });
 
