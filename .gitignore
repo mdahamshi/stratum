@@ -74,6 +74,8 @@ id_rsa*
 # Foreman runtime state (worker report + run worktrees, both task-scoped)
 /.foreman-report.md
 /.foreman-worktrees/
+# Retired scratch tree — staged drafts live in .foreman/scratch/
+/.scratch/
 
 # graphify transient/runtime files
 # Commit only the shared artifacts (graph.json, GRAPH_REPORT.md, graph.html,
