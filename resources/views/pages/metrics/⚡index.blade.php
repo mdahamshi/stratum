@@ -151,7 +151,11 @@ new #[Title('Metrics')] class extends Component {
                         <flux:text class="text-zinc-400">{{ $server->hostname }}</flux:text>
                     </div>
 
-                    <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+                    @php
+                        $savings = app(BackupSavings::class)->forServer($server);
+                    @endphp
+
+                    <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
                         {{-- UNKNOWN Rate Trend --}}
                         @php
                             $latestRate = $this->unknownRate($snapshots->last());
@@ -167,40 +171,6 @@ new #[Title('Metrics')] class extends Component {
                                     </flux:text>
                                 @endif
                             </x-slot>
-                        </x-stat-card>
-
-                        {{-- Backup Size Reduction --}}
-                        @php
-                            $savings = app(BackupSavings::class)->forServer($server);
-                            $baselineBytes = $savings['baseline_bytes'] ?? null;
-                            $storedBytes = $savings['stored_bytes'] ?? null;
-                            $reductionPct = $savings['reduction_pct'] ?? null;
-                            $coveragePct = $savings['coverage_pct'] ?? null;
-
-                            $hasData = $reductionPct !== null || $baselineBytes !== null || $storedBytes !== null;
-                            $zeroState = $reductionPct === null && $baselineBytes === null && $storedBytes === null;
-
-                            if ($reductionPct !== null) {
-                                $value = $reductionPct . '%';
-                            } elseif ($hasData) {
-                                $value = '—';
-                            } else {
-                                $value = null;
-                            }
-
-                            $subValue = null;
-                            if (!$zeroState) {
-                                $subValue = $this->formatBytes($storedBytes) . ' stored of ' . $this->formatBytes($baselineBytes);
-                                if ($coveragePct !== null) {
-                                    $subValue .= ' · We only scan ' . $coveragePct . '% of the disk';
-                                }
-                            }
-                        @endphp
-                        <x-stat-card title="{{ __('Backup Size Reduction') }}" description="{{ __('Stored vs full-disk footprint') }}" :value="$value" :subValue="$subValue" color="emerald" value-size="3xl" variant="metric">
-                            @if ($zeroState)
-                                <flux:text class="text-zinc-400 dark:text-zinc-500">{{ __('Insufficient data') }}
-                                </flux:text>
-                            @endif
                         </x-stat-card>
 
                         {{-- Restore Success Rate --}}
@@ -230,6 +200,10 @@ new #[Title('Metrics')] class extends Component {
                                     {{ __('No verifications recorded') }}</flux:text>
                             @endif
                         </x-stat-card>
+                    </div>
+
+                    <div class="mt-6">
+                        <x-backup-savings-card :savings="$savings" />
                     </div>
                 </div>
             @endif

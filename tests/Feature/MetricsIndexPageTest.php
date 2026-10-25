@@ -313,11 +313,12 @@ test('backup size reduction shows 80% with df snapshot and completed backup mani
     $this->actingAs($user)
         ->get(route('metrics.index'))
         ->assertOk()
-        ->assertSee('Backup Size Reduction')
-        ->assertSee('Stored vs full-disk footprint')
+        ->assertSee('data-test="backup-savings-card"', false)
         ->assertSee('80%')
-        ->assertSee('1.91 MB stored of 9.54 MB')
-        ->assertSee('We only scan 40% of the disk');
+        ->assertSee('Less data backed up')
+        ->assertSee('1.91 MB')
+        ->assertSee('9.54 MB')
+        ->assertSee('3.81 MB');
 });
 
 test('backup size reduction shows 0% when stored equals baseline', function (): void {
@@ -355,8 +356,10 @@ test('backup size reduction shows 0% when stored equals baseline', function (): 
         ->get(route('metrics.index'))
         ->assertOk();
 
-    // Parse HTML and isolate the "Backup Size Reduction" stat card's value element
     $html = $response->getContent();
+
+    // Scope the hero-percent assertion to the savings card so a bare '0%'
+    // substring elsewhere on the page cannot satisfy it.
     $dom = new DOMDocument;
     libxml_use_internal_errors(true);
     $dom->loadHTML($html);
@@ -364,29 +367,16 @@ test('backup size reduction shows 0% when stored equals baseline', function (): 
 
     $xpath = new DOMXPath($dom);
 
-    // Find the stat card with title "Backup Size Reduction"
-    $titleNode = $xpath->query('//h3[normalize-space(text())="Backup Size Reduction"]')->item(0);
-    expect($titleNode)->not->toBeNull('Backup Size Reduction card not found');
+    $card = $xpath->query('//*[@data-test="backup-savings-card"]')->item(0);
+    expect($card)->not->toBeNull('backup-savings card not found');
 
-    // The card is the ancestor div with class containing "ring-1"
-    $card = $titleNode;
-    while ($card && ! $card->hasAttribute('class')) {
-        $card = $card->parentNode;
-    }
-    while ($card && ! str_contains($card->getAttribute('class') ?? '', 'ring-1')) {
-        $card = $card->parentNode;
-    }
-    expect($card)->not->toBeNull('Stat card container not found');
+    $hero = $xpath->query('.//*[normalize-space(text())="0%"]', $card)->item(0);
+    expect($hero)->not->toBeNull('hero percent "0%" not found in savings card');
 
-    // Find the value element: flux:text with text-3xl font-mono classes
-    $valueNode = $xpath->query('.//*[contains(@class, "text-3xl") and contains(@class, "font-mono")]', $card)->item(0);
-    expect($valueNode)->not->toBeNull('Value element not found in Backup Size Reduction card');
-
-    $valueText = trim($valueNode->textContent ?? '');
-    expect($valueText)->toBe('0%', 'Expected reduction value to be exactly "0%", got "'.$valueText.'"');
+    expect($html)->toContain('style="width: 100%"');
 });
 
-test('backup size reduction shows insufficient data with no df snapshot and no backup', function (): void {
+test('backup size reduction shows not measured with no df snapshot and no backup', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
 
@@ -398,5 +388,7 @@ test('backup size reduction shows insufficient data with no df snapshot and no b
     $this->actingAs($user)
         ->get(route('metrics.index'))
         ->assertOk()
-        ->assertSee('Insufficient data');
+        ->assertSee('data-test="backup-savings-card"', false)
+        ->assertSee('Not measured yet')
+        ->assertDontSee('Insufficient data');
 });
