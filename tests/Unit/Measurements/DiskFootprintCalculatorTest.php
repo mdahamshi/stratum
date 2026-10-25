@@ -198,7 +198,7 @@ it('counts root mount hosting included item under root', function (): void {
     expect($calc->forServer($server))->toBe(42000);
 });
 
-it('uses per-mount newest rows and sums across different mounts', function (): void {
+it('uses the newest row per mount and sums across mounts', function (): void {
     $server = Server::factory()->create();
     $app = Application::factory()->create(['server_id' => $server->id]);
 
@@ -226,7 +226,16 @@ it('uses per-mount newest rows and sums across different mounts', function (): v
         'included' => true,
     ]);
 
-    // Mount A recorded earlier
+    // Mount A: older row (should be ignored)
+    DiskUsageSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'filesystem' => '/dev/sda1',
+        'mount_target' => '/mnt/a',
+        'used_bytes' => 500,
+        'total_bytes' => 2000,
+        'recorded_at' => now()->subMinutes(2),
+    ]);
+    // Mount A: newer row (should be used)
     DiskUsageSnapshot::factory()->create([
         'server_id' => $server->id,
         'filesystem' => '/dev/sda1',
@@ -235,7 +244,7 @@ it('uses per-mount newest rows and sums across different mounts', function (): v
         'total_bytes' => 2000,
         'recorded_at' => now()->subMinute(),
     ]);
-    // Mount B recorded later
+    // Mount B: single row
     DiskUsageSnapshot::factory()->create([
         'server_id' => $server->id,
         'filesystem' => '/dev/sdb1',
@@ -246,5 +255,7 @@ it('uses per-mount newest rows and sums across different mounts', function (): v
     ]);
 
     $calc = app(DiskFootprintCalculator::class);
+    // Should use newer row for mount A (1000) + mount B (2000) = 3000
+    // If it incorrectly used older row for mount A: 500 + 2000 = 2500
     expect($calc->forServer($server))->toBe(3000);
 });
