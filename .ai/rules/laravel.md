@@ -30,7 +30,7 @@ paths:
 - **Enum CHECK constraints are installed/refreshed through
   `App\Support\Database\EnumCheckConstraints`, never hand-copied.** Any migration that adds a
   case to a constrained enum (`DataNature`, `Tier`, `Policy`, `BackupStatus`, `RestoreStatus`,
-  `VerificationRunStatus`, `DiskLayoutAdvisoryStatus`, `ServerConnectionStatus`) calls
+  `VerificationRunStatus`, `DiskLayoutAdvisoryStatus`, `ServerConnectionStatus`, `BackupTrigger`) calls
   `EnumCheckConstraints::refresh('table')` (or `refresh()` for all nine) in `up()` and
   mirrors it in `down()` — never copy the pgsql/mysql `ADD/DROP CONSTRAINT` statements or
   the SQLite table-rebuild block into the migration. The helper
@@ -40,7 +40,9 @@ paths:
   application code paths use Postgres. On SQLite it must run AFTER any foreign-key flip,
   because a flip rebuilds from a column list and drops table-level CHECK clauses. `refresh()`
   assumes the constraint already exists; `add()`/`drop()` are the first-appearance and removal
-  primitives. The shipped harden migration (`2026_09_30_000001`) calls `add()`/`drop()` and
+  primitives. **`add()` is existence-based and idempotent: it skips constraints that are
+  known-present and columns that are missing, so re-running is safe; only a real failure
+  (bad expression, permissions) throws.** The shipped harden migration (`2026_09_30_000001`) calls `add()`/`drop()` and
   keeps NO private copy — the helper is the single source of truth, pinned by
   `tests/Feature/Database/EnumCheckConstraintsTest.php`.
 
