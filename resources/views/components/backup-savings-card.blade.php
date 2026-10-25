@@ -40,7 +40,7 @@
             <div class="mt-6 flex flex-wrap items-end gap-x-4 gap-y-1">
                 <div class="text-5xl font-bold tracking-tight tabular-nums {{ $pct > 0 ? 'text-recovery-teal' : 'text-zinc-400 dark:text-zinc-500' }}">{{ $pct }}%</div>
                 <div>
-                    <flux:heading level="3">{{ __('Less data backed up') }}</flux:heading>
+                    <flux:heading level="3">{{ $pct > 0 ? __('Less data backed up') : __('Same size as a full-disk backup') }}</flux:heading>
                     <flux:text class="text-sm text-zinc-500 dark:text-zinc-400">{{ __('Compared with a full-disk backup') }}</flux:text>
                 </div>
             </div>

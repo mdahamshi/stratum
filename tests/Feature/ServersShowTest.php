@@ -588,7 +588,8 @@ test('backup savings card renders a muted zero-percent hero', function (): void 
     $view = $this->blade('<x-backup-savings-card :savings="$savings" />', ['savings' => $savings]);
 
     $view->assertSee('0%')
-        ->assertSee('Less data backed up')
+        ->assertSee('Same size as a full-disk backup')
+        ->assertDontSee('Less data backed up')
         ->assertSee('style="width: 100%"', false);
 });
 

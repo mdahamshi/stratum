@@ -325,3 +325,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-25 task-301 Backup savings card: show the baseline measurement age
 - 2026-10-25 task-302 Backup savings card: wrap the static copy in __()
 - 2026-10-25 task-303 Server show: compute the disk footprint once per render
+- 2026-10-25 task-304 Backup savings card: neutral hero copy at zero reduction
