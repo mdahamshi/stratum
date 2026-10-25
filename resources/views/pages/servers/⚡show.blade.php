@@ -652,7 +652,7 @@ new #[Title('Server')] class extends Component {
     </flux:breadcrumbs>
 
     <div class="flex flex-col gap-3 items-start sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-        <div>
+        <div class="min-w-0 max-w-full">
             <div class="flex items-center gap-3">
                 <flux:heading level="1">{{ $server->name }}</flux:heading>
                 @if ($this->hostFact?->is_proxmox_guest && $this->hostFact->proxmox_guest_type === ProxmoxGuestType::VM)
@@ -664,9 +664,9 @@ new #[Title('Server')] class extends Component {
             <flux:subheading>{{ $server->hostname }}:{{ $server->ssh_port }} ({{ $server->ssh_user }})</flux:subheading>
 
             @if ($server->host_key_fingerprint)
-                <div class="mt-2 flex items-center gap-2 text-sm">
+                <div class="mt-2 flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:gap-2">
                     <flux:text class="text-zinc-400">{{ __('Host key fingerprint:') }}</flux:text>
-                    <flux:text class="font-mono text-zinc-600 dark:text-zinc-300">{{ $server->host_key_fingerprint }}
+                    <flux:text class="min-w-0 max-w-full overflow-x-auto whitespace-nowrap font-mono text-zinc-600 dark:text-zinc-300">{{ $server->host_key_fingerprint }}
                     </flux:text>
                 </div>
             @endif
