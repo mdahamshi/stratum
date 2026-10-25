@@ -636,6 +636,33 @@ test('backup savings card shows not measured yet when no measurements exist', fu
         ->assertSee('Not measured yet');
 });
 
+test('backup savings card shows the baseline measurement age', function (): void {
+    $savings = [
+        'baseline_bytes' => 2_147_483_648,
+        'stored_bytes' => 1_073_741_824,
+        'reduction_pct' => 50,
+        'scanned_bytes' => 2_147_483_648,
+        'excluded_bytes' => 0,
+        'stored_source' => 'latest',
+        'coverage_pct' => 100,
+    ];
+
+    $view = $this->blade(
+        '<x-backup-savings-card :savings="$savings" :baseline-measured-at="now()->subHours(2)" />',
+        ['savings' => $savings],
+    );
+
+    $view->assertSee('Measured 2 hours ago')
+        ->assertSeeHtml('data-test="backup-savings-baseline-age"');
+
+    $nullView = $this->blade(
+        '<x-backup-savings-card :savings="$savings" :baseline-measured-at="null" />',
+        ['savings' => $savings],
+    );
+
+    $nullView->assertDontSee('backup-savings-baseline-age');
+});
+
 test('backup savings card links to latest report when not measured yet and report exists', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);

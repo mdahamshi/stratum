@@ -169,6 +169,61 @@ it('returns null when zero candidates', function (): void {
     expect($calc->forServer($server))->toBeNull();
 });
 
+it('reports the newest contributing measurement as measured_at', function (): void {
+    $server = Server::factory()->create();
+    $app = Application::factory()->create(['server_id' => $server->id]);
+    $item = StorageItem::factory()->forApplication($app, 'data', '/data')->create([
+        'server_id' => $server->id,
+        'host_path' => '/data',
+    ]);
+
+    $plan = BackupPlan::factory()->create(['server_id' => $server->id, 'finalized_at' => now()]);
+    $classification = Classification::factory()->create();
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $item->id,
+        'classification_id' => $classification->id,
+        'included' => true,
+    ]);
+
+    // Contributing row: ext4 on /data, measured 2 hours ago.
+    DiskUsageSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'filesystem' => 'ext4',
+        'mount_target' => '/data',
+        'used_bytes' => 1_073_741_824,
+        'total_bytes' => 2_147_483_648,
+        'recorded_at' => now()->subHours(2),
+    ]);
+
+    // Newer row, but tmpfs is filtered out — it must not win the measured_at.
+    DiskUsageSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'filesystem' => 'tmpfs',
+        'mount_target' => '/run',
+        'used_bytes' => 100,
+        'total_bytes' => 1000,
+        'recorded_at' => now(),
+    ]);
+
+    $calc = app(DiskFootprintCalculator::class);
+    $footprint = $calc->footprint($server);
+
+    expect($footprint['bytes'])->toBe(1_073_741_824)
+        ->and($footprint['measured_at'])->not->toBeNull()
+        ->and($footprint['measured_at']->equalTo(now()->subHours(2)))->toBeTrue();
+});
+
+it('reports null measured_at when no row passes the filters', function (): void {
+    $server = Server::factory()->create();
+
+    $calc = app(DiskFootprintCalculator::class);
+    $footprint = $calc->footprint($server);
+
+    expect($footprint['bytes'])->toBeNull()
+        ->and($footprint['measured_at'])->toBeNull();
+});
+
 it('counts root mount hosting included item under root', function (): void {
     $server = Server::factory()->create();
     $app = Application::factory()->create(['server_id' => $server->id]);

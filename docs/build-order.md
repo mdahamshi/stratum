@@ -322,3 +322,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-25 task-299 BackupSavings: use the measured footprint and drop the first-run fallback
 - 2026-10-25 task-294 Server show: redesign the Backup savings card (hero percent, comparison bar, metric grid)
 - 2026-10-25 task-300 Server show: disk layout usage reads the hourly measurements
+- 2026-10-25 task-301 Backup savings card: show the baseline measurement age

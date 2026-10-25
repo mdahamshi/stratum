@@ -18,6 +18,7 @@ use App\Services\AuditLogger;
 use App\Services\Backup\BackupSavings;
 use App\Services\DiskLayout\EscalationResolver;
 use App\Services\DiskLayout\ScriptGenerator;
+use App\Services\Measurements\DiskFootprintCalculator;
 use App\Services\Measurements\DiskUsageReadings;
 use App\Support\ByteSize;
 use Flux\Flux;
@@ -145,7 +146,16 @@ new #[Title('Server')] class extends Component {
     }
 
     /**
-     * The server's most recent probe facts, if any.
+     * The age of the full-disk baseline measurement backing the backup savings card.
+     */
+    #[Computed]
+    public function baselineMeasuredAt(): ?\Illuminate\Support\Carbon
+    {
+        return app(DiskFootprintCalculator::class)->footprint($this->server)['measured_at'];
+    }
+
+    /**
+     * The server's most recent report, if any.
      */
     #[Computed]
     public function backupSavings(): array
@@ -713,7 +723,7 @@ new #[Title('Server')] class extends Component {
     @endif
 
     <div class="mt-8">
-        <x-backup-savings-card :savings="$this->backupSavings" :report-url="$this->latestReport ? route('servers.report', [$server, $this->latestReport]) : null" />
+        <x-backup-savings-card :savings="$this->backupSavings" :baseline-measured-at="$this->baselineMeasuredAt" :report-url="$this->latestReport ? route('servers.report', [$server, $this->latestReport]) : null" />
     </div>
 
     @if ($this->hostFact)

@@ -6,13 +6,17 @@ use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
 use App\Models\DiskUsageSnapshot;
 use App\Models\Server;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 class DiskFootprintCalculator
 {
     public function __construct(protected DiskUsageReadings $readings) {}
 
-    public function forServer(Server $server): ?int
+    /**
+     * @return array{bytes: ?int, measured_at: ?Carbon}
+     */
+    public function footprint(Server $server): array
     {
         $latestPlan = BackupPlan::latestFinalizedFor($server);
 
@@ -47,7 +51,7 @@ class DiskFootprintCalculator
         $snapshots = $this->readings->newestPerMount($server);
 
         if ($snapshots->isEmpty()) {
-            return null;
+            return ['bytes' => null, 'measured_at' => null];
         }
 
         // First pass: find which filesystems host included items or staging root
@@ -105,7 +109,7 @@ class DiskFootprintCalculator
         });
 
         if ($candidates->isEmpty()) {
-            return null;
+            return ['bytes' => null, 'measured_at' => null];
         }
 
         $maxByFilesystem = $candidates->groupBy(function (DiskUsageSnapshot $snapshot): string {
@@ -118,7 +122,16 @@ class DiskFootprintCalculator
             return is_numeric($used) ? (int) $used : 0;
         });
 
-        return (int) $sum;
+        /** @var ?Carbon $rawMeasuredAt */
+        $rawMeasuredAt = $candidates->max('recorded_at');
+        $measuredAt = $rawMeasuredAt === null ? null : Carbon::instance($rawMeasuredAt);
+
+        return ['bytes' => (int) $sum, 'measured_at' => $measuredAt];
+    }
+
+    public function forServer(Server $server): ?int
+    {
+        return $this->footprint($server)['bytes'];
     }
 
     private function getStagingRoot(): ?string

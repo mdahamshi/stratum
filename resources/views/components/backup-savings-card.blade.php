@@ -1,4 +1,4 @@
-@props(['savings' => [], 'reportUrl' => null])
+@props(['savings' => [], 'reportUrl' => null, 'baselineMeasuredAt' => null])
 
 @php
     $pct = $savings['reduction_pct'] ?? null;
@@ -68,6 +68,11 @@
                 <span class="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Full-disk baseline</span>
                 <span class="font-semibold tabular-nums text-zinc-900 dark:text-white">{{ $baselineHuman }}</span>
             </div>
+            @if ($baselineMeasuredAt !== null)
+                <flux:text class="mt-1 text-xs text-zinc-500 dark:text-zinc-400" data-test="backup-savings-baseline-age">
+                    {{ __('Measured :age', ['age' => $baselineMeasuredAt->diffForHumans()]) }}
+                </flux:text>
+            @endif
         </div>
 
         <div class="mt-6 border-t border-zinc-200 pt-5 dark:border-white/10">
