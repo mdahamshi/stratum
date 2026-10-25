@@ -473,24 +473,74 @@ test('backup savings card renders computed values with baseline and latest backu
     $response = $this->get(route('servers.show', $server));
 
     $response->assertOk()
-        ->assertSee('80% smaller than a full-disk backup')
-        ->assertSee('1.91 MB stored of 9.54 MB full-disk footprint');
+        ->assertSeeHtml('data-test="backup-savings-card"')
+        ->assertSee('80%')
+        ->assertSee('Less data backed up')
+        ->assertSee('Compared with a full-disk backup')
+        ->assertSee('Actual backup')
+        ->assertSee('1.91 MB')
+        ->assertSee('Full-disk baseline')
+        ->assertSee('9.54 MB')
+        ->assertSee('Scanned')
+        ->assertSee('3.81 MB')
+        ->assertSee('Estimated excluded')
+        ->assertSee('976.6 KB')
+        ->assertSee('style="width: 20%"', false)
+        ->assertSee('Actual backup is 1.91 MB of a 9.54 MB full-disk baseline')
+        ->assertSee('verify restores to confirm')
+        ->assertDontSee('80% smaller than a full-disk backup');
+});
 
-    // Extract the savings card text, normalize whitespace, and assert the full line
-    $html = $response->getContent();
+test('backup savings card renders a muted zero-percent hero', function (): void {
+    $savings = [
+        'baseline_bytes' => 1_000_000,
+        'stored_bytes' => 1_000_000,
+        'reduction_pct' => 0,
+        'scanned_bytes' => 1_000_000,
+        'excluded_bytes' => 0,
+        'stored_source' => 'latest',
+        'coverage_pct' => 100,
+    ];
 
-    // Find the savings card section - it contains "Scanned" and "Excluded est."
-    // Use regex to extract the text between the relevant markers
-    if (preg_match('/Scanned\s+([\d.]+)\s+MB\s*·\s*Excluded est\.\s+([\d.]+)\s+KB/', $html, $matches)) {
-        $scanned = $matches[1];
-        $excluded = $matches[2];
-        $fullLine = "Scanned {$scanned} MB · Excluded est. {$excluded} KB";
-    } else {
-        $fullLine = '';
-    }
+    $view = $this->blade('<x-backup-savings-card :savings="$savings" />', ['savings' => $savings]);
 
-    // The actual rendered values: 3.81 MB (scanned) and 976.6 KB (excluded, 1 decimal precision)
-    expect($fullLine)->toBe('Scanned 3.81 MB · Excluded est. 976.6 KB');
+    $view->assertSee('0%')
+        ->assertSee('Less data backed up')
+        ->assertSee('style="width: 100%"', false);
+});
+
+test('backup savings card renders the larger-than-baseline fallback', function (): void {
+    $savings = [
+        'baseline_bytes' => 1_000_000,
+        'stored_bytes' => 1_200_000,
+        'reduction_pct' => -20,
+        'scanned_bytes' => 1_200_000,
+        'excluded_bytes' => null,
+    ];
+
+    $view = $this->blade('<x-backup-savings-card :savings="$savings" />', ['savings' => $savings]);
+
+    $view->assertSee('Backup size is larger than the full-disk baseline.')
+        ->assertDontSee('Less data backed up')
+        ->assertDontSee('-20%')
+        ->assertSee('style="width: 100%"', false);
+});
+
+test('backup savings card renders the unavailable fallback when the reduction cannot be computed', function (): void {
+    $savings = [
+        'baseline_bytes' => 1_000_000,
+        'stored_bytes' => 0,
+        'reduction_pct' => null,
+        'scanned_bytes' => null,
+        'excluded_bytes' => null,
+    ];
+
+    $view = $this->blade('<x-backup-savings-card :savings="$savings" />', ['savings' => $savings]);
+
+    $view->assertSee('Size reduction is not available yet.')
+        ->assertSee('0 B')
+        ->assertSee('—')
+        ->assertDontSee('Less data backed up');
 });
 
 test('backup savings card shows not measured yet when no measurements exist', function (): void {
