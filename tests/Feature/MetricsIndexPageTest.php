@@ -351,10 +351,39 @@ test('backup size reduction shows 0% when stored equals baseline', function (): 
         ],
     ]);
 
-    $this->actingAs($user)
+    $response = $this->actingAs($user)
         ->get(route('metrics.index'))
-        ->assertOk()
-        ->assertSee('0%');
+        ->assertOk();
+
+    // Parse HTML and isolate the "Backup Size Reduction" stat card's value element
+    $html = $response->getContent();
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML($html);
+    libxml_clear_errors();
+
+    $xpath = new DOMXPath($dom);
+
+    // Find the stat card with title "Backup Size Reduction"
+    $titleNode = $xpath->query('//h3[normalize-space(text())="Backup Size Reduction"]')->item(0);
+    expect($titleNode)->not->toBeNull('Backup Size Reduction card not found');
+
+    // The card is the ancestor div with class containing "ring-1"
+    $card = $titleNode;
+    while ($card && ! $card->hasAttribute('class')) {
+        $card = $card->parentNode;
+    }
+    while ($card && ! str_contains($card->getAttribute('class') ?? '', 'ring-1')) {
+        $card = $card->parentNode;
+    }
+    expect($card)->not->toBeNull('Stat card container not found');
+
+    // Find the value element: flux:text with text-3xl font-mono classes
+    $valueNode = $xpath->query('.//*[contains(@class, "text-3xl") and contains(@class, "font-mono")]', $card)->item(0);
+    expect($valueNode)->not->toBeNull('Value element not found in Backup Size Reduction card');
+
+    $valueText = trim($valueNode->textContent ?? '');
+    expect($valueText)->toBe('0%', 'Expected reduction value to be exactly "0%", got "'.$valueText.'"');
 });
 
 test('backup size reduction shows insufficient data with no df snapshot and no backup', function (): void {
