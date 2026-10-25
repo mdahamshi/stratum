@@ -225,6 +225,58 @@ describe('Report Preview Page', function (): void {
                     ->assertDontSee('We only scan');
             });
 
+            it('renders legacy storage payload with backup_bytes and transfer_bytes when savings is absent', function (): void {
+                // Create a minimal fixture, then manually override the report payload
+                // to simulate a legacy report (pre-task-254) with backup_bytes/transfer_bytes
+                // but no savings
+                createMinimalFixture($this->server);
+                $report = $this->builder->build($this->server);
+
+                // Override the storage payload to have legacy fields
+                $payload = $report->payload;
+                $payload['storage'] = [
+                    'backup_bytes' => 1024,     // 1 KB
+                    'transfer_bytes' => 2048,   // 2 KB
+                    // No 'savings' key
+                ];
+                $report->payload = $payload;
+                $report->save();
+
+                Livewire::actingAs($this->user)
+                    ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
+                    ->assertStatus(200)
+                    ->assertSee('Added by latest backup')
+                    ->assertSee('1 KB')
+                    ->assertSee('Transferred')
+                    ->assertSee('2 KB')
+                    ->assertDontSee('Full-disk backup would be')
+                    ->assertDontSee('Savings funnel');
+            });
+
+            it('renders legacy storage payload with only backup_bytes (no transfer_bytes, no savings)', function (): void {
+                // Simulate a legacy report with only backup_bytes set
+                createMinimalFixture($this->server);
+                $report = $this->builder->build($this->server);
+
+                $payload = $report->payload;
+                $payload['storage'] = [
+                    'backup_bytes' => 1024,     // 1 KB
+                    // No 'transfer_bytes', no 'savings'
+                ];
+                $report->payload = $payload;
+                $report->save();
+
+                Livewire::actingAs($this->user)
+                    ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
+                    ->assertStatus(200)
+                    ->assertSee('Added by latest backup')
+                    ->assertSee('1 KB')
+                    ->assertSee('Transferred')
+                    ->assertSee('Not measured')  // transfer_bytes falls back to Not measured
+                    ->assertDontSee('Full-disk backup would be')
+                    ->assertDontSee('Savings funnel');
+            });
+
             it('displays stratum_version in header when set', function (): void {
                 createMinimalFixture($this->server);
                 Config::set('stratum.version', '1.2.3');

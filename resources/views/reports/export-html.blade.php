@@ -755,56 +755,88 @@
                     <h2 id="storage-heading" class="section-title">Storage</h2>
                     @php
                         $storage = $payload['storage'];
-                        $savings = $storage['savings'] ?? [];
-                        $baselineBytes = $savings['baseline_bytes'] ?? null;
-                        $scannedBytes = $savings['scanned_bytes'] ?? null;
-                        $excludedBytes = $savings['excluded_bytes'] ?? null;
-                        $storedBytes = $savings['stored_bytes'] ?? null;
-                        $reductionPct = $savings['reduction_pct'] ?? null;
-                        $coveragePct = $savings['coverage_pct'] ?? null;
-                        $funnelIsEmpty = $baselineBytes === null && $scannedBytes === null && $excludedBytes === null && $storedBytes === null;
+                        $savings = $storage['savings'] ?? null;
+                        $hasSavings = is_array($savings);
+                        $hasLegacy = isset($storage['backup_bytes']) || isset($storage['transfer_bytes']);
+                        $backupBytes = $storage['backup_bytes'] ?? null;
+                        $transferBytes = $storage['transfer_bytes'] ?? null;
                     @endphp
-                    <p class="mb-1 text-sm font-medium">
-                        {{ __('Full-disk backup would be :baseline; Storvanta stored :stored', [
-                            'baseline' => \App\Support\ByteSize::from($baselineBytes)->toNullableHuman(),
-                            'stored' => \App\Support\ByteSize::from($storedBytes)->toNullableHuman(),
-                        ]) }}
-                        @if ($reductionPct !== null)
-                            <span class="font-mono"> — {{ $reductionPct }}% smaller</span>
-                        @endif
-                    </p>
-                    <div class="storage-grid">
-                        @if ($funnelIsEmpty)
+
+                    @if ($hasSavings)
+                        @php
+                            $baselineBytes = $savings['baseline_bytes'] ?? null;
+                            $scannedBytes = $savings['scanned_bytes'] ?? null;
+                            $excludedBytes = $savings['excluded_bytes'] ?? null;
+                            $storedBytes = $savings['stored_bytes'] ?? null;
+                            $reductionPct = $savings['reduction_pct'] ?? null;
+                            $coveragePct = $savings['coverage_pct'] ?? null;
+                            $funnelIsEmpty = $baselineBytes === null && $scannedBytes === null && $excludedBytes === null && $storedBytes === null;
+                        @endphp
+                        <p class="mb-1 text-sm font-medium">
+                            {{ __('Full-disk backup would be :baseline; Storvanta stored :stored', [
+                                'baseline' => \App\Support\ByteSize::from($baselineBytes)->toNullableHuman(),
+                                'stored' => \App\Support\ByteSize::from($storedBytes)->toNullableHuman(),
+                            ]) }}
+                            @if ($reductionPct !== null)
+                                <span class="font-mono"> — {{ $reductionPct }}% smaller</span>
+                            @endif
+                        </p>
+                        <div class="storage-grid">
+                            @if ($funnelIsEmpty)
+                                <div class="storage-item">
+                                    <div class="storage-label">{{ __('Savings funnel') }}</div>
+                                    <div class="storage-value evidence-missing">{{ __('Not measured') }}</div>
+                                </div>
+                            @else
+                                @php
+                                    $funnelRows = [
+                                        'Full-disk baseline (df)' => $baselineBytes,
+                                        'Scanned (data paths)' => $scannedBytes,
+                                        'Excluded by classification (estimate)' => $excludedBytes,
+                                        'Stored (snapshot)' => $storedBytes,
+                                    ];
+                                @endphp
+                                @foreach ($funnelRows as $label => $bytes)
+                                    <div class="storage-item">
+                                        <div class="storage-label">
+                                            {{ $label }}
+                                            @if ($label === 'Scanned (data paths)' && $coveragePct !== null)
+                                                <span class="storage-subtitle">
+                                                    {{ __('We only scan :pct% of the disk', ['pct' => $coveragePct]) }}
+                                                </span>
+                                            @endif
+                                        </div>
+                                        <div class="storage-value">
+                                            {{ $bytes !== null ? \App\Support\ByteSize::from($bytes)->toNullableHuman() : '—' }}
+                                        </div>
+                                    </div>
+                                @endforeach
+                            @endif
+                        </div>
+                    @elseif ($hasLegacy)
+                        {{-- Legacy fallback: backup_bytes / transfer_bytes (pre-task-254 reports) --}}
+                        <div class="storage-grid">
+                            @if (isset($backupBytes))
+                                <div class="storage-item">
+                                    <div class="storage-label">{{ __('Added by latest backup') }}</div>
+                                    <div class="storage-value">{{ \App\Support\ByteSize::from($backupBytes)->toNullableHuman() }}</div>
+                                </div>
+                            @endif
+                            @if (isset($transferBytes))
+                                <div class="storage-item">
+                                    <div class="storage-label">{{ __('Transferred') }}</div>
+                                    <div class="storage-value">{{ \App\Support\ByteSize::from($transferBytes)->toNullableHuman() }}</div>
+                                </div>
+                            @endif
+                        </div>
+                    @else
+                        <div class="storage-grid">
                             <div class="storage-item">
-                                <div class="storage-label">{{ __('Savings funnel') }}</div>
+                                <div class="storage-label">{{ __('Storage') }}</div>
                                 <div class="storage-value evidence-missing">{{ __('Not measured') }}</div>
                             </div>
-                        @else
-                            @php
-                                $funnelRows = [
-                                    'Full-disk baseline (df)' => $baselineBytes,
-                                    'Scanned (data paths)' => $scannedBytes,
-                                    'Excluded by classification (estimate)' => $excludedBytes,
-                                    'Stored (snapshot)' => $storedBytes,
-                                ];
-                            @endphp
-                            @foreach ($funnelRows as $label => $bytes)
-                                <div class="storage-item">
-                                    <div class="storage-label">
-                                        {{ $label }}
-                                        @if ($label === 'Scanned (data paths)' && $coveragePct !== null)
-                                            <span class="storage-subtitle">
-                                                {{ __('We only scan :pct% of the disk', ['pct' => $coveragePct]) }}
-                                            </span>
-                                        @endif
-                                    </div>
-                                    <div class="storage-value">
-                                        {{ $bytes !== null ? \App\Support\ByteSize::from($bytes)->toNullableHuman() : '—' }}
-                                    </div>
-                                </div>
-                            @endforeach
-                        @endif
-                    </div>
+                        </div>
+                    @endif
                 </section>
             @endif
 

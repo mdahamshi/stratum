@@ -310,6 +310,48 @@ describe('ReportExporter', function (): void {
                 'excluded_bytes' => null,
             ]);
         });
+
+        it('html, markdown, and json exports carry legacy storage payload when savings is absent', function (): void {
+            // Create a minimal fixture, then manually override the report payload
+            // to simulate a legacy report (pre-task-254) with backup_bytes/transfer_bytes
+            // but no savings
+            $server = Server::factory()->create(['user_id' => $this->user->id]);
+            createMinimalFixture($server);
+            $report = $this->builder->build($server);
+
+            // Override the storage payload to have legacy fields
+            $payload = $report->payload;
+            $payload['storage'] = [
+                'backup_bytes' => 1024,     // 1 KB
+                'transfer_bytes' => 2048,   // 2 KB
+                // No 'savings' key
+            ];
+            $report->payload = $payload;
+            $report->save();
+
+            $html = $this->exporter->html($report);
+            $markdown = $this->exporter->markdown($report);
+            $json = json_decode($this->exporter->json($report), true);
+
+            // HTML export: legacy labels and values
+            expect($html)->toContain('Added by latest backup');
+            expect($html)->toContain('1 KB');
+            expect($html)->toContain('Transferred');
+            expect($html)->toContain('2 KB');
+            expect($html)->not->toContain('Full-disk backup would be');
+            expect($html)->not->toContain('Savings funnel');
+
+            // Markdown export: legacy labels and values
+            expect($markdown)->toContain('Added by latest backup: 1 KB');
+            expect($markdown)->toContain('Transferred: 2 KB');
+            expect($markdown)->not->toContain('Full-disk backup would be');
+            expect($markdown)->not->toContain('Savings funnel');
+
+            // JSON export: still contains the raw legacy fields
+            expect($json['payload']['storage']['backup_bytes'])->toBe(1024);
+            expect($json['payload']['storage']['transfer_bytes'])->toBe(2048);
+            expect($json['payload']['storage'])->not->toHaveKey('savings');
+        });
     });
 
     describe('Snapshot-divergence limitations', function (): void {

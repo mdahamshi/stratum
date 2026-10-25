@@ -454,7 +454,7 @@ new #[Title('Report')] class extends Component {
             </div>
         </section>
 
-        {{-- Storage (savings funnel) --}}
+        {{-- Storage (savings funnel or legacy) --}}
         @if (isset($this->payload['storage']) && is_array($this->payload['storage']))
             <section class="mb-8" aria-labelledby="storage-heading">
                 <h2 id="storage-heading" class="text-lg font-semibold text-zinc-900 dark:text-zinc-900 mb-4">
@@ -462,59 +462,77 @@ new #[Title('Report')] class extends Component {
                 <dl class="space-y-3 text-sm">
                     @php
                         $storage = $this->payload['storage'];
-                        $savings = $storage['savings'] ?? [];
-                        $baselineBytes = $savings['baseline_bytes'] ?? null;
-                        $scannedBytes = $savings['scanned_bytes'] ?? null;
-                        $excludedBytes = $savings['excluded_bytes'] ?? null;
-                        $storedBytes = $savings['stored_bytes'] ?? null;
-                        $reductionPct = $savings['reduction_pct'] ?? null;
-                        $coveragePct = $savings['coverage_pct'] ?? null;
-                        $funnelIsEmpty = $baselineBytes === null && $scannedBytes === null && $excludedBytes === null && $storedBytes === null;
+                        $savings = $storage['savings'] ?? null;
+                        $hasSavings = is_array($savings);
+                        $backupBytes = $storage['backup_bytes'] ?? null;
+                        $transferBytes = $storage['transfer_bytes'] ?? null;
                     @endphp
 
-                    {{-- Headline --}}
-                    <p class="mb-2 text-sm font-semibold text-zinc-900 dark:text-zinc-900">
-                        {{ __('Full-disk backup would be :baseline; Storvanta stored :stored', [
-                            'baseline' => ByteSize::from($baselineBytes)->toNullableHuman(),
-                            'stored' => ByteSize::from($storedBytes)->toNullableHuman(),
-                        ]) }}
-                        @if ($reductionPct !== null)
-                            <span class="font-mono tabular-nums text-zinc-700 dark:text-zinc-700">
-                                — {{ $reductionPct }}% {{ __('smaller') }}
-                            </span>
-                        @endif
-                    </p>
-
-                    {{-- Funnel rows --}}
-                    @if ($funnelIsEmpty)
-                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-50 dark:bg-zinc-50 print:bg-zinc-50">
-                            <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Savings funnel') }}</dt>
-                            <dd class="text-zinc-500 dark:text-zinc-500">{{ __('Not measured') }}</dd>
-                        </div>
-                    @else
+                    @if ($hasSavings)
                         @php
-                            $funnelRows = [
-                                __('Full-disk baseline (df)') => $baselineBytes,
-                                __('Scanned (data paths)') => $scannedBytes,
-                                __('Excluded by classification (estimate)') => $excludedBytes,
-                                __('Stored (snapshot)') => $storedBytes,
-                            ];
+                            $baselineBytes = $savings['baseline_bytes'] ?? null;
+                            $scannedBytes = $savings['scanned_bytes'] ?? null;
+                            $excludedBytes = $savings['excluded_bytes'] ?? null;
+                            $storedBytes = $savings['stored_bytes'] ?? null;
+                            $reductionPct = $savings['reduction_pct'] ?? null;
+                            $coveragePct = $savings['coverage_pct'] ?? null;
+                            $funnelIsEmpty = $baselineBytes === null && $scannedBytes === null && $excludedBytes === null && $storedBytes === null;
                         @endphp
-                        @foreach ($funnelRows as $label => $bytes)
+
+                        {{-- Headline --}}
+                        <p class="mb-2 text-sm font-semibold text-zinc-900 dark:text-zinc-900">
+                            {{ __('Full-disk backup would be :baseline; Storvanta stored :stored', [
+                                'baseline' => ByteSize::from($baselineBytes)->toNullableHuman(),
+                                'stored' => ByteSize::from($storedBytes)->toNullableHuman(),
+                            ]) }}
+                            @if ($reductionPct !== null)
+                                <span class="font-mono tabular-nums text-zinc-700 dark:text-zinc-700">
+                                    — {{ $reductionPct }}% {{ __('smaller') }}
+                                </span>
+                            @endif
+                        </p>
+
+                        {{-- Funnel rows --}}
+                        @if ($funnelIsEmpty)
                             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-50 dark:bg-zinc-50 print:bg-zinc-50">
-                                <dt class="font-medium text-zinc-900 dark:text-zinc-900">
-                                    {{ $label }}
-                                    @if ($label === __('Scanned (data paths)') && $coveragePct !== null)
-                                        <span class="block text-xs text-zinc-500 dark:text-zinc-500">
-                                            {{ __('We only scan :pct% of the disk', ['pct' => $coveragePct]) }}
-                                        </span>
-                                    @endif
-                                </dt>
-                                <dd class="font-mono tabular-nums text-zinc-700 dark:text-zinc-700">
-                                    {{ $bytes !== null ? ByteSize::from($bytes)->toNullableHuman() : '—' }}
-                                </dd>
+                                <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Savings funnel') }}</dt>
+                                <dd class="text-zinc-500 dark:text-zinc-500">{{ __('Not measured') }}</dd>
                             </div>
-                        @endforeach
+                        @else
+                            @php
+                                $funnelRows = [
+                                    __('Full-disk baseline (df)') => $baselineBytes,
+                                    __('Scanned (data paths)') => $scannedBytes,
+                                    __('Excluded by classification (estimate)') => $excludedBytes,
+                                    __('Stored (snapshot)') => $storedBytes,
+                                ];
+                            @endphp
+                            @foreach ($funnelRows as $label => $bytes)
+                                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-50 dark:bg-zinc-50 print:bg-zinc-50">
+                                    <dt class="font-medium text-zinc-900 dark:text-zinc-900">
+                                        {{ $label }}
+                                        @if ($label === __('Scanned (data paths)') && $coveragePct !== null)
+                                            <span class="block text-xs text-zinc-500 dark:text-zinc-500">
+                                                {{ __('We only scan :pct% of the disk', ['pct' => $coveragePct]) }}
+                                            </span>
+                                        @endif
+                                    </dt>
+                                    <dd class="font-mono tabular-nums text-zinc-700 dark:text-zinc-700">
+                                        {{ $bytes !== null ? ByteSize::from($bytes)->toNullableHuman() : '—' }}
+                                    </dd>
+                                </div>
+                            @endforeach
+                        @endif
+                    @else
+                        {{-- Legacy fallback: backup_bytes / transfer_bytes (pre-task-254 reports) --}}
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-50 dark:bg-zinc-50 print:bg-zinc-50">
+                            <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Added by latest backup') }}</dt>
+                            <dd class="font-mono tabular-nums text-zinc-700 dark:text-zinc-700">{{ $backupBytes !== null ? ByteSize::from($backupBytes)->toNullableHuman() : __('Not measured') }}</dd>
+                        </div>
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-50 dark:bg-zinc-50 print:bg-zinc-50">
+                            <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Transferred') }}</dt>
+                            <dd class="font-mono tabular-nums text-zinc-700 dark:text-zinc-700">{{ $transferBytes !== null ? ByteSize::from($transferBytes)->toNullableHuman() : __('Not measured') }}</dd>
+                        </div>
                     @endif
                 </dl>
             </section>
