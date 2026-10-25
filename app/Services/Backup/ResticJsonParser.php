@@ -176,43 +176,40 @@ class ResticJsonParser
     }
 
     /**
-     * Parse `restic snapshots <id> --json` output and return the snapshot's stored bytes.
+     * Parse `restic stats --mode raw-data --json` output and return total_size.
      *
-     * restic 0.19.1's SnapshotSummary (internal/data/snapshot.go) does not have
-     * a `total_blob_size` field. The closest analogue is `data_added_packed`
-     * — the packed/compressed size of data added to the repository.
+     * restic stats --mode raw-data --json prints a SINGLE JSON object with:
+     *   - total_size (packed size in repo, what we store as stored_bytes)
+     *   - total_uncompressed_size
+     *   - compression_ratio
+     *   - compression_progress
+     *   - compression_space_saving
+     *   - total_blob_count
+     *   - snapshots_count
      *
      * @param  string  $rawOutput  Raw stdout from `docker logs`
-     * @return array{stored_bytes: ?int}|null
+     * @return int|null total_size as int when present and int/float/numeric, null otherwise
      */
-    public static function parseSnapshotSummary(string $rawOutput): ?array
+    public static function parseSnapshotStats(string $rawOutput): ?int
     {
         $data = json_decode(trim($rawOutput), true);
 
-        if (! is_array($data) || ! isset($data[0]) || ! is_array($data[0])) {
+        if (! is_array($data) || ! array_key_exists('total_size', $data)) {
             return null;
         }
 
-        if (! isset($data[0]['summary']) || ! is_array($data[0]['summary'])) {
+        $totalSize = $data['total_size'];
+
+        if ($totalSize === null) {
             return null;
         }
 
-        if (! array_key_exists('data_added_packed', $data[0]['summary'])) {
-            return null;
+        if (is_int($totalSize) || is_float($totalSize)) {
+            return (int) $totalSize;
         }
 
-        $storedBytes = $data[0]['summary']['data_added_packed'];
-
-        if ($storedBytes === null) {
-            return ['stored_bytes' => null];
-        }
-
-        if (is_int($storedBytes) || is_float($storedBytes)) {
-            return ['stored_bytes' => (int) $storedBytes];
-        }
-
-        if (is_numeric($storedBytes)) {
-            return ['stored_bytes' => (int) $storedBytes];
+        if (is_numeric($totalSize)) {
+            return (int) $totalSize;
         }
 
         return null;

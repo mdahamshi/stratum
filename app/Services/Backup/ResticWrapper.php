@@ -28,8 +28,6 @@ use Illuminate\Support\Facades\Log;
  */
 class ResticWrapper
 {
-    public ?string $lastSnapshotLogs = null;
-
     public function __construct(
         protected ServerExecutor $executor,
         protected ?RemoteContainerProbe $probe = null,
@@ -250,12 +248,90 @@ class ResticWrapper
 
             $paths = ResticJsonParser::parseSnapshotPaths($rawLogs);
             $this->probe->cleanupContainer($server, $containerName);
-            $this->lastSnapshotLogs = $rawLogs;
 
             return $paths;
         } catch (\Throwable $e) {
             $this->probe->cleanupContainer($server, $containerName);
             throw $e;
+        }
+    }
+
+    /**
+     * Capture the snapshot's repository footprint via `restic stats --mode raw-data`.
+     *
+     * Runs `restic stats <snapshotId> --mode raw-data --json` in a detached
+     * `stratum-restic-stats-*` container, fetches `docker logs`, and parses
+     * `total_size` with `ResticJsonParser::parseSnapshotStats()`.
+     *
+     * On launch failure, timeout, non-zero exit, or malformed output, logs a
+     * warning with the snapshot id and returns null; this method never throws.
+     *
+     * @param  array<string, string>  $env  Environment variables from ResticRepository
+     * @return int|null The snapshot's stored bytes (total_size), or null on failure
+     */
+    public function snapshotFootprint(
+        Server $server,
+        string $snapshotId,
+        array $env,
+        ?PollOptions $pollOptions = null,
+    ): ?int {
+        $resticImage = Config::get('backup.restic_image');
+        $options = $pollOptions ?? new PollOptions(
+            maxRunSeconds: Config::get('backup.stats_timeout_seconds'),
+            pollIntervalMs: Config::get('backup.poll_interval_ms'),
+        );
+
+        $containerName = 'stratum-restic-stats-'.uniqid();
+        $resticCmd = 'stats '.ShellQuote::quote($snapshotId).' --mode raw-data --json';
+        $cmd = $this->buildResticCommand($containerName, $env, $resticCmd, $resticImage);
+
+        try {
+            $pollResult = $this->probe->runAndPoll($server, $containerName, $cmd, $options);
+
+            if ($pollResult->health_status === 'launch_failed') {
+                Log::warning('Failed to launch restic stats container', [
+                    'snapshot_id' => $snapshotId,
+                    'error' => $pollResult->launch_error,
+                ]);
+
+                return null;
+            }
+
+            $logsResult = $this->executor->execute($server, "docker logs {$containerName} 2>&1");
+            $rawLogs = $logsResult->stdout;
+
+            if ($pollResult->timed_out) {
+                Log::warning('restic stats timed out', [
+                    'snapshot_id' => $snapshotId,
+                ]);
+
+                return null;
+            }
+
+            if ($pollResult->exit_code !== 0) {
+                $errorTail = ResticJsonParser::tailErrorOutput($rawLogs);
+                Log::warning('restic stats failed', [
+                    'snapshot_id' => $snapshotId,
+                    'exit_code' => $pollResult->exit_code,
+                    'error' => $errorTail,
+                ]);
+
+                return null;
+            }
+
+            $storedBytes = ResticJsonParser::parseSnapshotStats($rawLogs);
+
+            if ($storedBytes === null) {
+                Log::warning('restic stats produced malformed output', [
+                    'snapshot_id' => $snapshotId,
+                ]);
+
+                return null;
+            }
+
+            return $storedBytes;
+        } finally {
+            $this->probe->cleanupContainer($server, $containerName);
         }
     }
 
@@ -316,7 +392,6 @@ class ResticWrapper
 
             $paths = ResticJsonParser::parseSnapshotPaths($rawLogs);
             $this->probe->cleanupContainer($server, $containerNameRetry);
-            $this->lastSnapshotLogs = $rawLogs;
 
             return $paths;
         } catch (\Throwable $e) {

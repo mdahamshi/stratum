@@ -304,31 +304,62 @@ JSON;
         $this->assertSame(['/a', '/b'], ResticJsonParser::parseSnapshotPaths($rawOutput));
     }
 
-    public function test_parse_snapshot_summary_stored_bytes_present(): void
+    /**
+     * Tests for parseSnapshotStats (restic stats --mode raw-data --json)
+     *
+     * restic stats --mode raw-data --json prints a SINGLE JSON object with:
+     *   - total_size (packed size in repo, what we store as stored_bytes)
+     *   - total_uncompressed_size
+     *   - compression_ratio
+     *   - compression_progress
+     *   - compression_space_saving
+     *   - total_blob_count
+     *   - snapshots_count
+     *
+     * Verified against restic/restic:0.19.1 live probe:
+     *   {"total_size":525,"total_uncompressed_size":767,"compression_ratio":1.460952380952381,"compression_progress":100,"compression_space_saving":31.551499348109513,"total_blob_count":3,"snapshots_count":1}
+     */
+    public function test_parse_snapshot_stats_returns_total_size_as_int(): void
     {
-        // restic 0.19.1 summary has data_added_packed, not total_blob_size
-        $rawOutput = '[{"paths":["/a"],"summary":{"data_added_packed":650}}]';
+        // Exact JSON from live probe with restic/restic:0.19.1
+        $rawOutput = '{"total_size":525,"total_uncompressed_size":767,"compression_ratio":1.460952380952381,"compression_progress":100,"compression_space_saving":31.551499348109513,"total_blob_count":3,"snapshots_count":1}';
 
-        $result = ResticJsonParser::parseSnapshotSummary($rawOutput);
+        $result = ResticJsonParser::parseSnapshotStats($rawOutput);
 
-        $this->assertIsArray($result);
-        $this->assertSame(650, $result['stored_bytes']);
+        $this->assertSame(525, $result);
     }
 
-    public function test_parse_snapshot_summary_absent(): void
+    public function test_parse_snapshot_stats_returns_total_size_as_float(): void
     {
-        $rawOutput = '[{"paths":["/a"]}]';
+        $rawOutput = '{"total_size":525.7,"total_uncompressed_size":767}';
 
-        $this->assertNull(ResticJsonParser::parseSnapshotSummary($rawOutput));
+        $result = ResticJsonParser::parseSnapshotStats($rawOutput);
+
+        $this->assertSame(525, $result); // Cast to int
     }
 
-    public function test_parse_snapshot_summary_malformed_or_empty_returns_null(): void
+    public function test_parse_snapshot_stats_returns_total_size_as_numeric_string(): void
     {
-        $this->assertNull(ResticJsonParser::parseSnapshotSummary(''));
-        $this->assertNull(ResticJsonParser::parseSnapshotSummary('not json'));
-        $this->assertNull(ResticJsonParser::parseSnapshotSummary('[]'));
-        $this->assertNull(ResticJsonParser::parseSnapshotSummary('[{"paths":[]}]'));
-        // Missing data_added_packed in summary
-        $this->assertNull(ResticJsonParser::parseSnapshotSummary('[{"paths":["/a"],"summary":{}}]'));
+        $rawOutput = '{"total_size":"525","total_uncompressed_size":767}';
+
+        $result = ResticJsonParser::parseSnapshotStats($rawOutput);
+
+        $this->assertSame(525, $result);
+    }
+
+    public function test_parse_snapshot_stats_returns_null_for_missing_total_size(): void
+    {
+        $rawOutput = '{"total_uncompressed_size":767,"compression_ratio":1.5}';
+
+        $this->assertNull(ResticJsonParser::parseSnapshotStats($rawOutput));
+    }
+
+    public function test_parse_snapshot_stats_returns_null_for_garbage(): void
+    {
+        $this->assertNull(ResticJsonParser::parseSnapshotStats(''));
+        $this->assertNull(ResticJsonParser::parseSnapshotStats('not json'));
+        $this->assertNull(ResticJsonParser::parseSnapshotStats('[]'));
+        $this->assertNull(ResticJsonParser::parseSnapshotStats('{"total_size":null}'));
+        $this->assertNull(ResticJsonParser::parseSnapshotStats('{"total_size":"abc"}'));
     }
 }

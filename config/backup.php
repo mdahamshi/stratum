@@ -35,6 +35,13 @@ return [
     'max_run_seconds' => env('BACKUP_MAX_RUN_SECONDS', 7200),
 
     /**
+     * Maximum wall-clock time in seconds for restic stats --mode raw-data.
+     * Defaults to 5 minutes (300 seconds). This bounds the footprint capture
+     * that runs after a successful backup.
+     */
+    'stats_timeout_seconds' => env('BACKUP_STATS_TIMEOUT_SECONDS', 300),
+
+    /**
      * Age in seconds after which StaleInFlightBackupReaper force-fails a
      * stranded RUNNING/QUEUED row (ADR 0001). The RUNNING arm measures heartbeat
      * age (`updated_at`, refreshed on every poll iteration, before its round

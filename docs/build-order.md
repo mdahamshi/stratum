@@ -318,3 +318,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-25 task-291 Reports: omit the savings headline when the funnel is fully null
 - 2026-10-25 task-292 Rules: list BackupTrigger and record EnumCheckConstraints idempotency
 - 2026-10-25 task-293 Verify the live restic 0.19.1 snapshots --summary JSON shape
+- 2026-10-25 task-298 Backup: capture the snapshot footprint via restic stats raw-data
