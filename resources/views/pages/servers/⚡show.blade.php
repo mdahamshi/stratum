@@ -8,6 +8,7 @@ use App\Enums\ProxmoxGuestType;
 use App\Enums\ServerConnectionStatus;
 use App\Jobs\ServerDiscoveryJob;
 use App\Models\DiskLayoutAdvisory;
+use App\Models\DiskUsageSnapshot;
 use App\Models\HostFact;
 use App\Models\Report;
 use App\Models\Server;
@@ -17,6 +18,8 @@ use App\Services\AuditLogger;
 use App\Services\Backup\BackupSavings;
 use App\Services\DiskLayout\EscalationResolver;
 use App\Services\DiskLayout\ScriptGenerator;
+use App\Services\Measurements\DiskUsageReadings;
+use App\Support\ByteSize;
 use Flux\Flux;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -163,6 +166,51 @@ new #[Title('Server')] class extends Component {
     public function hostFact(): ?HostFact
     {
         return $this->server->hostFacts()->latest('probed_at')->first();
+    }
+
+    /**
+     * Disk layout table rows: the scan-time `df` strings overlaid with the
+     * newest measured usage per mount from `disk_usage_snapshots`, plus the
+     * timestamp of the newest measurement used to label the table.
+     *
+     * @return array{rows: list<array{filesystem: string, mounted_on: string, size: string, used: string, avail: string, use_percent: string}>, measured_at: \Illuminate\Support\Carbon|null}
+     */
+    #[Computed]
+    public function diskLayoutReadings(): array
+    {
+        $layout = $this->hostFact?->disk_layout;
+
+        $dfRows = is_array($layout) && isset($layout['df']) && is_array($layout['df']) ? $layout['df'] : [];
+
+        $byMount = app(DiskUsageReadings::class)->newestPerMount($this->server)->keyBy('mount_target');
+
+        $measuredAt = null;
+
+        $rows = array_map(function (array $row) use ($byMount, &$measuredAt): array {
+            $snapshot = $byMount->get((string) ($row['mounted_on'] ?? ''));
+
+            if ($snapshot instanceof DiskUsageSnapshot) {
+                $used = (int) $snapshot->used_bytes;
+                $total = (int) $snapshot->total_bytes;
+
+                if ($measuredAt === null || $snapshot->recorded_at > $measuredAt) {
+                    $measuredAt = $snapshot->recorded_at;
+                }
+
+                return array_merge($row, [
+                    'filesystem' => $row['filesystem'] ?? '',
+                    'mounted_on' => $row['mounted_on'] ?? '',
+                    'size' => ByteSize::from($total)->toNullableHuman(),
+                    'used' => ByteSize::from($used)->toNullableHuman(),
+                    'avail' => ByteSize::from(max(0, $total - $used))->toNullableHuman(),
+                    'use_percent' => $total > 0 ? (int) round(($used / $total) * 100) . '%' : '—',
+                ]);
+            }
+
+            return $row;
+        }, $dfRows);
+
+        return ['rows' => $rows, 'measured_at' => $measuredAt];
     }
 
     /**
@@ -709,7 +757,7 @@ new #[Title('Server')] class extends Component {
                     </flux:table.columns>
 
                     <flux:table.rows>
-                        @forelse (($this->hostFact->disk_layout['df'] ?? []) as $row)
+                        @forelse ($this->diskLayoutReadings['rows'] as $row)
                             <flux:table.row>
                                 <flux:table.cell>{{ $row['filesystem'] ?? '' }}</flux:table.cell>
                                 <flux:table.cell>{{ $row['mounted_on'] ?? '' }}</flux:table.cell>
@@ -727,6 +775,13 @@ new #[Title('Server')] class extends Component {
                     </flux:table.rows>
                 </flux:table>
             </div>
+            <flux:text class="mt-2 text-sm text-zinc-500 dark:text-zinc-400" data-test="disk-layout-measured-at">
+                @if ($this->diskLayoutReadings['measured_at'] !== null)
+                    {{ __('Usage measured :age', ['age' => $this->diskLayoutReadings['measured_at']->diffForHumans()]) }}
+                @else
+                    {{ __('Usage from the last scan, :age', ['age' => $this->hostFact->probed_at?->diffForHumans() ?? __('unknown')]) }}
+                @endif
+            </flux:text>
         </div>
     @else
         <flux:callout variant="info" icon="information-circle" class="mt-8">

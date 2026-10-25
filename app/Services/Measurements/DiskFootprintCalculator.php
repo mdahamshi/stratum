@@ -10,6 +10,8 @@ use Illuminate\Support\Collection;
 
 class DiskFootprintCalculator
 {
+    public function __construct(protected DiskUsageReadings $readings) {}
+
     public function forServer(Server $server): ?int
     {
         $latestPlan = BackupPlan::latestFinalizedFor($server);
@@ -42,22 +44,7 @@ class DiskFootprintCalculator
                 ->values();
         }
 
-        // Single query: get newest row per mount_target using window function
-        // ROW_NUMBER() OVER (PARTITION BY mount_target ORDER BY recorded_at DESC, id DESC)
-        $snapshots = DiskUsageSnapshot::query()
-            ->fromSub(function ($query) use ($server): void {
-                $query->from('disk_usage_snapshots')
-                    ->selectRaw('
-                        disk_usage_snapshots.*,
-                        ROW_NUMBER() OVER (
-                            PARTITION BY mount_target
-                            ORDER BY recorded_at DESC, id DESC
-                        ) as rn
-                    ')
-                    ->where('server_id', $server->id);
-            }, 'ranked')
-            ->where('rn', 1)
-            ->get();
+        $snapshots = $this->readings->newestPerMount($server);
 
         if ($snapshots->isEmpty()) {
             return null;

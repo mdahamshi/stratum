@@ -425,6 +425,89 @@ test('a DISCOVERING server renders the sticky in-flight bar with correct label',
         ->assertSee('Discovering storage…');
 });
 
+test('disk layout renders the newest measured usage over the scan-time df values', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'probed_at' => now()->subDay(),
+        'disk_layout' => [
+            'lsblk' => [],
+            'findmnt' => [],
+            'df' => [
+                [
+                    'filesystem' => '/dev/sda1',
+                    'size' => '40G',
+                    'used' => '30G',
+                    'avail' => '10G',
+                    'use_percent' => '75%',
+                    'mounted_on' => '/var/www',
+                ],
+            ],
+        ],
+    ]);
+
+    DiskUsageSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'mount_target' => '/var/www',
+        'used_bytes' => 1_500_000_000,
+        'total_bytes' => 2_000_000_000,
+        'recorded_at' => now()->subHours(3),
+    ]);
+    DiskUsageSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'mount_target' => '/var/www',
+        'used_bytes' => 1_073_741_824,
+        'total_bytes' => 2_147_483_648,
+        'recorded_at' => now()->subHours(2),
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk()
+        ->assertSee('1 GB')
+        ->assertSee('2 GB')
+        ->assertSee('50%')
+        ->assertSee('Usage measured 2 hours ago')
+        ->assertDontSee('30G')
+        ->assertDontSee('75%');
+});
+
+test('disk layout keeps the scan-time df strings for mounts with no measurement', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'probed_at' => now()->subDay(),
+        'disk_layout' => [
+            'lsblk' => [],
+            'findmnt' => [],
+            'df' => [
+                [
+                    'filesystem' => '/dev/sda1',
+                    'size' => '40G',
+                    'used' => '30G',
+                    'avail' => '10G',
+                    'use_percent' => '75%',
+                    'mounted_on' => '/var/www',
+                ],
+            ],
+        ],
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk()
+        ->assertSee('40G')
+        ->assertSee('30G')
+        ->assertSee('10G')
+        ->assertSee('75%')
+        ->assertSee('Usage from the last scan, 1 day ago')
+        ->assertDontSee('Usage measured');
+});
+
 test('a CONNECTING server renders the sticky in-flight bar with correct label', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id, 'connection_status' => 'connecting']);
