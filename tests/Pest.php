@@ -697,3 +697,70 @@ function createDivergenceFixture(
 
     return [$report, $report->payload];
 }
+
+/**
+ * Canned ServerExecutor for restic dump via RemoteContainerProbe.
+ */
+function cannedDumpExecutor(array &$executed, array &$servers = [], array $overrides = []): ServerExecutor
+{
+    $config = array_merge([
+        'dump_launch' => new CommandResult(0, 'dump-container-id'),
+        'dump_state_running' => '{"Running":true,"ExitCode":0}',
+        'dump_state_stopped' => '{"Running":false,"ExitCode":0}',
+        'dump_logs' => '',
+        'dump_launch_stderr' => null,
+        'dump_logs_by_path' => [],
+    ], $overrides);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $currentLaunchCommand = null;
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed, &$servers, &$currentLaunchCommand): CommandResult {
+            $executed[] = $command;
+            $servers[] = $srv->id ?? $srv->getKey();
+
+            if (str_starts_with($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_starts_with($command, 'docker kill')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'restic/restic') && str_contains($command, ' dump ')) {
+                if ($config['dump_launch_stderr'] !== null) {
+                    return new CommandResult(1, '', $config['dump_launch_stderr']);
+                }
+                $currentLaunchCommand = $command;
+
+                return $config['dump_launch'];
+            }
+
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-dump-')) {
+                static $dumpPoll = 0;
+                $dumpPoll++;
+
+                return new CommandResult(0, $dumpPoll === 1 ? $config['dump_state_running'] : $config['dump_state_stopped']);
+            }
+
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-dump-')) {
+                foreach (($config['dump_logs_by_path'] ?? []) as $needle => $content) {
+                    if (is_string($needle) && str_contains((string) $currentLaunchCommand, $needle)) {
+                        return new CommandResult(0, $content);
+                    }
+                }
+
+                return new CommandResult(0, $config['dump_logs']);
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->zeroOrMoreTimes()
+        ->with(Mockery::type(Server::class));
+
+    return $executor;
+}

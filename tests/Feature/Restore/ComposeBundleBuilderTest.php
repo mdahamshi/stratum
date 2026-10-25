@@ -1,0 +1,312 @@
+<?php
+
+use App\Contracts\ServerExecutor;
+use App\Models\Backup;
+use App\Models\Restore;
+use App\Models\Server;
+use App\Models\StorageItem;
+use App\Models\User;
+use App\Services\Backup\ResticRepository;
+use App\Services\Backup\ResticWrapper;
+use App\Services\Restore\ComposeBundleBuilder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+
+uses(RefreshDatabase::class);
+
+it('describe() groups two projects from manifest.compose_files, removes basename .env from files and sets has_env', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'app',
+                    'working_dir' => '/opt/app',
+                    'files' => ['/opt/app/docker-compose.yml', '/opt/app/.env', '/opt/app/docker-compose.override.yml'],
+                ],
+                [
+                    'project' => 'db',
+                    'working_dir' => '/opt/db',
+                    'files' => ['/opt/db/docker-compose.yml'],
+                ],
+            ],
+        ],
+    ]);
+
+    $resticRepository = app(ResticRepository::class);
+    $wrapper = Mockery::mock(ResticWrapper::class);
+    $builder = new ComposeBundleBuilder($resticRepository, $wrapper);
+
+    $result = $builder->describe($backup);
+
+    expect($result)->toBe([
+        [
+            'project' => 'app',
+            'working_dir' => '/opt/app',
+            'files' => ['docker-compose.yml', 'docker-compose.override.yml'],
+            'has_env' => true,
+        ],
+        [
+            'project' => 'db',
+            'working_dir' => '/opt/db',
+            'files' => ['docker-compose.yml'],
+            'has_env' => false,
+        ],
+    ]);
+});
+
+it('build() returns the .env contents in env and never inside any files[].yaml', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'host_path' => '/data/app',
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'app',
+                    'working_dir' => '/opt/app',
+                    'files' => ['/opt/app/docker-compose.yml', '/opt/app/.env'],
+                ],
+            ],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_path' => '/var/tmp/restore/1',
+    ]);
+
+    $composeYaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - /data/app:/var/www\n";
+    $envContent = "FOO=bar\nBAZ=qux\n";
+
+    $executed = [];
+    $servers = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed, $servers, [
+        'dump_logs_by_path' => [
+            '.env' => $envContent,
+            'docker-compose.yml' => $composeYaml,
+        ],
+    ]));
+    app()->instance(ResticRepository::class, new ResticRepository);
+
+    $resticRepository = app(ResticRepository::class);
+    $resticWrapper = app(ResticWrapper::class);
+    $builder = new ComposeBundleBuilder($resticRepository, $resticWrapper);
+
+    $result = $builder->build($restore);
+
+    expect($result[0]['env'])->toBe($envContent)
+        ->and($result[0]['files'])->toHaveCount(1)
+        ->and($result[0]['files'][0]['name'])->toBe('docker-compose.yml')
+        ->and($result[0]['files'][0]['yaml'])->not->toContain('FOO=bar')
+        ->and($result[0]['files'][0]['yaml'])->not->toContain('BAZ=qux');
+});
+
+it('build() rewrites a /data/app bind source to <target_path>/data/app for both short and long compose volume syntax', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'host_path' => '/data/app',
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'app',
+                    'working_dir' => '/opt/app',
+                    'files' => ['/opt/app/docker-compose.yml', '/opt/app/docker-compose.long.yml'],
+                ],
+            ],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_path' => '/var/tmp/restore/1',
+    ]);
+
+    $composeShort = "services:\n  web:\n    image: nginx\n    volumes:\n      - /data/app:/var/www\n";
+    $composeLong = "services:\n  web:\n    image: nginx\n    volumes:\n      - type: bind\n        source: /data/app\n        target: /var/www\n";
+
+    $executed = [];
+    $servers = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed, $servers, [
+        'dump_logs_by_path' => [
+            'docker-compose.yml' => $composeShort,
+            'docker-compose.long.yml' => $composeLong,
+        ],
+    ]));
+    app()->instance(ResticRepository::class, new ResticRepository);
+
+    $resticRepository = app(ResticRepository::class);
+    $resticWrapper = app(ResticWrapper::class);
+    $builder = new ComposeBundleBuilder($resticRepository, $resticWrapper);
+
+    $result = $builder->build($restore);
+
+    expect($result[0]['files'][0]['yaml'])->toContain('/var/tmp/restore/1/data/app:/var/www')
+        ->and($result[0]['files'][1]['yaml'])->toContain('source: /var/tmp/restore/1/data/app');
+});
+
+it('build() dumps through the target server when target_server_id is set and through the source server when it is null', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $targetServer = Server::factory()->create(['user_id' => $user->id]);
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'host_path' => '/data/app',
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'app',
+                    'working_dir' => '/opt/app',
+                    'files' => ['/opt/app/docker-compose.yml'],
+                ],
+            ],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $targetServer->id,
+        'target_path' => '/var/tmp/restore/1',
+    ]);
+
+    $composeYaml = "services:\n  web:\n    image: nginx\n";
+
+    $executed = [];
+    $servers = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed, $servers, [
+        'dump_logs_by_path' => [
+            'docker-compose.yml' => $composeYaml,
+        ],
+    ]));
+    app()->instance(ResticRepository::class, new ResticRepository);
+
+    $resticRepository = app(ResticRepository::class);
+    $resticWrapper = app(ResticWrapper::class);
+    $builder = new ComposeBundleBuilder($resticRepository, $resticWrapper);
+
+    $builder->build($restore);
+
+    expect($servers[0] ?? null)->toBe($targetServer->id);
+
+    // Case 2: target_server_id is null, dumps through source server
+    $restore2 = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => null,
+        'target_path' => '/var/tmp/restore/2',
+    ]);
+
+    $executed2 = [];
+    $servers2 = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed2, $servers2, [
+        'dump_logs_by_path' => [
+            'docker-compose.yml' => $composeYaml,
+        ],
+    ]));
+    app()->instance(ResticRepository::class, new ResticRepository);
+
+    $resticRepository2 = app(ResticRepository::class);
+    $resticWrapper2 = app(ResticWrapper::class);
+    $builder2 = new ComposeBundleBuilder($resticRepository2, $resticWrapper2);
+
+    $builder2->build($restore2);
+
+    expect($servers2[0] ?? null)->toBe($server->id);
+});
+
+it('describe() and build() return [] for an absent or empty compose_files manifest', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [],
+    ]);
+
+    $resticRepository = app(ResticRepository::class);
+    $wrapper = Mockery::mock(ResticWrapper::class);
+    $builder = new ComposeBundleBuilder($resticRepository, $wrapper);
+
+    expect($builder->describe($backup))->toBe([]);
+
+    // build case
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_path' => '/var/tmp/restore/1',
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'host_path' => '/data/app',
+    ]);
+
+    $executed = [];
+    $servers = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed, $servers, []));
+    app()->instance(ResticRepository::class, new ResticRepository);
+
+    $resticRepository2 = app(ResticRepository::class);
+    $resticWrapper2 = app(ResticWrapper::class);
+    $builder2 = new ComposeBundleBuilder($resticRepository2, $resticWrapper2);
+
+    expect($builder2->build($restore))->toBe([]);
+
+    // empty array
+    $backup->update(['manifest' => ['compose_files' => []]]);
+    expect($builder->describe($backup))->toBe([]);
+});
+
+it('build() throws InvalidArgumentException when target_path is null or empty string', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => ['compose_files' => []],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_path' => null,
+    ]);
+
+    $resticRepository = app(ResticRepository::class);
+    $wrapper = Mockery::mock(ResticWrapper::class);
+    $builder = new ComposeBundleBuilder($resticRepository, $wrapper);
+
+    expect(fn () => $builder->build($restore))->toThrow(InvalidArgumentException::class, 'restore has no target path');
+
+    $restore->update(['target_path' => '']);
+    expect(fn () => $builder->build($restore))->toThrow(InvalidArgumentException::class, 'restore has no target path');
+});

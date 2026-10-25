@@ -1,6 +1,5 @@
 <?php
 
-use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
@@ -861,62 +860,6 @@ test('FAILED restore row does NOT show Relaunch command section', function (): v
         ->assertDontSee('data-test="copy-relaunch-command"', escape: false);
 });
 
-/**
- * Canned ServerExecutor for restic dump via RemoteContainerProbe.
- */
-function cannedDumpExecutor(array &$executed, array $overrides = []): ServerExecutor
-{
-    $config = array_merge([
-        'dump_launch' => new CommandResult(0, 'dump-container-id'),
-        'dump_state_running' => '{"Running":true,"ExitCode":0}',
-        'dump_state_stopped' => '{"Running":false,"ExitCode":0}',
-        'dump_logs' => '',
-        'dump_launch_stderr' => null,
-    ], $overrides);
-
-    $executor = Mockery::mock(ServerExecutor::class);
-
-    $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
-            $executed[] = $command;
-
-            if (str_starts_with($command, 'docker rm -f')) {
-                return new CommandResult(0, '');
-            }
-
-            if (str_starts_with($command, 'docker kill')) {
-                return new CommandResult(0, '');
-            }
-
-            if (str_contains($command, 'restic/restic') && str_contains($command, ' dump ')) {
-                if ($config['dump_launch_stderr'] !== null) {
-                    return new CommandResult(1, '', $config['dump_launch_stderr']);
-                }
-
-                return $config['dump_launch'];
-            }
-
-            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-dump-')) {
-                static $dumpPoll = 0;
-                $dumpPoll++;
-
-                return new CommandResult(0, $dumpPoll === 1 ? $config['dump_state_running'] : $config['dump_state_stopped']);
-            }
-
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-dump-')) {
-                return new CommandResult(0, $config['dump_logs']);
-            }
-
-            throw new RuntimeException("Unexpected command: {$command}");
-        });
-
-    $executor->shouldReceive('disconnect')
-        ->zeroOrMoreTimes()
-        ->with(Mockery::type(Server::class));
-
-    return $executor;
-}
-
 test('COMPLETED restore: owner can download rewritten compose, non-owner gets 403, FAILED still shows error, dump failure surfaces', function (): void {
     config(['backup.staging_dir' => '/var/tmp/stratum', 'backup.poll_interval_ms' => 1, 'backup.max_run_seconds' => 10, 'restore.browse_max_output_bytes' => 2097152]);
 
@@ -952,7 +895,8 @@ test('COMPLETED restore: owner can download rewritten compose, non-owner gets 40
 
     // (a) owner + COMPLETED restore: stub dump
     $executed = [];
-    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed, ['dump_logs' => $composeYaml]));
+    $servers = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed, $servers, ['dump_logs' => $composeYaml]));
     app()->instance(ResticRepository::class, new ResticRepository);
 
     $component = Livewire::test('pages::restores.create')
@@ -990,7 +934,8 @@ test('COMPLETED restore: owner can download rewritten compose, non-owner gets 40
         'target_path' => '/var/tmp/stratum/restores/1/1/3',
     ]);
     $executed2 = [];
-    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed2, ['dump_state_stopped' => '{"Running":false,"ExitCode":1}', 'dump_logs' => 'some error']));
+    $servers2 = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed2, $servers2, ['dump_state_stopped' => '{"Running":false,"ExitCode":1}', 'dump_logs' => 'some error']));
     $this->expectException(Throwable::class);
     Livewire::test('pages::restores.create')
         ->set('serverId', $this->server->id)
