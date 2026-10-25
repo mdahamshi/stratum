@@ -4,13 +4,11 @@ use App\Enums\DataNature;
 use App\Enums\Tier;
 use App\Models\Backup;
 use App\Models\BackupPlan;
-use App\Models\BackupPlanItem;
 use App\Models\Classification;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\VerificationRun;
 use App\Services\Backup\BackupSavings;
-use App\Support\ByteSize;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -112,74 +110,30 @@ new #[Title('Dashboard')] class extends Component {
     }
 
     /**
-     * Aggregated estimated backup size saved across the user's servers.
+     * Aggregated observed backup savings across the authenticated user's servers.
      *
-     * For each server, takes the newest finalized, unblocked BackupPlan and sums
-     * size_bytes from its items. saved = sum of size_bytes where included == false.
-     * total = sum of all non-null size_bytes.
+     * A server contributes only when both baseline_bytes and stored_bytes are ints
+     * (i.e. it has a full-disk baseline and a completed backup). Across contributing
+     * servers, sums baseline_bytes, scanned_bytes, stored_bytes and excluded_bytes,
+     * adding each figure only when it is an int.
      *
-     * @return array{saved_bytes: int, total_bytes: int, saved_human: string, total_human: string, percent: int|null}
+     * @return array{baseline_bytes: ?int, scanned_bytes: ?int, stored_bytes: ?int,
+     *   stored_source: ?string, reduction_pct: ?int, coverage_pct: ?int, excluded_bytes: ?int}
      */
     #[Computed]
-    public function estimatedBackupSizeSaved(): array
-    {
-        $servers = Server::where('user_id', Auth::id())->get();
-
-        $totalSavedBytes = 0;
-        $totalPlanBytes = 0;
-
-        foreach ($servers as $server) {
-            $plan = BackupPlan::latestFinalizedFor($server);
-
-            if ($plan === null) {
-                continue;
-            }
-
-            $items = $plan->items()->get();
-
-            foreach ($items as $item) {
-                if ($item->size_bytes === null) {
-                    continue;
-                }
-
-                $totalPlanBytes += $item->size_bytes;
-
-                if (!$item->included) {
-                    $totalSavedBytes += $item->size_bytes;
-                }
-            }
-        }
-
-        $percent = $totalPlanBytes > 0 ? (int) round(($totalSavedBytes / $totalPlanBytes) * 100) : null;
-
-        // When no plan data exists (total_bytes == 0), show '—' instead of '0 B'
-        $savedHuman = $totalPlanBytes > 0 ? ByteSize::from($totalSavedBytes)->toNullableHuman() : '—';
-
-        return [
-            'saved_bytes' => $totalSavedBytes,
-            'total_bytes' => $totalPlanBytes,
-            'saved_human' => $savedHuman,
-            'total_human' => ByteSize::from($totalPlanBytes)->toNullableHuman(),
-            'percent' => $percent,
-        ];
-    }
-
-    /**
-     * Aggregated observed saving vs full disk across the user's servers.
-     *
-     * @return array{observed_line: string|null}
-     */
-    #[Computed]
-    public function observedBackupSaving(): array
+    public function aggregateBackupSavings(): array
     {
         $servers = Server::where('user_id', Auth::id())->get();
 
         $sumBaseline = 0;
+        $sumScanned = 0;
         $sumStored = 0;
+        $sumExcluded = 0;
         $contributes = false;
 
         foreach ($servers as $server) {
             $result = app(BackupSavings::class)->forServer($server);
+
             $baselineBytes = $result['baseline_bytes'] ?? null;
             $storedBytes = $result['stored_bytes'] ?? null;
 
@@ -187,21 +141,39 @@ new #[Title('Dashboard')] class extends Component {
                 $sumBaseline += $baselineBytes;
                 $sumStored += $storedBytes;
                 $contributes = true;
+
+                if (is_int($result['scanned_bytes'] ?? null)) {
+                    $sumScanned += $result['scanned_bytes'];
+                }
+
+                if (is_int($result['excluded_bytes'] ?? null)) {
+                    $sumExcluded += $result['excluded_bytes'];
+                }
             }
         }
 
-        if (!$contributes || $sumBaseline <= 0) {
+        if (!$contributes) {
             return [
-                'observed_line' => null,
+                'baseline_bytes' => null,
+                'scanned_bytes' => null,
+                'stored_bytes' => null,
+                'stored_source' => null,
+                'reduction_pct' => null,
+                'coverage_pct' => null,
+                'excluded_bytes' => null,
             ];
         }
 
-        $pct = (int) round((($sumBaseline - $sumStored) / $sumBaseline) * 100);
-        $storedHuman = ByteSize::from($sumStored)->toHuman();
-        $baselineHuman = ByteSize::from($sumBaseline)->toHuman();
+        $reductionPct = $sumBaseline > 0 && $sumStored > 0 ? (int) round((($sumBaseline - $sumStored) / $sumBaseline) * 100) : null;
 
         return [
-            'observed_line' => "Observed saving vs full disk: {$pct}% ({$storedHuman} of {$baselineHuman})",
+            'baseline_bytes' => $sumBaseline,
+            'scanned_bytes' => $sumScanned,
+            'stored_bytes' => $sumStored,
+            'stored_source' => 'latest',
+            'reduction_pct' => $reductionPct,
+            'coverage_pct' => null,
+            'excluded_bytes' => $sumExcluded,
         ];
     }
 
@@ -278,7 +250,7 @@ new #[Title('Dashboard')] class extends Component {
         ];
     @endphp
 
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <a href="{{ route('servers.index') }}" class="block">
             <x-stat-card title="Servers" description="Total server count" value="{{ $this->serverCount }}" />
         </a>
@@ -293,29 +265,6 @@ new #[Title('Dashboard')] class extends Component {
 
         <a href="{{ route('plans.index') }}" class="block">
             <x-stat-card title="Blocked plans" description="Plans blocked from finalization" value="{{ $this->blockedPlanCount }}" />
-        </a>
-
-        <a href="{{ route('plans.index') }}" class="block">
-            <x-stat-card title="Estimated backup size saved" description="Plan-time excluded bytes" value="{{ $this->estimatedBackupSizeSaved['saved_human'] }}" variant="trend" :value="$this->estimatedBackupSizeSaved['saved_human']">
-                @if ($this->estimatedBackupSizeSaved['total_bytes'] > 0)
-                    <div class="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-                        {{ $this->estimatedBackupSizeSaved['percent'] }}% of plan bytes excluded
-                    </div>
-                @else
-                    <div class="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-                        <a href="{{ route('plans.index') }}" class="underline hover:no-underline">{{ __('no sized plan yet') }}</a>
-                    </div>
-                @endif
-                @if ($this->observedBackupSaving['observed_line'])
-                    <div class="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-                        {{ $this->observedBackupSaving['observed_line'] }}
-                    </div>
-                @else
-                    <div class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-                        —
-                    </div>
-                @endif
-            </x-stat-card>
         </a>
 
         <a href="{{ $this->lastVerification ? route('servers.verification', $this->lastVerification->server) : route('servers.index') }}" class="block">
@@ -344,6 +293,10 @@ new #[Title('Dashboard')] class extends Component {
                 @endif
             </x-stat-card>
         </a>
+    </div>
+
+    <div class="mt-6">
+        <x-backup-savings-card :savings="$this->aggregateBackupSavings" />
     </div>
 
     <div class="mt-6">
