@@ -213,6 +213,7 @@ class ResticWrapper
         $options = $pollOptions ?? PollOptions::forBackup($backupId ?? 0);
         $lockFlag = $noLock ? ' --no-lock' : '';
 
+        // First attempt: with --summary
         $containerName = 'stratum-restic-snap-'.uniqid();
         $cmd = $this->buildResticCommand($containerName, $env, 'snapshots --summary '.ShellQuote::quote($snapshotId)."{$lockFlag} --json", $resticImage);
 
@@ -232,40 +233,19 @@ class ResticWrapper
 
             if ($pollResult->exit_code !== 0) {
                 $this->probe->cleanupContainer($server, $containerName);
-                Log::warning('restic snapshots with --summary failed, retrying without --summary', [
-                    'snapshot_id' => $snapshotId,
-                ]);
-                $containerNameRetry = 'stratum-restic-snap-'.uniqid();
-                $cmdRetry = $this->buildResticCommand($containerNameRetry, $env, 'snapshots '.ShellQuote::quote($snapshotId)."{$lockFlag} --json", $resticImage);
 
-                try {
-                    $pollResult = $this->probe->runAndPoll($server, $containerNameRetry, $cmdRetry, $options);
+                // Check if error is a flag rejection (unknown/unsupported --summary flag)
+                $errorTail = ResticJsonParser::tailErrorOutput($rawLogs);
+                if ($this->isFlagRejectionError($errorTail)) {
+                    Log::warning('restic snapshots with --summary failed due to unsupported flag, retrying without --summary', [
+                        'snapshot_id' => $snapshotId,
+                    ]);
 
-                    if ($pollResult->health_status === 'launch_failed') {
-                        throw new \RuntimeException("Failed to launch restic snapshots container: {$pollResult->launch_error}");
-                    }
-
-                    $logsResult = $this->executor->execute($server, "docker logs {$containerNameRetry} 2>&1");
-                    $rawLogs = $logsResult->stdout;
-
-                    if ($pollResult->timed_out) {
-                        throw new \RuntimeException('restic snapshots timed out after max run time');
-                    }
-
-                    if ($pollResult->exit_code !== 0) {
-                        $errorTail = ResticJsonParser::tailErrorOutput($rawLogs);
-                        throw new \RuntimeException("restic snapshots failed with exit code {$pollResult->exit_code}: {$errorTail}");
-                    }
-
-                    $paths = ResticJsonParser::parseSnapshotPaths($rawLogs);
-                    $this->probe->cleanupContainer($server, $containerNameRetry);
-                    $this->lastSnapshotLogs = $rawLogs;
-
-                    return $paths;
-                } catch (\Throwable $e) {
-                    $this->probe->cleanupContainer($server, $containerNameRetry);
-                    throw $e;
+                    return $this->snapshotPathsWithoutSummary($server, $snapshotId, $env, $options, $lockFlag, $resticImage);
                 }
+
+                // Genuine error (locked repo, bad snapshot id, etc.) — throw immediately
+                throw new \RuntimeException("restic snapshots failed with exit code {$pollResult->exit_code}: {$errorTail}");
             }
 
             $paths = ResticJsonParser::parseSnapshotPaths($rawLogs);
@@ -275,6 +255,72 @@ class ResticWrapper
             return $paths;
         } catch (\Throwable $e) {
             $this->probe->cleanupContainer($server, $containerName);
+            throw $e;
+        }
+    }
+
+    /**
+     * Check if the error output indicates an unknown/unsupported flag error.
+     *
+     * restic prints errors like:
+     *   "Fatal: unknown flag: --summary"
+     *   "Fatal: flag provided but not defined: --summary"
+     *   "Fatal: unknown shorthand flag: -s"
+     */
+    private function isFlagRejectionError(string $errorOutput): bool
+    {
+        $lower = strtolower($errorOutput);
+
+        return str_contains($lower, 'unknown flag')
+            || str_contains($lower, 'flag provided but not defined')
+            || str_contains($lower, 'unknown shorthand flag');
+    }
+
+    /**
+     * Run restic snapshots without --summary flag (retry path).
+     *
+     * @param  array<string, string>  $env
+     * @return list<string> Snapshot path roots.
+     *
+     * @throws \RuntimeException If restic snapshots fails or times out
+     */
+    private function snapshotPathsWithoutSummary(
+        Server $server,
+        string $snapshotId,
+        array $env,
+        PollOptions $options,
+        string $lockFlag,
+        string $resticImage,
+    ): array {
+        $containerNameRetry = 'stratum-restic-snap-'.uniqid();
+        $cmdRetry = $this->buildResticCommand($containerNameRetry, $env, 'snapshots '.ShellQuote::quote($snapshotId)."{$lockFlag} --json", $resticImage);
+
+        try {
+            $pollResult = $this->probe->runAndPoll($server, $containerNameRetry, $cmdRetry, $options);
+
+            if ($pollResult->health_status === 'launch_failed') {
+                throw new \RuntimeException("Failed to launch restic snapshots container: {$pollResult->launch_error}");
+            }
+
+            $logsResult = $this->executor->execute($server, "docker logs {$containerNameRetry} 2>&1");
+            $rawLogs = $logsResult->stdout;
+
+            if ($pollResult->timed_out) {
+                throw new \RuntimeException('restic snapshots timed out after max run time');
+            }
+
+            if ($pollResult->exit_code !== 0) {
+                $errorTail = ResticJsonParser::tailErrorOutput($rawLogs);
+                throw new \RuntimeException("restic snapshots failed with exit code {$pollResult->exit_code}: {$errorTail}");
+            }
+
+            $paths = ResticJsonParser::parseSnapshotPaths($rawLogs);
+            $this->probe->cleanupContainer($server, $containerNameRetry);
+            $this->lastSnapshotLogs = $rawLogs;
+
+            return $paths;
+        } catch (\Throwable $e) {
+            $this->probe->cleanupContainer($server, $containerNameRetry);
             throw $e;
         }
     }

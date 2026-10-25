@@ -3945,3 +3945,486 @@ JSON,
         ->and($backup->manifest['compose_files'][0]['reason'])->toContain('missing.yml')
         ->and($backup->manifest['compose_files'][0]['project'])->toBe('myproject');
 });
+
+/**
+ * ResticWrapper::snapshotPaths() retry behavior tests.
+ *
+ * These test the specific retry logic for --summary flag rejection vs
+ * genuine errors like locked repository.
+ */
+it('snapshotPaths: locked repository error throws on first attempt (no retry)', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $executed = [];
+
+    // Locked repository error — should NOT retry, throw immediately
+    $config = [
+        'docker_ps' => '',
+        'docker_inspect' => '',
+        // restic snapshots launch — first attempt with --summary
+        'restic_snapshots_launch' => new CommandResult(0, 'snapshots-container-id-1'),
+        // docker inspect state for snapshots container (polling)
+        'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
+        'docker_inspect_state_stopped' => '{"Running":false,"ExitCode":1}',
+        // docker logs for snapshots container — locked repository error
+        'docker_snapshots_logs' => "Fatal: unable to create lock in backend: repository is already locked exclusively by PID 12345\n",
+        // docker rm -f snapshots container
+        'snapshots_cleanup' => new CommandResult(0, ''),
+    ];
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
+            $executed[] = $command;
+
+            // restic snapshots (snapshotPaths) — first attempt
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                return $config['restic_snapshots_launch'];
+            }
+
+            // docker inspect state for snapshots container (polling)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
+                static $snapPoll = 0;
+                $snapPoll++;
+                if ($snapPoll === 1) {
+                    return new CommandResult(0, $config['docker_inspect_state_running']);
+                }
+
+                return new CommandResult(0, $config['docker_inspect_state_stopped']);
+            }
+
+            // docker logs for snapshots container
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, $config['docker_snapshots_logs']);
+            }
+
+            // docker rm -f snapshots container
+            if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
+                return $config['snapshots_cleanup'];
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    // Allow disconnect to be called any number of times (it's called by the caller, not ResticWrapper)
+    $executor->shouldReceive('disconnect')->byDefault();
+
+    $wrapper = new ResticWrapper($executor);
+
+    try {
+        $wrapper->snapshotPaths($server, 'abc123', []);
+        $this->fail('Expected RuntimeException for locked repository');
+    } catch (RuntimeException $e) {
+        expect($e->getMessage())->toContain('unable to create lock');
+    }
+
+    // Should only launch snapshots ONCE (no retry)
+    $snapLaunchCount = collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_contains($c, 'snapshots') && str_contains($c, '--json'))->count();
+    expect($snapLaunchCount)->toBe(1);
+});
+
+it('snapshotPaths: flag rejection error retries without --summary and succeeds', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $executed = [];
+
+    // First attempt: flag rejection error (unknown flag --summary)
+    // Second attempt: succeeds without --summary
+    $config = [
+        'docker_ps' => '',
+        'docker_inspect' => '',
+        // restic snapshots launch — first attempt with --summary (fails)
+        'restic_snapshots_launch_1' => new CommandResult(0, 'snapshots-container-id-1'),
+        // restic snapshots launch — second attempt without --summary (succeeds)
+        'restic_snapshots_launch_2' => new CommandResult(0, 'snapshots-container-id-2'),
+        // docker inspect state for snapshots container (polling) - first attempt
+        'docker_inspect_state_running_1' => '{"Running":true,"ExitCode":0}',
+        'docker_inspect_state_stopped_1' => '{"Running":false,"ExitCode":1}',
+        // docker inspect state for snapshots container (polling) - second attempt
+        'docker_inspect_state_running_2' => '{"Running":true,"ExitCode":0}',
+        'docker_inspect_state_stopped_2' => '{"Running":false,"ExitCode":0}',
+        // docker logs for snapshots container — first attempt: flag rejection error
+        'docker_snapshots_logs_1' => "Fatal: unknown flag: --summary\n",
+        // docker logs for snapshots container — second attempt: success
+        'docker_snapshots_logs_2' => json_encode([['id' => 'abc123', 'paths' => ['/srv/data']]]),
+        // docker rm -f snapshots container
+        'snapshots_cleanup' => new CommandResult(0, ''),
+    ];
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
+            $executed[] = $command;
+
+            // restic snapshots (snapshotPaths)
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                static $launchCount = 0;
+                $launchCount++;
+
+                return $launchCount === 1 ? $config['restic_snapshots_launch_1'] : $config['restic_snapshots_launch_2'];
+            }
+
+            // docker inspect state for snapshots container (polling)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
+                static $snapPoll = 0;
+                $snapPoll++;
+                if ($snapPoll <= 2) {
+                    // First attempt polls
+                    return new CommandResult(0, $snapPoll === 1 ? $config['docker_inspect_state_running_1'] : $config['docker_inspect_state_stopped_1']);
+                } else {
+                    // Second attempt polls
+                    return new CommandResult(0, $snapPoll === 3 ? $config['docker_inspect_state_running_2'] : $config['docker_inspect_state_stopped_2']);
+                }
+            }
+
+            // docker logs for snapshots container
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                static $logCount = 0;
+                $logCount++;
+
+                return $logCount === 1 ? new CommandResult(0, $config['docker_snapshots_logs_1']) : new CommandResult(0, $config['docker_snapshots_logs_2']);
+            }
+
+            // docker rm -f snapshots container
+            if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
+                return $config['snapshots_cleanup'];
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    // Allow disconnect to be called any number of times (it's called by the caller, not ResticWrapper)
+    $executor->shouldReceive('disconnect')->byDefault();
+
+    $wrapper = new ResticWrapper($executor);
+
+    $paths = $wrapper->snapshotPaths($server, 'abc123', []);
+
+    expect($paths)->toBe(['/srv/data']);
+
+    // Should launch snapshots TWICE (first with --summary, retry without)
+    $snapLaunchCount = collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_contains($c, 'snapshots') && str_contains($c, '--json'))->count();
+    expect($snapLaunchCount)->toBe(2);
+
+    // First launch should have --summary, second should not
+    $snapCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_contains($c, 'snapshots') && str_contains($c, '--json'))->values()->all();
+    expect($snapCmds[0])->toContain('--summary');
+    expect($snapCmds[1])->not->toContain('--summary');
+});
+
+it('snapshotPaths: bad snapshot id error throws on first attempt (no retry)', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $executed = [];
+
+    // Bad snapshot id error — should NOT retry, throw immediately
+    $config = [
+        'docker_ps' => '',
+        'docker_inspect' => '',
+        // restic snapshots launch — first attempt with --summary
+        'restic_snapshots_launch' => new CommandResult(0, 'snapshots-container-id-1'),
+        // docker inspect state for snapshots container (polling)
+        'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
+        'docker_inspect_state_stopped' => '{"Running":false,"ExitCode":1}',
+        // docker logs for snapshots container — bad snapshot id error
+        'docker_snapshots_logs' => "Fatal: snapshot abc123 not found\n",
+        // docker rm -f snapshots container
+        'snapshots_cleanup' => new CommandResult(0, ''),
+    ];
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
+            $executed[] = $command;
+
+            // restic snapshots (snapshotPaths) — first attempt
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                return $config['restic_snapshots_launch'];
+            }
+
+            // docker inspect state for snapshots container (polling)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
+                static $snapPoll = 0;
+                $snapPoll++;
+                if ($snapPoll === 1) {
+                    return new CommandResult(0, $config['docker_inspect_state_running']);
+                }
+
+                return new CommandResult(0, $config['docker_inspect_state_stopped']);
+            }
+
+            // docker logs for snapshots container
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, $config['docker_snapshots_logs']);
+            }
+
+            // docker rm -f snapshots container
+            if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
+                return $config['snapshots_cleanup'];
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    // Allow disconnect to be called any number of times (it's called by the caller, not ResticWrapper)
+    $executor->shouldReceive('disconnect')->byDefault();
+
+    $wrapper = new ResticWrapper($executor);
+
+    try {
+        $wrapper->snapshotPaths($server, 'abc123', []);
+        $this->fail('Expected RuntimeException for bad snapshot id');
+    } catch (RuntimeException $e) {
+        expect($e->getMessage())->toContain('snapshot abc123 not found');
+    }
+
+    // Should only launch snapshots ONCE (no retry)
+    $snapLaunchCount = collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_contains($c, 'snapshots') && str_contains($c, '--json'))->count();
+    expect($snapLaunchCount)->toBe(1);
+});
+
+it('flag rejection on snapshots --summary retries without --summary and backup completes with stored_bytes = null', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $executed = [];
+
+    // First attempt: flag rejection error (unknown flag --summary)
+    // Second attempt: succeeds without --summary (no summary block in output)
+    $config = [
+        'docker_ps' => "a1b2c3d4e5f6\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+        'restic_cat_config' => new CommandResult(0, 'probe-container-id'),
+        'restic_init' => new CommandResult(0, ''),
+        'restic_backup_launch' => new CommandResult(0, 'container-id-123'),
+        // restic snapshots launch — first attempt with --summary (fails with flag rejection)
+        'restic_snapshots_launch_1' => new CommandResult(0, 'snapshots-container-id-1'),
+        // restic snapshots launch — second attempt without --summary (succeeds)
+        'restic_snapshots_launch_2' => new CommandResult(0, 'snapshots-container-id-2'),
+        // docker inspect state for probe/init containers
+        'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
+        'docker_inspect_probe_state_stopped' => '{"Running":false,"ExitCode":1}',
+        'docker_inspect_init_state_stopped' => '{"Running":false,"ExitCode":0}',
+        // docker inspect state for backup container
+        'docker_inspect_state_stopped' => '{"Running":false,"ExitCode":0}',
+        // docker inspect state for snapshots container — first attempt fails (exit 1), second succeeds (exit 0)
+        'docker_inspect_snap_stopped_fail' => '{"Running":false,"ExitCode":1}',
+        'docker_inspect_snap_stopped_ok' => '{"Running":false,"ExitCode":0}',
+        // docker logs for backup container
+        'docker_logs' => <<<'JSON'
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
+JSON,
+        // docker logs for snapshots container — first attempt: flag rejection error
+        'docker_snapshots_logs_1' => "Fatal: unknown flag: --summary\n",
+        // docker logs for snapshots container — second attempt: success WITHOUT summary block
+        'docker_snapshots_logs_2' => json_encode([['id' => 'abc123', 'paths' => ['/srv/data/test-app']]]),
+        // docker rm -f snapshots container
+        'snapshots_cleanup' => new CommandResult(0, ''),
+    ];
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
+            $executed[] = $command;
+
+            // docker ps -q
+            if (str_starts_with($command, 'docker ps -q')) {
+                return new CommandResult(0, $config['docker_ps']);
+            }
+
+            // docker inspect --format '{{json .}}' for container detection
+            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
+                return new CommandResult(0, $config['docker_inspect']);
+            }
+
+            // restic cat config (probe)
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
+                return $config['restic_cat_config'];
+            }
+
+            // restic init
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
+                return $config['restic_init'];
+            }
+
+            // restic backup launch
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
+                return $config['restic_backup_launch'];
+            }
+
+            // docker inspect state for probe/init containers (stratum-restic-init-)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-init-')) {
+                static $initPoll = 0;
+                $initPoll++;
+                if ($initPoll === 1) {
+                    return new CommandResult(0, $config['docker_inspect_state_running']);
+                }
+                if ($initPoll === 2) {
+                    return new CommandResult(0, $config['docker_inspect_probe_state_stopped']);
+                }
+                if ($initPoll === 3) {
+                    return new CommandResult(0, $config['docker_inspect_state_running']);
+                }
+
+                return new CommandResult(0, $config['docker_inspect_init_state_stopped']);
+            }
+
+            // docker inspect state for backup container (polling)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-') && ! str_contains($command, 'stratum-restic-init-') && ! str_contains($command, 'stratum-restic-snap-')) {
+                static $resticPoll = 0;
+                $resticPoll++;
+                if ($resticPoll === 1) {
+                    return new CommandResult(0, $config['docker_inspect_state_running']);
+                }
+
+                return new CommandResult(0, $config['docker_inspect_state_stopped']);
+            }
+
+            // docker logs for probe/init containers (stratum-restic-init-)
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-init-')) {
+                return new CommandResult(0, '');
+            }
+
+            // docker logs for backup container
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-') && ! str_contains($command, 'stratum-restic-snap-') && ! str_contains($command, 'stratum-restic-init-')) {
+                return new CommandResult(0, $config['docker_logs']);
+            }
+
+            // restic snapshots (snapshotPaths)
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                static $launchCount = 0;
+                $launchCount++;
+
+                return $launchCount === 1 ? $config['restic_snapshots_launch_1'] : $config['restic_snapshots_launch_2'];
+            }
+
+            // docker inspect state for snapshots container (polling)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
+                static $snapPoll = 0;
+                $snapPoll++;
+                if ($snapPoll <= 2) {
+                    // First attempt polls: running then stopped with exit code 1 (failure)
+                    return new CommandResult(0, $snapPoll === 1 ? $config['docker_inspect_state_running'] : $config['docker_inspect_snap_stopped_fail']);
+                } else {
+                    // Second attempt polls: running then stopped with exit code 0 (success)
+                    return new CommandResult(0, $snapPoll === 3 ? $config['docker_inspect_state_running'] : $config['docker_inspect_snap_stopped_ok']);
+                }
+            }
+
+            // docker logs for snapshots container
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                static $logCount = 0;
+                $logCount++;
+
+                return $logCount === 1 ? new CommandResult(0, $config['docker_snapshots_logs_1']) : new CommandResult(0, $config['docker_snapshots_logs_2']);
+            }
+
+            // docker rm -f snapshots container
+            if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
+                return $config['snapshots_cleanup'];
+            }
+
+            // docker rm -f restic container (backup, init)
+            if (str_contains($command, 'docker rm -f stratum-restic-')) {
+                return new CommandResult(0, '');
+            }
+
+            // dumps staging dir mkdir
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+
+            // docker run -d for dump containers
+            if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
+                return new CommandResult(0, 'dump-container-id');
+            }
+
+            // docker inspect state for dump container (polling)
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-dump-')) {
+                static $dumpPoll = 0;
+                $dumpPoll++;
+                if ($dumpPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            // docker logs for dump container
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-dump-')) {
+                return new CommandResult(0, '');
+            }
+
+            // test -f for dump file verification
+            if (str_contains($command, 'test -f') && str_contains($command, '.dump')) {
+                return new CommandResult(0, "OK\n");
+            }
+
+            // docker rm -f for dump containers
+            if (str_starts_with($command, 'docker rm -f stratum-dump-')) {
+                return new CommandResult(0, '');
+            }
+
+            // integrity check containers (stratum-integrity-) — pg_restore --list sidecar
+            if (str_starts_with($command, 'docker rm -f stratum-integrity-')) {
+                return new CommandResult(0, '');
+            }
+            if (str_starts_with($command, 'docker run -d --name stratum-integrity-')) {
+                return new CommandResult(0, 'integrity-container-id');
+            }
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-integrity-')) {
+                static $integrityPoll = 0;
+                $integrityPoll++;
+                if ($integrityPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-integrity-')) {
+                return new CommandResult(0, '');
+            }
+
+            // staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+            // compose staging dir mkdir
+            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+            // compose staging dir cleanup
+            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $runner = makeBackupRunner($executor);
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    // Backup completes successfully
+    expect($backup->status)->toBe(BackupStatus::COMPLETED)
+        ->and($backup->snapshot_id)->toBe('abc123')
+        ->and($backup->manifest['snapshot']['snapshot_id'])->toBe('abc123')
+        ->and($backup->manifest['snapshot']['stored_bytes'])->toBeNull(); // No summary block on retry
+
+    // Two snapshots launches: first with --summary, second without
+    $snapCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_contains($c, 'snapshots') && str_contains($c, '--json'))->values()->all();
+    expect($snapCmds)->toHaveCount(2);
+    expect($snapCmds[0])->toContain('--summary');
+    expect($snapCmds[1])->not->toContain('--summary');
+});
