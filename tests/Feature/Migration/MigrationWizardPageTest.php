@@ -851,3 +851,40 @@ test('confirm modal names the backup in backup mode and keeps the fresh-mode sen
 
     $freshComponent->assertSee('will be backed up to its preferred destination and restored onto');
 });
+
+test('clearing backupId in backup mode renders page with selectedBackup null and confirmBlocked true, dispatches no RunMigrationJob', function (): void {
+    Queue::fake();
+
+    $dest = BackupDestination::factory()->create(['user_id' => $this->user->id]);
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $dest->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-clear',
+    ]);
+
+    // Start with a valid backup selected
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup')
+        ->set('targetServerId', $this->target->id)
+        ->set('backupId', $backup->id);
+
+    // Verify backup is selected
+    expect($component->get('selectedBackup'))->not->toBeNull();
+    expect($component->get('confirmBlocked'))->toBeFalse();
+
+    // Now clear the backupId by setting it to '' (empty string, as flux:select does)
+    $component->set('backupId', '');
+
+    // Page should render without error
+    $component->assertOk();
+
+    // selectedBackup should be null
+    expect($component->get('selectedBackup'))->toBeNull();
+
+    // confirmBlocked should be true (no backup selected)
+    expect($component->get('confirmBlocked'))->toBeTrue();
+
+    // No RunMigrationJob should be dispatched
+    Queue::assertNotPushed(RunMigrationJob::class);
+});
