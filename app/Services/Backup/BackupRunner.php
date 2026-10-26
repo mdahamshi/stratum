@@ -420,7 +420,7 @@ class BackupRunner
     /**
      * Detect database containers on the server.
      *
-     * @return list<array{container_name: string, container_id: string, slug: string, engine: 'postgres'|'mysql'|'mariadb', image_base: string, env: array<string, string>, network_mode: string|null}>
+     * @return list<array{container_name: string, container_id: string, slug: string, engine: 'postgres'|'mysql'|'mariadb', image_base: string, env: array<string, string>, network_mode: string|null, service: string, compose_project: string}>
      */
     private function detectDatabases(Server $server): array
     {

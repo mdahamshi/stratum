@@ -27,8 +27,8 @@ class DatabaseDumpEngine
     /**
      * Run dumps for all detected databases.
      *
-     * @param  list<array{container_name: string, container_id: string, slug: string, engine: 'postgres'|'mysql'|'mariadb', image_base: string, env: array<string, string>, network_mode: string|null}>  $databases
-     * @return list<array{slug: string, engine: string, status: 'ok'|'skipped'|'failed', reason?: string, dump_path?: string}>
+     * @param  list<array{container_name: string, container_id: string, slug: string, engine: 'postgres'|'mysql'|'mariadb', image_base: string, env: array<string, string>, network_mode: string|null, service: string, compose_project: string}>  $databases
+     * @return list<array{slug: string, engine: string, status: 'ok'|'skipped'|'failed', reason?: string, dump_path?: string, container_name: string, service: string, compose_project: string}>
      */
     public function runDumps(
         Server $server,
@@ -36,11 +36,15 @@ class DatabaseDumpEngine
         string $stagingDir,
         array $databases,
     ): array {
-        /** @var list<array{slug: string, engine: string, status: 'ok'|'skipped'|'failed', reason?: string, dump_path?: string}> $results */
+        /** @var list<array{slug: string, engine: string, status: 'ok'|'skipped'|'failed', reason?: string, dump_path?: string, container_name: string, service: string, compose_project: string}> $results */
         $results = [];
 
         foreach ($databases as $db) {
             $credentials = DatabaseContainerDetector::deriveCredentials($db);
+
+            $containerName = $db['container_name'];
+            $service = $db['service'];
+            $composeProject = $db['compose_project'];
 
             if ($credentials === null) {
                 $results[] = [
@@ -48,6 +52,9 @@ class DatabaseDumpEngine
                     'engine' => $db['engine'],
                     'status' => 'skipped',
                     'reason' => 'No derivable credentials from container env',
+                    'container_name' => $containerName,
+                    'service' => $service,
+                    'compose_project' => $composeProject,
                 ];
 
                 continue;
@@ -65,6 +72,9 @@ class DatabaseDumpEngine
                     'engine' => $db['engine'],
                     'status' => 'skipped',
                     'reason' => 'No container ID from docker inspect — cannot join the database network namespace',
+                    'container_name' => $containerName,
+                    'service' => $service,
+                    'compose_project' => $composeProject,
                 ];
 
                 continue;
@@ -80,9 +90,9 @@ class DatabaseDumpEngine
     /**
      * Run a single database dump.
      *
-     * @param  array{container_name: string, container_id: string, slug: string, engine: 'postgres'|'mysql'|'mariadb', image_base: string, env: array<string, string>, network_mode: string|null}  $db
+     * @param  array{container_name: string, container_id: string, slug: string, engine: 'postgres'|'mysql'|'mariadb', image_base: string, env: array<string, string>, network_mode: string|null, service: string, compose_project: string}  $db
      * @param  array{user: string, database: string, password: string, host: string}  $credentials
-     * @return array{slug: string, engine: string, status: 'ok'|'skipped'|'failed', reason?: string, dump_path?: string}
+     * @return array{slug: string, engine: string, status: 'ok'|'skipped'|'failed', reason?: string, dump_path?: string, container_name: string, service: string, compose_project: string}
      */
     private function runSingleDump(
         Server $server,
@@ -99,6 +109,11 @@ class DatabaseDumpEngine
         $containerName = "stratum-dump-{$backupId}-{$safeContainerName}";
         $dumpFile = "{$safeContainerName}.dump";
         $dumpPath = "{$stagingDir}/{$dumpFile}";
+
+        // Database container metadata for manifest
+        $dbContainerName = $db['container_name'];
+        $service = $db['service'];
+        $composeProject = $db['compose_project'];
 
         // Build the dump command based on engine
         $cmd = match ($db['engine']) {
@@ -117,6 +132,9 @@ class DatabaseDumpEngine
                     'engine' => $db['engine'],
                     'status' => 'failed',
                     'reason' => 'Failed to launch dump container: '.ResticJsonParser::tailErrorOutput($pollResult->launch_error ?? ''),
+                    'container_name' => $dbContainerName,
+                    'service' => $service,
+                    'compose_project' => $composeProject,
                 ];
             }
 
@@ -129,6 +147,9 @@ class DatabaseDumpEngine
                     'engine' => $db['engine'],
                     'status' => 'failed',
                     'reason' => "Dump timed out after {$maxRunSeconds}s: ".ResticJsonParser::tailErrorOutput($logs->stdout),
+                    'container_name' => $dbContainerName,
+                    'service' => $service,
+                    'compose_project' => $composeProject,
                 ];
             }
 
@@ -140,6 +161,9 @@ class DatabaseDumpEngine
                     'engine' => $db['engine'],
                     'status' => 'failed',
                     'reason' => "Dump failed with exit code {$pollResult->exit_code}: ".ResticJsonParser::tailErrorOutput($logs->stdout),
+                    'container_name' => $dbContainerName,
+                    'service' => $service,
+                    'compose_project' => $composeProject,
                 ];
             }
 
@@ -152,6 +176,9 @@ class DatabaseDumpEngine
                     'engine' => $db['engine'],
                     'status' => 'failed',
                     'reason' => 'Dump file not created at expected path',
+                    'container_name' => $dbContainerName,
+                    'service' => $service,
+                    'compose_project' => $composeProject,
                 ];
             }
 
@@ -167,6 +194,9 @@ class DatabaseDumpEngine
                     'engine' => $db['engine'],
                     'status' => 'failed',
                     'reason' => 'Dump integrity check failed: '.$integrityCheck['reason'],
+                    'container_name' => $dbContainerName,
+                    'service' => $service,
+                    'compose_project' => $composeProject,
                 ];
             }
 
@@ -175,6 +205,9 @@ class DatabaseDumpEngine
                 'engine' => $db['engine'],
                 'status' => 'ok',
                 'dump_path' => $dumpPath,
+                'container_name' => $dbContainerName,
+                'service' => $service,
+                'compose_project' => $composeProject,
             ];
         } finally {
             // Best-effort cleanup

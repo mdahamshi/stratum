@@ -712,6 +712,103 @@ JSON,
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'rm -rf') && str_contains($c, '/dumps'))->count())->toBe(1);
 });
 
+it('compose-labelled postgres container yields manifest db_dumps entry with real container_name, service, and compose_project', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $config = [
+        'docker_ps' => "abc123\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"abc123","Name":"/myproject-db-1","Config":{"Hostname":"myproject-db-1","Image":"postgres:16","Labels":{"com.docker.compose.service":"db","com.docker.compose.project":"myproject"},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+        'docker_snapshots_logs' => WireFixtures::resticSnapshotsLog('abc123', ['/mnt/data/test-app']),
+        'docker_restic_stats_logs' => '{"total_size":525}',
+    ];
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config);
+
+    $runner = makeBackupRunner($executor);
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED)
+        ->and($backup->manifest['db_dumps'])->toHaveCount(1)
+        ->and($backup->manifest['db_dumps'][0]['status'])->toBe('ok')
+        ->and($backup->manifest['db_dumps'][0]['container_name'])->toBe('myproject-db-1')
+        ->and($backup->manifest['db_dumps'][0]['service'])->toBe('db')
+        ->and($backup->manifest['db_dumps'][0]['compose_project'])->toBe('myproject');
+});
+
+it('unlabelled container yields empty strings for service and compose_project in manifest db_dumps entry', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $config = [
+        'docker_ps' => "abc123\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"abc123","Name":"/standalone-postgres","Config":{"Hostname":"standalone-postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+        'docker_snapshots_logs' => WireFixtures::resticSnapshotsLog('abc123', ['/mnt/data/test-app']),
+        'docker_restic_stats_logs' => '{"total_size":525}',
+    ];
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config);
+
+    $runner = makeBackupRunner($executor);
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED)
+        ->and($backup->manifest['db_dumps'])->toHaveCount(1)
+        ->and($backup->manifest['db_dumps'][0]['status'])->toBe('ok')
+        ->and($backup->manifest['db_dumps'][0]['container_name'])->toBe('standalone-postgres')
+        ->and($backup->manifest['db_dumps'][0]['service'])->toBe('')
+        ->and($backup->manifest['db_dumps'][0]['compose_project'])->toBe('');
+});
+
+it('skipped dump entry carries container_name, service, and compose_project', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // Postgres container missing POSTGRES_PASSWORD - will be skipped
+    $config = [
+        'docker_ps' => "abc123\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"abc123","Name":"/myproject-db-1","Config":{"Hostname":"myproject-db-1","Image":"postgres:16","Labels":{"com.docker.compose.service":"db","com.docker.compose.project":"myproject"},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+        'docker_snapshots_logs' => WireFixtures::resticSnapshotsLog('abc123', ['/mnt/data/test-app']),
+        'docker_restic_stats_logs' => '{"total_size":525}',
+    ];
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config);
+
+    $runner = makeBackupRunner($executor);
+
+    try {
+        $runner->run($server, $destination, $plan);
+        $this->fail('Expected RuntimeException');
+    } catch (RuntimeException $e) {
+        expect($e->getMessage())->toContain('All detected database dumps failed or were skipped');
+    }
+
+    $backup = Backup::where('server_id', $server->id)
+        ->where('destination_id', $destination->id)
+        ->latest()
+        ->firstOrFail();
+
+    // Backup fails because all dumps are skipped, but the manifest should still have the entry
+    expect($backup->status)->toBe(BackupStatus::FAILED)
+        ->and($backup->manifest['db_dumps'])->toHaveCount(1)
+        ->and($backup->manifest['db_dumps'][0]['status'])->toBe('skipped')
+        ->and($backup->manifest['db_dumps'][0]['container_name'])->toBe('myproject-db-1')
+        ->and($backup->manifest['db_dumps'][0]['service'])->toBe('db')
+        ->and($backup->manifest['db_dumps'][0]['compose_project'])->toBe('myproject')
+        ->and($backup->manifest['db_dumps'][0]['reason'])->toBe('No derivable credentials from container env');
+});
+
 it('restic stats timeout: backup completes with stored_bytes null', function (): void {
     config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10, 'backup.stats_timeout_seconds' => 1]);
     [$server, $destination, $plan] = createBackupTestFixtures();
@@ -961,6 +1058,8 @@ it('dump poll timeout is reported distinctly, not as an exit-code failure', func
             'image_base' => 'postgres',
             'env' => ['POSTGRES_USER' => 'postgres', 'POSTGRES_DB' => 'test', 'POSTGRES_PASSWORD' => 'secret', 'network_mode' => 'bridge'],
             'network_mode' => 'bridge',
+            'service' => '',
+            'compose_project' => '',
         ],
     ];
 

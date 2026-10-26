@@ -18,6 +18,8 @@ use App\Services\StorageDiscovery\ContainerMountParser;
 class DatabaseContainerDetector
 {
     /**
+     * Detect databases from docker inspect output.
+     *
      * @return list<array{
      *     container_name: string,
      *     container_id: string,
@@ -26,6 +28,8 @@ class DatabaseContainerDetector
      *     image_base: string,
      *     env: array<string, string>,
      *     network_mode: string|null,
+     *     service: string,
+     *     compose_project: string,
      * }>
      */
     public static function detect(string $inspectOutput): array
@@ -58,6 +62,10 @@ class DatabaseContainerDetector
             // Extract actual container env + id from inspect (not labels)
             $meta = self::extractContainerMeta($inspectOutput, $container['container_name']);
 
+            // Read compose labels from the already-parsed label map
+            $service = $container['labels']['com.docker.compose.service'] ?? '';
+            $composeProject = $container['labels']['com.docker.compose.project'] ?? '';
+
             $databases[] = [
                 'container_name' => $container['container_name'],
                 'container_id' => $meta['id'],
@@ -66,6 +74,8 @@ class DatabaseContainerDetector
                 'image_base' => $engine,
                 'env' => array_merge($env, $meta['env']),
                 'network_mode' => $meta['env']['network_mode'] ?? null,
+                'service' => $service,
+                'compose_project' => $composeProject,
             ];
         }
 
