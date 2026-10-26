@@ -355,3 +355,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-26 task-268 Dump manifest entries carry container name, service, and compose project
 - 2026-10-26 task-269 DeploymentPlanner: one pure plan from a completed restore (projects, binds, volumes, database imports)
 - 2026-10-26 task-270 DeployBundleBuilder: stage compose + .env, move data into the deploy root, write the volume/dump override
+- 2026-10-27 task-271 Compose helper command builder + database importer (readiness, empty-target guard, per-engine restore)

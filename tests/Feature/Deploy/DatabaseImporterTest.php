@@ -1,0 +1,770 @@
+<?php
+
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
+use App\Models\Server;
+use App\Services\Deploy\ComposeCommandBuilder;
+use App\Services\Deploy\DatabaseImporter;
+use App\Support\ShellQuote;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Mockery;
+use RuntimeException;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    $this->executor = Mockery::mock(ServerExecutor::class);
+    $this->compose = new ComposeCommandBuilder;
+    $this->importer = new DatabaseImporter($this->executor, $this->compose);
+});
+
+afterEach(function (): void {
+    Mockery::close();
+});
+
+/**
+ * Helper to create a mock server
+ */
+function mockServerForImporter(string $id = '1'): Server
+{
+    return Server::factory()->make(['id' => $id]);
+}
+
+/**
+ * Build a project array matching DeploymentPlanner::build()['projects'] structure
+ */
+function buildImporterProject(array $overrides = []): array
+{
+    return array_merge([
+        'project' => 'test-project',
+        'working_dir' => '/srv/app',
+        'slug' => 'stratum-1-test-project',
+        'deploy_path' => '/mnt/deploy/stratum-1-test-project',
+        'compose_dir' => '/mnt/deploy/stratum-1-test-project/compose',
+        'files' => [
+            ['destination' => '/mnt/deploy/stratum-1-test-project/compose/docker-compose.yml'],
+        ],
+        'env' => [
+            'destination' => '/mnt/deploy/stratum-1-test-project/compose/.env',
+        ],
+        'volumes' => [],
+        'databases' => [],
+    ], $overrides);
+}
+
+describe('DatabaseImporter::import', function (): void {
+    // (a) postgres happy path
+    it('runs postgres happy path: up -d, polls not-ready then ready, empty-table guard, then pg_restore with --no-owner --no-privileges and /stratum-dumps path', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        // Generate expected commands using the actual builder
+        $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+        $readyCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' pg_isready -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb'));
+        $emptyGuardCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' psql -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb').' -tAc '.ShellQuote::quote("select count(*) from information_schema.tables where table_schema not in ('pg_catalog','information_schema')"));
+        $importCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' pg_restore -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb').' --no-owner --no-privileges '.ShellQuote::quote('/stratum-dumps/db.dump'));
+
+        // up -d db
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        // First readiness check: not ready
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
+            ->andReturn(new CommandResult(1, '', ''));
+
+        // Second readiness check: ready
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        // Empty-target guard: count = 0
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $emptyGuardCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '0', ''));
+
+        // Import: pg_restore with --no-owner --no-privileges and /stratum-dumps path
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $importCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        $this->importer->import($server, $project);
+    });
+
+    // (b) mysql happy path
+    it('runs mysql happy path: uses mysqladmin ping and MYSQL_PWD import', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'mysql',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.sql',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        // Generate expected commands using the actual builder
+        $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+        $readyInner = 'MYSQL_PWD='.ShellQuote::quote('secret').' mysqladmin ping -u '.ShellQuote::quote('myuser').' --silent';
+        $readyCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($readyInner));
+        $guardSql = "select count(*) from information_schema.tables where table_schema = 'mydb'";
+        $emptyGuardInner = 'MYSQL_PWD='.ShellQuote::quote('secret').' mysql -u '.ShellQuote::quote('myuser').' -N -B -e '.ShellQuote::quote($guardSql);
+        $emptyGuardCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($emptyGuardInner));
+        $importInner = 'MYSQL_PWD='.ShellQuote::quote('secret').' mysql -u '.ShellQuote::quote('myuser').' '.ShellQuote::quote('mydb').' < '.ShellQuote::quote('/stratum-dumps/db.sql');
+        $importCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($importInner));
+
+        // up -d db
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        // Readiness check: mysqladmin ping
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        // Empty-target guard
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $emptyGuardCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '0', ''));
+
+        // Import: mysql with MYSQL_PWD
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $importCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        $this->importer->import($server, $project);
+    });
+
+    // (c) non-empty target throws before pg_restore
+    it('throws RuntimeException before pg_restore when target database already contains tables, naming the database and possible bind-mount cause', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        // Generate expected commands using the actual builder
+        $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+        $readyCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' pg_isready -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb'));
+        $emptyGuardCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' psql -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb').' -tAc '.ShellQuote::quote("select count(*) from information_schema.tables where table_schema not in ('pg_catalog','information_schema')"));
+
+        // up -d db
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        // Readiness check: ready
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        // Empty-target guard: count > 0
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $emptyGuardCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '5', ''));
+
+        expect(fn () => $this->importer->import($server, $project))
+            ->toThrow(RuntimeException::class, 'target database mydb already contains tables; a database-service bind mount may have carried restored data and the dump import was refused');
+    });
+
+    // (d) zero readiness budget throws
+    it('throws RuntimeException naming the service and seconds when readiness budget is exhausted', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        // Mock config to have zero timeout
+        config(['deploy.db_ready_timeout_seconds' => 0]);
+
+        // Generate expected commands using the actual builder
+        $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+        $readyCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' pg_isready -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb'));
+
+        // up -d db
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        // First readiness check: not ready (should fail immediately due to zero budget)
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
+            ->andReturn(new CommandResult(1, '', ''));
+
+        expect(fn () => $this->importer->import($server, $project))
+            ->toThrow(RuntimeException::class, 'database service db did not become ready within 0s');
+    });
+
+    // (e) failing import throws RuntimeException with scrubbed tail
+    it('throws RuntimeException with scrubbed error tail when pg_restore fails', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        // Generate expected commands using the actual builder
+        $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+        $readyCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' pg_isready -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb'));
+        $emptyGuardCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' psql -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb').' -tAc '.ShellQuote::quote("select count(*) from information_schema.tables where table_schema not in ('pg_catalog','information_schema')"));
+        $importCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' pg_restore -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb').' --no-owner --no-privileges '.ShellQuote::quote('/stratum-dumps/db.dump'));
+
+        // up -d db
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        // Readiness check: ready
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        // Empty-target guard: count = 0
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $emptyGuardCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '0', ''));
+
+        // Import: pg_restore fails
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $importCmd, Mockery::any())
+            ->andReturn(new CommandResult(1, '', 'pg_restore: error: could not read from input file: -e POSTGRES_PASSWORD=supersecret'));
+
+        try {
+            $this->importer->import($server, $project);
+        } catch (RuntimeException $e) {
+            $message = $e->getMessage();
+            expect($message)->toContain('database import failed for service db');
+            expect($message)->not->toContain('supersecret');
+            expect($message)->toContain('***');
+        }
+    });
+
+    // (f) no thrown exception message contains the password
+    it('never includes the password in any thrown exception message', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'supersecretpassword123',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        // Generate expected commands using the actual builder
+        $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+        $readyCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' pg_isready -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb'));
+        $emptyGuardCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' psql -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb').' -tAc '.ShellQuote::quote("select count(*) from information_schema.tables where table_schema not in ('pg_catalog','information_schema')"));
+        $importCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' pg_restore -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb').' --no-owner --no-privileges '.ShellQuote::quote('/stratum-dumps/db.dump'));
+
+        // up -d db
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        // Readiness check: ready
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        // Empty-target guard: count = 0
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $emptyGuardCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '0', ''));
+
+        // Import: pg_restore fails
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $importCmd, Mockery::any())
+            ->andReturn(new CommandResult(1, '', 'some error'));
+
+        try {
+            $this->importer->import($server, $project);
+        } catch (RuntimeException $e) {
+            $message = $e->getMessage();
+            expect($message)->not->toContain('supersecretpassword123');
+        }
+    });
+
+    // (g) database name with a quote throws invalid-identifier exception
+    it('throws invalid-identifier exception when database name contains a quote', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => "my'db",
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        expect(fn () => $this->importer->import($server, $project))
+            ->toThrow(RuntimeException::class, 'invalid database identifier for service db');
+    });
+
+    // Additional: user name with invalid character throws
+    it('throws invalid-identifier exception when user name contains invalid character', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'my-user', // hyphen is invalid
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        expect(fn () => $this->importer->import($server, $project))
+            ->toThrow(RuntimeException::class, 'invalid database identifier for service db');
+    });
+
+    // mariadb uses same code path as mysql
+    it('runs mariadb happy path using mysqladmin ping and MYSQL_PWD import', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'mariadb',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.sql',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        // Generate expected commands using the actual builder
+        $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+        $readyInner = 'MYSQL_PWD='.ShellQuote::quote('secret').' mysqladmin ping -u '.ShellQuote::quote('myuser').' --silent';
+        $readyCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($readyInner));
+        $guardSql = "select count(*) from information_schema.tables where table_schema = 'mydb'";
+        $emptyGuardInner = 'MYSQL_PWD='.ShellQuote::quote('secret').' mysql -u '.ShellQuote::quote('myuser').' -N -B -e '.ShellQuote::quote($guardSql);
+        $emptyGuardCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($emptyGuardInner));
+        $importInner = 'MYSQL_PWD='.ShellQuote::quote('secret').' mysql -u '.ShellQuote::quote('myuser').' '.ShellQuote::quote('mydb').' < '.ShellQuote::quote('/stratum-dumps/db.sql');
+        $importCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($importInner));
+
+        // up -d db
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        // Readiness check
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        // Empty-target guard
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $emptyGuardCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '0', ''));
+
+        // Import
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $importCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        $this->importer->import($server, $project);
+    });
+
+    // Builder command structure assertions
+    describe('ComposeCommandBuilder::build', function (): void {
+        it('mounts /var/run/docker.sock and deploy path at same absolute paths, runs with -w compose_dir, includes every compose file plus override and --env-file', function (): void {
+            $project = buildImporterProject([
+                'files' => [
+                    ['destination' => '/mnt/deploy/stratum-1-test-project/compose/docker-compose.yml'],
+                    ['destination' => '/mnt/deploy/stratum-1-test-project/compose/docker-compose.override.yml'],
+                ],
+                'env' => ['destination' => '/mnt/deploy/stratum-1-test-project/compose/.env'],
+                'volumes' => [['key' => 'data', 'destination' => '/mnt/deploy/stratum-1-test-project/volumes/data']],
+                'databases' => [['service' => 'db', 'dump_source' => '/restore/dumps/db.sql', 'dump_mount' => '/stratum-dumps']],
+            ]);
+
+            $cmd = $this->compose->build($project, 'up -d db');
+
+            // Verify docker run structure
+            expect($cmd)->toContain('docker run --rm');
+            expect($cmd)->toContain('-v /var/run/docker.sock:/var/run/docker.sock');
+            expect($cmd)->toContain("-v '/mnt/deploy/stratum-1-test-project':'/mnt/deploy/stratum-1-test-project'");
+            expect($cmd)->toContain("-w '/mnt/deploy/stratum-1-test-project/compose'");
+            expect($cmd)->toContain("'docker:cli'"); // default image
+            expect($cmd)->toContain('docker compose');
+            expect($cmd)->toContain("--project-directory '/mnt/deploy/stratum-1-test-project/compose'");
+            expect($cmd)->toContain("-p 'stratum-1-test-project'");
+
+            // Compose files in order
+            expect($cmd)->toContain("-f '/mnt/deploy/stratum-1-test-project/compose/docker-compose.yml'");
+            expect($cmd)->toContain("-f '/mnt/deploy/stratum-1-test-project/compose/docker-compose.override.yml'");
+
+            // Override file (because volumes or databases exist)
+            expect($cmd)->toContain("-f '/mnt/deploy/stratum-1-test-project/docker-compose.override.yml'");
+
+            // Env file
+            expect($cmd)->toContain("--env-file '/mnt/deploy/stratum-1-test-project/compose/.env'");
+
+            // The actual command
+            expect($cmd)->toContain('up -d db');
+        });
+
+        it('does not include override file when project has neither volumes nor databases', function (): void {
+            $project = buildImporterProject([
+                'volumes' => [],
+                'databases' => [],
+            ]);
+
+            $cmd = $this->compose->build($project, 'up -d web');
+
+            expect($cmd)->not->toContain('docker-compose.override.yml');
+        });
+
+        it('does not include --env-file when env is null', function (): void {
+            $project = buildImporterProject([
+                'env' => null,
+            ]);
+
+            $cmd = $this->compose->build($project, 'up -d web');
+
+            expect($cmd)->not->toContain('--env-file');
+        });
+
+        it('uses detached mode with --name when detached=true', function (): void {
+            $project = buildImporterProject([]);
+            $cmd = $this->compose->build($project, 'up -d db', true, 'my-container');
+
+            expect($cmd)->toContain('docker run -d --name \'my-container\'');
+            expect($cmd)->not->toContain('--rm');
+        });
+
+        it('throws RuntimeException when detached=true but containerName is empty', function (): void {
+            $project = buildImporterProject([]);
+
+            expect(fn () => $this->compose->build($project, 'up -d db', true, ''))
+                ->toThrow(RuntimeException::class, 'containerName is required when detached mode is enabled');
+        });
+    });
+
+    // MySQL/MariaDB quoting assertions with password containing space
+    describe('MySQL/MariaDB command quoting', function (): void {
+        it('mysql readiness command contains sh -c with ShellQuote-wrapped inner payload including MYSQL_PWD', function (): void {
+            $project = buildImporterProject([
+                'databases' => [
+                    [
+                        'service' => 'db',
+                        'engine' => 'mysql',
+                        'database' => 'mydb',
+                        'user' => 'myuser',
+                        'password' => 'secret with space',
+                        'dump_source' => '/restore/dumps/db.sql',
+                        'dump_mount' => '/stratum-dumps',
+                    ],
+                ],
+            ]);
+
+            $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+            $readyInner = 'MYSQL_PWD='.ShellQuote::quote('secret with space').' mysqladmin ping -u '.ShellQuote::quote('myuser').' --silent';
+            $expectedReadyCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($readyInner));
+            $guardSql = "select count(*) from information_schema.tables where table_schema = 'mydb'";
+            $emptyGuardInner = 'MYSQL_PWD='.ShellQuote::quote('secret with space').' mysql -u '.ShellQuote::quote('myuser').' -N -B -e '.ShellQuote::quote($guardSql);
+            $emptyGuardCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($emptyGuardInner));
+            $importInner = 'MYSQL_PWD='.ShellQuote::quote('secret with space').' mysql -u '.ShellQuote::quote('myuser').' '.ShellQuote::quote('mydb').' < '.ShellQuote::quote('/stratum-dumps/db.sql');
+            $importCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($importInner));
+
+            // up -d db
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '', ''));
+
+            // Readiness check
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $expectedReadyCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '', ''));
+
+            // Empty-target guard
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $emptyGuardCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '0', ''));
+
+            // Import
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $importCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '', ''));
+
+            $this->importer->import($server = mockServerForImporter(), $project);
+        });
+
+        it('mysql empty-target guard command contains sh -c with ShellQuote-wrapped inner payload including MYSQL_PWD', function (): void {
+            $project = buildImporterProject([
+                'databases' => [
+                    [
+                        'service' => 'db',
+                        'engine' => 'mysql',
+                        'database' => 'mydb',
+                        'user' => 'myuser',
+                        'password' => 'secret with space',
+                        'dump_source' => '/restore/dumps/db.sql',
+                        'dump_mount' => '/stratum-dumps',
+                    ],
+                ],
+            ]);
+
+            $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+            $readyInner = 'MYSQL_PWD='.ShellQuote::quote('secret with space').' mysqladmin ping -u '.ShellQuote::quote('myuser').' --silent';
+            $readyCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($readyInner));
+            $guardSql = "select count(*) from information_schema.tables where table_schema = 'mydb'";
+            $emptyGuardInner = 'MYSQL_PWD='.ShellQuote::quote('secret with space').' mysql -u '.ShellQuote::quote('myuser').' -N -B -e '.ShellQuote::quote($guardSql);
+            $emptyGuardCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($emptyGuardInner));
+            $importInner = 'MYSQL_PWD='.ShellQuote::quote('secret with space').' mysql -u '.ShellQuote::quote('myuser').' '.ShellQuote::quote('mydb').' < '.ShellQuote::quote('/stratum-dumps/db.sql');
+            $importCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($importInner));
+
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '', ''));
+
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '', ''));
+
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $emptyGuardCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '0', ''));
+
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $importCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '', ''));
+
+            $this->importer->import($server = mockServerForImporter(), $project);
+        });
+
+        it('mysql import command contains sh -c with ShellQuote-wrapped inner payload including MYSQL_PWD', function (): void {
+            $project = buildImporterProject([
+                'databases' => [
+                    [
+                        'service' => 'db',
+                        'engine' => 'mysql',
+                        'database' => 'mydb',
+                        'user' => 'myuser',
+                        'password' => 'secret with space',
+                        'dump_source' => '/restore/dumps/db.sql',
+                        'dump_mount' => '/stratum-dumps',
+                    ],
+                ],
+            ]);
+
+            $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+            $readyInner = 'MYSQL_PWD='.ShellQuote::quote('secret with space').' mysqladmin ping -u '.ShellQuote::quote('myuser').' --silent';
+            $readyCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($readyInner));
+            $guardSql = "select count(*) from information_schema.tables where table_schema = 'mydb'";
+            $emptyGuardInner = 'MYSQL_PWD='.ShellQuote::quote('secret with space').' mysql -u '.ShellQuote::quote('myuser').' -N -B -e '.ShellQuote::quote($guardSql);
+            $emptyGuardCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($emptyGuardInner));
+            $importInner = 'MYSQL_PWD='.ShellQuote::quote('secret with space').' mysql -u '.ShellQuote::quote('myuser').' '.ShellQuote::quote('mydb').' < '.ShellQuote::quote('/stratum-dumps/db.sql');
+            $importCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($importInner));
+
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '', ''));
+
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '', ''));
+
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $emptyGuardCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '0', ''));
+
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $importCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '', ''));
+
+            $this->importer->import($server = mockServerForImporter(), $project);
+        });
+
+        it('mariadb readiness/guard/import commands use same quoting pattern', function (): void {
+            $project = buildImporterProject([
+                'databases' => [
+                    [
+                        'service' => 'db',
+                        'engine' => 'mariadb',
+                        'database' => 'mydb',
+                        'user' => 'myuser',
+                        'password' => 'secret with space',
+                        'dump_source' => '/restore/dumps/db.sql',
+                        'dump_mount' => '/stratum-dumps',
+                    ],
+                ],
+            ]);
+
+            $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+            $readyInner = 'MYSQL_PWD='.ShellQuote::quote('secret with space').' mysqladmin ping -u '.ShellQuote::quote('myuser').' --silent';
+            $readyCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($readyInner));
+            $guardSql = "select count(*) from information_schema.tables where table_schema = 'mydb'";
+            $emptyGuardInner = 'MYSQL_PWD='.ShellQuote::quote('secret with space').' mysql -u '.ShellQuote::quote('myuser').' -N -B -e '.ShellQuote::quote($guardSql);
+            $emptyGuardCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($emptyGuardInner));
+            $importInner = 'MYSQL_PWD='.ShellQuote::quote('secret with space').' mysql -u '.ShellQuote::quote('myuser').' '.ShellQuote::quote('mydb').' < '.ShellQuote::quote('/stratum-dumps/db.sql');
+            $importCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($importInner));
+
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '', ''));
+
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '', ''));
+
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $emptyGuardCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '0', ''));
+
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $importCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '', ''));
+
+            $this->importer->import($server = mockServerForImporter(), $project);
+        });
+    });
+});
