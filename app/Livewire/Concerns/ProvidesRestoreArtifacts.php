@@ -98,7 +98,7 @@ trait ProvidesRestoreArtifacts
 
         $restoredPaths = $this->restoredHostPathsFor($restore);
 
-        $serverId = $restore->target_server_id ?? $restore->server_id ?? $this->selectedServer?->id;
+        $serverId = $restore->server_id ?? $this->selectedServer?->id;
 
         if ($serverId === null) {
             return collect();

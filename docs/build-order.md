@@ -349,3 +349,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-26 task-265 Migrate wizard: existing-backup preview from the backup manifest
 - 2026-10-26 task-266 Docs: backup-model §6 records the two migration source modes (frozen-doc amendment)
 - 2026-10-26 task-316 Pint: normalize ComposeStagingEngineTest quotes to end the per-task churn
+- 2026-10-26 task-317 Migration relaunch commands resolve the source server's applications

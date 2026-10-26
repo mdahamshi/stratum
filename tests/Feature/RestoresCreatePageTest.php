@@ -957,6 +957,94 @@ test('COMPLETED restore with include_paths and two apps renders exactly one copy
         ->assertDontSee('/data/other');
 });
 
+test('COMPLETED migration restore shows source app relaunch command and omits target app', function (): void {
+    // Create source and target servers
+    $source = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Source Server',
+    ]);
+    $target = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Target Server',
+    ]);
+
+    // Create a backup on the source server
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $source->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    // Source application with runtime_env (the app being migrated)
+    $sourceApp = Application::factory()->create([
+        'server_id' => $source->id,
+        'slug' => 'source-app',
+        'name' => 'Source Application',
+        'image' => 'nginx:latest',
+        'runtime_env' => ['ENV1=value1', 'ENV2=value2'],
+    ]);
+
+    // Source storage item included in the backup plan
+    $sourceStorageItem = StorageItem::factory()->create([
+        'server_id' => $source->id,
+        'application_id' => $sourceApp->id,
+        'host_path' => '/data/source-config',
+        'mount_path' => '/etc/nginx',
+    ]);
+
+    // Create a plan on the source server with the storage item included
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $source->id,
+        'finalized_at' => now(),
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $sourceStorageItem->id,
+        'included' => true,
+    ]);
+    $backup->update(['plan_id' => $plan->id]);
+
+    // Target application (unrelated, should NOT appear in relaunch commands)
+    $targetApp = Application::factory()->create([
+        'server_id' => $target->id,
+        'slug' => 'target-app',
+        'name' => 'Target Application',
+        'image' => 'redis:latest',
+        'runtime_env' => ['ENV3=value3'],
+    ]);
+
+    // Migration restore: server_id = source, target_server_id = target
+    $restore = Restore::factory()->create([
+        'server_id' => $source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'restore_persistent' => true,
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $source->id);
+
+    // Should show the source app's relaunch command with copy button
+    $component->assertSee('Relaunch command')
+        ->assertSee('Source Application (nginx:latest)')
+        ->assertSee('docker run -d --name source-app-restored')
+        ->assertSee("-e 'ENV1=value1'")
+        ->assertSee("-e 'ENV2=value2'")
+        ->assertSee("-v '/var/tmp/stratum/restores/1/1/1/data/source-config':'/etc/nginx'")
+        ->assertSee('data-test="copy-relaunch-command"', escape: false);
+
+    // Should NOT show the target app's name
+    $component->assertDontSee('Target Application')
+        ->assertDontSee('redis:latest')
+        ->assertDontSee('ENV3=value3');
+});
+
 test('COMPLETED restore: owner can download rewritten compose, non-owner gets 403, FAILED still shows error, dump failure surfaces', function (): void {
     config(['backup.staging_dir' => '/var/tmp/stratum', 'backup.poll_interval_ms' => 1, 'backup.max_run_seconds' => 10, 'restore.browse_max_output_bytes' => 2097152]);
 

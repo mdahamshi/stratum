@@ -463,7 +463,7 @@ test('COMPLETED migration row shows compose downloads and relaunch command', fun
     ]);
 
     $application = Application::factory()->create([
-        'server_id' => $this->target->id,
+        'server_id' => $this->source->id,
         'slug' => 'my-app',
         'name' => 'My Application',
         'image' => 'nginx:latest',
@@ -471,7 +471,7 @@ test('COMPLETED migration row shows compose downloads and relaunch command', fun
     ]);
 
     $storageItem = StorageItem::factory()->create([
-        'server_id' => $this->target->id,
+        'server_id' => $this->source->id,
         'application_id' => $application->id,
         'host_path' => '/data/config',
         'mount_path' => '/etc/nginx',
