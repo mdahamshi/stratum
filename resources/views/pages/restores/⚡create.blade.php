@@ -177,83 +177,6 @@ new #[Title('Restore')] class extends Component {
         return Restore::where('server_id', $this->selectedServer->id)->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))->with('backup')->orderByDesc('id')->limit(10)->get();
     }
 
-    /**
-     * Get host paths that were restored for the given restore.
-     *
-     * @return array<int, string>
-     */
-    public function restoredHostPathsFor(Restore $restore): array
-    {
-        if (!$restore->restore_persistent) {
-            return [];
-        }
-
-        if (!is_null($restore->include_paths)) {
-            if (is_array($restore->include_paths)) {
-                return array_values(array_filter($restore->include_paths, fn($path): bool => is_string($path) && $path !== ''));
-            }
-
-            return [];
-        }
-
-        $backup = $restore->backup;
-
-        if ($backup === null) {
-            return [];
-        }
-
-        // Load plan and items if needed
-        $plan = $backup->plan;
-        if ($plan === null) {
-            return [];
-        }
-
-        $result = [];
-        $items = $plan->items()->where('included', true)->with('storageItem')->get();
-        foreach ($items as $item) {
-            if (isset($item->storageItem) && $item->storageItem->host_path !== null) {
-                $result[] = $item->storageItem->host_path;
-            }
-        }
-
-        return $result;
-    }
-
-    /**
-     * Applications that can be relaunched for the given restore.
-     *
-     * @return Collection<int, Application>
-     */
-    public function relaunchApplicationsFor(Restore $restore): Collection
-    {
-        if (!$restore->restore_persistent) {
-            return collect();
-        }
-
-        $restoredPaths = $this->restoredHostPathsFor($restore);
-
-        $serverId = $restore->server_id ?? $this->selectedServer?->id;
-
-        if ($serverId === null) {
-            return collect();
-        }
-
-        $applications = Application::where('server_id', $serverId)->whereNotNull('image')->whereNotNull('runtime_env')->whereRaw("runtime_env::text != '[]'")->with('storageItems')->get();
-
-        return $applications
-            ->filter(function (Application $app) use ($restore, $restoredPaths): bool {
-                // Must have at least one StorageItem host_path that equals or is under one of restoredHostPathsFor()
-                foreach ($app->storageItems as $storageItem) {
-                    if ($storageItem->host_path !== null && \App\Support\RestoreRelaunchCommandBuilder::pathIsRestored($storageItem->host_path, $restoredPaths)) {
-                        return true;
-                    }
-                }
-
-                return false;
-            })
-            ->values();
-    }
-
     #[Computed]
     public function hasRunningRestore(): bool
     {
@@ -757,45 +680,7 @@ new #[Title('Restore')] class extends Component {
                                 </flux:text>
                             </div>
 
-                            {{-- Relaunch command section for COMPLETED restores --}}
-                            @if ($restore->status === RestoreStatus::COMPLETED && $restore->target_path)
-                                @php
-                                    $relaunchApps = $this->relaunchApplicationsFor($restore);
-                                    $restoredHostPaths = $this->restoredHostPathsFor($restore);
-                                @endphp
-                                @if ($relaunchApps->isNotEmpty())
-                                    <div class="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800">
-                                        <flux:text size="sm" class="font-medium text-zinc-900 dark:text-zinc-100 mb-2">
-                                            {{ __('Relaunch command') }}
-                                        </flux:text>
-                                        @foreach ($relaunchApps as $app)
-                                            @php
-                                                $command = app(\App\Support\RestoreRelaunchCommandBuilder::class)->build($restore->target_path, $app, $app->storageItems()->whereNotNull('host_path')->get(), $restoredHostPaths);
-                                            @endphp
-                                            <div class="mb-3 last:mb-0">
-                                                <div class="flex items-center justify-between gap-2 mb-1">
-                                                    <flux:text size="sm" class="font-medium text-zinc-700 dark:text-zinc-300">
-                                                        {{ $app->name }} ({{ $app->image }})
-                                                    </flux:text>
-                                                    <flux:button variant="ghost" size="xs" x-data="{ copied: false }" x-on:click="navigator.clipboard.writeText(@js($command)); copied = true; setTimeout(() => copied = false, 2000)" class="text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300" aria-label="{{ __('Copy relaunch command for') }} {{ $app->name }}" data-test="copy-relaunch-command">
-                                                        <flux:icon.clipboard-document x-show="!copied" variant="mini" class="size-4" />
-                                                        <flux:icon.clipboard-document-check x-show="copied" variant="mini" class="size-4 text-recovery-teal" />
-                                                    </flux:button>
-                                                </div>
-                                                <div class="rounded-lg bg-zinc-100 px-3 py-2 font-mono text-sm dark:bg-zinc-800 overflow-x-auto whitespace-nowrap">
-                                                    {{ $command }}
-                                                </div>
-                                            </div>
-                                        @endforeach
-                                    </div>
-                                @else
-                                    <div class="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800">
-                                        <flux:text size="sm" class="text-zinc-500">
-                                            {{ __('No captured runtime env — run discovery first') }}
-                                        </flux:text>
-                                    </div>
-                                @endif
-                            @endif
+                            <x-restore.relaunch-commands :restore="$restore" :applications="$this->relaunchApplicationsFor($restore)" :restored-paths="$this->restoredHostPathsFor($restore)" />
                         @endif
                     @empty
                         <flux:text size="sm" class="text-zinc-500">{{ __('No restores for this server yet.') }}

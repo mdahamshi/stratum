@@ -7,6 +7,7 @@ use App\Enums\Policy;
 use App\Enums\RestoreStatus;
 use App\Enums\ServerConnectionStatus;
 use App\Jobs\RunMigrationJob;
+use App\Livewire\Concerns\ProvidesRestoreArtifacts;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupPlan;
@@ -23,6 +24,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Migrate')] class extends Component {
+    use ProvidesRestoreArtifacts;
     public Server $server;
 
     public ?int $targetServerId = null;
@@ -203,7 +205,12 @@ new #[Title('Migrate')] class extends Component {
     #[Computed]
     public function recentMigrations(): Collection
     {
-        return Restore::where('server_id', $this->server->id)->whereNotNull('target_server_id')->with('targetServer')->orderByDesc('id')->limit(10)->get();
+        return Restore::where('server_id', $this->server->id)
+            ->whereNotNull('target_server_id')
+            ->with(['targetServer', 'backup'])
+            ->orderByDesc('id')
+            ->limit(10)
+            ->get();
     }
 
     public function updatedTargetServerId(): void
@@ -522,6 +529,10 @@ new #[Title('Migrate')] class extends Component {
                             <flux:text size="sm" class="block truncate font-mono text-zinc-500">
                                 {{ $restore->target_path ?? '—' }}
                             </flux:text>
+                            @if ($restore->status === RestoreStatus::COMPLETED)
+                                <x-restore.compose-downloads :restore="$restore" :entries="$this->composeArtifactsFor($restore)" />
+                                <x-restore.relaunch-commands :restore="$restore" :applications="$this->relaunchApplicationsFor($restore)" :restored-paths="$this->restoredHostPathsFor($restore)" />
+                            @endif
                             @if ($restore->status === RestoreStatus::FAILED && $restore->error)
                                 <flux:text size="sm" class="block truncate text-red-600 dark:text-red-400">
                                     {{ $restore->error }}

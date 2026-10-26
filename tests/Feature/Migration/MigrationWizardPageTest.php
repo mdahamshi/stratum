@@ -1,5 +1,6 @@
 <?php
 
+use App\Contracts\ServerExecutor;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
@@ -16,6 +17,7 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
+use App\Services\Backup\ResticRepository;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
@@ -421,4 +423,100 @@ test('confirm button in modal has data-test attribute', function (): void {
         ->set('showConfirmModal', true);
 
     $component->assertSee('confirm-migration', escape: false);
+});
+test('COMPLETED migration row shows compose downloads and relaunch command', function (): void {
+    config(['backup.staging_dir' => '/var/tmp/stratum', 'backup.poll_interval_ms' => 1, 'backup.max_run_seconds' => 10, 'restore.browse_max_output_bytes' => 2097152]);
+
+    $composeYaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - /data/app:/var/www\n";
+
+    StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'host_path' => '/data/app',
+    ]);
+
+    $existingBackup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml', '/opt/web/.env'],
+                ],
+            ],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $existingBackup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'restore_persistent' => true,
+    ]);
+
+    $application = Application::factory()->create([
+        'server_id' => $this->target->id,
+        'slug' => 'my-app',
+        'name' => 'My Application',
+        'image' => 'nginx:latest',
+        'runtime_env' => ['ENV1=value1'],
+    ]);
+
+    $storageItem = StorageItem::factory()->create([
+        'server_id' => $this->target->id,
+        'application_id' => $application->id,
+        'host_path' => '/data/config',
+        'mount_path' => '/etc/nginx',
+    ]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $this->source->id,
+        'finalized_at' => now(),
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $storageItem->id,
+        'included' => true,
+    ]);
+    $existingBackup->update(['plan_id' => $plan->id]);
+
+    $executed = [];
+    $servers = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed, $servers, ['dump_logs_by_path' => ['docker-compose.yml' => $composeYaml, '.env' => 'APP_KEY=base64:secret']]));
+    app()->instance(ResticRepository::class, new ResticRepository);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $component->assertSee('data-test="compose-downloads"', escape: false)
+        ->assertSee('data-test="download-compose"', escape: false)
+        ->assertSee('data-test="download-env"', escape: false)
+        ->assertSee('Relaunch command')
+        ->assertSee('data-test="copy-relaunch-command"', escape: false);
+
+    $component->call('downloadCompose', $restore->id, 'web', 'docker-compose.yml');
+    $component->assertFileDownloaded('web-docker-compose.yml');
+    $effects = method_exists($component, 'payload') ? $component->payload()['effects'] ?? [] : ($component->effects ?? []);
+    $content = $effects['download']['content'] ?? null;
+    if (is_string($content)) {
+        $content = base64_decode($content);
+    }
+    expect($content)->toContain('/var/tmp/stratum/restores/1/1/data/app:/var/www');
+
+    $component->call('downloadEnv', $restore->id, 'web');
+    $component->assertFileDownloaded('web.env');
+    $effects = method_exists($component, 'payload') ? $component->payload()['effects'] ?? [] : ($component->effects ?? []);
+    $content = $effects['download']['content'] ?? null;
+    if (is_string($content)) {
+        $content = base64_decode($content);
+    }
+    expect($content)->toContain('APP_KEY=base64:secret');
+
+    $otherUser = User::factory()->create();
+    $this->actingAs($otherUser);
+    $component->call('downloadCompose', $restore->id, 'web', 'docker-compose.yml')->assertStatus(403);
 });

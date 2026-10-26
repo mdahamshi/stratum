@@ -3,8 +3,11 @@
 namespace App\Livewire\Concerns;
 
 use App\Enums\RestoreStatus;
+use App\Models\Application;
 use App\Models\Restore;
 use App\Services\Restore\ComposeBundleBuilder;
+use App\Support\RestoreRelaunchCommandBuilder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -43,6 +46,77 @@ trait ProvidesRestoreArtifacts
         }
 
         return false;
+    }
+
+    public function restoredHostPathsFor(Restore $restore): array
+    {
+        if (! $restore->restore_persistent) {
+            return [];
+        }
+
+        if (! is_null($restore->include_paths)) {
+            if (is_array($restore->include_paths)) {
+                return array_values(array_filter($restore->include_paths, fn ($path): bool => is_string($path) && $path !== ''));
+            }
+
+            return [];
+        }
+
+        $backup = $restore->backup;
+
+        if ($backup === null) {
+            return [];
+        }
+
+        // Load plan and items if needed
+        $plan = $backup->plan;
+        if ($plan === null) {
+            return [];
+        }
+
+        $result = [];
+        $items = $plan->items()->where('included', true)->with('storageItem')->get();
+        foreach ($items as $item) {
+            if (isset($item->storageItem) && $item->storageItem->host_path !== null) {
+                $result[] = $item->storageItem->host_path;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Applications that can be relaunched for the given restore.
+     *
+     * @return Collection<int, Application>
+     */
+    public function relaunchApplicationsFor(Restore $restore): Collection
+    {
+        if (! $restore->restore_persistent) {
+            return collect();
+        }
+
+        $restoredPaths = $this->restoredHostPathsFor($restore);
+
+        $serverId = $restore->target_server_id ?? $restore->server_id ?? $this->selectedServer?->id;
+
+        if ($serverId === null) {
+            return collect();
+        }
+
+        $applications = Application::where('server_id', $serverId)->whereNotNull('image')->whereNotNull('runtime_env')->whereRaw("runtime_env::text != '[]'")->with('storageItems')->get();
+
+        return $applications
+            ->filter(function (Application $app) use ($restoredPaths): bool {
+                foreach ($app->storageItems as $storageItem) {
+                    if ($storageItem->host_path !== null && RestoreRelaunchCommandBuilder::pathIsRestored($storageItem->host_path, $restoredPaths)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            })
+            ->values();
     }
 
     public function downloadCompose(int $restoreId, string $project, string $filename): StreamedResponse

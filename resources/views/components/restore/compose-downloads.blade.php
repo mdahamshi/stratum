@@ -1,7 +1,7 @@
 @props(['restore', 'entries'])
 
 @if (count($entries) > 0)
-    <div class="mt-2">
+    <div class="mt-2" data-test="compose-downloads">
         @foreach ($entries as $entry)
             <div>
                 <span>{{ $entry['project'] }}</span>
