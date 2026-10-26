@@ -708,7 +708,7 @@ JSON,
     // docker logs (1 for init container, 1 for backup container, 1 for snapshots container, 1 for stats container)
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker logs') && str_contains($c, 'stratum-restic-'))->count())->toBe(4);
     // cleanup (probe rm, init rm, backup start rm, backup end rm, snapshots start rm, snapshots end rm, stats start rm, stats end rm)
-    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f stratum-restic-'))->count())->toBe(8);
+    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f stratum-restic-'))->count())->toBe(10);
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'rm -rf') && str_contains($c, '/dumps'))->count())->toBe(1);
 });
 
@@ -2195,6 +2195,21 @@ it('successful probe (exit 0) skips init entirely', function (): void {
     expect($initCommands)->toHaveCount(0);
     // Assert probe cat config was called exactly once
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'cat config')))->toHaveCount(1);
+
+    // Cleanup: probe container launched must be cleaned up after it exits
+    $launchedProbe = collect($executed)
+        ->filter(fn ($c) => str_contains($c, 'docker run -d --name stratum-restic-init-') && str_contains($c, 'cat config'))
+        ->map(fn ($c) => Str::match('/^docker run -d --name (\S+)/', $c))
+        ->first();
+    expect($launchedProbe)->not->toBeNull();
+
+    $rmIndex = collect($executed)->map(fn ($c, $i) => [$i, $c])->filter(fn ($x) => str_starts_with($x[1], "docker rm -f {$launchedProbe}"))->last()[0] ?? null;
+    expect($rmIndex)->not->toBeNull();
+
+    $inspectIndices = collect($executed)->map(fn ($c, $i) => [$i, $c])->filter(fn ($x) => str_contains($x[1], 'docker inspect --format') && str_contains($x[1], $launchedProbe))->pluck(0)->all();
+    expect($inspectIndices)->not->toBeEmpty();
+    $lastInspect = max($inspectIndices);
+    expect($rmIndex)->toBeGreaterThan($lastInspect);
 });
 
 it('failed probe (non-zero) triggers init', function (): void {
@@ -2255,6 +2270,32 @@ it('failed probe (non-zero) triggers init', function (): void {
     // Assert init was triggered after probe failure
     $initCommands = collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_ends_with(trim($c), 'init'));
     expect($initCommands)->toHaveCount(1);
+
+    // Cleanup: both probe and init containers launched must be cleaned up after they exit
+    $launched = collect($executed)
+        ->filter(fn ($c) => str_contains($c, 'docker run -d --name stratum-restic-init-'))
+        ->map(fn ($c) => Str::match('/^docker run -d --name (\S+)/', $c))
+        ->values()
+        ->all();
+    expect($launched)->toHaveCount(2);
+
+    $probeName = collect($launched)->first(fn ($name) => collect($executed)->contains(fn ($c) => str_contains($c, "docker run -d --name {$name}") && str_contains($c, 'cat config')));
+    $initName = collect($launched)->first(fn ($name) => $name !== $probeName);
+
+    $rmProbe = collect($executed)->map(fn ($c, $i) => [$i, $c])->filter(fn ($x) => str_starts_with($x[1], "docker rm -f {$probeName}"))->last()[0] ?? null;
+    expect($rmProbe)->not->toBeNull();
+    $inspectProbe = collect($executed)->map(fn ($c, $i) => [$i, $c])->filter(fn ($x) => str_contains($x[1], 'docker inspect --format') && str_contains($x[1], $probeName))->pluck(0)->all();
+    expect($inspectProbe)->not->toBeEmpty();
+    expect($rmProbe)->toBeGreaterThan(max($inspectProbe));
+
+    $rmInit = collect($executed)->map(fn ($c, $i) => [$i, $c])->filter(fn ($x) => str_starts_with($x[1], "docker rm -f {$initName}"))->last()[0] ?? null;
+    expect($rmInit)->not->toBeNull();
+    $inspectInit = collect($executed)->map(fn ($c, $i) => [$i, $c])->filter(fn ($x) => str_contains($x[1], 'docker inspect --format') && str_contains($x[1], $initName))->pluck(0)->all();
+    expect($inspectInit)->not->toBeEmpty();
+    expect($rmInit)->toBeGreaterThan(max($inspectInit));
+    $logsInit = collect($executed)->map(fn ($c, $i) => [$i, $c])->filter(fn ($x) => str_contains($x[1], 'docker logs') && str_contains($x[1], $initName))->pluck(0)->all();
+    expect($logsInit)->not->toBeEmpty();
+    expect($rmInit)->toBeGreaterThan(max($logsInit));
 });
 
 it('failed init throws immediately with captured error', function (): void {
@@ -2318,6 +2359,32 @@ it('failed init throws immediately with captured error', function (): void {
         expect($e->getMessage())->toContain('restic init failed');
         expect($e->getMessage())->toContain('Fatal: repository already exists');
     }
+
+    // Cleanup: both probe and init containers launched must be cleaned up on throw path
+    $launched = collect($executed)
+        ->filter(fn ($c) => str_contains($c, 'docker run -d --name stratum-restic-init-'))
+        ->map(fn ($c) => Str::match('/^docker run -d --name (\S+)/', $c))
+        ->values()
+        ->all();
+    expect($launched)->toHaveCount(2);
+
+    $probeName = collect($launched)->first(fn ($name) => collect($executed)->contains(fn ($c) => str_contains($c, "docker run -d --name {$name}") && str_contains($c, 'cat config')));
+    $initName = collect($launched)->first(fn ($name) => $name !== $probeName);
+
+    $rmProbe = collect($executed)->map(fn ($c, $i) => [$i, $c])->filter(fn ($x) => str_starts_with($x[1], "docker rm -f {$probeName}"))->last()[0] ?? null;
+    expect($rmProbe)->not->toBeNull();
+    $inspectProbe = collect($executed)->map(fn ($c, $i) => [$i, $c])->filter(fn ($x) => str_contains($x[1], 'docker inspect --format') && str_contains($x[1], $probeName))->pluck(0)->all();
+    expect($inspectProbe)->not->toBeEmpty();
+    expect($rmProbe)->toBeGreaterThan(max($inspectProbe));
+
+    $rmInit = collect($executed)->map(fn ($c, $i) => [$i, $c])->filter(fn ($x) => str_starts_with($x[1], "docker rm -f {$initName}"))->last()[0] ?? null;
+    expect($rmInit)->not->toBeNull();
+    $inspectInit = collect($executed)->map(fn ($c, $i) => [$i, $c])->filter(fn ($x) => str_contains($x[1], 'docker inspect --format') && str_contains($x[1], $initName))->pluck(0)->all();
+    expect($inspectInit)->not->toBeEmpty();
+    expect($rmInit)->toBeGreaterThan(max($inspectInit));
+    $logsInit = collect($executed)->map(fn ($c, $i) => [$i, $c])->filter(fn ($x) => str_contains($x[1], 'docker logs') && str_contains($x[1], $initName))->pluck(0)->all();
+    expect($logsInit)->not->toBeEmpty();
+    expect($rmInit)->toBeGreaterThan(max($logsInit));
 });
 
 it('orphaned RUNNING backup is reaped and new backup proceeds', function (): void {
@@ -2397,9 +2464,9 @@ it('orphaned RUNNING backup is reaped and new backup proceeds', function (): voi
         ->all();
 
     expect($launched)->toHaveCount(5)
-        // Eight cleanups for five containers: probe(1) + init(1) + backup(2) +
-        // snapshots(2) + stats(2) — the shape the happy-path test pins at :678.
-        ->and($cleaned)->toHaveCount(8)
+        // Ten cleanups for five containers: probe(2) + init(2) + backup(2) +
+        // snapshots(2) + stats(2) — initIfNeeded now cleans up both containers on every path.
+        ->and($cleaned)->toHaveCount(10)
         // Nothing torn down that this run did not launch, and nothing launched
         // left behind.
         ->and(array_values(array_unique($cleaned)))->toEqualCanonicalizing($launched)
@@ -2669,9 +2736,9 @@ it('stale QUEUED backup is reaped and new backup proceeds', function (): void {
         ->all();
 
     expect($launched)->toHaveCount(5)
-        // Eight cleanups for five containers: probe(1) + init(1) + backup(2) +
-        // snapshots(2) + stats(2) — the shape the happy-path test pins at :678.
-        ->and($cleaned)->toHaveCount(8)
+        // Ten cleanups for five containers: probe(2) + init(2) + backup(2) +
+        // snapshots(2) + stats(2) — initIfNeeded now cleans up both containers on every path.
+        ->and($cleaned)->toHaveCount(10)
         // Nothing torn down that this run did not launch, and nothing launched
         // left behind.
         ->and(array_values(array_unique($cleaned)))->toEqualCanonicalizing($launched)

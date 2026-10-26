@@ -332,3 +332,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-25 task-297 Report preview: render the savings hero card on the report paper
 - 2026-10-25 task-305 Server show header: host key fingerprint scrolls instead of widening the page
 - 2026-10-25 task-260 Compose bundle builder: describe() + build() with .env separated from compose
+- 2026-10-26 task-259 initIfNeeded(): remove the probe/init containers it launches

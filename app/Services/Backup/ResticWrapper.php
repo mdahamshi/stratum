@@ -44,7 +44,7 @@ class ResticWrapper
      * the error is thrown immediately (fail fast with the real reason).
      *
      * Uses the same detached-launch + poll pattern as backup()/snapshotPaths()
-     * etc., and cleans up both containers with `docker rm -f`.
+     * etc., and cleans up both containers with `docker rm -f` on every path.
      *
      * @param  array<string, string>  $env  Environment variables from ResticRepository
      * @param  int|null  $backupId  Optional backup ID — heartbeated while polling, so a
@@ -60,42 +60,50 @@ class ResticWrapper
         // --- Probe: `restic cat config` ---
         $probeContainer = 'stratum-restic-init-'.uniqid();
         $probeCmd = $this->buildResticCommand($probeContainer, $env, 'cat config', $resticImage);
+        $initContainer = null;
 
-        $probeResult = $this->probe->runAndPoll($server, $probeContainer, $probeCmd, $options);
+        try {
+            $probeResult = $this->probe->runAndPoll($server, $probeContainer, $probeCmd, $options);
 
-        if ($probeResult->health_status === 'launch_failed') {
-            throw new \RuntimeException("Failed to launch restic cat config probe: {$probeResult->launch_error}");
-        }
+            if ($probeResult->health_status === 'launch_failed') {
+                throw new \RuntimeException("Failed to launch restic cat config probe: {$probeResult->launch_error}");
+            }
 
-        if ($probeResult->timed_out) {
-            throw new \RuntimeException('restic cat config probe timed out after max run time');
-        }
+            if ($probeResult->timed_out) {
+                throw new \RuntimeException('restic cat config probe timed out after max run time');
+            }
 
-        // Exit 0 → repo exists, init is skipped
-        if ($probeResult->exit_code === 0) {
-            return;
-        }
+            // Exit 0 → repo exists, init is skipped
+            if ($probeResult->exit_code === 0) {
+                return;
+            }
 
-        // --- Probe failed → run `restic init` ---
-        $initContainer = 'stratum-restic-init-'.uniqid();
-        $initCmd = $this->buildResticCommand($initContainer, $env, 'init', $resticImage);
+            // --- Probe failed → run `restic init` ---
+            $initContainer = 'stratum-restic-init-'.uniqid();
+            $initCmd = $this->buildResticCommand($initContainer, $env, 'init', $resticImage);
 
-        $initResult = $this->probe->runAndPoll($server, $initContainer, $initCmd, $options);
+            $initResult = $this->probe->runAndPoll($server, $initContainer, $initCmd, $options);
 
-        if ($initResult->health_status === 'launch_failed') {
-            throw new \RuntimeException("Failed to launch restic init container: {$initResult->launch_error}");
-        }
+            if ($initResult->health_status === 'launch_failed') {
+                throw new \RuntimeException("Failed to launch restic init container: {$initResult->launch_error}");
+            }
 
-        $initLogs = $this->executor->execute($server, "docker logs {$initContainer} 2>&1")->stdout;
+            $initLogs = $this->executor->execute($server, "docker logs {$initContainer} 2>&1")->stdout;
 
-        if ($initResult->timed_out) {
-            throw new \RuntimeException('restic init timed out after max run time');
-        }
+            if ($initResult->timed_out) {
+                throw new \RuntimeException('restic init timed out after max run time');
+            }
 
-        if ($initResult->exit_code !== 0) {
-            $errorTail = ResticJsonParser::tailErrorOutput($initLogs);
+            if ($initResult->exit_code !== 0) {
+                $errorTail = ResticJsonParser::tailErrorOutput($initLogs);
 
-            throw new \RuntimeException("restic init failed with exit code {$initResult->exit_code}: {$errorTail}");
+                throw new \RuntimeException("restic init failed with exit code {$initResult->exit_code}: {$errorTail}");
+            }
+        } finally {
+            $this->probe->cleanupContainer($server, $probeContainer);
+            if (is_string($initContainer)) {
+                $this->probe->cleanupContainer($server, $initContainer);
+            }
         }
     }
 
