@@ -351,3 +351,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-26 task-316 Pint: normalize ComposeStagingEngineTest quotes to end the per-task churn
 - 2026-10-26 task-317 Migration relaunch commands resolve the source server's applications
 - 2026-10-26 task-318 Migration backup picker: pin the clear path against the typed backupId
+- 2026-10-26 task-267 Deployments table: one row per restore+compose project, plus the deploy-request flag on restores

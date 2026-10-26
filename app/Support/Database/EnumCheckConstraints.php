@@ -5,6 +5,8 @@ namespace App\Support\Database;
 use App\Enums\BackupStatus;
 use App\Enums\BackupTrigger;
 use App\Enums\DataNature;
+use App\Enums\DeploymentPhase;
+use App\Enums\DeploymentStatus;
 use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\Policy;
 use App\Enums\RestoreStatus;
@@ -83,6 +85,10 @@ final class EnumCheckConstraints
             ],
             'servers' => [
                 ['column' => 'connection_status', 'enum' => ServerConnectionStatus::class],
+            ],
+            'deployments' => [
+                ['column' => 'status', 'enum' => DeploymentStatus::class],
+                ['column' => 'phase', 'enum' => DeploymentPhase::class],
             ],
         ];
     }

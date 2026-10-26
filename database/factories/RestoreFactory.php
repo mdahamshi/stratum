@@ -26,6 +26,7 @@ class RestoreFactory extends Factory
             'status' => RestoreStatus::COMPLETED,
             'restore_databases' => false,
             'restore_persistent' => true,
+            'deploy_after_restore' => false,
             'target_path' => '/mnt/restored-app-'.fake()->unique()->numerify('#####'),
             'started_at' => now()->subMinutes(20),
             'completed_at' => now(),

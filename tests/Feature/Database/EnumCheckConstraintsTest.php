@@ -2,6 +2,8 @@
 
 use App\Enums\BackupStatus;
 use App\Enums\DataNature;
+use App\Enums\DeploymentPhase;
+use App\Enums\DeploymentStatus;
 use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\Policy;
 use App\Enums\RestoreStatus;
@@ -71,6 +73,7 @@ test('the helper constrains the domain tables and columns the shipped migration 
         'verification_runs' => ['status'],
         'disk_layout_advisories' => ['status'],
         'servers' => ['connection_status'],
+        'deployments' => ['status', 'phase'],
     ];
 
     $actual = array_map(
@@ -79,8 +82,8 @@ test('the helper constrains the domain tables and columns the shipped migration 
     );
 
     expect($actual)->toBe($expected)
-        ->and(EnumCheckConstraints::constrained())->toHaveCount(9)
-        ->and(array_sum(array_map('count', $expected)))->toBe(13);
+        ->and(EnumCheckConstraints::constrained())->toHaveCount(10)
+        ->and(array_sum(array_map('count', $expected)))->toBe(15);
 });
 
 test('every constrained column gets one named check constraint', function (): void {
@@ -112,6 +115,8 @@ test('the generated value domain is the enum own case list, so a new case cannot
     'verification_runs.status' => ['status', VerificationRunStatus::class],
     'disk_layout_advisories.status' => ['status', DiskLayoutAdvisoryStatus::class],
     'servers.connection_status' => ['connection_status', ServerConnectionStatus::class],
+    'deployments.status' => ['status', DeploymentStatus::class],
+    'deployments.phase' => ['phase', DeploymentPhase::class],
 ]);
 
 test('a table outside the constrained set is refused rather than silently refreshed', function (): void {

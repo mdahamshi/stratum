@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
@@ -19,6 +20,7 @@ use Illuminate\Support\Carbon;
  * @property RestoreStatus $status
  * @property bool $restore_databases
  * @property bool $restore_persistent
+ * @property bool $deploy_after_restore
  * @property string|null $target_path
  * @property string|null $error
  * @property list<string>|null $include_paths
@@ -34,6 +36,7 @@ use Illuminate\Support\Carbon;
     'status',
     'restore_databases',
     'restore_persistent',
+    'deploy_after_restore',
     'target_path',
     'error',
     'include_paths',
@@ -92,9 +95,16 @@ class Restore extends Model
             'status' => RestoreStatus::class,
             'restore_databases' => 'boolean',
             'restore_persistent' => 'boolean',
+            'deploy_after_restore' => 'boolean',
             'include_paths' => 'array',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
         ];
+    }
+
+    /** @return HasMany<Deployment, $this> */
+    public function deployments(): HasMany
+    {
+        return $this->hasMany(Deployment::class);
     }
 }
