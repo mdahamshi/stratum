@@ -1,0 +1,848 @@
+<?php
+
+use App\Enums\BackupStatus;
+use App\Enums\MountType;
+use App\Enums\RestoreStatus;
+use App\Models\Application;
+use App\Models\Backup;
+use App\Models\BackupDestination;
+use App\Models\Restore;
+use App\Models\Server;
+use App\Models\StorageItem;
+use App\Models\User;
+use App\Services\Backup\DatabaseContainerDetector;
+use App\Services\Deploy\DeploymentPlanner;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use InvalidArgumentException;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    $this->user = User::factory()->create();
+    $this->server = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Source Server']);
+    $this->targetServer = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Target Server']);
+
+    $this->destination = BackupDestination::factory()->create(['user_id' => $this->user->id]);
+
+    $this->backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+});
+
+it('builds two projects from manifest.compose_files with slug, working_dir, deploy_path, compose_dir, file and .env destinations', function (): void {
+    // Create two projects in manifest
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml', '/opt/web/.env'],
+                    'status' => 'ok',
+                ],
+                [
+                    'project' => 'api-service',
+                    'working_dir' => '/opt/api',
+                    'files' => ['/opt/api/docker-compose.yml', '/opt/api/docker-compose.override.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n",
+        '/var/tmp/stratum/restores/1/1/1/opt/web/.env' => "FOO=bar\n",
+        '/var/tmp/stratum/restores/1/1/1/opt/api/docker-compose.yml' => "services:\n  api:\n    image: my-api:latest\n",
+        '/var/tmp/stratum/restores/1/1/1/opt/api/docker-compose.override.yml' => "services:\n  api:\n    environment:\n      DEBUG: 'true'\n",
+    ];
+
+    $planner = new DeploymentPlanner;
+    $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+    expect($plan['deploy_root'])->toBe('/mnt/deploy');
+    expect($plan['projects'])->toHaveCount(2);
+
+    // First project: web-app
+    $project1 = $plan['projects'][0];
+    expect($project1['project'])->toBe('web-app');
+    expect($project1['working_dir'])->toBe('/opt/web');
+    expect($project1['slug'])->toBe('stratum-'.$this->targetServer->id.'-web-app');
+    expect($project1['deploy_path'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-web-app');
+    expect($project1['compose_dir'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-web-app/compose');
+    expect($project1['files'])->toHaveCount(1);
+    expect($project1['files'][0]['source'])->toBe('/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml');
+    expect($project1['files'][0]['destination'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-web-app/compose/docker-compose.yml');
+    expect($project1['env'])->not->toBeNull();
+    expect($project1['env']['source'])->toBe('/var/tmp/stratum/restores/1/1/1/opt/web/.env');
+    expect($project1['env']['destination'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-web-app/compose/.env');
+
+    // Second project: api-service
+    $project2 = $plan['projects'][1];
+    expect($project2['project'])->toBe('api-service');
+    expect($project2['working_dir'])->toBe('/opt/api');
+    expect($project2['slug'])->toBe('stratum-'.$this->targetServer->id.'-api-service');
+    expect($project2['deploy_path'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-api-service');
+    expect($project2['compose_dir'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-api-service/compose');
+    expect($project2['files'])->toHaveCount(2);
+    expect($project2['files'][0]['source'])->toBe('/var/tmp/stratum/restores/1/1/1/opt/api/docker-compose.yml');
+    expect($project2['files'][0]['destination'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-api-service/compose/docker-compose.yml');
+    expect($project2['files'][1]['source'])->toBe('/var/tmp/stratum/restores/1/1/1/opt/api/docker-compose.override.yml');
+    expect($project2['files'][1]['destination'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-api-service/compose/docker-compose.override.yml');
+    expect($project2['env'])->toBeNull();
+});
+
+it('maps a bind host_path under deploy_path/data with original host_path preserved', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    // Create application with storage item (bind mount)
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $app->id,
+        'host_path' => '/data/web-content',
+        'mount_path' => '/var/www/html',
+        'mount_type' => MountType::BIND,
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - /data/web-content:/var/www/html\n",
+    ];
+
+    $planner = new DeploymentPlanner;
+    $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+    $project = $plan['projects'][0];
+    expect($project['binds'])->toHaveCount(1);
+    $bind = $project['binds'][0];
+    expect($bind['host_path'])->toBe('/data/web-content');  // original host_path preserved
+    expect($bind['source'])->toBe('/var/tmp/stratum/restores/1/1/1/data/web-content');  // source under target_path
+    // spec: destination = $deploy_path.'/data/'.ltrim($hostPath,'/') = /mnt/deploy/.../data/data/web-content
+    expect($bind['destination'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-web-app/data/data/web-content');
+    expect($bind['move'])->toBeTrue();  // non-database bind -> move=true
+});
+
+it('resolves named volume app_db_data to key db_data with source under target_path and destination under deploy_path/volumes', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $app->id,
+        'docker_volume_name' => 'web-app_db_data',
+        'mount_path' => '/var/lib/data',
+        'mount_type' => MountType::VOLUME,
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - db_data:/var/lib/data\nvolumes:\n  db_data:\n    name: web-app_db_data\n",
+    ];
+
+    $planner = new DeploymentPlanner;
+    $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+    $project = $plan['projects'][0];
+    expect($project['volumes'])->toHaveCount(1);
+    $volume = $project['volumes'][0];
+    expect($volume['key'])->toBe('db_data');
+    expect($volume['source'])->toBe('/var/tmp/stratum/restores/1/1/1/var/lib/docker/volumes/web-app_db_data/_data');  // actual source path
+    // Str::slug('db_data') = 'db-data'
+    expect($volume['destination'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-web-app/volumes/db-data');
+});
+
+it('excludes postgres service volume from volumes while its dump resolves and credentials are derived from runtime_env', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [
+                [
+                    'compose_project' => 'web-app',
+                    'service' => 'db',
+                    'container_name' => 'web-app-db-1',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/web-app-db.sql',
+                    'status' => 'ok',
+                ],
+            ],
+        ],
+    ]);
+
+    // PostgreSQL application
+    $dbApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'container_name' => 'web-app-db-1',
+        'image' => 'postgres:16-alpine',
+        'runtime_env' => ['POSTGRES_USER=myuser', 'POSTGRES_DB=mydb', 'POSTGRES_PASSWORD=secretpass'],
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
+    ]);
+
+    // Volume for postgres data - should be excluded from volumes
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $dbApp->id,
+        'docker_volume_name' => 'web-app_db_data',
+        'mount_path' => '/var/lib/postgresql/data',
+        'mount_type' => MountType::VOLUME,
+    ]);
+
+    // Also a bind for init scripts - should be included in binds
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $dbApp->id,
+        'host_path' => '/data/init-scripts',
+        'mount_path' => '/docker-entrypoint-initdb.d',
+        'mount_type' => MountType::BIND,
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - db_data:/var/lib/postgresql/data\n      - /data/init-scripts:/docker-entrypoint-initdb.d\nvolumes:\n  db_data:\n    name: web-app_db_data\n",
+    ];
+
+    $planner = new DeploymentPlanner;
+    $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+    $project = $plan['projects'][0];
+
+    // Volume should be excluded (database volume)
+    expect($project['volumes'])->toHaveCount(0);
+
+    // Bind for init scripts should be included with move=true (not data directory)
+    expect($project['binds'])->toHaveCount(1);
+    $bind = $project['binds'][0];
+    expect($bind['host_path'])->toBe('/data/init-scripts');
+    expect($bind['move'])->toBeTrue();
+
+    // Database entry should exist with credentials derived
+    expect($project['databases'])->toHaveCount(1);
+    $db = $project['databases'][0];
+    expect($db['service'])->toBe('db');
+    expect($db['engine'])->toBe('postgres');
+    expect($db['database'])->toBe('mydb');
+    expect($db['user'])->toBe('myuser');
+    expect($db['password'])->toBe('secretpass');
+    expect($db['dump_source'])->toBe('/var/tmp/stratum/restores/1/1/1/var/tmp/stratum/1/1/dumps/web-app-db.sql');
+    expect($db['dump_mount'])->toBe('/stratum-dumps');
+});
+
+it('throws exception when db dump is skipped', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [
+                [
+                    'compose_project' => 'web-app',
+                    'service' => 'db',
+                    'container_name' => 'web-app-db-1',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/web-app-db.sql',
+                    'status' => 'skipped',  // Not 'ok'
+                ],
+            ],
+        ],
+    ]);
+
+    $dbApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'container_name' => 'web-app-db-1',
+        'image' => 'postgres:16-alpine',
+        'runtime_env' => ['POSTGRES_USER=myuser', 'POSTGRES_DB=mydb', 'POSTGRES_PASSWORD=secretpass'],
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  db:\n    image: postgres:16-alpine\n",
+    ];
+
+    $planner = new DeploymentPlanner;
+
+    expect(fn () => $planner->build($restore, '/mnt/deploy', $composeYaml))
+        ->toThrow(InvalidArgumentException::class, 'no completed database dump for service db in project web-app');
+});
+
+it('engineFor detects postgres and returns null for redis', function (): void {
+    expect(DatabaseContainerDetector::engineFor('postgres:16-alpine'))->toBe('postgres');
+    expect(DatabaseContainerDetector::engineFor('mysql:8.0'))->toBe('mysql');
+    expect(DatabaseContainerDetector::engineFor('mariadb:10.11'))->toBe('mariadb');
+    expect(DatabaseContainerDetector::engineFor('redis:7'))->toBeNull();
+    expect(DatabaseContainerDetector::engineFor('nginx:latest'))->toBeNull();
+});
+
+it('postgres bind with mount_path at PGDATA yields move=false while init bind yields move=true', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [
+                [
+                    'compose_project' => 'web-app',
+                    'service' => 'db',
+                    'container_name' => 'web-app-db-1',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/web-app-db.sql',
+                    'status' => 'ok',
+                ],
+            ],
+        ],
+    ]);
+
+    $dbApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'container_name' => 'web-app-db-1',
+        'image' => 'postgres:16-alpine',
+        'runtime_env' => ['POSTGRES_USER=myuser', 'POSTGRES_DB=mydb', 'POSTGRES_PASSWORD=secretpass', 'PGDATA=/custom/data/path'],
+    ]);
+
+    // Bind at PGDATA path -> move=false
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $dbApp->id,
+        'host_path' => '/data/pgdata',
+        'mount_path' => '/custom/data/path',
+        'mount_type' => MountType::BIND,
+    ]);
+
+    // Bind at init path -> move=true
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $dbApp->id,
+        'host_path' => '/data/init-scripts',
+        'mount_path' => '/docker-entrypoint-initdb.d',
+        'mount_type' => MountType::BIND,
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - /data/pgdata:/custom/data/path\n      - /data/init-scripts:/docker-entrypoint-initdb.d\n",
+    ];
+
+    $planner = new DeploymentPlanner;
+    $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+    $project = $plan['projects'][0];
+    expect($project['binds'])->toHaveCount(2);
+
+    // Find the two binds
+    $pgdataBind = collect($project['binds'])->firstWhere('host_path', '/data/pgdata');
+    $initBind = collect($project['binds'])->firstWhere('host_path', '/data/init-scripts');
+
+    expect($pgdataBind['move'])->toBeFalse();  // PGDATA bind -> move=false
+    expect($initBind['move'])->toBeTrue();     // init bind -> move=true
+});
+
+it('postgres with empty PGDATA falls back to default: data-dir bind move=false, init bind move=true', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [
+                [
+                    'compose_project' => 'web-app',
+                    'service' => 'db',
+                    'container_name' => 'web-app-db-1',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/web-app-db.sql',
+                    'status' => 'ok',
+                ],
+            ],
+        ],
+    ]);
+
+    // PostgreSQL application with PGDATA= (empty string)
+    $dbApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'container_name' => 'web-app-db-1',
+        'image' => 'postgres:16-alpine',
+        'runtime_env' => ['POSTGRES_USER=myuser', 'POSTGRES_DB=mydb', 'POSTGRES_PASSWORD=secretpass', 'PGDATA='],
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
+    ]);
+
+    // Bind at default PGDATA path (/var/lib/postgresql/data) -> should be move=false
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $dbApp->id,
+        'host_path' => '/data/pgdata',
+        'mount_path' => '/var/lib/postgresql/data',
+        'mount_type' => MountType::BIND,
+    ]);
+
+    // Bind at init path -> should be move=true
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $dbApp->id,
+        'host_path' => '/data/init-scripts',
+        'mount_path' => '/docker-entrypoint-initdb.d',
+        'mount_type' => MountType::BIND,
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - /data/pgdata:/var/lib/postgresql/data\n      - /data/init-scripts:/docker-entrypoint-initdb.d\n",
+    ];
+
+    $planner = new DeploymentPlanner;
+    $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+    $project = $plan['projects'][0];
+    expect($project['binds'])->toHaveCount(2);
+
+    // Find the two binds
+    $pgdataBind = collect($project['binds'])->firstWhere('host_path', '/data/pgdata');
+    $initBind = collect($project['binds'])->firstWhere('host_path', '/data/init-scripts');
+
+    expect($pgdataBind['move'])->toBeFalse();  // PGDATA bind -> move=false
+    expect($initBind['move'])->toBeTrue();     // init bind -> move=true
+});
+
+it('shared host_path between database and non-database app yields single entry with move=false', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [
+                [
+                    'compose_project' => 'web-app',
+                    'service' => 'db',
+                    'container_name' => 'web-app-db-1',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/web-app-db.sql',
+                    'status' => 'ok',
+                ],
+            ],
+        ],
+    ]);
+
+    // Database app
+    $dbApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'container_name' => 'web-app-db-1',
+        'image' => 'postgres:16-alpine',
+        'runtime_env' => ['POSTGRES_USER=myuser', 'POSTGRES_DB=mydb', 'POSTGRES_PASSWORD=secretpass'],
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
+    ]);
+
+    // Non-database app
+    $webApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+    ]);
+
+    // Shared host_path - database app has it at PGDATA
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $dbApp->id,
+        'host_path' => '/data/shared',
+        'mount_path' => '/var/lib/postgresql/data',
+        'mount_type' => MountType::BIND,
+    ]);
+
+    // Same host_path used by non-database app
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $webApp->id,
+        'host_path' => '/data/shared',
+        'mount_path' => '/var/www/shared',
+        'mount_type' => MountType::BIND,
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - /data/shared:/var/lib/postgresql/data\n  web:\n    image: nginx:latest\n    volumes:\n      - /data/shared:/var/www/shared\n",
+    ];
+
+    $planner = new DeploymentPlanner;
+    $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+    $project = $plan['projects'][0];
+    expect($project['binds'])->toHaveCount(1);  // Deduplicated by host_path
+    $bind = $project['binds'][0];
+    expect($bind['host_path'])->toBe('/data/shared');
+    expect($bind['move'])->toBeFalse();  // Because ONE of the contributing binds is a database data dir
+});
+
+it('throws when target_path is null or empty', function (): void {
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_path' => null,
+    ]);
+
+    $planner = new DeploymentPlanner;
+
+    expect(fn () => $planner->build($restore, '/mnt/deploy', []))
+        ->toThrow(InvalidArgumentException::class, 'restore has no target path');
+
+    $restore->update(['target_path' => '']);
+    expect(fn () => $planner->build($restore, '/mnt/deploy', []))
+        ->toThrow(InvalidArgumentException::class, 'restore has no target path');
+});
+
+it('throws when volume is not declared in compose files', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $app->id,
+        'docker_volume_name' => 'web-app_undeclared_volume',
+        'mount_path' => '/var/lib/data',
+        'mount_type' => MountType::VOLUME,
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - db_data:/var/lib/data\nvolumes:\n  db_data:\n    name: web-app_db_data\n",
+    ];
+
+    $planner = new DeploymentPlanner;
+
+    expect(fn () => $planner->build($restore, '/mnt/deploy', $composeYaml))
+        ->toThrow(InvalidArgumentException::class, 'volume web-app_undeclared_volume is not declared in the compose files of project web-app');
+});
+
+it('throws when volume is external', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $app->id,
+        'docker_volume_name' => 'external_volume',
+        'mount_path' => '/var/lib/data',
+        'mount_type' => MountType::VOLUME,
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - external_volume:/var/lib/data\nvolumes:\n  external_volume:\n    external: true\n",
+    ];
+
+    $planner = new DeploymentPlanner;
+
+    expect(fn () => $planner->build($restore, '/mnt/deploy', $composeYaml))
+        ->toThrow(InvalidArgumentException::class, 'volume external_volume is external; deploy cannot remap it');
+});
+
+it('skips manifest entries with status failed', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+                [
+                    'project' => 'failed-app',
+                    'working_dir' => '/opt/failed',
+                    'files' => ['/opt/failed/docker-compose.yml'],
+                    'status' => 'failed',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n",
+    ];
+
+    $planner = new DeploymentPlanner;
+    $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+    expect($plan['projects'])->toHaveCount(1);
+    expect($plan['projects'][0]['project'])->toBe('web-app');
+});
+
+it('project with compose manifest but no Application rows still plans with empty services', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'orphan-app',
+                    'working_dir' => '/opt/orphan',
+                    'files' => ['/opt/orphan/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/orphan/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n",
+    ];
+
+    $planner = new DeploymentPlanner;
+    $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+    expect($plan['projects'])->toHaveCount(1);
+    expect($plan['projects'][0]['project'])->toBe('orphan-app');
+    expect($plan['projects'][0]['services'])->toBe([]);
+});
+
+it('isolates volumes per project: web-app volume maps while api-service external volume throws', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+                [
+                    'project' => 'api-service',
+                    'working_dir' => '/opt/api',
+                    'files' => ['/opt/api/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $webApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+    ]);
+
+    $apiApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'api-service',
+        'image' => 'nginx:latest',
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $webApp->id,
+        'docker_volume_name' => 'web-app_db_data',
+        'mount_path' => '/var/lib/data',
+        'mount_type' => MountType::VOLUME,
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $apiApp->id,
+        'docker_volume_name' => 'api_db_data',
+        'mount_path' => '/var/lib/data',
+        'mount_type' => MountType::VOLUME,
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - db_data:/var/lib/data\nvolumes:\n  db_data:\n    name: web-app_db_data\n",
+        '/var/tmp/stratum/restores/1/1/1/opt/api/docker-compose.yml' => "services:\n  api:\n    image: nginx:latest\n    volumes:\n      - db_data:/var/lib/data\nvolumes:\n  db_data:\n    name: api_db_data\n    external: true\n",
+    ];
+
+    $planner = new DeploymentPlanner;
+
+    // Before fix: web-app fails because it sees api-service's external volume
+    // After fix: web-app succeeds, then api-service throws for its external volume
+    expect(fn () => $planner->build($restore, '/mnt/deploy', $composeYaml))
+        ->toThrow(InvalidArgumentException::class, 'volume api_db_data is external; deploy cannot remap it');
+});

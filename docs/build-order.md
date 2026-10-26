@@ -353,3 +353,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-26 task-318 Migration backup picker: pin the clear path against the typed backupId
 - 2026-10-26 task-267 Deployments table: one row per restore+compose project, plus the deploy-request flag on restores
 - 2026-10-26 task-268 Dump manifest entries carry container name, service, and compose project
+- 2026-10-26 task-269 DeploymentPlanner: one pure plan from a completed restore (projects, binds, volumes, database imports)

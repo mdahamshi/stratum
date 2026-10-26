@@ -88,15 +88,17 @@ class DatabaseContainerDetector
      */
     public static function imageBaseMatchesDatabase(string $image): bool
     {
-        return self::detectEngine($image) !== null;
+        return self::engineFor($image) !== null;
     }
 
     /**
      * Detect database engine from image name.
      *
+     * This is the single public engine detector; private detectEngine() delegates to it.
+     *
      * @return 'postgres'|'mysql'|'mariadb'|null
      */
-    private static function detectEngine(string $image): ?string
+    public static function engineFor(string $image): ?string
     {
         $slug = ContainerMountParser::imageSlug($image);
 
@@ -106,6 +108,16 @@ class DatabaseContainerDetector
             str_starts_with($slug, 'mariadb') => 'mariadb',
             default => null,
         };
+    }
+
+    /**
+     * @deprecated Use engineFor() instead. Kept for internal compatibility.
+     *
+     * @return 'postgres'|'mysql'|'mariadb'|null
+     */
+    private static function detectEngine(string $image): ?string
+    {
+        return self::engineFor($image);
     }
 
     /**
