@@ -1002,7 +1002,7 @@ it('stages compose file when direct cat is denied with permission error and side
 
             // cat for compose files - denied with permission error
             if (str_starts_with($command, 'cat ') && str_contains($command, 'docker-compose.yml')) {
-                return new CommandResult(1, '', "cat: /home/user/myproject/docker-compose.yml: Permission denied");
+                return new CommandResult(1, '', 'cat: /home/user/myproject/docker-compose.yml: Permission denied');
             }
 
             // cat for .env
@@ -1102,7 +1102,7 @@ it('stages .env when direct cat is denied with permission error and sidecar succ
 
             // cat for .env - denied with permission error
             if (str_starts_with($command, 'cat ') && isEnvCatCommand($command)) {
-                return new CommandResult(1, '', "cat: /home/user/myproject/.env: Permission denied");
+                return new CommandResult(1, '', 'cat: /home/user/myproject/.env: Permission denied');
             }
 
             // base64 write
@@ -1283,7 +1283,7 @@ it('fails when .env is unreadable directly and docker sidecar also fails', funct
 
             // cat for .env denied with permission error
             if (str_starts_with($command, 'cat ') && isEnvCatCommand($command)) {
-                return new CommandResult(1, '', "cat: /home/user/myproject/.env: Permission denied");
+                return new CommandResult(1, '', 'cat: /home/user/myproject/.env: Permission denied');
             }
 
             // base64 write
