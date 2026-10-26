@@ -334,3 +334,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-25 task-260 Compose bundle builder: describe() + build() with .env separated from compose
 - 2026-10-26 task-259 initIfNeeded(): remove the probe/init containers it launches
 - 2026-10-26 task-261 Restore page: per-file compose downloads + separate .env (no env inside compose)
+- 2026-10-26 task-306 Compose staging tests: quoted .env match + staged-content assertions

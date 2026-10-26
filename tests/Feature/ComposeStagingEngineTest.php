@@ -17,6 +17,36 @@ use Illuminate\Support\Facades\Config;
  * Mirrors the DatabaseDumpEngine test pattern: mocks ServerExecutor
  * with exact-command-dispatch stubs, asserts the staging behavior.
  */
+function isEnvCatCommand(string $command): bool
+{
+    return str_ends_with($command, ".env'");
+}
+
+function stagedContents(array $executed): array
+{
+    $staged = [];
+
+    foreach ($executed as $command) {
+        if (! str_contains($command, 'base64 -d >')) {
+            continue;
+        }
+
+        if (! preg_match("/^echo '([^']*)' \| base64 -d > '(.*)'$/s", $command, $m)) {
+            throw new RuntimeException("Unexpected base64 write command: {$command}");
+        }
+
+        $decoded = base64_decode($m[1], true);
+
+        if ($decoded === false) {
+            throw new RuntimeException("Invalid base64 payload in command: {$command}");
+        }
+
+        $staged[$m[2]] = $decoded;
+    }
+
+    return $staged;
+}
+
 function cannedComposeExecutor(
     Server $server,
     array &$executed,
@@ -53,7 +83,7 @@ function cannedComposeExecutor(
             // cat for compose files
             if (str_starts_with($command, 'cat ')) {
                 // Check if it's a .env file
-                if (str_ends_with($command, '.env')) {
+                if (isEnvCatCommand($command)) {
                     return $config['cat_env_file'];
                 }
 
@@ -148,6 +178,12 @@ it('stages compose files and .env for a single application', function (): void {
     expect($files[0])->toBe('/var/tmp/stratum/1/1/compose/myproject/docker-compose.yml');
     expect($files[1])->toBe('/var/tmp/stratum/1/1/compose/myproject/docker-compose.override.yml');
     expect($files[2])->toBe('/var/tmp/stratum/1/1/compose/myproject/.env');
+
+    $staged = stagedContents($executed);
+    expect($staged)->toHaveCount(3);
+    expect($staged['/var/tmp/stratum/1/1/compose/myproject/docker-compose.yml'])->toBe("version: '3'\nservices:\n  app:\n    image: nginx\n");
+    expect($staged['/var/tmp/stratum/1/1/compose/myproject/docker-compose.override.yml'])->toBe("version: '3'\nservices:\n  app:\n    image: nginx\n");
+    expect($staged['/var/tmp/stratum/1/1/compose/myproject/.env'])->toBe("POSTGRES_PASSWORD=secret\n");
 
     // Verify mkdir commands - one for base compose dir, one for project dir
     $mkdirCommands = collect($executed)->filter(fn ($c) => str_starts_with($c, 'mkdir -p '))->values()->all();
@@ -259,7 +295,7 @@ it('marks status failed when a compose file cannot be read', function (): void {
             }
 
             if (str_starts_with($command, 'cat ')) {
-                if (str_ends_with($command, '.env')) {
+                if (isEnvCatCommand($command)) {
                     return $config['cat_env_file'];
                 }
                 $fileIndex++;
@@ -392,6 +428,14 @@ it('handles multiple applications with different compose projects', function ():
     expect($results[1]['files'][0])->toBe('/var/tmp/stratum/1/1/compose/project2/docker-compose.yml');
     expect($results[1]['files'][1])->toBe('/var/tmp/stratum/1/1/compose/project2/docker-compose.prod.yml');
     expect($results[1]['files'][2])->toBe('/var/tmp/stratum/1/1/compose/project2/.env');
+
+    $staged = stagedContents($executed);
+    expect($staged)->toHaveCount(5);
+    expect($staged['/var/tmp/stratum/1/1/compose/project1/docker-compose.yml'])->toBe("version: '3'\nservices:\n  app:\n    image: nginx\n");
+    expect($staged['/var/tmp/stratum/1/1/compose/project1/.env'])->toBe("POSTGRES_PASSWORD=secret\n");
+    expect($staged['/var/tmp/stratum/1/1/compose/project2/docker-compose.yml'])->toBe("version: '3'\nservices:\n  app:\n    image: nginx\n");
+    expect($staged['/var/tmp/stratum/1/1/compose/project2/docker-compose.prod.yml'])->toBe("version: '3'\nservices:\n  app:\n    image: nginx\n");
+    expect($staged['/var/tmp/stratum/1/1/compose/project2/.env'])->toBe("POSTGRES_PASSWORD=secret\n");
 });
 
 it('sanitizes project names for filesystem safety', function (): void {
@@ -567,7 +611,7 @@ it('stages present-but-unreadable compose config file via docker sidecar read', 
 
             // cat for compose files (should NOT be called since test -f failed)
             if (str_starts_with($command, 'cat ')) {
-                if (str_ends_with($command, '.env')) {
+                if (isEnvCatCommand($command)) {
                     return $config['cat_env_file'];
                 }
 
@@ -792,7 +836,7 @@ it('fails staging when sidecar read also fails for compose file', function (): v
 
             // cat for compose files (should NOT be called)
             if (str_starts_with($command, 'cat ')) {
-                if (str_ends_with($command, '.env')) {
+                if (isEnvCatCommand($command)) {
                     return $config['cat_env_file'];
                 }
 
