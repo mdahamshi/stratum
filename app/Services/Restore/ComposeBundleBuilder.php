@@ -15,6 +15,11 @@ class ComposeBundleBuilder
         private readonly ResticWrapper $resticWrapper,
     ) {}
 
+    public function composeStagingDir(Backup $backup): string
+    {
+        return config('backup.staging_dir')."/{$backup->server_id}/{$backup->id}/compose";
+    }
+
     /**
      * @return list<array{project: string, working_dir: string, files: list<string>, has_env: bool}>
      */

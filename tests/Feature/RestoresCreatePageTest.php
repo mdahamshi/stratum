@@ -1051,6 +1051,234 @@ test('COMPLETED restore: owner can download rewritten compose, non-owner gets 40
 });
 
 /**
+ * Compose downloads are rendered and served only when the restore actually
+ * restored the compose staging directory.
+ */
+test('COMPLETED restore with restore_persistent=false renders no compose downloads', function (): void {
+    config(['backup.staging_dir' => '/var/tmp/stratum']);
+
+    $this->backup->update([
+        'manifest' => ['compose_files' => [['project' => 'myproject', 'files' => ['/docker-compose.yml', '/.env']]]],
+    ]);
+
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'restore_persistent' => false,
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $component->assertDontSee('data-test="download-compose"', escape: false)
+        ->assertDontSee('data-test="download-env"', escape: false);
+});
+
+test('COMPLETED restore with restore_persistent=true renders compose downloads', function (): void {
+    config(['backup.staging_dir' => '/var/tmp/stratum']);
+
+    $this->backup->update([
+        'manifest' => ['compose_files' => [['project' => 'myproject', 'files' => ['/docker-compose.yml', '/.env']]]],
+    ]);
+
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'restore_persistent' => true,
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $component->assertSee('data-test="download-compose"', escape: false)
+        ->assertSee('data-test="download-env"', escape: false);
+});
+
+test('COMPLETED restore with include_paths under /data/app renders no compose downloads', function (): void {
+    config(['backup.staging_dir' => '/var/tmp/stratum']);
+
+    $this->backup->update([
+        'manifest' => ['compose_files' => [['project' => 'myproject', 'files' => ['/docker-compose.yml', '/.env']]]],
+    ]);
+
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'restore_persistent' => true,
+        'include_paths' => ['/data/app'],
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $component->assertDontSee('data-test="download-compose"', escape: false)
+        ->assertDontSee('data-test="download-env"', escape: false);
+});
+
+test('COMPLETED restore with include_paths equal to the compose staging dir renders compose downloads', function (): void {
+    config(['backup.staging_dir' => '/var/tmp/stratum']);
+
+    $this->backup->update([
+        'manifest' => ['compose_files' => [['project' => 'myproject', 'files' => ['/docker-compose.yml', '/.env']]]],
+    ]);
+
+    $composeStagingDir = config('backup.staging_dir')."/{$this->server->id}/{$this->backup->id}/compose";
+
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'restore_persistent' => true,
+        'include_paths' => [$composeStagingDir],
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $component->assertSee('data-test="download-compose"', escape: false)
+        ->assertSee('data-test="download-env"', escape: false);
+});
+
+test('COMPLETED restore with include_paths under the compose staging dir renders compose downloads', function (): void {
+    config(['backup.staging_dir' => '/var/tmp/stratum']);
+
+    $this->backup->update([
+        'manifest' => ['compose_files' => [['project' => 'myproject', 'files' => ['/docker-compose.yml', '/.env']]]],
+    ]);
+
+    $composeStagingDir = config('backup.staging_dir')."/{$this->server->id}/{$this->backup->id}/compose";
+
+    // An include path that is a parent of the compose dir restores it too.
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'restore_persistent' => true,
+        'include_paths' => [dirname($composeStagingDir)],
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $component->assertSee('data-test="download-compose"', escape: false)
+        ->assertSee('data-test="download-env"', escape: false);
+});
+
+test('COMPLETED restore with sibling include_paths .../compose2 does not match .../compose', function (): void {
+    config(['backup.staging_dir' => '/var/tmp/stratum']);
+
+    $this->backup->update([
+        'manifest' => ['compose_files' => [['project' => 'myproject', 'files' => ['/docker-compose.yml', '/.env']]]],
+    ]);
+
+    $composeStagingDir = config('backup.staging_dir')."/{$this->server->id}/{$this->backup->id}/compose";
+
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'restore_persistent' => true,
+        'include_paths' => [$composeStagingDir.'2'],
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $component->assertDontSee('data-test="download-compose"', escape: false)
+        ->assertDontSee('data-test="download-env"', escape: false);
+});
+
+test('downloadCompose/downloadEnv abort 403 when the compose dir was excluded', function (): void {
+    config(['backup.staging_dir' => '/var/tmp/stratum', 'backup.poll_interval_ms' => 1, 'backup.max_run_seconds' => 10, 'restore.browse_max_output_bytes' => 2097152]);
+
+    $composeYaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - /data/app:/var/www\n";
+
+    $this->backup->update([
+        'manifest' => ['compose_files' => [['project' => 'myproject', 'files' => ['/docker-compose.yml', '/.env']]]],
+    ]);
+
+    // Excluded: restore_persistent=false → compose dir not restored → 403
+    $excluded = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'restore_persistent' => false,
+    ]);
+
+    Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->call('downloadCompose', $excluded->id, 'myproject', 'docker-compose.yml')
+        ->assertStatus(403);
+    Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->call('downloadEnv', $excluded->id, 'myproject')
+        ->assertStatus(403);
+
+    // Excluded: include_paths under /data/app → compose dir not restored → 403
+    $excludedBrowse = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/2',
+        'restore_persistent' => true,
+        'include_paths' => ['/data/app'],
+    ]);
+
+    Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->call('downloadCompose', $excludedBrowse->id, 'myproject', 'docker-compose.yml')
+        ->assertStatus(403);
+
+    // Included: include_paths equal to the compose staging dir → downloads succeed
+    $composeStagingDir = config('backup.staging_dir')."/{$this->server->id}/{$this->backup->id}/compose";
+    $included = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/3',
+        'restore_persistent' => true,
+        'include_paths' => [$composeStagingDir],
+    ]);
+
+    $executed = [];
+    $servers = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed, $servers, ['dump_logs_by_path' => ['docker-compose.yml' => $composeYaml, '.env' => 'APP_KEY=base64:secret']]));
+    app()->instance(ResticRepository::class, new ResticRepository);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $component->call('downloadCompose', $included->id, 'myproject', 'docker-compose.yml');
+    $component->assertFileDownloaded('myproject-docker-compose.yml');
+    $download = $component->instance()->effects['download'] ?? ($component->effects['download'] ?? null);
+    $effects = method_exists($component, 'payload') ? $component->payload()['effects'] ?? [] : ($component->effects ?? []);
+    $content = $effects['download']['content'] ?? null;
+    if (is_string($content)) {
+        $content = base64_decode($content);
+    }
+    expect($content)->toContain('/data/app:/var/www');
+
+    $component->call('downloadEnv', $included->id, 'myproject');
+    $component->assertFileDownloaded('myproject.env');
+    $effects = method_exists($component, 'payload') ? $component->payload()['effects'] ?? [] : ($component->effects ?? []);
+    $content = $effects['download']['content'] ?? null;
+    if (is_string($content)) {
+        $content = base64_decode($content);
+    }
+    expect($content)->toContain('APP_KEY=');
+});
+
+/**
  * RESTORE IN-FLIGHT STICKY BAR TESTS (task-244)
  */
 test('RUNNING restore → page renders sticky in-flight bar with server name', function (): void {
