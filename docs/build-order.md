@@ -345,3 +345,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-26 task-314 Compose downloads: wrap the new strings in __()
 - 2026-10-26 task-262 Migration job: migrate from a chosen existing backup (source may be down)
 - 2026-10-26 task-263 Migrate page: migration rows get compose/.env downloads and relaunch commands
+- 2026-10-26 task-264 Migrate wizard: source toggle (fresh backup vs existing backup) + backup picker

@@ -31,6 +31,10 @@ new #[Title('Migrate')] class extends Component {
 
     public bool $showConfirmModal = false;
 
+    public string $sourceMode = 'fresh';
+
+    public ?int $backupId = null;
+
     public function mount(Server $server): void
     {
         $this->authorize('view', $server);
@@ -132,6 +136,26 @@ new #[Title('Migrate')] class extends Component {
     }
 
     /**
+     * Available completed backups for the source server from user's destinations.
+     *
+     * @return Collection<int, Backup>
+     */
+    #[Computed]
+    public function availableBackups(): Collection
+    {
+        return Backup::query()->where('server_id', $this->server->id)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('destination', fn($q) => $q->where('user_id', Auth::id()))->with('destination')->orderByDesc('id')->limit(50)->get();
+    }
+
+    /**
+     * The selected backup in backup mode.
+     */
+    #[Computed]
+    public function selectedBackup(): ?Backup
+    {
+        return $this->availableBackups->firstWhere('id', (int) $this->backupId);
+    }
+
+    /**
      * Requirement callouts.
      */
     #[Computed]
@@ -165,6 +189,10 @@ new #[Title('Migrate')] class extends Component {
     #[Computed]
     public function confirmBlocked(): bool
     {
+        if ($this->sourceMode === 'backup') {
+            return $this->noEligibleTarget || $this->selectedTarget === null || $this->selectedBackup === null;
+        }
+
         return $this->hasNoPlan || $this->planNotFinalized || $this->noPreferredDestination || $this->noEligibleTarget || $this->selectedTarget === null;
     }
 
@@ -218,6 +246,17 @@ new #[Title('Migrate')] class extends Component {
         $this->showConfirmModal = false;
     }
 
+    public function updatedSourceMode(): void
+    {
+        $this->backupId = null;
+        $this->showConfirmModal = false;
+    }
+
+    public function updatedBackupId(): void
+    {
+        $this->showConfirmModal = false;
+    }
+
     public function confirmMigration(AuditLogger $audit): void
     {
         $target = $this->selectedTarget;
@@ -229,23 +268,35 @@ new #[Title('Migrate')] class extends Component {
 
         $this->authorize('update', $this->server);
 
-        if ($this->hasRunningBackup) {
-            $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Running backup exists']);
-            $this->dispatch('toast', text: 'A RUNNING backup already exists for this source and its destination', variant: 'error');
-            return;
+        if ($this->sourceMode === 'fresh') {
+            if ($this->hasRunningBackup) {
+                $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Running backup exists', 'source_mode' => $this->sourceMode, 'backup_id' => null]);
+                $this->dispatch('toast', text: 'A RUNNING backup already exists for this source and its destination', variant: 'error');
+                return;
+            }
+        } else {
+            if ($this->selectedBackup === null) {
+                $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Select a completed backup', 'source_mode' => $this->sourceMode, 'backup_id' => $this->backupId]);
+                $this->dispatch('toast', text: 'Select a completed backup', variant: 'error');
+                return;
+            }
         }
 
         if ($this->hasActiveRestoreOnTarget) {
-            $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Active restore on target']);
+            $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Active restore on target', 'source_mode' => $this->sourceMode, 'backup_id' => $this->sourceMode === 'backup' ? $this->backupId : null]);
             $this->dispatch('toast', text: 'A QUEUED or RUNNING restore already exists executing on the target', variant: 'error');
             return;
         }
 
-        RunMigrationJob::dispatch($this->server->id, $target->id);
+        RunMigrationJob::dispatch($this->server->id, $target->id, $this->sourceMode === 'backup' ? $this->backupId : null);
 
-        $audit->record(AuditAction::MIGRATION_RUN, AuditResult::SUCCESS, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id]);
+        $audit->record(AuditAction::MIGRATION_RUN, AuditResult::SUCCESS, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'source_mode' => $this->sourceMode, 'backup_id' => $this->sourceMode === 'backup' ? $this->backupId : null]);
 
-        $this->dispatch('toast', text: 'Migration started — data lands in a fresh folder on the target, source stays untouched', variant: 'success');
+        if ($this->sourceMode === 'backup') {
+            $this->dispatch('toast', text: "Migration started from backup #{$this->backupId} — data lands in a fresh folder on the target, source stays untouched", variant: 'success');
+        } else {
+            $this->dispatch('toast', text: 'Migration started — data lands in a fresh folder on the target, source stays untouched', variant: 'success');
+        }
 
         $this->resetWizard();
     }
@@ -269,6 +320,8 @@ new #[Title('Migrate')] class extends Component {
     {
         $this->showConfirmModal = false;
         $this->targetServerId = null;
+        $this->sourceMode = 'fresh';
+        $this->backupId = null;
     }
 };
 ?>
@@ -290,6 +343,42 @@ new #[Title('Migrate')] class extends Component {
                 {{ __('Pick a target host, review what will be copied (persistent volumes + databases, cache excluded), and confirm.') }}
             </flux:subheading>
         </div>
+
+        {{-- Source mode --}}
+        <flux:card>
+            <flux:heading size="sm">{{ __('Source') }}</flux:heading>
+            <div class="mt-4">
+                <flux:radio.group wire:model.live="sourceMode" variant="segmented" data-test="source-mode">
+                    <flux:radio value="fresh">{{ __('Fresh backup') }}</flux:radio>
+                    <flux:radio value="backup">{{ __('Existing backup') }}</flux:radio>
+                </flux:radio.group>
+            </div>
+
+            @if ($this->sourceMode === 'backup')
+                <div class="mt-4">
+                    @if ($this->availableBackups->isEmpty())
+                        <flux:callout variant="danger" icon="exclamation-triangle" data-test="callout-no-backups">
+                            <flux:callout.text>
+                                {{ __('No completed backups for this server. Run a backup first, then migrate from it.') }}
+                            </flux:callout.text>
+                        </flux:callout>
+                    @else
+                        <flux:field>
+                            <flux:label>{{ __('Backup') }}</flux:label>
+                            <flux:select wire:model.live="backupId" searchable data-test="migrate-backup-select">
+                                <flux:select.option value="">—</flux:select.option>
+                                @foreach ($this->availableBackups as $availableBackup)
+                                    <flux:select.option :value="$availableBackup->id">
+                                        #{{ $availableBackup->id }} · {{ $availableBackup->completed_at?->toDayDateTimeString() ?? '—' }} · {{ $availableBackup->destination->name }}
+                                    </flux:select.option>
+                                @endforeach
+                            </flux:select>
+                            <flux:description>{{ __('Showing the 50 most recent completed backups') }}</flux:description>
+                        </flux:field>
+                    @endif
+                </div>
+            @endif
+        </flux:card>
 
         {{-- Target picker --}}
         <flux:card>
@@ -325,37 +414,39 @@ new #[Title('Migrate')] class extends Component {
         </flux:card>
 
         {{-- Requirement callouts --}}
-        @if ($this->hasNoPlan)
-            <flux:callout variant="danger" icon="exclamation-triangle" class="mt-4" data-test="callout-no-plan">
-                <flux:callout.heading>{{ __('No backup plan yet') }}</flux:callout.heading>
-                <flux:callout.text>
-                    {{ __('Scan the server first to discover storage, then build a backup plan.') }}
-                </flux:callout.text>
-            </flux:callout>
-        @elseif ($this->planNotFinalized)
-            <flux:callout variant="danger" icon="exclamation-triangle" class="mt-4" data-test="callout-plan-not-finalized">
-                <flux:callout.heading>{{ __('Backup plan not finalized') }}</flux:callout.heading>
-                <flux:callout.text>
-                    {{ __('Finalize the backup plan before migrating.') }}
-                </flux:callout.text>
-                <flux:button :href="route('plans.index')" variant="primary" class="mt-3" wire:navigate data-test="go-to-plans">
-                    {{ __('Go to plans') }}
-                </flux:button>
-            </flux:callout>
-        @elseif ($this->noPreferredDestination)
-            <flux:callout variant="danger" icon="exclamation-triangle" class="mt-4" data-test="callout-no-destination">
-                <flux:callout.heading>{{ __('No preferred backup destination') }}</flux:callout.heading>
-                <flux:callout.text>
-                    {{ __('Set a preferred backup destination on the server before migrating.') }}
-                </flux:callout.text>
-                <flux:button :href="route('servers.edit', $server)" variant="primary" class="mt-3" wire:navigate data-test="edit-server-destination">
-                    {{ __('Set destination') }}
-                </flux:button>
-            </flux:callout>
+        @if ($this->sourceMode === 'fresh')
+            @if ($this->hasNoPlan)
+                <flux:callout variant="danger" icon="exclamation-triangle" class="mt-4" data-test="callout-no-plan">
+                    <flux:callout.heading>{{ __('No backup plan yet') }}</flux:callout.heading>
+                    <flux:callout.text>
+                        {{ __('Scan the server first to discover storage, then build a backup plan.') }}
+                    </flux:callout.text>
+                </flux:callout>
+            @elseif ($this->planNotFinalized)
+                <flux:callout variant="danger" icon="exclamation-triangle" class="mt-4" data-test="callout-plan-not-finalized">
+                    <flux:callout.heading>{{ __('Backup plan not finalized') }}</flux:callout.heading>
+                    <flux:callout.text>
+                        {{ __('Finalize the backup plan before migrating.') }}
+                    </flux:callout.text>
+                    <flux:button :href="route('plans.index')" variant="primary" class="mt-3" wire:navigate data-test="go-to-plans">
+                        {{ __('Go to plans') }}
+                    </flux:button>
+                </flux:callout>
+            @elseif ($this->noPreferredDestination)
+                <flux:callout variant="danger" icon="exclamation-triangle" class="mt-4" data-test="callout-no-destination">
+                    <flux:callout.heading>{{ __('No preferred backup destination') }}</flux:callout.heading>
+                    <flux:callout.text>
+                        {{ __('Set a preferred backup destination on the server before migrating.') }}
+                    </flux:callout.text>
+                    <flux:button :href="route('servers.edit', $server)" variant="primary" class="mt-3" wire:navigate data-test="edit-server-destination">
+                        {{ __('Set destination') }}
+                    </flux:button>
+                </flux:callout>
+            @endif
         @endif
 
         {{-- Review: what gets copied --}}
-        @if ($this->latestPlan !== null)
+        @if ($this->sourceMode === 'fresh' && $this->latestPlan !== null)
             <flux:card>
                 <div class="flex items-center justify-between">
                     <flux:heading size="sm">{{ __('What will be copied') }}</flux:heading>
@@ -480,7 +571,7 @@ new #[Title('Migrate')] class extends Component {
         @endif
 
         {{-- Confirm button --}}
-        @if ($this->latestPlan !== null && $this->selectedTarget !== null)
+        @if (($this->sourceMode === 'fresh' && $this->latestPlan !== null && $this->selectedTarget !== null) || ($this->sourceMode === 'backup' && $this->selectedTarget !== null && $this->selectedBackup !== null))
             <flux:card>
                 <div class="flex items-center justify-between">
                     <div>
@@ -490,12 +581,12 @@ new #[Title('Migrate')] class extends Component {
                             <strong>{{ $this->selectedTarget->name }}</strong>
                         </flux:text>
                     </div>
-                    <flux:button variant="primary" wire:click="$set('showConfirmModal', true)" :disabled="$this->confirmBlocked || $this->hasRunningBackup || $this->hasActiveRestoreOnTarget" data-test="open-migrate-confirm">
+                    <flux:button variant="primary" wire:click="$set('showConfirmModal', true)" :disabled="$this->confirmBlocked || ($this->sourceMode === 'fresh' && $this->hasRunningBackup) || $this->hasActiveRestoreOnTarget" data-test="open-migrate-confirm">
                         {{ __('Review & confirm') }}
                     </flux:button>
                 </div>
 
-                @if ($this->hasRunningBackup)
+                @if ($this->sourceMode === 'fresh' && $this->hasRunningBackup)
                     <flux:callout variant="warning" icon="exclamation-triangle" class="mt-3">
                         <flux:callout.text class="text-sm">
                             {{ __('A backup is currently running for this source and destination. Wait for it to complete before migrating.') }}
@@ -559,10 +650,19 @@ new #[Title('Migrate')] class extends Component {
                 <div>
                     <flux:heading size="lg">{{ __('Migrate to a new host?') }}</flux:heading>
                     <flux:subheading>
-                        {{ __('The source server') }} <strong>{{ $server->name }}</strong>
-                        {{ __('will be backed up to its preferred destination and restored onto') }}
-                        <strong>{{ $this->selectedTarget?->name ?? 'the target' }}</strong>.
-                        {{ __('Data always lands in a fresh folder on the target; the source stays completely untouched.') }}
+                        @if ($this->sourceMode === 'backup')
+                            {{ __('The source server') }} <strong>{{ $server->name }}</strong>
+                            {{ __('will be restored from') }}
+                            <strong>backup #{{ $this->backupId }}</strong>
+                            {{ __('onto') }}
+                            <strong>{{ $this->selectedTarget?->name ?? 'the target' }}</strong>.
+                            {{ __('Data always lands in a fresh folder on the target; the source stays completely untouched.') }}
+                        @else
+                            {{ __('The source server') }} <strong>{{ $server->name }}</strong>
+                            {{ __('will be backed up to its preferred destination and restored onto') }}
+                            <strong>{{ $this->selectedTarget?->name ?? 'the target' }}</strong>.
+                            {{ __('Data always lands in a fresh folder on the target; the source stays completely untouched.') }}
+                        @endif
                     </flux:subheading>
                 </div>
 
@@ -572,29 +672,31 @@ new #[Title('Migrate')] class extends Component {
                         <flux:text class="font-medium">{{ $this->selectedTarget->name }}</flux:text>
                     </div>
 
-                    <div>
-                        <flux:label>{{ __('What will be copied') }}</flux:label>
-                        <div class="space-y-1 text-sm">
-                            @if ($this->includedItems->isNotEmpty())
-                                <div>
-                                    <span class="font-medium">{{ __('Persistent volumes') }}</span>
-                                    <span class="ml-2 text-zinc-500">({{ $this->includedItems->count() }}
-                                        {{ Str::plural('item', $this->includedItems->count()) }},
-                                        {{ ByteSize::from($this->includedTotalSize ?? 0)->toNullableHuman() }})</span>
+                    @if ($this->sourceMode === 'fresh')
+                        <div>
+                            <flux:label>{{ __('What will be copied') }}</flux:label>
+                            <div class="space-y-1 text-sm">
+                                @if ($this->includedItems->isNotEmpty())
+                                    <div>
+                                        <span class="font-medium">{{ __('Persistent volumes') }}</span>
+                                        <span class="ml-2 text-zinc-500">({{ $this->includedItems->count() }}
+                                            {{ Str::plural('item', $this->includedItems->count()) }},
+                                            {{ ByteSize::from($this->includedTotalSize ?? 0)->toNullableHuman() }})</span>
+                                    </div>
+                                @endif
+                                @if ($this->databaseApplications->isNotEmpty())
+                                    <div>
+                                        <span class="font-medium">{{ __('Databases') }}</span>
+                                        <span class="ml-2 text-zinc-500">({{ $this->databaseApplications->count() }}
+                                            {{ Str::plural('database', $this->databaseApplications->count()) }})</span>
+                                    </div>
+                                @endif
+                                <div class="text-zinc-500 italic">
+                                    {{ __('Cache and excluded paths are never copied') }}
                                 </div>
-                            @endif
-                            @if ($this->databaseApplications->isNotEmpty())
-                                <div>
-                                    <span class="font-medium">{{ __('Databases') }}</span>
-                                    <span class="ml-2 text-zinc-500">({{ $this->databaseApplications->count() }}
-                                        {{ Str::plural('database', $this->databaseApplications->count()) }})</span>
-                                </div>
-                            @endif
-                            <div class="text-zinc-500 italic">
-                                {{ __('Cache and excluded paths are never copied') }}
                             </div>
                         </div>
-                    </div>
+                    @endif
 
                     <div class="flex justify-end space-x-2 rtl:space-x-reverse">
                         <flux:button variant="filled" wire:click="closeConfirm">{{ __('Cancel') }}</flux:button>

@@ -9,6 +9,7 @@ use App\Enums\RestoreStatus;
 use App\Enums\ServerConnectionStatus;
 use App\Jobs\RunMigrationJob;
 use App\Models\Application;
+use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
@@ -235,7 +236,8 @@ test('confirm dispatches RunMigrationJob with Queue::fake, toasts success, and r
 
     Queue::assertPushed(RunMigrationJob::class, function ($job) {
         return $job->sourceServerId === $this->source->id
-            && $job->targetServerId === $this->target->id;
+            && $job->targetServerId === $this->target->id
+            && $job->backupId === null;
     });
 
     expect($component->get('targetServerId'))->toBeNull()
@@ -519,4 +521,228 @@ test('COMPLETED migration row shows compose downloads and relaunch command', fun
     $otherUser = User::factory()->create();
     $this->actingAs($otherUser);
     $component->call('downloadCompose', $restore->id, 'web', 'docker-compose.yml')->assertStatus(403);
+});
+
+test('default sourceMode is fresh and the page renders no data-test="migrate-backup-select"', function (): void {
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+    expect($component->get('sourceMode'))->toBe('fresh');
+    $component->assertDontSee('data-test="migrate-backup-select"', escape: false);
+});
+
+test('setting sourceMode=backup renders backup select with exactly source COMPLETED+snapshot backups across destinations, newest first, excludes foreign-user, non-COMPLETED and snapshot-less rows', function (): void {
+    $otherUser = User::factory()->create();
+    $otherDest = BackupDestination::factory()->create(['user_id' => $otherUser->id]);
+    $foreignBackup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $otherDest->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 's1',
+        'completed_at' => now()->subDays(1),
+    ]);
+
+    $destA = BackupDestination::factory()->create(['user_id' => $this->user->id]);
+    $destB = BackupDestination::factory()->create(['user_id' => $this->user->id]);
+
+    $b1 = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $destA->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-a',
+        'completed_at' => now()->subHours(2),
+    ]);
+    $b2 = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $destB->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-b',
+        'completed_at' => now()->subHour(),
+    ]);
+    // non-completed
+    $runningBackup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $destA->id,
+        'status' => BackupStatus::RUNNING,
+        'snapshot_id' => 'snap-c',
+    ]);
+    // snapshot-less
+    $snapshotlessBackup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $destA->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup');
+
+    $component->assertSee('data-test="migrate-backup-select"', escape: false);
+    // newest first - b2 should appear before b1
+    $component->assertSeeInOrder(["#{$b2->id}", "#{$b1->id}"]);
+    $component->assertDontSee("#{$foreignBackup->id}")
+        ->assertDontSee("#{$runningBackup->id}")
+        ->assertDontSee("#{$snapshotlessBackup->id}");
+});
+
+test('51-backup cap test: 51 completed backups exist for the source, the select offers the newest 50 and omits the oldest id', function (): void {
+    $dest = BackupDestination::factory()->create(['user_id' => $this->user->id]);
+    $backups = collect();
+    for ($i = 0; $i < 51; $i++) {
+        $backups->push(Backup::factory()->create([
+            'server_id' => $this->source->id,
+            'destination_id' => $dest->id,
+            'status' => BackupStatus::COMPLETED,
+            'snapshot_id' => "snap-{$i}",
+            'completed_at' => now()->subMinutes($i),
+        ]));
+    }
+    $oldestById = $backups->first();
+    $newestById = $backups->last();
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup');
+
+    $component->assertSee("#{$newestById->id}");
+    $component->assertDontSee("#{$oldestById->id}");
+});
+
+test('backup mode with zero completed backups renders data-test="callout-no-backups"; calling confirmMigration with a target but no backup pushes no RunMigrationJob and dispatches the error toast \'Select a completed backup\'', function (): void {
+    Queue::fake();
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup')
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertSee('data-test="callout-no-backups"', escape: false);
+
+    $component->call('confirmMigration');
+    $component->assertDispatched('toast', variant: 'error', text: 'Select a completed backup');
+    Queue::assertNotPushed(RunMigrationJob::class);
+});
+
+test('backup mode with selected target+backup dispatches RunMigrationJob with sourceServerId, targetServerId and backupId=the selected id; the audit_logs SUCCESS row context carries source_mode=\'backup\' and backup_id; the success toast names the backup id', function (): void {
+    Queue::fake();
+
+    $dest = BackupDestination::factory()->create(['user_id' => $this->user->id]);
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $dest->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-b',
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup')
+        ->set('targetServerId', $this->target->id)
+        ->set('backupId', $backup->id)
+        ->call('confirmMigration');
+
+    $component->assertDispatched('toast', variant: 'success', text: "Migration started from backup #{$backup->id} — data lands in a fresh folder on the target, source stays untouched");
+
+    Queue::assertPushed(RunMigrationJob::class, function ($job) use ($backup) {
+        return $job->sourceServerId === $this->source->id
+            && $job->targetServerId === $this->target->id
+            && $job->backupId === $backup->id;
+    });
+
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $this->user->id,
+        'action' => AuditAction::MIGRATION_RUN->value,
+        'resource_type' => 'App\Models\Server',
+        'resource_id' => $this->source->id,
+        'result' => AuditResult::SUCCESS->value,
+    ]);
+
+    $log = AuditLog::where('action', AuditAction::MIGRATION_RUN->value)->where('resource_id', $this->source->id)->latest()->first();
+    expect($log->context['source_mode'] ?? null)->toBe('backup');
+    expect($log->context['backup_id'] ?? null)->toBe($backup->id);
+});
+
+test('fresh mode still dispatches with backupId null and keeps the existing success toast + audit row', function (): void {
+    Queue::fake();
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'fresh')
+        ->set('targetServerId', $this->target->id)
+        ->call('confirmMigration');
+
+    $component->assertDispatched('toast', variant: 'success', text: 'Migration started — data lands in a fresh folder on the target, source stays untouched');
+
+    Queue::assertPushed(RunMigrationJob::class, function ($job) {
+        return $job->sourceServerId === $this->source->id
+            && $job->targetServerId === $this->target->id
+            && $job->backupId === null;
+    });
+
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $this->user->id,
+        'action' => AuditAction::MIGRATION_RUN->value,
+        'resource_type' => 'App\Models\Server',
+        'resource_id' => $this->source->id,
+        'result' => AuditResult::SUCCESS->value,
+    ]);
+});
+
+test('in backup mode a RUNNING backup row does not refuse the migration, while a QUEUED/RUNNING restore on the target still refuses with the existing message', function (): void {
+    Queue::fake();
+
+    $dest = BackupDestination::factory()->create(['user_id' => $this->user->id]);
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $dest->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-b',
+    ]);
+
+    // RUNNING backup on source should not block in backup mode
+    Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup')
+        ->set('targetServerId', $this->target->id)
+        ->set('backupId', $backup->id)
+        ->call('confirmMigration');
+
+    $component->assertDispatched('toast', variant: 'success');
+    Queue::assertPushed(RunMigrationJob::class);
+
+    // Now test restore blocking still applies
+    Queue::fake();
+    $restoreBackup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $dest->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-r',
+    ]);
+    Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $restoreBackup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::QUEUED,
+    ]);
+
+    $component2 = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup')
+        ->set('targetServerId', $this->target->id)
+        ->set('backupId', $backup->id)
+        ->call('confirmMigration');
+
+    $component2->assertDispatched('toast', variant: 'error', text: 'A QUEUED or RUNNING restore already exists executing on the target');
+    Queue::assertNotPushed(RunMigrationJob::class);
+});
+
+test('backup mode renders none of callout-no-plan, callout-plan-not-finalized, callout-no-destination even when the source has no finalized plan and no preferred destination', function (): void {
+    $this->plan->update(['finalized_at' => null]);
+    $this->source->update(['preferred_backup_destination_id' => null]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup');
+
+    $component->assertDontSee('data-test="callout-no-plan"', escape: false)
+        ->assertDontSee('data-test="callout-plan-not-finalized"', escape: false)
+        ->assertDontSee('data-test="callout-no-destination"', escape: false);
 });
