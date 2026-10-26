@@ -2,6 +2,8 @@
 
 namespace App\Services\Restore;
 
+use Symfony\Component\Yaml\Exception\DumpException;
+use Symfony\Component\Yaml\Exception\ParseException;
 use Symfony\Component\Yaml\Yaml;
 
 class RestoreComposeRewriter
@@ -13,7 +15,12 @@ class RestoreComposeRewriter
 
     public function rewrite(string $yaml): string
     {
-        $data = Yaml::parse($yaml);
+        try {
+            $data = Yaml::parse($yaml, Yaml::PARSE_CUSTOM_TAGS);
+        } catch (ParseException) {
+            return $yaml;
+        }
+
         if (! is_array($data) || ! isset($data['services']) || ! is_array($data['services'])) {
             return $yaml;
         }
@@ -42,6 +49,10 @@ class RestoreComposeRewriter
             }
         }
 
-        return Yaml::dump($data, 4, 2);
+        try {
+            return Yaml::dump($data, 4, 2);
+        } catch (DumpException) {
+            return $yaml;
+        }
     }
 }

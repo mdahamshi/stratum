@@ -379,3 +379,63 @@ it('collapses legacy duplicate manifest entries', function (): void {
     $dumpCommands = collect($executed)->filter(fn ($c) => str_contains($c, '/var/tmp/stratum/1/1/compose/myproject/docker-compose.yml'))->values()->all();
     expect($dumpCommands)->toHaveCount(1);
 });
+
+it('build() builds both projects when the second project file contains a custom tag', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'host_path' => '/data/app',
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'app',
+                    'working_dir' => '/opt/app',
+                    'files' => ['/opt/app/docker-compose.yml'],
+                ],
+                [
+                    'project' => 'db',
+                    'working_dir' => '/opt/db',
+                    'files' => ['/opt/db/docker-compose.yml'],
+                ],
+            ],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_path' => '/var/tmp/restore/1',
+    ]);
+
+    $composeApp = "services:\n  web:\n    image: nginx\n    volumes:\n      - /data/app:/var/www\n";
+    $composeDb = "services:\n  db:\n    image: postgres\n    ports: !reset []\n";
+
+    $executed = [];
+    $servers = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed, $servers, [
+        'dump_logs_by_path' => [
+            '/opt/app/docker-compose.yml' => $composeApp,
+            '/opt/db/docker-compose.yml' => $composeDb,
+        ],
+    ]));
+    app()->instance(ResticRepository::class, new ResticRepository);
+
+    $resticRepository = app(ResticRepository::class);
+    $resticWrapper = app(ResticWrapper::class);
+    $builder = new ComposeBundleBuilder($resticRepository, $resticWrapper);
+
+    $result = $builder->build($restore);
+
+    expect($result)->toHaveCount(2)
+        ->and($result[0]['project'])->toBe('app')
+        ->and($result[0]['files'][0]['yaml'])->toContain('/var/tmp/restore/1/data/app:/var/www')
+        ->and($result[1]['project'])->toBe('db')
+        ->and($result[1]['files'][0]['yaml'])->toContain('!reset');
+});

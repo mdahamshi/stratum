@@ -26,3 +26,23 @@ it('handles long syntax bind mounts', function (): void {
     $out = $rewriter->rewrite($yaml);
     expect($out)->toContain('/restore/target/data/app');
 });
+
+it('rewrites custom-tagged compose document without throwing and re-emits the tag', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    ports: !reset []\n    volumes:\n      - /data/app:/var/www\n";
+    $rewriter = new RestoreComposeRewriter('/restore/target', ['/data/app']);
+
+    $out = $rewriter->rewrite($yaml);
+
+    expect($out)->not->toBe($yaml)
+        ->and($out)->toContain('!reset')
+        ->and($out)->toContain('/restore/target/data/app:/var/www');
+});
+
+it('returns invalid YAML unchanged without throwing', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n      bad:\n        :\n";
+    $rewriter = new RestoreComposeRewriter('/restore/target', ['/data/app']);
+
+    $out = $rewriter->rewrite($yaml);
+
+    expect($out)->toBe($yaml);
+});
