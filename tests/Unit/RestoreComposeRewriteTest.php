@@ -46,3 +46,35 @@ it('returns invalid YAML unchanged without throwing', function (): void {
 
     expect($out)->toBe($yaml);
 });
+
+it('rewrites short-syntax source under a restored host path', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - /data/app/uploads:/app/uploads\n";
+    $rewriter = new RestoreComposeRewriter('/restore/target', ['/data/app']);
+    $out = $rewriter->rewrite($yaml);
+    expect($out)->toContain('/restore/target/data/app/uploads:/app/uploads');
+});
+
+it('leaves sibling paths and relative short sources unchanged', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - /data/app2:/x\n      - ./data:/app/data\n";
+    $rewriter = new RestoreComposeRewriter('/restore/target', ['/data/app']);
+    $out = $rewriter->rewrite($yaml);
+    expect($out)->toContain('/data/app2:/x');
+    expect($out)->toContain('./data:/app/data');
+    expect($out)->not->toContain('/restore/target');
+});
+
+it('rewrites long-syntax bind source under a restored host path', function (): void {
+    $yaml = "services:\n  web:\n    volumes:\n      - type: bind\n        source: /data/app/uploads\n        target: /var/www\n";
+    $rewriter = new RestoreComposeRewriter('/restore/target', ['/data/app']);
+    $out = $rewriter->rewrite($yaml);
+    expect($out)->toContain('/restore/target/data/app/uploads');
+    expect($out)->toContain('target: /var/www');
+});
+
+it('prefixes an exact long-syntax source only once', function (): void {
+    $yaml = "services:\n  web:\n    volumes:\n      - type: bind\n        source: /data/app\n        target: /var/www\n";
+    $rewriter = new RestoreComposeRewriter('/restore/target', ['/data/app']);
+    $out = $rewriter->rewrite($yaml);
+    expect($out)->toContain('/restore/target/data/app');
+    expect($out)->not->toContain('/restore/target/restore/target');
+});

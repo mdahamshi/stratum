@@ -340,3 +340,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-26 task-309 Restore page: relaunch commands reflect the restored apps and paths
 - 2026-10-26 task-310 Restore page: compose downloads only when the compose dir was restored
 - 2026-10-26 task-311 Compose rewriter: accept custom YAML tags and never throw on parse
+- 2026-10-26 task-312 Compose rewriter: rewrite bind sources under a restored host path

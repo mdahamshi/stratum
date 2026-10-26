@@ -24,7 +24,7 @@ class RestoreComposeRewriter
         if (! is_array($data) || ! isset($data['services']) || ! is_array($data['services'])) {
             return $yaml;
         }
-        $hostPaths = array_values($this->hostPaths);
+        $hostPaths = $this->sortedHostPaths();
         foreach ($data['services'] as $name => $service) {
             if (! is_array($service) || ! isset($service['volumes']) || ! is_array($service['volumes'])) {
                 continue;
@@ -33,8 +33,8 @@ class RestoreComposeRewriter
                 if (is_string($volume)) {
                     // short syntax: "src:dst:mode"
                     $parts = explode(':', $volume, 3);
-                    if (count($parts) >= 2 && in_array($parts[0], $hostPaths, true)) {
-                        $parts[0] = rtrim($this->targetPath, '/').'/'.ltrim($parts[0], '/');
+                    if (count($parts) >= 2 && ($prefix = $this->prefixHostPath($parts[0], $hostPaths)) !== false) {
+                        $parts[0] = $prefix;
                         $data['services'][$name]['volumes'][$i] = implode(':', $parts);
                     }
 
@@ -42,8 +42,8 @@ class RestoreComposeRewriter
                 }
                 if (is_array($volume) && isset($volume['type']) && $volume['type'] === 'bind') {
                     $source = $volume['source'] ?? null;
-                    if (is_string($source) && in_array($source, $hostPaths, true)) {
-                        $data['services'][$name]['volumes'][$i]['source'] = rtrim($this->targetPath, '/').'/'.ltrim($source, '/');
+                    if (is_string($source) && ($prefix = $this->prefixHostPath($source, $hostPaths)) !== false) {
+                        $data['services'][$name]['volumes'][$i]['source'] = $prefix;
                     }
                 }
             }
@@ -54,5 +54,39 @@ class RestoreComposeRewriter
         } catch (DumpException) {
             return $yaml;
         }
+    }
+
+    /**
+     * Return the rewritten host path for $source when it equals or is under one
+     * of the restored host paths (path boundary), or false otherwise.
+     *
+     * @param  array<int, string>  $hostPaths  deduplicated, longest match first
+     */
+    private function prefixHostPath(string $source, array $hostPaths): string|false
+    {
+        if (! str_starts_with($source, '/')) {
+            return false;
+        }
+        foreach ($hostPaths as $hostPath) {
+            $hostPath = rtrim($hostPath, '/');
+            if ($hostPath === '' || ($source !== $hostPath && ! str_starts_with($source, $hostPath.'/'))) {
+                continue;
+            }
+
+            return rtrim($this->targetPath, '/').'/'.ltrim($source, '/');
+        }
+
+        return false;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function sortedHostPaths(): array
+    {
+        $paths = array_values(array_unique(array_filter($this->hostPaths, fn ($path): bool => $path !== '')));
+        usort($paths, fn (string $a, string $b): int => strlen($b) <=> strlen($a));
+
+        return $paths;
     }
 }
