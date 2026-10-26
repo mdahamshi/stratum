@@ -1,0 +1,174 @@
+<?php
+
+namespace App\Services\Deploy;
+
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
+use App\Models\Server;
+use App\Services\Backup\ResticJsonParser;
+use App\Support\ShellQuote;
+use RuntimeException;
+use Symfony\Component\Yaml\Yaml;
+
+/**
+ * Host-side staging phase for one plan project.
+ *
+ * Stages compose files + .env, moves bind/volume data into the deploy root,
+ * and writes the docker-compose.override.yml with volume/dump mounts.
+ */
+class DeployBundleBuilder
+{
+    public function __construct(private readonly ServerExecutor $executor) {}
+
+    private string $projectName = '';
+
+    /**
+     * Stage the deployment bundle on the target server.
+     *
+     * @param  array{
+     *     project: string,
+     *     working_dir: string,
+     *     slug: string,
+     *     deploy_path: string,
+     *     compose_dir: string,
+     *     files: list<array{source: string, destination: string}>,
+     *     env: array{source: string, destination: string}|null,
+     *     services: list<array{name: string, image: string, engine: string|null}>,
+     *     binds: list<array{host_path: string, source: string, destination: string, move: bool}>,
+     *     volumes: list<array{key: string, source: string, destination: string}>,
+     *     databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>,
+     * }  $project  One element of DeploymentPlanner::build()['projects']
+     *
+     * @throws RuntimeException If any command fails or compose rewriting fails.
+     */
+    public function stage(Server $target, array $project): void
+    {
+        $this->projectName = $project['project'];
+        $composeDir = $project['compose_dir'];
+        $deployPath = $project['deploy_path'];
+        $volumesDir = $deployPath.'/volumes';
+
+        // 1. Create directories
+        $this->executeChecked($target, 'mkdir -p '.ShellQuote::quote($composeDir).' '.ShellQuote::quote($volumesDir));
+
+        // Build bind map for rewriting: host_path => bind destination
+        $bindMap = [];
+        foreach ($project['binds'] as $bind) {
+            $bindMap[$bind['host_path']] = $bind['destination'];
+        }
+
+        // 2. Stage compose files with rewriting
+        foreach ($project['files'] as $file) {
+            $source = $file['source'];
+            $destination = $file['destination'];
+
+            // Read the compose file
+            $result = $this->executeChecked($target, 'cat '.ShellQuote::quote($source));
+            $yaml = $result->stdout;
+
+            // Rewrite the compose file
+            $rewriter = new DeployComposeRewriter($project['working_dir'], $bindMap);
+            $rewritten = $rewriter->rewrite($yaml, $source);
+
+            // Write the rewritten compose file using base64 encoding
+            $encoded = base64_encode($rewritten);
+            $quotedEncoded = ShellQuote::quote($encoded);
+            $quotedDestination = ShellQuote::quote($destination);
+            $this->executeChecked($target, "printf %s {$quotedEncoded} | base64 -d > {$quotedDestination}");
+        }
+
+        // 3. Copy .env unchanged (not rewritten)
+        if ($project['env'] !== null) {
+            $this->executeChecked($target, 'cp -p '.ShellQuote::quote($project['env']['source']).' '.ShellQuote::quote($project['env']['destination']));
+        }
+
+        // 4. Move bind data
+        foreach ($project['binds'] as $bind) {
+            if ($bind['move']) {
+                // Conditional move: if dest exists, skip; elif source exists, move; else skip
+                $cmd = 'if [ -e '.ShellQuote::quote($bind['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($bind['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($bind['destination'])).' && mv '.ShellQuote::quote($bind['source']).' '.ShellQuote::quote($bind['destination']).'; else true; fi';
+                $this->executeChecked($target, $cmd);
+            } else {
+                // move=false: always rm -rf && mkdir -p (clean destination for database dump import)
+                $this->executeChecked($target, 'rm -rf '.ShellQuote::quote($bind['destination']).' && mkdir -p '.ShellQuote::quote($bind['destination']));
+            }
+        }
+
+        // 5. Move volume data (same conditional logic as move=true binds)
+        foreach ($project['volumes'] as $volume) {
+            $cmd = 'if [ -e '.ShellQuote::quote($volume['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($volume['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($volume['destination'])).' && mv '.ShellQuote::quote($volume['source']).' '.ShellQuote::quote($volume['destination']).'; else true; fi';
+            $this->executeChecked($target, $cmd);
+        }
+
+        // 6. Write docker-compose.override.yml if there are volumes or databases
+        if ($project['volumes'] !== [] || $project['databases'] !== []) {
+            $override = $this->buildOverrideYaml($project);
+            $encoded = base64_encode($override);
+            $quotedEncoded = ShellQuote::quote($encoded);
+            $overridePath = $deployPath.'/docker-compose.override.yml';
+            $quotedOverridePath = ShellQuote::quote($overridePath);
+            $this->executeChecked($target, "printf %s {$quotedEncoded} | base64 -d > {$quotedOverridePath}");
+        }
+    }
+
+    /**
+     * Build the override YAML content.
+     *
+     * @param  array{
+     *     databases: list<array{service: string, dump_source: string, dump_mount: string}>,
+     *     volumes: list<array{key: string, destination: string}>,
+     * }  $project
+     * @return string YAML content
+     */
+    private function buildOverrideYaml(array $project): string
+    {
+        $data = [];
+
+        // Services map (for databases)
+        if ($project['databases'] !== []) {
+            $data['services'] = [];
+            foreach ($project['databases'] as $db) {
+                $serviceName = $db['service'];
+                $dumpDir = dirname($db['dump_source']);
+                $dumpMount = $db['dump_mount'];
+                $data['services'][$serviceName] = [
+                    'volumes' => [
+                        "{$dumpDir}:{$dumpMount}:ro",
+                    ],
+                ];
+            }
+        }
+
+        // Volumes map (for named volumes)
+        if ($project['volumes'] !== []) {
+            $data['volumes'] = [];
+            foreach ($project['volumes'] as $volume) {
+                $data['volumes'][$volume['key']] = [
+                    'driver_opts' => [
+                        'type' => 'none',
+                        'o' => 'bind',
+                        'device' => $volume['destination'],
+                    ],
+                ];
+            }
+        }
+
+        return Yaml::dump($data, 4, 2);
+    }
+
+    /**
+     * Execute a command and throw on non-zero exit code.
+     *
+     * @throws RuntimeException If the command fails.
+     */
+    private function executeChecked(Server $target, string $command): CommandResult
+    {
+        $result = $this->executor->execute($target, $command);
+        if ($result->failed()) {
+            $errorTail = ResticJsonParser::tailErrorOutput($result->stderr);
+            throw new RuntimeException("deploy bundle stage failed for project {$this->projectName}: {$errorTail}");
+        }
+
+        return $result;
+    }
+}
