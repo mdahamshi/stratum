@@ -5,6 +5,7 @@ use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\RestoreStatus;
 use App\Jobs\RunRestoreJob;
+use App\Livewire\Concerns\ProvidesRestoreArtifacts;
 use App\Livewire\Restore\FileBrowser;
 use App\Models\Application;
 use App\Models\Backup;
@@ -21,6 +22,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Restore')] class extends Component {
+    use ProvidesRestoreArtifacts;
     public ?int $serverId = null;
     public ?int $backupId = null;
     public bool $restoreDatabases = false;
@@ -173,43 +175,6 @@ new #[Title('Restore')] class extends Component {
         }
 
         return Restore::where('server_id', $this->selectedServer->id)->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))->with('backup')->orderByDesc('id')->limit(10)->get();
-    }
-
-    public function downloadCompose(int $restoreId)
-    {
-        $restore = Restore::findOrFail($restoreId);
-        abort_unless($restore->backup?->destination?->user_id === Auth::id(), 403);
-        abort_unless($restore->status === RestoreStatus::COMPLETED, 403);
-
-        $targetPath = (string) $restore->target_path;
-        $hostPaths = $restore->backup?->server?->storageItems?->pluck('host_path')->filter()->values()->all() ?? [];
-        $rewriter = new \App\Services\Restore\RestoreComposeRewriter($targetPath, $hostPaths);
-
-        $backup = $restore->backup;
-        $server = $backup?->server;
-        $repoConfig = app(\App\Services\Backup\ResticRepository::class)->build($backup->destination);
-        $env = $repoConfig['env'];
-        $restic = app(\App\Services\Backup\ResticWrapper::class);
-
-        $manifest = $backup->manifest ?? [];
-        $composeEntries = $manifest['compose_files'] ?? [];
-        $documents = [];
-        foreach ($composeEntries as $entry) {
-            foreach ($entry['files'] ?? [] as $filePath) {
-                // restic dump of compose file from the backup snapshot
-                $dumped = $restic->dump($server, (string) $backup->snapshot_id, (string) $filePath, $env);
-                $documents[] = $rewriter->rewrite($dumped);
-            }
-        }
-        $rewritten = implode("\n---\n", $documents);
-
-        return response()->streamDownload(
-            function () use ($rewritten): void {
-                echo $rewritten;
-            },
-            'compose.yml',
-            ['Content-Type' => 'text/yaml'],
-        );
     }
 
     /**
@@ -723,10 +688,7 @@ new #[Title('Restore')] class extends Component {
                                         </flux:text>
                                     @endif
                                     @if ($restore->status === RestoreStatus::COMPLETED)
-                                        <div class="mt-2">
-                                            <flux:button variant="ghost" size="xs" wire:click="downloadCompose({{ $restore->id }})" data-test="download-compose" class="text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300">Download compose</flux:button>
-                                            <flux:text size="sm" class="text-zinc-500">Named docker volumes are left as-is and need manual handling.</flux:text>
-                                        </div>
+                                        <x-restore.compose-downloads :restore="$restore" :entries="$this->composeEntriesFor($restore)" />
                                     @endif
                                 </div>
                                 <flux:text size="sm" class="shrink-0 text-zinc-500">

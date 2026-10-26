@@ -793,6 +793,10 @@ test('COMPLETED restore row shows empty state when no applications have runtime_
         'runtime_env' => [],
     ]);
 
+    $this->backup->update([
+        'manifest' => ['compose_files' => [['project' => 'myproject', 'files' => ['/docker-compose.yml', '/docker-compose.override.yml', '/.env']]]],
+    ]);
+
     $restore = Restore::factory()->create([
         'server_id' => $this->server->id,
         'backup_id' => $this->backup->id,
@@ -877,7 +881,7 @@ test('COMPLETED restore: owner can download rewritten compose, non-owner gets 40
         'target_path' => '/var/tmp/stratum/restores/1/1/1',
     ]);
     $this->backup->update([
-        'manifest' => ['compose_files' => [['files' => ['/docker-compose.yml']]]],
+        'manifest' => ['compose_files' => [['project' => 'myproject', 'files' => ['/docker-compose.yml', '/.env']]]],
     ]);
 
     // (c) FAILED restore row still renders its error text (pins the restored display)
@@ -896,31 +900,42 @@ test('COMPLETED restore: owner can download rewritten compose, non-owner gets 40
     // (a) owner + COMPLETED restore: stub dump
     $executed = [];
     $servers = [];
-    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed, $servers, ['dump_logs' => $composeYaml]));
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed, $servers, ['dump_logs_by_path' => ['docker-compose.yml' => $composeYaml, '.env' => 'APP_KEY=base64:secret']]));
     app()->instance(ResticRepository::class, new ResticRepository);
 
     $component = Livewire::test('pages::restores.create')
         ->set('serverId', $this->server->id);
 
-    $component->call('downloadCompose', $restore->id);
-    $component->assertFileDownloaded('compose.yml');
+    $component->call('downloadCompose', $restore->id, 'myproject', 'docker-compose.yml');
+    $component->assertFileDownloaded('myproject-docker-compose.yml');
     $download = $component->instance()->effects['download'] ?? ($component->effects['download'] ?? null);
-    // Try to get from effects
     $effects = method_exists($component, 'payload') ? $component->payload()['effects'] ?? [] : ($component->effects ?? []);
-    // fallback
     $content = $effects['download']['content'] ?? null;
     if (is_string($content)) {
         $content = base64_decode($content);
     }
     expect($content)->toContain('/var/tmp/stratum/restores/1/1/1/data/app:/var/www')
-        ->and($content)->toContain('FOO: bar');
+        ->and($content)->not->toContain('APP_KEY=');
+
+    $component->call('downloadEnv', $restore->id, 'myproject');
+    $component->assertFileDownloaded('myproject.env');
+    $effects = method_exists($component, 'payload') ? $component->payload()['effects'] ?? [] : ($component->effects ?? []);
+    $content = $effects['download']['content'] ?? null;
+    if (is_string($content)) {
+        $content = base64_decode($content);
+    }
+    expect($content)->toContain('APP_KEY=');
 
     // (b) non-owner: the action aborts 403
     $otherUser = User::factory()->create();
     $this->actingAs($otherUser);
     Livewire::test('pages::restores.create')
         ->set('serverId', $this->server->id)
-        ->call('downloadCompose', $restore->id)
+        ->call('downloadCompose', $restore->id, 'myproject', 'docker-compose.yml')
+        ->assertStatus(403);
+    Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->call('downloadEnv', $restore->id, 'myproject')
         ->assertStatus(403);
 
     // reset to owner
@@ -939,7 +954,7 @@ test('COMPLETED restore: owner can download rewritten compose, non-owner gets 40
     $this->expectException(Throwable::class);
     Livewire::test('pages::restores.create')
         ->set('serverId', $this->server->id)
-        ->call('downloadCompose', $restore2->id);
+        ->call('downloadCompose', $restore2->id, 'myproject', 'docker-compose.yml');
 });
 
 /**
@@ -1018,6 +1033,10 @@ test('dismiss lifecycle: dismissRestoreBar hides bar, and after restore terminal
  * no variant/size, and no hover feedback. This test must fail before the fix.
  */
 test('COMPLETED restore row renders Download compose as Flux ghost button with data-test and wire:click', function (): void {
+    $this->backup->update([
+        'manifest' => ['compose_files' => [['project' => 'myproject', 'files' => ['/docker-compose.yml', '/docker-compose.override.yml', '/.env']]]],
+    ]);
+
     $restore = Restore::factory()->create([
         'server_id' => $this->server->id,
         'backup_id' => $this->backup->id,
@@ -1033,15 +1052,28 @@ test('COMPLETED restore row renders Download compose as Flux ghost button with d
     // - h-6 text-xs (xs size)
     // - bg-transparent hover:bg-zinc-800/5 (ghost variant)
     // - data-flux-button marker
-    $component->assertSee('data-test="download-compose"', escape: false)
-        ->assertSee('wire:click="downloadCompose('.$restore->id.')"', escape: false)
-        ->assertSee('data-flux-button', escape: false)
+    expect(substr_count($component->html(), 'data-test="download-compose"'))->toBe(2);
+    expect(substr_count($component->html(), 'data-test="download-env"'))->toBe(1);
+    $component->assertSee('data-flux-button', escape: false)
         ->assertSee('h-6', escape: false)
         ->assertSee('text-xs', escape: false)
         ->assertSee('bg-transparent', escape: false);
 
     // The hint text should still render beside the button, unmodified
     $component->assertSee('Named docker volumes are left as-is and need manual handling.');
+
+    Restore::where('status', RestoreStatus::COMPLETED)->delete();
+    $failedRestore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::FAILED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/2',
+        'error' => 'boom failure',
+    ]);
+    $failedComponent = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+    $failedComponent->assertDontSee('data-test="download-compose"', escape: false)
+        ->assertDontSee('data-test="download-env"', escape: false);
 });
 
 /**
