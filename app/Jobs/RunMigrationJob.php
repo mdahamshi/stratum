@@ -21,8 +21,24 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Job to run a migration: backup from source server to its preferred destination,
- * then create a Restore row targeting the destination server and dispatch RunRestoreJob.
+ * Job to run a migration in one of two source modes:
+ *
+ * - Fresh mode (`$backupId === null`): take a fresh backup of the source
+ *   server to its preferred destination, then restore it onto the target.
+ *   Guards 4-6 (finalized plan, preferred destination, no RUNNING backup)
+ *   apply only here and the source is contacted via BackupRunner.
+ * - Backup mode (`$backupId !== null`): migrate from an existing completed
+ *   backup without contacting the source server at all — the source may be
+ *   down. Only the backup's ownership, status, snapshot id, and destination
+ *   are validated.
+ *
+ * Shared for both modes: guard 1 (servers share user_id), guard 2 (target is
+ * not the source), guard 3 (target CONNECTED), the
+ * StaleInFlightRestoreReaper::reap($target) call, and guard 7 (no
+ * QUEUED/RUNNING Restore executing on the target). The Restore row shape is
+ * identical in both modes — server_id = source, backup_id, target_server_id =
+ * target, restore_databases = true, restore_persistent = true, status QUEUED —
+ * followed by a RunRestoreJob dispatch with the restore id.
  *
  * Mirrors RunBackupPlanJob's queue setup and exception handling.
  */
@@ -39,6 +55,7 @@ class RunMigrationJob implements ShouldQueue
     public function __construct(
         public int $sourceServerId,
         public int $targetServerId,
+        public ?int $backupId = null,
     ) {
         $this->onConnection('redis-long');
         $this->onQueue('backup');
@@ -70,40 +87,79 @@ class RunMigrationJob implements ShouldQueue
             );
         }
 
-        // Guard 4: Source's newest finalized, unblocked plan. Deliberately the
-        // shared newest-by-finalized_at contract — not newest-by-id + predicate,
-        // which could name a later-generated but earlier-finalized plan.
-        $latestPlan = BackupPlan::latestFinalizedFor($source);
-        if ($latestPlan === null) {
-            throw new \InvalidArgumentException(
-                "Source server {$source->getKey()} has no finalized backup plan"
-            );
-        }
+        if ($this->backupId === null) {
+            // Fresh mode: back up the source to its preferred destination.
+            // Guards 4-6 apply only here; the source is contacted.
 
-        // Guard 5: Source has preferred_backup_destination_id set
-        if ($source->preferred_backup_destination_id === null) {
-            throw new \InvalidArgumentException(
-                "Source server {$source->getKey()} has no preferred backup destination"
-            );
-        }
+            // Guard 4: Source's newest finalized, unblocked plan. Deliberately the
+            // shared newest-by-finalized_at contract — not newest-by-id + predicate,
+            // which could name a later-generated but earlier-finalized plan.
+            $latestPlan = BackupPlan::latestFinalizedFor($source);
+            if ($latestPlan === null) {
+                throw new \InvalidArgumentException(
+                    "Source server {$source->getKey()} has no finalized backup plan"
+                );
+            }
 
-        // Guard 6: No RUNNING Backup exists for (source, destination)
-        $destination = $source->preferredBackupDestination;
-        if ($destination === null) {
-            throw new \InvalidArgumentException(
-                "Source server {$source->getKey()}'s preferred backup destination not found"
-            );
-        }
+            // Guard 5: Source has preferred_backup_destination_id set
+            if ($source->preferred_backup_destination_id === null) {
+                throw new \InvalidArgumentException(
+                    "Source server {$source->getKey()} has no preferred backup destination"
+                );
+            }
 
-        $runningBackup = Backup::where('server_id', $source->getKey())
-            ->where('destination_id', $destination->getKey())
-            ->where('status', BackupStatus::RUNNING)
-            ->exists();
+            // Guard 6: No RUNNING Backup exists for (source, destination)
+            $destination = $source->preferredBackupDestination;
+            if ($destination === null) {
+                throw new \InvalidArgumentException(
+                    "Source server {$source->getKey()}'s preferred backup destination not found"
+                );
+            }
 
-        if ($runningBackup) {
-            throw new \InvalidArgumentException(
-                "A RUNNING backup already exists for source server {$source->getKey()} and destination {$destination->getKey()}"
-            );
+            $runningBackup = Backup::where('server_id', $source->getKey())
+                ->where('destination_id', $destination->getKey())
+                ->where('status', BackupStatus::RUNNING)
+                ->exists();
+
+            if ($runningBackup) {
+                throw new \InvalidArgumentException(
+                    "A RUNNING backup already exists for source server {$source->getKey()} and destination {$destination->getKey()}"
+                );
+            }
+        } else {
+            // Backup mode: migrate from an existing completed backup. The source
+            // server is never contacted.
+            $backup = Backup::with('destination')->findOrFail($this->backupId);
+
+            if ($backup->server_id !== $source->getKey()) {
+                throw new \InvalidArgumentException(
+                    "Backup {$backup->getKey()} does not belong to source server {$source->getKey()}"
+                );
+            }
+
+            if ($backup->status !== BackupStatus::COMPLETED) {
+                throw new \InvalidArgumentException(
+                    "Backup {$backup->getKey()} is not COMPLETED"
+                );
+            }
+
+            if ($backup->snapshot_id === null || $backup->snapshot_id === '') {
+                throw new \InvalidArgumentException(
+                    "Backup {$backup->getKey()} has no snapshot id"
+                );
+            }
+
+            if ($backup->destination === null) {
+                throw new \InvalidArgumentException(
+                    "Backup {$backup->getKey()} destination not found"
+                );
+            }
+
+            if ($backup->destination->user_id !== $source->user_id) {
+                throw new \InvalidArgumentException(
+                    "Backup {$backup->getKey()} destination is not owned by the source user"
+                );
+            }
         }
 
         // Reap orphaned QUEUED/RUNNING restores for the target server BEFORE
@@ -122,9 +178,11 @@ class RunMigrationJob implements ShouldQueue
             );
         }
 
-        // Happy path: run backup, create Restore row, dispatch RunRestoreJob
+        // Happy path: create Restore row, dispatch RunRestoreJob
         try {
-            $backup = $runner->run($source, $destination, $latestPlan);
+            if ($this->backupId === null) {
+                $backup = $runner->run($source, $destination, $latestPlan);
+            }
 
             // Create Restore row. Catch unique violation from the partial unique
             // index — if a concurrent request already created a QUEUED/RUNNING

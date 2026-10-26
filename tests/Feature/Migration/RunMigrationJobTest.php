@@ -481,3 +481,153 @@ it('reaps exactly once for the target server before dispatching', function (): v
 
     expect(Restore::query()->where('status', RestoreStatus::QUEUED)->exists())->toBeTrue();
 });
+
+it('backup mode: migrates from an existing completed backup without contacting the source', function (): void {
+    Queue::fake();
+
+    // Source has no finalized plan and no preferred destination — backup mode
+    // never consults either.
+    $this->plan->delete();
+    $this->source->update(['preferred_backup_destination_id' => null]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-happy',
+    ]);
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldReceive('run')->never();
+
+    (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
+
+    $restore = Restore::first();
+    expect($restore)->not->toBeNull()
+        ->and($restore->server_id)->toBe($this->source->id)
+        ->and($restore->backup_id)->toBe($backup->id)
+        ->and($restore->target_server_id)->toBe($this->target->id)
+        ->and($restore->restore_databases)->toBeTrue()
+        ->and($restore->restore_persistent)->toBeTrue()
+        ->and($restore->status)->toBe(RestoreStatus::QUEUED);
+
+    Queue::assertPushed(RunRestoreJob::class, function ($dispatchedJob) use ($restore) {
+        return $dispatchedJob->restoreId === $restore->id;
+    });
+});
+
+it('backup mode: source may be down — FAILED source is never contacted', function (): void {
+    Queue::fake();
+
+    $this->source->update([
+        'connection_status' => ServerConnectionStatus::FAILED,
+        'preferred_backup_destination_id' => null,
+    ]);
+    $this->plan->delete();
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-disconnected',
+    ]);
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldReceive('run')->never();
+
+    (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
+
+    $restore = Restore::first();
+    expect($restore)->not->toBeNull()
+        ->and($restore->server_id)->toBe($this->source->id)
+        ->and($restore->backup_id)->toBe($backup->id)
+        ->and($restore->target_server_id)->toBe($this->target->id)
+        ->and($restore->restore_databases)->toBeTrue()
+        ->and($restore->restore_persistent)->toBeTrue()
+        ->and($restore->status)->toBe(RestoreStatus::QUEUED);
+
+    Queue::assertPushed(RunRestoreJob::class, function ($dispatchedJob) use ($restore) {
+        return $dispatchedJob->restoreId === $restore->id;
+    });
+});
+
+it('backup mode: guard 7 refuses when QUEUED restore exists executing on target', function (): void {
+    Queue::fake();
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-guard-7',
+    ]);
+
+    Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::QUEUED,
+    ]);
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldReceive('run')->never();
+
+    try {
+        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
+        $this->fail('Expected InvalidArgumentException');
+    } catch (InvalidArgumentException $e) {
+        expect($e->getMessage())->toContain('A QUEUED or RUNNING restore already exists executing on target');
+    }
+
+    expect(Restore::count())->toBe(1);
+    Queue::assertNotPushed(RunRestoreJob::class);
+});
+
+it('backup mode: rejects invalid backups without creating a Restore row', function (string $type): void {
+    Queue::fake();
+
+    $otherUser = User::factory()->create();
+    $otherServer = Server::factory()->create(['user_id' => $this->user->id]);
+    $otherUserDestination = BackupDestination::factory()->create(['user_id' => $otherUser->id]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-reject',
+    ]);
+
+    match ($type) {
+        'another_server' => $backup->update(['server_id' => $otherServer->id]),
+        'not_completed' => $backup->update(['status' => BackupStatus::RUNNING]),
+        'null_snapshot' => $backup->update(['snapshot_id' => null]),
+        'empty_snapshot' => $backup->update(['snapshot_id' => '']),
+        'foreign_user_destination' => $backup->update(['destination_id' => $otherUserDestination->id]),
+    };
+
+    $expected = match ($type) {
+        'another_server' => "Backup {$backup->id} does not belong to source server {$this->source->id}",
+        'not_completed' => "Backup {$backup->id} is not COMPLETED",
+        'null_snapshot' => "Backup {$backup->id} has no snapshot id",
+        'empty_snapshot' => "Backup {$backup->id} has no snapshot id",
+        'foreign_user_destination' => "Backup {$backup->id} destination is not owned by the source user",
+    };
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldReceive('run')->never();
+
+    try {
+        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
+        $this->fail('Expected InvalidArgumentException');
+    } catch (InvalidArgumentException $e) {
+        expect($e->getMessage())->toBe($expected);
+    }
+
+    expect(Restore::count())->toBe(0);
+    Queue::assertNotPushed(RunRestoreJob::class);
+})->with([
+    'another_server' => ['another_server'],
+    'not_completed' => ['not_completed'],
+    'null_snapshot' => ['null_snapshot'],
+    'empty_snapshot' => ['empty_snapshot'],
+    'foreign_user_destination' => ['foreign_user_destination'],
+]);
