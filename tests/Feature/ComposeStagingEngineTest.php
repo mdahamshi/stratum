@@ -927,4 +927,379 @@ it('aggregates one manifest entry per compose project', function (): void {
     expect(array_values($envCats))->toHaveCount(1);
     expect(array_values($composeCats)[0])->toContain('/home/user/myproject/docker-compose.yml');
     expect(array_values($envCats)[0])->toContain('/home/user/myproject/.env');
+
+    $sidecarCommands = collect($executed)->filter(fn ($c) => str_contains($c, 'docker run --rm --entrypoint cat'))->values()->all();
+    expect($sidecarCommands)->toHaveCount(0);
+});
+
+it('stages compose file when direct cat is denied with permission error and sidecar succeeds', function (): void {
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'repository' => 'test/repo',
+        'repository_password' => 'password123',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'plan_id' => $plan->id,
+        'status' => BackupStatus::RUNNING,
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'test-app',
+        'compose_project' => 'myproject',
+        'compose_working_dir' => '/home/user/myproject',
+        'compose_config_files' => ['docker-compose.yml'],
+    ]);
+
+    $executed = [];
+    $dockerSidecarCalled = 0;
+
+    $config = [
+        'cat_compose_file' => new CommandResult(0, "version: '3'\nservices:\n  app:\n    image: nginx\n"),
+        'cat_env_file' => new CommandResult(0, "POSTGRES_PASSWORD=secret\n"),
+        'test_f' => new CommandResult(0, "OK\n"),
+        'mkdir_p' => new CommandResult(0, ''),
+        'base64_write' => new CommandResult(0, ''),
+    ];
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed, &$dockerSidecarCalled): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'mkdir -p ')) {
+                return $config['mkdir_p'];
+            }
+
+            // test -f for verify on staging destination
+            if (str_starts_with($command, 'test -f ') && str_contains($command, '/compose/') && str_contains($command, '&& echo OK')) {
+                return new CommandResult(0, "OK\n");
+            }
+
+            // test -f for file existence
+            if (str_starts_with($command, 'test -f ')) {
+                return $config['test_f'];
+            }
+
+            // docker sidecar read
+            if (str_contains($command, 'docker run --rm --entrypoint cat')) {
+                $dockerSidecarCalled++;
+
+                return new CommandResult(0, "version: '3'\nservices:\n  app:\n    image: nginx\n");
+            }
+
+            // cat for compose files - denied with permission error
+            if (str_starts_with($command, 'cat ') && str_contains($command, 'docker-compose.yml')) {
+                return new CommandResult(1, '', "cat: /home/user/myproject/docker-compose.yml: Permission denied");
+            }
+
+            // cat for .env
+            if (str_starts_with($command, 'cat ') && isEnvCatCommand($command)) {
+                return $config['cat_env_file'];
+            }
+
+            // base64 write
+            if (str_contains($command, 'base64 -d >')) {
+                return $config['base64_write'];
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes()->with($server);
+
+    $engine = new ComposeStagingEngine($executor);
+    $results = $engine->runStaging($server, $backup->id, '/var/tmp/stratum/1/1/compose');
+
+    expect($results)->toHaveCount(1)
+        ->and($results[0]['status'])->toBe('verified')
+        ->and($results[0]['files'])->toContain('/var/tmp/stratum/1/1/compose/myproject/docker-compose.yml')
+        ->and($dockerSidecarCalled)->toBe(1);
+});
+
+it('stages .env when direct cat is denied with permission error and sidecar succeeds', function (): void {
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'repository' => 'test/repo',
+        'repository_password' => 'password123',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'plan_id' => $plan->id,
+        'status' => BackupStatus::RUNNING,
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'test-app',
+        'compose_project' => 'myproject',
+        'compose_working_dir' => '/home/user/myproject',
+        'compose_config_files' => ['docker-compose.yml'],
+    ]);
+
+    $executed = [];
+    $dockerSidecarCalled = 0;
+
+    $config = [
+        'cat_compose_file' => new CommandResult(0, "version: '3'\nservices:\n  app:\n    image: nginx\n"),
+        'test_f' => new CommandResult(0, "OK\n"),
+        'mkdir_p' => new CommandResult(0, ''),
+        'base64_write' => new CommandResult(0, ''),
+    ];
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($config, &$executed, &$dockerSidecarCalled): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'mkdir -p ')) {
+                return $config['mkdir_p'];
+            }
+
+            // test -f for verify on staging destination
+            if (str_starts_with($command, 'test -f ') && str_contains($command, '/compose/') && str_contains($command, '&& echo OK')) {
+                return new CommandResult(0, "OK\n");
+            }
+
+            // test -f for file existence
+            if (str_starts_with($command, 'test -f ')) {
+                return $config['test_f'];
+            }
+
+            // docker sidecar read
+            if (str_contains($command, 'docker run --rm --entrypoint cat')) {
+                $dockerSidecarCalled++;
+
+                return new CommandResult(0, "POSTGRES_PASSWORD=secret\n");
+            }
+
+            // cat for compose files - succeeds
+            if (str_starts_with($command, 'cat ') && str_contains($command, 'docker-compose.yml')) {
+                return $config['cat_compose_file'];
+            }
+
+            // cat for .env - denied with permission error
+            if (str_starts_with($command, 'cat ') && isEnvCatCommand($command)) {
+                return new CommandResult(1, '', "cat: /home/user/myproject/.env: Permission denied");
+            }
+
+            // base64 write
+            if (str_contains($command, 'base64 -d >')) {
+                return $config['base64_write'];
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes()->with($server);
+
+    $engine = new ComposeStagingEngine($executor);
+    $results = $engine->runStaging($server, $backup->id, '/var/tmp/stratum/1/1/compose');
+
+    expect($results)->toHaveCount(1)
+        ->and($results[0]['status'])->toBe('verified')
+        ->and($results[0]['files'])->toHaveCount(2)
+        ->and($dockerSidecarCalled)->toBe(1);
+});
+
+it('does not use docker sidecar when test -f fails and stat reports No such file or directory', function (): void {
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'repository' => 'test/repo',
+        'repository_password' => 'password123',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'plan_id' => $plan->id,
+        'status' => BackupStatus::RUNNING,
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'test-app',
+        'compose_project' => 'myproject',
+        'compose_working_dir' => '/home/user/myproject',
+        'compose_config_files' => ['missing.yml'],
+    ]);
+
+    $executed = [];
+    $dockerSidecarCalled = false;
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, &$dockerSidecarCalled): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'mkdir -p ')) {
+                return new CommandResult(0, '');
+            }
+
+            // test -f for verify on staging destination
+            if (str_starts_with($command, 'test -f ') && str_contains($command, '/compose/') && str_contains($command, '&& echo OK')) {
+                return new CommandResult(0, "OK\n");
+            }
+
+            // test -f fails for missing file
+            if (str_starts_with($command, 'test -f ')) {
+                return new CommandResult(1, '');
+            }
+
+            // stat reports No such file or directory
+            if (str_starts_with($command, 'stat ')) {
+                return new CommandResult(1, '', "stat: cannot stat '/home/user/myproject/missing.yml': No such file or directory");
+            }
+
+            // docker sidecar read
+            if (str_contains($command, 'docker run --rm --entrypoint cat')) {
+                $dockerSidecarCalled = true;
+
+                return new CommandResult(0, '');
+            }
+
+            // cat for .env
+            if (str_starts_with($command, 'cat ') && isEnvCatCommand($command)) {
+                return new CommandResult(0, "POSTGRES_PASSWORD=secret\n");
+            }
+
+            // base64 write
+            if (str_contains($command, 'base64 -d >')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes()->with($server);
+
+    $engine = new ComposeStagingEngine($executor);
+    $results = $engine->runStaging($server, $backup->id, '/var/tmp/stratum/1/1/compose');
+
+    expect($results)->toHaveCount(1)
+        ->and($results[0]['status'])->toBe('failed')
+        ->and($results[0]['reason'])->toContain('No such file or directory')
+        ->and($dockerSidecarCalled)->toBeFalse();
+});
+
+it('fails when .env is unreadable directly and docker sidecar also fails', function (): void {
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'repository' => 'test/repo',
+        'repository_password' => 'password123',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'plan_id' => $plan->id,
+        'status' => BackupStatus::RUNNING,
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'test-app',
+        'compose_project' => 'myproject',
+        'compose_working_dir' => '/home/user/myproject',
+        'compose_config_files' => ['docker-compose.yml'],
+    ]);
+
+    $executed = [];
+    $dockerSidecarCalled = false;
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, &$dockerSidecarCalled): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'mkdir -p ')) {
+                return new CommandResult(0, '');
+            }
+
+            // test -f for verify on staging destination
+            if (str_starts_with($command, 'test -f ') && str_contains($command, '/compose/') && str_contains($command, '&& echo OK')) {
+                return new CommandResult(0, "OK\n");
+            }
+
+            // test -f for compose file succeeds
+            if (str_starts_with($command, 'test -f ') && str_contains($command, 'docker-compose.yml')) {
+                return new CommandResult(0, "OK\n");
+            }
+
+            // test -f for .env succeeds (so we go to cat path)
+            if (str_starts_with($command, 'test -f ') && str_contains($command, '.env')) {
+                return new CommandResult(0, "OK\n");
+            }
+
+            // docker sidecar read
+            if (str_contains($command, 'docker run --rm --entrypoint cat')) {
+                $dockerSidecarCalled = true;
+
+                return new CommandResult(1, 'docker: Error response from daemon');
+            }
+
+            // cat for compose files succeeds
+            if (str_starts_with($command, 'cat ') && str_contains($command, 'docker-compose.yml')) {
+                return new CommandResult(0, "version: '3'\nservices:\n  app:\n    image: nginx\n");
+            }
+
+            // cat for .env denied with permission error
+            if (str_starts_with($command, 'cat ') && isEnvCatCommand($command)) {
+                return new CommandResult(1, '', "cat: /home/user/myproject/.env: Permission denied");
+            }
+
+            // base64 write
+            if (str_contains($command, 'base64 -d >')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes()->with($server);
+
+    $engine = new ComposeStagingEngine($executor);
+    $results = $engine->runStaging($server, $backup->id, '/var/tmp/stratum/1/1/compose');
+
+    expect($results)->toHaveCount(1)
+        ->and($results[0]['status'])->toBe('failed')
+        ->and($results[0]['reason'])->toContain('unreadable directly')
+        ->and($results[0]['reason'])->toContain('docker sidecar');
 });

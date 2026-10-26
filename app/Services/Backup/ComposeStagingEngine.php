@@ -219,6 +219,22 @@ class ComposeStagingEngine
         $catResult = $this->executor->execute($server, 'cat '.ShellQuote::quote($sourcePath));
 
         if ($catResult->failed()) {
+            // If cat fails with a permission error, try the docker sidecar read
+            $isPermissionDenied = $catResult->exitCode === 13
+                || str_contains($catResult->stderr, 'Permission denied');
+
+            if ($isPermissionDenied) {
+                $sidecarResult = $this->readViaDockerSidecar($server, $sourcePath);
+                if ($sidecarResult['success'] && isset($sidecarResult['content'])) {
+                    return $this->writeAndVerify($server, $sidecarResult['content'], $destPath);
+                }
+
+                return [
+                    'success' => false,
+                    'reason' => 'unreadable directly and via docker sidecar: '.($sidecarResult['reason'] ?? 'unknown error'),
+                ];
+            }
+
             return [
                 'success' => false,
                 'reason' => $catResult->stderr ?: 'Failed to read file',
