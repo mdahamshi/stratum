@@ -341,3 +341,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-26 task-310 Restore page: compose downloads only when the compose dir was restored
 - 2026-10-26 task-311 Compose rewriter: accept custom YAML tags and never throw on parse
 - 2026-10-26 task-312 Compose rewriter: rewrite bind sources under a restored host path
+- 2026-10-26 task-313 Backup details: compose verified badge uses Recovery Teal and a real fixture

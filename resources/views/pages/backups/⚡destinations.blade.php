@@ -718,7 +718,7 @@ new #[Title('Backup Destinations')] class extends Component {
     {
         return match ($status) {
             'ok' => 'green',
-            'verified' => 'green',
+            'verified' => 'teal',
             'skipped' => 'amber',
             'failed' => 'red',
             default => 'gray',

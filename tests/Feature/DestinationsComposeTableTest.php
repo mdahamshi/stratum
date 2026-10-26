@@ -20,7 +20,8 @@ it('renders a row per compose_files entry', function (): void {
         'status' => BackupStatus::COMPLETED,
         'manifest' => [
             'compose_files' => [
-                ['project' => 'myproj', 'files' => ['/a/docker-compose.yml'], 'status' => 'ok', 'reason' => 'backed up'],
+                ['project' => 'myproj', 'files' => ['/a/docker-compose.yml'], 'status' => 'verified', 'reason' => 'backed up'],
+                ['project' => 'other', 'files' => ['/b/docker-compose.yml', '/c/override.yml'], 'status' => 'failed', 'reason' => 'connection refused'],
             ],
         ],
     ]);
@@ -29,7 +30,13 @@ it('renders a row per compose_files entry', function (): void {
         ->call('setActiveTab', 'history')
         ->assertSee('Compose Files')
         ->assertSee('myproj')
-        ->assertSee('ok');
+        ->assertSee('other')
+        ->assertSee('docker-compose.yml')
+        ->assertSee('override.yml')
+        ->assertSee('backed up')
+        ->assertSee('connection refused')
+        ->assertSee('Verified')
+        ->assertSee('Failed');
 });
 
 it('omits the section when no compose_files key', function (): void {
@@ -52,9 +59,9 @@ it('omits the section when no compose_files key', function (): void {
 it('maps compose status colors including verified', function (): void {
     $component = Livewire::test('pages::backups.destinations');
 
-    expect($component->instance()->getDbDumpStatusColor('verified'))->toBe('green');
+    expect($component->instance()->getDbDumpStatusColor('verified'))->toBe('teal');
     expect($component->instance()->getDbDumpStatusColor('ok'))->toBe('green');
     expect($component->instance()->getDbDumpStatusColor('skipped'))->toBe('amber');
     expect($component->instance()->getDbDumpStatusColor('failed'))->toBe('red');
-    expect($component->instance()->getDbDumpStatusColor('nope'))->toBe('gray');
+    expect($component->instance()->getDbDumpStatusColor('unknown-value'))->toBe('gray');
 });
