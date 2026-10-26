@@ -178,19 +178,80 @@ new #[Title('Restore')] class extends Component {
     }
 
     /**
-     * Applications for the selected server that have an image and non-empty runtime_env.
-     * Used for the Relaunch command section on COMPLETED restore rows.
+     * Get host paths that were restored for the given restore.
+     *
+     * @return array<int, string>
+     */
+    public function restoredHostPathsFor(Restore $restore): array
+    {
+        if (!$restore->restore_persistent) {
+            return [];
+        }
+
+        if (!is_null($restore->include_paths)) {
+            if (is_array($restore->include_paths)) {
+                return array_values(array_filter($restore->include_paths, fn($path): bool => is_string($path) && $path !== ''));
+            }
+
+            return [];
+        }
+
+        $backup = $restore->backup;
+
+        if ($backup === null) {
+            return [];
+        }
+
+        // Load plan and items if needed
+        $plan = $backup->plan;
+        if ($plan === null) {
+            return [];
+        }
+
+        $result = [];
+        $items = $plan->items()->where('included', true)->with('storageItem')->get();
+        foreach ($items as $item) {
+            if (isset($item->storageItem) && $item->storageItem->host_path !== null) {
+                $result[] = $item->storageItem->host_path;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Applications that can be relaunched for the given restore.
      *
      * @return Collection<int, Application>
      */
-    #[Computed]
-    public function relaunchableApplications(): Collection
+    public function relaunchApplicationsFor(Restore $restore): Collection
     {
-        if ($this->selectedServer === null) {
+        if (!$restore->restore_persistent) {
             return collect();
         }
 
-        return Application::where('server_id', $this->selectedServer->id)->whereNotNull('image')->whereNotNull('runtime_env')->whereRaw("runtime_env::text != '[]'")->get();
+        $restoredPaths = $this->restoredHostPathsFor($restore);
+
+        $serverId = $restore->server_id ?? $this->selectedServer?->id;
+
+        if ($serverId === null) {
+            return collect();
+        }
+
+        $applications = Application::where('server_id', $serverId)->whereNotNull('image')->whereNotNull('runtime_env')->whereRaw("runtime_env::text != '[]'")->with('storageItems')->get();
+
+        return $applications
+            ->filter(function (Application $app) use ($restore, $restoredPaths): bool {
+                // Must have at least one StorageItem host_path that equals or is under one of restoredHostPathsFor()
+                foreach ($app->storageItems as $storageItem) {
+                    if ($storageItem->host_path !== null && \App\Support\RestoreRelaunchCommandBuilder::pathIsRestored($storageItem->host_path, $restoredPaths)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            })
+            ->values();
     }
 
     #[Computed]
@@ -698,18 +759,18 @@ new #[Title('Restore')] class extends Component {
 
                             {{-- Relaunch command section for COMPLETED restores --}}
                             @if ($restore->status === RestoreStatus::COMPLETED && $restore->target_path)
-                                @if ($this->relaunchableApplications->isNotEmpty())
+                                @php
+                                    $relaunchApps = $this->relaunchApplicationsFor($restore);
+                                    $restoredHostPaths = $this->restoredHostPathsFor($restore);
+                                @endphp
+                                @if ($relaunchApps->isNotEmpty())
                                     <div class="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800">
                                         <flux:text size="sm" class="font-medium text-zinc-900 dark:text-zinc-100 mb-2">
                                             {{ __('Relaunch command') }}
                                         </flux:text>
-                                        @foreach ($this->relaunchableApplications as $app)
+                                        @foreach ($relaunchApps as $app)
                                             @php
-                                                $restoredPaths = [];
-                                                if ($restore->backup && $restore->backup->plan) {
-                                                    $restoredPaths = $restore->backup->plan->items()->where('included', true)->with('storageItem')->get()->map(fn($item) => $item->storageItem?->host_path)->filter(fn($path): bool => $path !== null)->values()->all();
-                                                }
-                                                $command = app(\App\Support\RestoreRelaunchCommandBuilder::class)->build($restore->target_path, $app, $app->storageItems()->whereNotNull('host_path')->get(), $restoredPaths);
+                                                $command = app(\App\Support\RestoreRelaunchCommandBuilder::class)->build($restore->target_path, $app, $app->storageItems()->whereNotNull('host_path')->get(), $restoredHostPaths);
                                             @endphp
                                             <div class="mb-3 last:mb-0">
                                                 <div class="flex items-center justify-between gap-2 mb-1">

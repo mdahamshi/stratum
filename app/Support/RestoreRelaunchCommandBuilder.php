@@ -17,12 +17,43 @@ use App\Models\StorageItem;
 final class RestoreRelaunchCommandBuilder
 {
     /**
+     * Determine if a given host path is restored based on restored roots
+     * using path boundary rules.
+     *
+     * @param  string  $path  The host path to check
+     * @param  array<int, string|null>  $roots  The restored root paths
+     */
+    public static function pathIsRestored(string $path, array $roots): bool
+    {
+        foreach ($roots as $root) {
+            if (! is_string($root) || $root === '') {
+                continue;
+            }
+
+            // Normalize by trimming trailing slashes for comparison
+            $normalizedRoot = rtrim($root, '/');
+            $normalizedPath = rtrim($path, '/');
+
+            if ($normalizedPath === $normalizedRoot) {
+                return true;
+            }
+
+            $prefix = $normalizedRoot.'/';
+            if (str_starts_with($normalizedPath, $prefix)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Build the docker run command string.
      *
      * @param  string  $targetPath  The restored tree's root path (e.g., /var/tmp/stratum/restores/1/5/12)
      * @param  Application  $application  The application to relaunch
      * @param  iterable<StorageItem>  $storageItems  Storage items belonging to the application
-     * @param  iterable<string>  $restoredPaths  Host paths that were actually restored (from backup plan's included items)
+     * @param  iterable<string|null>  $restoredPaths  Host paths that were actually restored (from backup plan's included items)
      * @return string The complete docker run command
      */
     public function build(string $targetPath, Application $application, iterable $storageItems, iterable $restoredPaths = []): string
@@ -40,17 +71,19 @@ final class RestoreRelaunchCommandBuilder
             }
         }
 
-        // Build a set of restored paths for O(1) lookup
-        $restoredPathsSet = [];
-        foreach ($restoredPaths as $path) {
-            $restoredPathsSet[$path] = true;
+        // Normalize restored paths to array for boundary checking
+        $restoredPathsList = [];
+        foreach ($restoredPaths as $restoredPath) {
+            if (is_string($restoredPath) && $restoredPath !== '') {
+                $restoredPathsList[] = $restoredPath;
+            }
         }
 
-        // Build -v flags for storage items whose host_path is in the restored paths
+        // Build -v flags for storage items whose host_path is restored
         $mountFlags = '';
 
         foreach ($storageItems as $item) {
-            if ($item->host_path !== null && isset($restoredPathsSet[$item->host_path])) {
+            if ($item->host_path !== null && self::pathIsRestored($item->host_path, $restoredPathsList)) {
                 $source = $targetPath.$item->host_path;
                 $target = $item->mount_path;
                 $mountFlags .= ' -v '.ShellQuote::quote($source).':'.ShellQuote::quote($target);

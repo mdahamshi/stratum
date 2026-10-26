@@ -337,3 +337,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-26 task-306 Compose staging tests: quoted .env match + staged-content assertions
 - 2026-10-26 task-307 Compose staging: aggregate manifest entries per compose project
 - 2026-10-26 task-308 Compose staging: sidecar on direct-read permission failure + missing task-240 cases
+- 2026-10-26 task-309 Restore page: relaunch commands reflect the restored apps and paths

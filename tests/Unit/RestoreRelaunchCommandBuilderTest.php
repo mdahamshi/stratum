@@ -173,6 +173,46 @@ test('build: emits no -v flag for storage items whose host_path is not in restor
         ->and($command)->toContain("'nginx:latest'");
 });
 
+test('pathIsRestored boundary helper and mount filter with restored roots boundary', function (): void {
+    $restoredRoots = ['/data/app'];
+
+    expect(RestoreRelaunchCommandBuilder::pathIsRestored('/data/app/uploads', $restoredRoots))->toBeTrue()
+        ->and(RestoreRelaunchCommandBuilder::pathIsRestored('/data/app2', $restoredRoots))->toBeFalse()
+        ->and(RestoreRelaunchCommandBuilder::pathIsRestored('/data/app', $restoredRoots))->toBeTrue();
+
+    $application = new Application([
+        'slug' => 'my-app',
+        'image' => 'nginx:latest',
+        'runtime_env' => [],
+    ]);
+
+    $storageItemUploads = new StorageItem([
+        'application_id' => 1,
+        'host_path' => '/data/app/uploads',
+        'mount_path' => '/var/www/uploads',
+    ]);
+
+    $storageItemApp2 = new StorageItem([
+        'application_id' => 1,
+        'host_path' => '/data/app2',
+        'mount_path' => '/var/www/app2',
+    ]);
+
+    $storageItemExact = new StorageItem([
+        'application_id' => 1,
+        'host_path' => '/data/app',
+        'mount_path' => '/var/www/app',
+    ]);
+
+    $command = $this->builder->build('/target', $application, [$storageItemUploads, $storageItemApp2, $storageItemExact], $restoredRoots);
+
+    expect($command)->toContain("-v '/target/data/app/uploads':'/var/www/uploads'")
+        ->and($command)->not->toContain('/data/app2')
+        ->and($command)->toContain("-v '/target/data/app':'/var/www/app'");
+    // Mounted once with no doubled target prefix
+    expect(substr_count($command, '/target/target/'))->toBe(0);
+});
+
 test('build: empty restoredPaths produces no -v flags at all', function (): void {
     $application = new Application([
         'slug' => 'my-app',

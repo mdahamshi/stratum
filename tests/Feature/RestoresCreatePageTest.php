@@ -864,6 +864,99 @@ test('FAILED restore row does NOT show Relaunch command section', function (): v
         ->assertDontSee('data-test="copy-relaunch-command"', escape: false);
 });
 
+test('COMPLETED restore with restore_persistent=false and an app with runtime_env renders no docker run and no copy-relaunch-command', function (): void {
+    $application = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'my-app',
+        'name' => 'My Application',
+        'image' => 'nginx:latest',
+        'runtime_env' => ['ENV1=value1'],
+    ]);
+
+    $storageItem = StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $application->id,
+        'host_path' => '/data/config',
+        'mount_path' => '/etc/nginx',
+    ]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'finalized_at' => now(),
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $storageItem->id,
+        'included' => true,
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'restore_persistent' => false,
+    ]);
+
+    $this->backup->update(['plan_id' => $plan->id]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $component->assertDontSee('docker run -d')
+        ->assertDontSee('data-test="copy-relaunch-command"', escape: false);
+});
+
+test('COMPLETED restore with include_paths and two apps renders exactly one copy-relaunch-command for the matching app', function (): void {
+    $appA = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'app-a',
+        'name' => 'App A',
+        'image' => 'nginx:latest',
+        'runtime_env' => ['ENV1=value1'],
+    ]);
+
+    $appB = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'app-b',
+        'name' => 'App B',
+        'image' => 'redis:latest',
+        'runtime_env' => ['ENV2=value2'],
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $appA->id,
+        'host_path' => '/data/app',
+        'mount_path' => '/var/www/app',
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $appB->id,
+        'host_path' => '/data/other',
+        'mount_path' => '/var/www/other',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'restore_persistent' => true,
+        'include_paths' => ['/data/app'],
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $html = $component->html();
+    expect(substr_count($html, 'data-test="copy-relaunch-command"'))->toBe(1);
+
+    $component->assertSee('/data/app')
+        ->assertDontSee('/data/other');
+});
+
 test('COMPLETED restore: owner can download rewritten compose, non-owner gets 403, FAILED still shows error, dump failure surfaces', function (): void {
     config(['backup.staging_dir' => '/var/tmp/stratum', 'backup.poll_interval_ms' => 1, 'backup.max_run_seconds' => 10, 'restore.browse_max_output_bytes' => 2097152]);
 
