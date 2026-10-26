@@ -19,6 +19,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
 use App\Services\Backup\ResticRepository;
+use App\Support\ByteSize;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
@@ -735,7 +736,7 @@ test('in backup mode a RUNNING backup row does not refuse the migration, while a
     Queue::assertNotPushed(RunMigrationJob::class);
 });
 
-test('backup mode renders none of callout-no-plan, callout-plan-not-finalized, callout-no-destination even when the source has no finalized plan and no preferred destination', function (): void {
+test('backup mode renders none of callout-no-plan, callout-plan-not-finalized, callout-no-destination even when the source has no finalized plan and no preferred destination', function () {
     $this->plan->update(['finalized_at' => null]);
     $this->source->update(['preferred_backup_destination_id' => null]);
 
@@ -745,4 +746,108 @@ test('backup mode renders none of callout-no-plan, callout-plan-not-finalized, c
     $component->assertDontSee('data-test="callout-no-plan"', escape: false)
         ->assertDontSee('data-test="callout-plan-not-finalized"', escape: false)
         ->assertDontSee('data-test="callout-no-destination"', escape: false);
+});
+
+test('backup preview renders manifest-sourced contents and hides latest plan items', function (): void {
+    $snapshotId = str_repeat('a', 64);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => $snapshotId,
+        'completed_at' => now(),
+        'manifest' => [
+            'snapshot' => [
+                'snapshot_id' => $snapshotId,
+                'stored_bytes' => 1234,
+            ],
+            'db_dumps' => [
+                ['status' => 'ok', 'engine' => 'postgres', 'slug' => 'main'],
+                ['status' => 'ok', 'engine' => 'mysql', 'slug' => 'wordpress'],
+                ['status' => 'failed', 'engine' => 'mariadb', 'slug' => 'legacy'],
+            ],
+            'compose_files' => [
+                ['project' => 'web', 'working_dir' => '/opt/web', 'files' => ['/opt/web/docker-compose.yml']],
+                ['project' => 'api', 'working_dir' => '/opt/api', 'files' => ['/opt/api/compose.yaml']],
+            ],
+        ],
+    ]);
+
+    $planOnlyStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'mount_path' => '/var/lib/plan-only',
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $planOnlyStorage->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 1024,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup')
+        ->set('targetServerId', $this->target->id)
+        ->set('backupId', $backup->id);
+
+    $component->assertSee('data-test="backup-preview"', escape: false)
+        ->assertSee("Backup #{$backup->id}")
+        ->assertSee($this->destination->name)
+        ->assertSee('2 ready')
+        ->assertSee('1 failed')
+        ->assertSee('web')
+        ->assertSee('api')
+        ->assertSee(ByteSize::from(1234)->toNullableHuman())
+        ->assertSee('Data lands in a fresh folder on the target; named docker volumes and database imports stay manual.')
+        ->assertDontSee('/var/lib/plan-only');
+});
+
+test('legacy backup with null manifest renders backup preview with dashes and zero counts', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-legacy',
+        'completed_at' => now(),
+        'manifest' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup')
+        ->set('targetServerId', $this->target->id)
+        ->set('backupId', $backup->id);
+
+    $component->assertSee('data-test="backup-preview"', escape: false)
+        ->assertSee("Backup #{$backup->id}")
+        ->assertSee('Snapshot —')
+        ->assertSee('stored —')
+        ->assertSee('Databases: 0 ready, 0 failed, 0 skipped')
+        ->assertSee('No compose files in this backup.')
+        ->assertSee('Data lands in a fresh folder on the target; named docker volumes and database imports stay manual.');
+});
+
+test('confirm modal names the backup in backup mode and keeps the fresh-mode sentence', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-modal',
+    ]);
+
+    $backupComponent = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup')
+        ->set('targetServerId', $this->target->id)
+        ->set('backupId', $backup->id)
+        ->set('showConfirmModal', true);
+
+    $backupComponent->assertSee("Backup #{$backup->id} will be restored onto {$this->target->name}.")
+        ->assertDontSee('preferred destination');
+
+    $freshComponent = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id)
+        ->set('showConfirmModal', true);
+
+    $freshComponent->assertSee('will be backed up to its preferred destination and restored onto');
 });

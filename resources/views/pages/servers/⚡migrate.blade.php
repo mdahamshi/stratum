@@ -16,15 +16,18 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Services\AuditLogger;
 use App\Services\Backup\DatabaseContainerDetector;
+use App\Services\Restore\ComposeBundleBuilder;
 use App\Support\ByteSize;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Migrate')] class extends Component {
     use ProvidesRestoreArtifacts;
+
     public Server $server;
 
     public ?int $targetServerId = null;
@@ -168,6 +171,7 @@ new #[Title('Migrate')] class extends Component {
     public function planNotFinalized(): bool
     {
         $plan = $this->latestPlan;
+
         return $plan !== null && ($plan->finalized_at === null || $plan->blocked_reason !== null);
     }
 
@@ -263,6 +267,7 @@ new #[Title('Migrate')] class extends Component {
 
         if ($target === null) {
             $this->dispatch('toast', text: 'Select a target server', variant: 'error');
+
             return;
         }
 
@@ -272,12 +277,14 @@ new #[Title('Migrate')] class extends Component {
             if ($this->hasRunningBackup) {
                 $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Running backup exists', 'source_mode' => $this->sourceMode, 'backup_id' => null]);
                 $this->dispatch('toast', text: 'A RUNNING backup already exists for this source and its destination', variant: 'error');
+
                 return;
             }
         } else {
             if ($this->selectedBackup === null) {
                 $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Select a completed backup', 'source_mode' => $this->sourceMode, 'backup_id' => $this->backupId]);
                 $this->dispatch('toast', text: 'Select a completed backup', variant: 'error');
+
                 return;
             }
         }
@@ -285,6 +292,7 @@ new #[Title('Migrate')] class extends Component {
         if ($this->hasActiveRestoreOnTarget) {
             $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Active restore on target', 'source_mode' => $this->sourceMode, 'backup_id' => $this->sourceMode === 'backup' ? $this->backupId : null]);
             $this->dispatch('toast', text: 'A QUEUED or RUNNING restore already exists executing on the target', variant: 'error');
+
             return;
         }
 
@@ -568,6 +576,65 @@ new #[Title('Migrate')] class extends Component {
                     </div>
                 @endif
             </flux:card>
+        @elseif ($this->sourceMode === 'backup' && $this->selectedBackup !== null)
+            @php
+                $backup = $this->selectedBackup;
+                $storedBytes = $backup->manifest['snapshot']['stored_bytes'] ?? null;
+                $dbDumps = $backup->manifest['db_dumps'] ?? [];
+                $counts = ['ok' => 0, 'failed' => 0, 'skipped' => 0];
+                $okDumps = [];
+                foreach ($dbDumps as $dump) {
+                    if (!is_array($dump)) {
+                        continue;
+                    }
+                    $status = $dump['status'] ?? null;
+                    if (array_key_exists($status, $counts)) {
+                        $counts[$status]++;
+                    }
+                    if ($status === 'ok') {
+                        $okDumps[] = $dump;
+                    }
+                }
+                $composeProjects = array_column(app(ComposeBundleBuilder::class)->describe($backup), 'project');
+            @endphp
+
+            <flux:card data-test="backup-preview">
+                <div class="flex items-center justify-between">
+                    <flux:heading size="sm">{{ __('What will be copied') }}</flux:heading>
+                </div>
+
+                <div class="mt-4 space-y-3 text-sm">
+                    <div>
+                        {{ __('Backup #') }}{{ $backup->id }} · {{ $backup->completed_at?->toDayDateTimeString() ?? '—' }} · {{ $backup->destination?->name ?? '—' }}
+                    </div>
+
+                    <div>
+                        {{ __('Snapshot ') }}{{ Str::limit((string) ($backup->manifest['snapshot']['snapshot_id'] ?? '—'), 12, '…') }} · {{ __('stored ') }}{{ $storedBytes !== null ? ByteSize::from($storedBytes)->toNullableHuman() : '—' }}
+                    </div>
+
+                    <div>
+                        {{ __('Databases: ') }}{{ $counts['ok'] }} {{ __('ready') }}, {{ $counts['failed'] }} {{ __('failed') }}, {{ $counts['skipped'] }} {{ __('skipped') }}
+                        @foreach ($okDumps as $dump)
+                            <flux:badge size="sm" class="ml-2">
+                                {{ $dump['engine'] ?? '—' }} · {{ $dump['slug'] ?? '—' }}
+                            </flux:badge>
+                        @endforeach
+                    </div>
+
+                    <div>
+                        {{ __('Compose projects: ') }}
+                        @if ($composeProjects)
+                            {{ implode(', ', $composeProjects) }}
+                        @else
+                            {{ __('No compose files in this backup.') }}
+                        @endif
+                    </div>
+
+                    <div class="text-zinc-500 dark:text-zinc-400 italic">
+                        {{ __('Data lands in a fresh folder on the target; named docker volumes and database imports stay manual.') }}
+                    </div>
+                </div>
+            </flux:card>
         @endif
 
         {{-- Confirm button --}}
@@ -651,11 +718,7 @@ new #[Title('Migrate')] class extends Component {
                     <flux:heading size="lg">{{ __('Migrate to a new host?') }}</flux:heading>
                     <flux:subheading>
                         @if ($this->sourceMode === 'backup')
-                            {{ __('The source server') }} <strong>{{ $server->name }}</strong>
-                            {{ __('will be restored from') }}
-                            <strong>backup #{{ $this->backupId }}</strong>
-                            {{ __('onto') }}
-                            <strong>{{ $this->selectedTarget?->name ?? 'the target' }}</strong>.
+                            {{ __('Backup #') }}{{ $this->selectedBackup?->id ?? '—' }} {{ __('will be restored onto ') }}{{ $this->selectedTarget?->name ?? 'the target' }}.
                             {{ __('Data always lands in a fresh folder on the target; the source stays completely untouched.') }}
                         @else
                             {{ __('The source server') }} <strong>{{ $server->name }}</strong>
