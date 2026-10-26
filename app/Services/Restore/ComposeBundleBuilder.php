@@ -21,27 +21,52 @@ class ComposeBundleBuilder
     public function describe(Backup $backup): array
     {
         $entries = $backup->manifest['compose_files'] ?? [];
-        $result = [];
+
+        // Group raw entries by (project, working_dir), merging files union.
+        $groups = [];
         foreach ($entries as $entry) {
             $project = $entry['project'] ?? 'unknown';
             $workingDir = $entry['working_dir'] ?? '';
+            $key = $project."\x00".$workingDir;
+            if (! isset($groups[$key])) {
+                $groups[$key] = [
+                    'project' => $project,
+                    'working_dir' => $workingDir,
+                    'paths' => [],
+                ];
+            }
+            foreach (($entry['files'] ?? []) as $path) {
+                $path = (string) $path;
+                if (! in_array($path, $groups[$key]['paths'], true)) {
+                    $groups[$key]['paths'][] = $path;
+                }
+            }
+        }
+
+        $result = [];
+        foreach ($groups as $group) {
             $files = [];
             $hasEnv = false;
-            foreach (($entry['files'] ?? []) as $path) {
+            $seenBasenames = [];
+            foreach ($group['paths'] as $path) {
                 $base = basename((string) $path);
                 if ($base === '.env') {
                     $hasEnv = true;
 
                     continue;
                 }
+                if (in_array($base, $seenBasenames, true)) {
+                    continue;
+                }
+                $seenBasenames[] = $base;
                 $files[] = $base;
             }
             if ($files === [] && ! $hasEnv) {
                 continue;
             }
             $result[] = [
-                'project' => $project,
-                'working_dir' => $workingDir,
+                'project' => $group['project'],
+                'working_dir' => $group['working_dir'],
                 'files' => $files,
                 'has_env' => $hasEnv,
             ];
@@ -75,15 +100,36 @@ class ComposeBundleBuilder
         $snapshotId = (string) $backup->snapshot_id;
         $manifestEntries = $backup->manifest['compose_files'] ?? [];
 
-        $result = [];
+        // Group raw entries by (project, working_dir), merging files union.
+        $groups = [];
         foreach ($manifestEntries as $entry) {
             $project = $entry['project'] ?? 'unknown';
             $workingDir = $entry['working_dir'] ?? '';
+            $key = $project."\x00".$workingDir;
+            if (! isset($groups[$key])) {
+                $groups[$key] = [
+                    'project' => $project,
+                    'working_dir' => $workingDir,
+                    'paths' => [],
+                ];
+            }
+            foreach (($entry['files'] ?? []) as $path) {
+                $path = (string) $path;
+                if (! in_array($path, $groups[$key]['paths'], true)) {
+                    $groups[$key]['paths'][] = $path;
+                }
+            }
+        }
+
+        $result = [];
+        foreach ($groups as $group) {
+            $project = $group['project'];
+            $workingDir = $group['working_dir'];
             $files = [];
             $resolvedEnv = null;
             $warnings = [];
             $seenCompose = [];
-            foreach (($entry['files'] ?? []) as $path) {
+            foreach ($group['paths'] as $path) {
                 $path = (string) $path;
                 $base = basename($path);
                 $dumped = $this->resticWrapper->dump($executionHost, $snapshotId, $path, $env);

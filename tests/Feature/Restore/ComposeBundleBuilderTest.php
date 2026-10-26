@@ -310,3 +310,72 @@ it('build() throws InvalidArgumentException when target_path is null or empty st
     $restore->update(['target_path' => '']);
     expect(fn () => $builder->build($restore))->toThrow(InvalidArgumentException::class, 'restore has no target path');
 });
+
+it('collapses legacy duplicate manifest entries', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'host_path' => '/data/app',
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'myproject',
+                    'working_dir' => '/home/user/myproject',
+                    'files' => ['/var/tmp/stratum/1/1/compose/myproject/docker-compose.yml', '/var/tmp/stratum/1/1/compose/myproject/.env'],
+                    'status' => 'verified',
+                ],
+                [
+                    'project' => 'myproject',
+                    'working_dir' => '/home/user/myproject',
+                    'files' => ['/var/tmp/stratum/1/1/compose/myproject/docker-compose.yml', '/var/tmp/stratum/1/1/compose/myproject/.env'],
+                    'status' => 'verified',
+                ],
+            ],
+        ],
+    ]);
+
+    $resticRepository = app(ResticRepository::class);
+    $wrapper = Mockery::mock(ResticWrapper::class);
+    $builder = new ComposeBundleBuilder($resticRepository, $wrapper);
+
+    $described = $builder->describe($backup);
+    expect($described)->toHaveCount(1)
+        ->and($described[0]['files'])->toBe(['docker-compose.yml'])
+        ->and($described[0]['has_env'])->toBeTrue();
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_path' => '/var/tmp/restore/1',
+    ]);
+
+    $composeYaml = "services:\n  web:\n    image: nginx\n";
+    $envContent = "FOO=bar\n";
+
+    $executed = [];
+    $servers = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed, $servers, [
+        'dump_logs_by_path' => [
+            'docker-compose.yml' => $composeYaml,
+            '.env' => $envContent,
+        ],
+    ]));
+    app()->instance(ResticRepository::class, new ResticRepository);
+
+    $resticRepository2 = app(ResticRepository::class);
+    $resticWrapper2 = app(ResticWrapper::class);
+    $builder2 = new ComposeBundleBuilder($resticRepository2, $resticWrapper2);
+
+    $result = $builder2->build($restore);
+    expect($result)->toHaveCount(1);
+
+    $dumpCommands = collect($executed)->filter(fn ($c) => str_contains($c, '/var/tmp/stratum/1/1/compose/myproject/docker-compose.yml'))->values()->all();
+    expect($dumpCommands)->toHaveCount(1);
+});

@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Config;
  * Stages compose project files into the backup snapshot staging directory.
  *
  * Mirrors DatabaseDumpEngine's seam: called from BackupRunner::run() after
- * DB dumps. For each Application with non-null compose_config_files, reads
+ * DB dumps. For each compose project with non-null compose_config_files, reads
  * each listed file plus the working_dir's .env (when present) through
  * ServerExecutor::execute (cat; parse on Laravel side) and writes content
  * under backup.staging_dir/<server id>/<backup id>/compose/<project>/<file basename>.
@@ -41,6 +41,26 @@ class ComposeStagingEngine
             ->whereJsonLength('compose_config_files', '>', 0)
             ->get();
 
+        // Group applications by (compose_project, compose_working_dir)
+        $groups = [];
+        foreach ($applications as $app) {
+            $project = $app->compose_project ?? 'unknown';
+            $workingDir = $app->compose_working_dir ?? '';
+            $key = $project."\x00".$workingDir;
+            if (! isset($groups[$key])) {
+                $groups[$key] = [
+                    'project' => $project,
+                    'working_dir' => $workingDir,
+                    'config_files' => [],
+                ];
+            }
+            /** @var list<string> $appConfigFiles */
+            $appConfigFiles = $app->compose_config_files ?? [];
+            foreach ($appConfigFiles as $configFile) {
+                $groups[$key]['config_files'][] = $configFile;
+            }
+        }
+
         /** @var list<array{project: string, working_dir: string, files: list<string>, status: 'verified'|'failed', reason?: string}> $results */
         $results = [];
 
@@ -48,10 +68,10 @@ class ComposeStagingEngine
         $mkdirResult = $this->executor->execute($server, 'mkdir -p '.ShellQuote::quote($stagingBaseDir));
         if ($mkdirResult->failed()) {
             // If we can't create the base dir, all staging will fail
-            foreach ($applications as $app) {
+            foreach ($groups as $group) {
                 $results[] = [
-                    'project' => $app->compose_project ?? 'unknown',
-                    'working_dir' => $app->compose_working_dir ?? '',
+                    'project' => $group['project'],
+                    'working_dir' => $group['working_dir'],
                     'files' => [],
                     'status' => 'failed',
                     'reason' => "Failed to create base staging directory: {$mkdirResult->stderr}",
@@ -61,8 +81,8 @@ class ComposeStagingEngine
             return $results;
         }
 
-        foreach ($applications as $app) {
-            $result = $this->stageApplication($server, $backupId, $stagingBaseDir, $app);
+        foreach ($groups as $group) {
+            $result = $this->stageGroup($server, $backupId, $stagingBaseDir, $group['project'], $group['working_dir'], $group['config_files']);
             $results[] = $result;
         }
 
@@ -70,20 +90,19 @@ class ComposeStagingEngine
     }
 
     /**
-     * Stage compose files for a single application.
+     * Stage compose files for a single compose project group.
      *
+     * @param  list<string>  $configFiles
      * @return array{project: string, working_dir: string, files: list<string>, status: 'verified'|'failed', reason?: string}
      */
-    private function stageApplication(
+    private function stageGroup(
         Server $server,
         int $backupId,
         string $stagingBaseDir,
-        Application $app,
+        string $project,
+        string $workingDir,
+        array $configFiles,
     ): array {
-        $project = $app->compose_project ?? 'unknown';
-        $workingDir = $app->compose_working_dir ?? '';
-        /** @var list<string> $configFiles */
-        $configFiles = $app->compose_config_files ?? [];
 
         // Sanitize project name for filesystem safety
         $safeProject = $this->sanitizeProjectName($project);
@@ -108,9 +127,16 @@ class ComposeStagingEngine
         $allSucceeded = true;
         $failureReason = null;
 
+        /** @var list<string> $seenSourcePaths */
+        $seenSourcePaths = [];
+
         // Stage each compose config file
         foreach ($configFiles as $configFile) {
             $sourcePath = $this->resolveSourcePath($workingDir, $configFile);
+            if (in_array($sourcePath, $seenSourcePaths, true)) {
+                continue;
+            }
+            $seenSourcePaths[] = $sourcePath;
             $destPath = "{$composeStagingDir}/".basename($configFile);
 
             $stageResult = $this->stageFile($server, $sourcePath, $destPath);

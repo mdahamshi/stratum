@@ -866,3 +866,65 @@ it('fails staging when sidecar read also fails for compose file', function (): v
         ->and($results[0]['reason'])->toContain('unreadable directly')
         ->and($results[0]['reason'])->toContain('docker sidecar');
 });
+
+it('aggregates one manifest entry per compose project', function (): void {
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'repository' => 'test/repo',
+        'repository_password' => 'password123',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'plan_id' => $plan->id,
+        'status' => BackupStatus::RUNNING,
+    ]);
+
+    Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'app1',
+        'compose_project' => 'myproject',
+        'compose_working_dir' => '/home/user/myproject',
+        'compose_config_files' => ['docker-compose.yml'],
+    ]);
+
+    Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'app2',
+        'compose_project' => 'myproject',
+        'compose_working_dir' => '/home/user/myproject',
+        'compose_config_files' => ['docker-compose.yml'],
+    ]);
+
+    $executed = [];
+    [$executor] = cannedComposeExecutor($server, $executed);
+
+    $engine = new ComposeStagingEngine($executor);
+    $results = $engine->runStaging($server, $backup->id, '/var/tmp/stratum/1/1/compose');
+
+    expect($results)->toHaveCount(1)
+        ->and($results[0]['project'])->toBe('myproject')
+        ->and($results[0]['files'])->toBe([
+            '/var/tmp/stratum/1/1/compose/myproject/docker-compose.yml',
+            '/var/tmp/stratum/1/1/compose/myproject/.env',
+        ])
+        ->and($results[0]['status'])->toBe('verified');
+
+    $catCommands = collect($executed)->filter(fn ($c) => str_starts_with($c, 'cat '))->values()->all();
+    $composeCats = array_filter($catCommands, fn ($c) => str_contains($c, 'docker-compose.yml') && ! str_contains($c, '.env'));
+    $envCats = array_filter($catCommands, fn ($c) => str_ends_with($c, ".env'"));
+    expect(array_values($composeCats))->toHaveCount(1);
+    expect(array_values($envCats))->toHaveCount(1);
+    expect(array_values($composeCats)[0])->toContain('/home/user/myproject/docker-compose.yml');
+    expect(array_values($envCats)[0])->toContain('/home/user/myproject/.env');
+});
