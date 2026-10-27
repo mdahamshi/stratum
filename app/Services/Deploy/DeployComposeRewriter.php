@@ -84,15 +84,26 @@ class DeployComposeRewriter
     /**
      * Resolve a source path against the working_dir and bind map.
      *
-     * Returns the rewritten destination path, or false if no match.
+     * Returns the rewritten destination path, or false if no match (for named volumes and unmatched absolute paths).
+     *
+     * @throws RuntimeException If a path-like relative source (starting with . or ..) does not match any bind map key.
      */
     private function resolveSource(string $source): string|false
     {
+        $isPathLikeRelative = str_starts_with($source, '.') || str_starts_with($source, '..');
+        $isNamedVolume = ! $isPathLikeRelative && ! str_starts_with($source, '/');
+
         $normalizedSource = $source;
 
         // Resolve relative source against working_dir
         if (! str_starts_with($source, '/')) {
             if ($this->workingDir === '') {
+                // No working dir to resolve against - path-like relative can't be resolved
+                if ($isPathLikeRelative) {
+                    throw new RuntimeException("unmatched relative bind source \"{$source}\" for project: working_dir is empty");
+                }
+
+                // Named volume - leave byte-identical
                 return false;
             }
 
@@ -115,11 +126,13 @@ class DeployComposeRewriter
             return rtrim($bindDestination, '/').($suffix !== '' ? '/'.$suffix : '');
         }
 
-        // No bind map match: if source was relative, leave it byte-identical (no silent reinterpretation)
-        if (! str_starts_with($source, '/')) {
-            return false;
+        // No bind map match
+        if ($isPathLikeRelative) {
+            // Fail-closed: path-like relative source that doesn't match any bind map key
+            throw new RuntimeException("unmatched relative bind source \"{$source}\" for project");
         }
 
+        // Named volume or unmatched absolute path - leave byte-identical
         return false;
     }
 

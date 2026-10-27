@@ -379,3 +379,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-27 task-333 Umbrella fix F1: retry preserves deployment ownership end-to-end
 - 2026-10-27 task-341 Umbrella fix F11: make the deployer retry/down tests fail when the behavior is removed
 - 2026-10-27 task-334 Umbrella fix F2: treat the staging engine's literal 'unknown' project as unlabelled
+- 2026-10-27 task-335 Umbrella fix F7: fail a project with an unmatched relative bind source

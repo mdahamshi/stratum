@@ -602,6 +602,15 @@ describe('DeployComposeRewriter::rewrite', function (): void {
         expect($parsed['services']['web']['volumes'][0])->toBe('/mnt/deploy/data/data/app:/app/data');
     });
 
+    it('leaves short-syntax named volume source byte-identical without throwing', function (): void {
+        $rewriter = new DeployComposeRewriter('/srv/app', ['/srv/app/data' => '/mnt/deploy/data/data/app']);
+        $yaml = "services:\n  db:\n    volumes:\n      - db_data:/var/lib/postgresql/data\n";
+        $result = $rewriter->rewrite($yaml, '/path/to/docker-compose.yml');
+        $parsed = Yaml::parse($result);
+        // Named volume source (doesn't start with . or /) should be left byte-identical
+        expect($parsed['services']['db']['volumes'][0])->toBe('db_data:/var/lib/postgresql/data');
+    });
+
     it('rewrites long syntax bind source when it matches a bind map key', function (): void {
         $rewriter = new DeployComposeRewriter('/srv/app', ['/srv/app/data' => '/mnt/deploy/data/data/app']);
         $yaml = "services:\n  web:\n    volumes:\n      - type: bind\n        source: ./data\n        target: /app/data\n";
@@ -618,12 +627,11 @@ describe('DeployComposeRewriter::rewrite', function (): void {
         expect($parsed['services']['web']['volumes'][0])->toBe('/mnt/deploy/data/data/app:/app/data');
     });
 
-    it('leaves relative source untouched when working_dir is empty', function (): void {
+    it('throws RuntimeException on path-like relative source when working_dir is empty', function (): void {
         $rewriter = new DeployComposeRewriter('', ['/data/app' => '/mnt/deploy/data/data/app']);
         $yaml = "services:\n  web:\n    volumes:\n      - ./data:/app/data\n";
-        $result = $rewriter->rewrite($yaml, '/path/to/docker-compose.yml');
-        $parsed = Yaml::parse($result);
-        expect($parsed['services']['web']['volumes'][0])->toBe('./data:/app/data');
+        expect(fn () => $rewriter->rewrite($yaml, '/path/to/docker-compose.yml'))
+            ->toThrow(RuntimeException::class, 'unmatched relative bind source "./data" for project: working_dir is empty');
     });
 
     it('leaves unmatched host-provided path unchanged', function (): void {
@@ -661,13 +669,11 @@ describe('DeployComposeRewriter::rewrite', function (): void {
         expect($parsed['services']['web']['volumes'][0])->toBe('/mnt/deploy/data/srv/shared:/app/shared');
     });
 
-    it('normalizes ../shared against working_dir /srv/app to /srv/shared and leaves unchanged when no bind map match', function (): void {
+    it('throws RuntimeException on unmatched path-like relative bind source ../shared with no bind map match', function (): void {
         $rewriter = new DeployComposeRewriter('/srv/app', ['/srv/app/data' => '/mnt/deploy/data/srv/app/data']);
         $yaml = "services:\n  web:\n    volumes:\n      - ../shared:/app/shared\n";
-        $result = $rewriter->rewrite($yaml, '/path/to/docker-compose.yml');
-        $parsed = Yaml::parse($result);
-        // ../shared normalizes to /srv/shared, but no bind map match, so left byte-identical as ../shared
-        expect($parsed['services']['web']['volumes'][0])->toBe('../shared:/app/shared');
+        expect(fn () => $rewriter->rewrite($yaml, '/path/to/docker-compose.yml'))
+            ->toThrow(RuntimeException::class, 'unmatched relative bind source "../shared" for project');
     });
 
     it('normalizes ./a/../b against working_dir /srv/app to /srv/app/b', function (): void {
@@ -689,13 +695,11 @@ describe('DeployComposeRewriter::rewrite', function (): void {
         expect($parsed['services']['web']['volumes'][0])->toBe('/mnt/deploy/data/data/app:/app/data');
     });
 
-    it('unmatched relative source is left byte-identical (no silent reinterpretation)', function (): void {
+    it('throws RuntimeException on unmatched path-like relative bind source ./unknown with no bind map match', function (): void {
         $rewriter = new DeployComposeRewriter('/srv/app', ['/srv/app/data' => '/mnt/deploy/data/data/app']);
         $yaml = "services:\n  web:\n    volumes:\n      - ./unknown:/app/unknown\n";
-        $result = $rewriter->rewrite($yaml, '/path/to/docker-compose.yml');
-        $parsed = Yaml::parse($result);
-        // ./unknown normalizes to /srv/app/unknown, but no bind map match, so left as ./unknown
-        expect($parsed['services']['web']['volumes'][0])->toBe('./unknown:/app/unknown');
+        expect(fn () => $rewriter->rewrite($yaml, '/path/to/docker-compose.yml'))
+            ->toThrow(RuntimeException::class, 'unmatched relative bind source "./unknown" for project');
     });
 
     it('throws RuntimeException on ParseException with basename from source path', function (): void {
