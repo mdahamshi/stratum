@@ -263,7 +263,7 @@ Named causes, not just "disk is full."
 
 ## Phase 12 — Migration helper (Weeks 12–13)
 
-Given classification data, moving an app to a new host is just: copy persistent volumes + db, skip cache. Lighter than a full PaaS migration feature since you're not also handling redeploy — the user's existing Coolify/Dokploy instance brings the container back up.
+Given classification data, moving an app to a new host is: copy persistent volumes + db, skip cache. Migration optionally deploys the compose stack (wizard checkbox default ON; orchestrator-managed stacks default OFF and data-only capable); for those, the user's existing Coolify/Dokploy instance brings the container back up. Data-only delivery remains supported.
 
 ## Phase 13 — Security & hardening (Week 13–14)
 
