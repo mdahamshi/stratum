@@ -84,52 +84,6 @@ function createTestDeployer(): MigrationDeployer
     );
 }
 
-function createThrowingDeployer(): MigrationDeployer
-{
-    // Create a real deployer with a mock planner that throws during build
-    // The deploy() method catches this and logs with redacted error
-    $executor = Mockery::mock(ServerExecutor::class);
-    $executor->shouldReceive('execute')
-        ->with(Mockery::type(Server::class), 'printf %s "$HOME"')
-        ->andReturn(new CommandResult(0, '/home/user', ''));
-    $executor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
-    $executor->shouldReceive('disconnect')->andReturnNull();
-
-    // Planner that throws
-    $planner = Mockery::mock(DeploymentPlanner::class);
-    $planner->shouldReceive('build')
-        ->andThrow(new RuntimeException('unexpected error -e PASSWORD=secret123'));
-
-    $bundleExecutor = Mockery::mock(ServerExecutor::class);
-    $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
-    $bundleExecutor->shouldReceive('disconnect')->andReturnNull();
-    $bundle = new DeployBundleBuilder($bundleExecutor);
-
-    $importerExecutor = Mockery::mock(ServerExecutor::class);
-    $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
-    $importerExecutor->shouldReceive('disconnect')->andReturnNull();
-    $compose = new ComposeCommandBuilder;
-    $importer = new DatabaseImporter($importerExecutor, $compose);
-
-    $launcherExecutor = Mockery::mock(ServerExecutor::class);
-    $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
-    $launcherExecutor->shouldReceive('disconnect')->andReturnNull();
-    $probe = Mockery::mock(RemoteContainerProbe::class);
-    $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
-        timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
-    ));
-    $probe->shouldReceive('cleanupContainer')->andReturnNull();
-    $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
-
-    return new MigrationDeployer(
-        $executor,
-        $planner,
-        $bundle,
-        $importer,
-        $launcher
-    );
-}
-
 /**
  * Create a partial mock of MigrationDeployer whose deploy() throws but recordWholeRunFailure() works.
  * This tests RunDeploymentJob's own catch block, not MigrationDeployer's internal catch.
@@ -449,8 +403,10 @@ describe('RunRestoreJob dispatches RunDeploymentJob', function (): void {
         expect($fresh->status)->toBe(RestoreStatus::COMPLETED)
             ->and($fresh->deploy_after_restore)->toBeTrue();
 
-        Queue::assertPushedTimes(RunDeploymentJob::class, 1, function ($dispatchedJob) use ($restore) {
-            return $dispatchedJob->restoreId === $restore->id;
+        Queue::assertPushedTimes(RunDeploymentJob::class, 1);
+
+        Queue::assertPushed(RunDeploymentJob::class, function (RunDeploymentJob $job) use ($restore): bool {
+            return $job->restoreId === $restore->id;
         });
     });
 

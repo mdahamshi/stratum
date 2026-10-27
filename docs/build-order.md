@@ -381,3 +381,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-27 task-334 Umbrella fix F2: treat the staging engine's literal 'unknown' project as unlabelled
 - 2026-10-27 task-335 Umbrella fix F7: fail a project with an unmatched relative bind source
 - 2026-10-27 task-336 Umbrella fix F8: prove credential redaction at the SSH seam and in Deployment.error
+- 2026-10-27 task-337 Umbrella fix F9: assert the pushed job's restore id instead of an ignored closure
