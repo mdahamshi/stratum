@@ -99,5 +99,11 @@ class RunRestoreJob implements ShouldQueue
 
             throw $e;
         }
+
+        // Post-restore deploy trigger
+        $fresh = $restore->fresh();
+        if ($fresh->status === RestoreStatus::COMPLETED && $fresh->deploy_after_restore) {
+            RunDeploymentJob::dispatch($fresh->getKey());
+        }
     }
 }

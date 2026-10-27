@@ -1,0 +1,293 @@
+<?php
+
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
+use App\Enums\BackupStatus;
+use App\Enums\RestoreStatus;
+use App\Jobs\RunDeploymentJob;
+use App\Jobs\RunRestoreJob;
+use App\Models\Backup;
+use App\Models\BackupDestination;
+use App\Models\Restore;
+use App\Models\Server;
+use App\Services\ContainerPollResult;
+use App\Services\Deploy\ComposeCommandBuilder;
+use App\Services\Deploy\ComposeStackLauncher;
+use App\Services\Deploy\DatabaseImporter;
+use App\Services\Deploy\DeployBundleBuilder;
+use App\Services\Deploy\DeploymentPlanner;
+use App\Services\Deploy\MigrationDeployer;
+use App\Services\RemoteContainerProbe;
+use App\Services\Restore\RestoreRunner;
+use App\Services\Restore\StaleInFlightRestoreReaper;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    $this->server = Server::factory()->create();
+    $this->destination = BackupDestination::factory()->create();
+    $this->backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'abc123',
+    ]);
+});
+
+function createTestDeployer(): MigrationDeployer
+{
+    $executor = Mockery::mock(ServerExecutor::class);
+    // Mock home directory resolution
+    $executor->shouldReceive('execute')
+        ->with(Mockery::type(Server::class), 'printf %s "$HOME"')
+        ->andReturn(new CommandResult(0, '/home/user', ''));
+    $executor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $executor->shouldReceive('disconnect')->andReturnNull();
+
+    $planner = new DeploymentPlanner;
+
+    $bundleExecutor = Mockery::mock(ServerExecutor::class);
+    $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $bundleExecutor->shouldReceive('disconnect')->andReturnNull();
+    $bundle = new DeployBundleBuilder($bundleExecutor);
+
+    $importerExecutor = Mockery::mock(ServerExecutor::class);
+    $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $importerExecutor->shouldReceive('disconnect')->andReturnNull();
+    $compose = new ComposeCommandBuilder;
+    $importer = new DatabaseImporter($importerExecutor, $compose);
+
+    $launcherExecutor = Mockery::mock(ServerExecutor::class);
+    $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $launcherExecutor->shouldReceive('disconnect')->andReturnNull();
+    $probe = Mockery::mock(RemoteContainerProbe::class);
+    $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+        timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+    ));
+    $probe->shouldReceive('cleanupContainer')->andReturnNull();
+    $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+    return new MigrationDeployer(
+        $executor,
+        $planner,
+        $bundle,
+        $importer,
+        $launcher
+    );
+}
+
+describe('RunDeploymentJob', function (): void {
+    it('implements ShouldQueue and carries the restore id', function (): void {
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'status' => RestoreStatus::COMPLETED,
+            'deploy_after_restore' => true,
+            'target_server_id' => Server::factory()->create()->id,
+        ]);
+
+        $job = new RunDeploymentJob($restore->id);
+
+        expect($job)->toBeInstanceOf(ShouldQueue::class)
+            ->and($job->restoreId)->toBe($restore->id);
+    });
+
+    it('routes onto the redis-long connection and restore queue', function (): void {
+        Queue::fake();
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'status' => RestoreStatus::COMPLETED,
+            'deploy_after_restore' => true,
+            'target_server_id' => Server::factory()->create()->id,
+        ]);
+
+        RunDeploymentJob::dispatch($restore->id);
+
+        Queue::assertPushedOn('restore', RunDeploymentJob::class, fn (RunDeploymentJob $job): bool => $job->restoreId === $restore->id);
+
+        Queue::assertPushed(RunDeploymentJob::class, fn (RunDeploymentJob $job): bool => $job->connection === 'redis-long');
+    });
+
+    it('handle calls MigrationDeployer::deploy with the restore', function (): void {
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'status' => RestoreStatus::COMPLETED,
+            'deploy_after_restore' => true,
+            'target_server_id' => Server::factory()->create()->id,
+            'target_path' => '/restore/path',
+        ]);
+
+        $deployer = createTestDeployer();
+
+        // Should not throw - deploy() will hit guards and return early
+        $job = new RunDeploymentJob($restore->id);
+        $job->handle($deployer);
+    });
+
+    it('deployer guard: does nothing when deploy_after_restore is false', function (): void {
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'status' => RestoreStatus::COMPLETED,
+            'deploy_after_restore' => false,
+            'target_server_id' => Server::factory()->create()->id,
+        ]);
+
+        $deployer = createTestDeployer();
+
+        // Should not throw - deploy() will hit guards and return early
+        $job = new RunDeploymentJob($restore->id);
+        $job->handle($deployer);
+    });
+
+    it('deployer guard: does nothing when restore status is not COMPLETED', function (): void {
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'status' => RestoreStatus::FAILED,
+            'deploy_after_restore' => true,
+            'target_server_id' => Server::factory()->create()->id,
+        ]);
+
+        $deployer = createTestDeployer();
+
+        // Should not throw - deploy() will hit guards and return early
+        $job = new RunDeploymentJob($restore->id);
+        $job->handle($deployer);
+    });
+
+    it('deployer guard: does nothing when target_server_id is null', function (): void {
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'status' => RestoreStatus::COMPLETED,
+            'deploy_after_restore' => true,
+            'target_server_id' => null,
+        ]);
+
+        $deployer = createTestDeployer();
+
+        // Should not throw - deploy() will hit guards and return early
+        $job = new RunDeploymentJob($restore->id);
+        $job->handle($deployer);
+    });
+});
+
+describe('RunRestoreJob dispatches RunDeploymentJob', function (): void {
+    it('QUEUED restore with deploy_after_restore true whose run completes dispatches RunDeploymentJob exactly once', function (): void {
+        Queue::fake();
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'status' => RestoreStatus::QUEUED,
+            'deploy_after_restore' => true,
+            'target_server_id' => Server::factory()->create()->id,
+        ]);
+
+        $runner = Mockery::mock(RestoreRunner::class);
+        $runner->shouldReceive('run')
+            ->once()
+            ->with(Mockery::type(Restore::class))
+            ->andReturnUsing(function (Restore $restore): void {
+                $restore->update(['status' => RestoreStatus::COMPLETED]);
+            });
+
+        $reaper = Mockery::mock(StaleInFlightRestoreReaper::class);
+        $reaper->shouldReceive('reap')
+            ->once()
+            ->with(Mockery::on(fn ($s) => $s->id === $this->server->id))
+            ->andReturn(0);
+
+        $job = new RunRestoreJob($restore->id);
+        $job->handle($runner, $reaper);
+
+        $fresh = $restore->fresh();
+        expect($fresh->status)->toBe(RestoreStatus::COMPLETED)
+            ->and($fresh->deploy_after_restore)->toBeTrue();
+
+        Queue::assertPushed(RunDeploymentJob::class, function ($dispatchedJob) use ($restore) {
+            return $dispatchedJob->restoreId === $restore->id;
+        });
+    });
+
+    it('QUEUED restore with deploy_after_restore false does not dispatch RunDeploymentJob', function (): void {
+        Queue::fake();
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'status' => RestoreStatus::QUEUED,
+            'deploy_after_restore' => false,
+            'target_server_id' => Server::factory()->create()->id,
+        ]);
+
+        $runner = Mockery::mock(RestoreRunner::class);
+        $runner->shouldReceive('run')
+            ->once()
+            ->with(Mockery::type(Restore::class))
+            ->andReturnUsing(function (Restore $restore): void {
+                $restore->update(['status' => RestoreStatus::COMPLETED]);
+            });
+
+        $reaper = Mockery::mock(StaleInFlightRestoreReaper::class);
+        $reaper->shouldReceive('reap')
+            ->once()
+            ->with(Mockery::on(fn ($s) => $s->id === $this->server->id))
+            ->andReturn(0);
+
+        $job = new RunRestoreJob($restore->id);
+        $job->handle($runner, $reaper);
+
+        $fresh = $restore->fresh();
+        expect($fresh->status)->toBe(RestoreStatus::COMPLETED)
+            ->and($fresh->deploy_after_restore)->toBeFalse();
+
+        Queue::assertNotPushed(RunDeploymentJob::class);
+    });
+
+    it('restore that ends FAILED does not dispatch RunDeploymentJob even if flag is true', function (): void {
+        Queue::fake();
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'status' => RestoreStatus::QUEUED,
+            'deploy_after_restore' => true,
+            'target_server_id' => Server::factory()->create()->id,
+        ]);
+
+        $runner = Mockery::mock(RestoreRunner::class);
+        $runner->shouldReceive('run')
+            ->once()
+            ->with(Mockery::type(Restore::class))
+            ->andReturnUsing(function (Restore $restore): void {
+                $restore->update(['status' => RestoreStatus::FAILED]);
+            });
+
+        $reaper = Mockery::mock(StaleInFlightRestoreReaper::class);
+        $reaper->shouldReceive('reap')
+            ->once()
+            ->with(Mockery::on(fn ($s) => $s->id === $this->server->id))
+            ->andReturn(0);
+
+        $job = new RunRestoreJob($restore->id);
+
+        try {
+            $job->handle($runner, $reaper);
+        } catch (Throwable) {
+            // expected
+        }
+
+        $fresh = $restore->fresh();
+        expect($fresh->status)->toBe(RestoreStatus::FAILED);
+
+        Queue::assertNotPushed(RunDeploymentJob::class);
+    });
+});

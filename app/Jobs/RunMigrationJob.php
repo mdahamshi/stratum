@@ -56,6 +56,7 @@ class RunMigrationJob implements ShouldQueue
         public int $sourceServerId,
         public int $targetServerId,
         public ?int $backupId = null,
+        public bool $deployAfterRestore = true,
     ) {
         $this->onConnection('redis-long');
         $this->onQueue('backup');
@@ -195,6 +196,7 @@ class RunMigrationJob implements ShouldQueue
                     'target_server_id' => $target->getKey(),
                     'restore_databases' => true,
                     'restore_persistent' => true,
+                    'deploy_after_restore' => $this->deployAfterRestore,
                     'status' => RestoreStatus::QUEUED,
                 ]);
             } catch (UniqueConstraintViolationException $e) {

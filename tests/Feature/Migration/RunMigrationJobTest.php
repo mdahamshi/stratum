@@ -631,3 +631,115 @@ it('backup mode: rejects invalid backups without creating a Restore row', functi
     'empty_snapshot' => ['empty_snapshot'],
     'foreign_user_destination' => ['foreign_user_destination'],
 ]);
+
+describe('deployAfterRestore parameter', function (): void {
+    it('with deployAfterRestore false creates Restore with deploy_after_restore false', function (): void {
+        Queue::fake();
+
+        $backup = Backup::factory()->create([
+            'server_id' => $this->source->id,
+            'destination_id' => $this->destination->id,
+            'status' => BackupStatus::COMPLETED,
+            'snapshot_id' => 'snap-deploy-false',
+        ]);
+
+        $runner = Mockery::mock(BackupRunner::class);
+        $runner->shouldReceive('run')->never();
+
+        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, false))->handle($runner);
+
+        $restore = Restore::first();
+        expect($restore)->not->toBeNull()
+            ->and($restore->deploy_after_restore)->toBeFalse();
+
+        Queue::assertPushed(RunRestoreJob::class, function ($dispatchedJob) use ($restore) {
+            return $dispatchedJob->restoreId === $restore->id;
+        });
+    });
+
+    it('with default deployAfterRestore true creates Restore with deploy_after_restore true', function (): void {
+        Queue::fake();
+
+        $backup = Backup::factory()->create([
+            'server_id' => $this->source->id,
+            'destination_id' => $this->destination->id,
+            'status' => BackupStatus::COMPLETED,
+            'snapshot_id' => 'snap-deploy-true',
+        ]);
+
+        $runner = Mockery::mock(BackupRunner::class);
+        $runner->shouldReceive('run')->never();
+
+        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
+
+        $restore = Restore::first();
+        expect($restore)->not->toBeNull()
+            ->and($restore->deploy_after_restore)->toBeTrue();
+
+        Queue::assertPushed(RunRestoreJob::class, function ($dispatchedJob) use ($restore) {
+            return $dispatchedJob->restoreId === $restore->id;
+        });
+    });
+
+    it('fresh mode with deployAfterRestore false creates Restore with deploy_after_restore false', function (): void {
+        Queue::fake();
+
+        $runner = Mockery::mock(BackupRunner::class);
+        $backup = Backup::factory()->create([
+            'server_id' => $this->source->id,
+            'destination_id' => $this->destination->id,
+            'status' => BackupStatus::COMPLETED,
+            'snapshot_id' => 'snap-fresh-deploy-false',
+        ]);
+
+        $runner->shouldReceive('run')
+            ->once()
+            ->with(
+                Mockery::type(Server::class),
+                Mockery::type(BackupDestination::class),
+                Mockery::type(BackupPlan::class)
+            )
+            ->andReturn($backup);
+
+        (new RunMigrationJob($this->source->id, $this->target->id, null, false))->handle($runner);
+
+        $restore = Restore::first();
+        expect($restore)->not->toBeNull()
+            ->and($restore->deploy_after_restore)->toBeFalse();
+
+        Queue::assertPushed(RunRestoreJob::class, function ($dispatchedJob) use ($restore) {
+            return $dispatchedJob->restoreId === $restore->id;
+        });
+    });
+
+    it('fresh mode with default deployAfterRestore true creates Restore with deploy_after_restore true', function (): void {
+        Queue::fake();
+
+        $runner = Mockery::mock(BackupRunner::class);
+        $backup = Backup::factory()->create([
+            'server_id' => $this->source->id,
+            'destination_id' => $this->destination->id,
+            'status' => BackupStatus::COMPLETED,
+            'snapshot_id' => 'snap-fresh-deploy-true',
+        ]);
+
+        $runner->shouldReceive('run')
+            ->once()
+            ->with(
+                Mockery::type(Server::class),
+                Mockery::type(BackupDestination::class),
+                Mockery::type(BackupPlan::class)
+            )
+            ->andReturn($backup);
+
+        (new RunMigrationJob($this->source->id, $this->target->id))->handle($runner);
+
+        $restore = Restore::first();
+        expect($restore)->not->toBeNull()
+            ->and($restore->deploy_after_restore)->toBeTrue();
+
+        Queue::assertPushed(RunRestoreJob::class, function ($dispatchedJob) use ($restore) {
+            return $dispatchedJob->restoreId === $restore->id;
+        });
+    });
+});

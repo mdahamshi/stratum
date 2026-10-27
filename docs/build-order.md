@@ -358,3 +358,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-27 task-271 Compose helper command builder + database importer (readiness, empty-target guard, per-engine restore)
 - 2026-10-27 task-272 ComposeStackLauncher: already-running guard, detached pull, detached up, down-on-failure, bounded log tail
 - 2026-10-27 task-273 MigrationDeployer: per-project phase orchestration (volumes -> images -> dumps -> start) with Deployment rows
+- 2026-10-27 task-274 Deploy trigger: RunDeploymentJob, post-restore dispatch, and the deploy flag through RunMigrationJob
