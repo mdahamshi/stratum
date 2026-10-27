@@ -507,15 +507,16 @@ describe('DeployBundleBuilder::stage', function (): void {
             ->with(Mockery::type(Server::class), $mkdirCmd)
             ->andReturn(new CommandResult(1, '', $stderr));
 
-        try {
-            $this->builder->stage($server, $project);
-        } catch (RuntimeException $e) {
-            $message = $e->getMessage();
-            expect($message)->toContain('deploy bundle stage failed for project test-project');
-            expect($message)->not->toContain('supersecret');
-            expect($message)->not->toContain('mykey');
-            expect($message)->toContain('***');
-        }
+        expect(fn () => $this->builder->stage($server, $project))
+            ->toThrow(
+                function (RuntimeException $e): void {
+                    expect($e->getMessage())->toContain('deploy bundle stage failed for project test-project');
+                    expect($e->getMessage())->not->toContain('supersecret');
+                    expect($e->getMessage())->not->toContain('mykey');
+                    expect($e->getMessage())->toContain('***');
+                },
+                'deploy bundle stage failed for project test-project'
+            );
     });
 
     it('throws named rewrite exception with only basename on unparseable compose', function (): void {

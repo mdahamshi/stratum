@@ -469,8 +469,14 @@ describe('ComposeStackLauncher::up', function (): void {
             }));
 
         expect(fn () => $this->launcher->up($server, $project))
-            ->toThrow(RuntimeException::class, 'compose up failed for project test-project');
+            ->toThrow(
+                function (RuntimeException $e): void {
+                    expect($e->getMessage())->toContain('compose up failed for project test-project');
+                },
+                'compose up failed for project test-project'
+            );
 
+        // lastLogTail should contain the launch_error (redacted if needed)
         expect($this->launcher->lastLogTail())->toContain('conflict');
     });
 });

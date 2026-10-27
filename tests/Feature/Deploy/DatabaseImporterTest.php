@@ -309,21 +309,22 @@ describe('DatabaseImporter::import', function (): void {
             ->with(Mockery::type(Server::class), $emptyGuardCmd, Mockery::any())
             ->andReturn(new CommandResult(0, '0', ''));
 
-        // Import: pg_restore fails
+        // Import: pg_restore fails with password in stderr
         $this->executor
             ->shouldReceive('execute')
             ->once()
             ->with(Mockery::type(Server::class), $importCmd, Mockery::any())
             ->andReturn(new CommandResult(1, '', 'pg_restore: error: could not read from input file: -e POSTGRES_PASSWORD=supersecret'));
 
-        try {
-            $this->importer->import($server, $project);
-        } catch (RuntimeException $e) {
-            $message = $e->getMessage();
-            expect($message)->toContain('database import failed for service db');
-            expect($message)->not->toContain('supersecret');
-            expect($message)->toContain('***');
-        }
+        expect(fn () => $this->importer->import($server, $project))
+            ->toThrow(
+                function (RuntimeException $e): void {
+                    expect($e->getMessage())->toContain('database import failed for service db');
+                    expect($e->getMessage())->not->toContain('supersecret');
+                    expect($e->getMessage())->toContain('***');
+                },
+                'database import failed for service db'
+            );
     });
 
     // (f) no thrown exception message contains the password
@@ -370,19 +371,22 @@ describe('DatabaseImporter::import', function (): void {
             ->with(Mockery::type(Server::class), $emptyGuardCmd, Mockery::any())
             ->andReturn(new CommandResult(0, '0', ''));
 
-        // Import: pg_restore fails
+        // Import: pg_restore fails with password in stderr (using PGPASSWORD= which CommandRedactor masks)
         $this->executor
             ->shouldReceive('execute')
             ->once()
             ->with(Mockery::type(Server::class), $importCmd, Mockery::any())
-            ->andReturn(new CommandResult(1, '', 'some error'));
+            ->andReturn(new CommandResult(1, '', 'pg_restore: error: could not read from input file: PGPASSWORD=supersecretpassword123'));
 
-        try {
-            $this->importer->import($server, $project);
-        } catch (RuntimeException $e) {
-            $message = $e->getMessage();
-            expect($message)->not->toContain('supersecretpassword123');
-        }
+        expect(fn () => $this->importer->import($server, $project))
+            ->toThrow(
+                function (RuntimeException $e): void {
+                    expect($e->getMessage())->toContain('database import failed for service db');
+                    expect($e->getMessage())->not->toContain('supersecretpassword123');
+                    expect($e->getMessage())->toContain('***');
+                },
+                'database import failed for service db'
+            );
     });
 
     // (g) database name with a quote throws invalid-identifier exception
