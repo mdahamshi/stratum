@@ -293,7 +293,7 @@ new #[Title('Migrate')] class extends Component {
         $runningDeployment = $restore->deployments()->where('status', DeploymentStatus::RUNNING)->exists();
 
         if ($runningDeployment) {
-            $this->dispatch('toast', text: 'Deployment already running', variant: 'danger');
+            Flux::toast(variant: 'danger', text: 'Deployment already running');
             return;
         }
 
@@ -311,7 +311,7 @@ new #[Title('Migrate')] class extends Component {
 
         RunDeploymentJob::dispatch($restore->id);
 
-        $this->dispatch('toast', text: 'Deployment retry queued', variant: 'success');
+        Flux::toast(variant: 'success', text: 'Deployment retry queued');
     }
 
     public function updatedTargetServerId(): void

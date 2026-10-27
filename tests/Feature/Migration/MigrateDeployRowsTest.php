@@ -231,8 +231,11 @@ test('retry deployment resets failed deployment to pending and dispatches job', 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
         ->call('retryDeployment', $restore->id);
 
-    // Verify toast success
-    $component->assertDispatched('toast', variant: 'success');
+    // Verify toast success - use toast-show event with dataset/slots keys per .ai/rules/feature.md
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success'
+            && ($params['slots']['text'] ?? '') === 'Deployment retry queued';
+    });
 
     // Verify deployment was reset
     $deployment->refresh();
@@ -290,8 +293,11 @@ test('retry deployment while running shows toast and dispatches nothing', functi
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
         ->call('retryDeployment', $restore->id);
 
-    // Verify danger toast
-    $component->assertDispatched('toast', variant: 'danger', text: 'Deployment already running');
+    // Verify danger toast - use toast-show event with dataset/slots keys per .ai/rules/feature.md
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'danger'
+            && ($params['slots']['text'] ?? '') === 'Deployment already running';
+    });
 
     // Verify no job was dispatched
     Queue::assertNotPushed(RunDeploymentJob::class);
