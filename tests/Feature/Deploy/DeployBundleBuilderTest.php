@@ -644,6 +644,59 @@ describe('DeployComposeRewriter::rewrite', function (): void {
         expect($parsed['services']['web']['volumes'][0])->toBe('/mnt/deploy/data/data/app:/app/data');
     });
 
+    it('normalizes ./data with working_dir /srv/app to /srv/app/data then binds to deploy path', function (): void {
+        $rewriter = new DeployComposeRewriter('/srv/app', ['/srv/app/data' => '/mnt/deploy/data/srv/app/data']);
+        $yaml = "services:\n  web:\n    volumes:\n      - ./data:/app/data\n";
+        $result = $rewriter->rewrite($yaml, '/path/to/docker-compose.yml');
+        $parsed = Yaml::parse($result);
+        expect($parsed['services']['web']['volumes'][0])->toBe('/mnt/deploy/data/srv/app/data:/app/data');
+    });
+
+    it('normalizes ../shared against working_dir /srv/app to /srv/shared and binds when bind map has /srv/shared', function (): void {
+        $rewriter = new DeployComposeRewriter('/srv/app', ['/srv/shared' => '/mnt/deploy/data/srv/shared']);
+        $yaml = "services:\n  web:\n    volumes:\n      - ../shared:/app/shared\n";
+        $result = $rewriter->rewrite($yaml, '/path/to/docker-compose.yml');
+        $parsed = Yaml::parse($result);
+        expect($parsed['services']['web']['volumes'][0])->toBe('/mnt/deploy/data/srv/shared:/app/shared');
+    });
+
+    it('normalizes ../shared against working_dir /srv/app to /srv/shared and leaves unchanged when no bind map match', function (): void {
+        $rewriter = new DeployComposeRewriter('/srv/app', ['/srv/app/data' => '/mnt/deploy/data/srv/app/data']);
+        $yaml = "services:\n  web:\n    volumes:\n      - ../shared:/app/shared\n";
+        $result = $rewriter->rewrite($yaml, '/path/to/docker-compose.yml');
+        $parsed = Yaml::parse($result);
+        // ../shared normalizes to /srv/shared, but no bind map match, so left byte-identical as ../shared
+        expect($parsed['services']['web']['volumes'][0])->toBe('../shared:/app/shared');
+    });
+
+    it('normalizes ./a/../b against working_dir /srv/app to /srv/app/b', function (): void {
+        $rewriter = new DeployComposeRewriter('/srv/app', ['/srv/app/b' => '/mnt/deploy/data/srv/app/b']);
+        $yaml = "services:\n  web:\n    volumes:\n      - ./a/../b:/app/b\n";
+        $result = $rewriter->rewrite($yaml, '/path/to/docker-compose.yml');
+        $parsed = Yaml::parse($result);
+        expect($parsed['services']['web']['volumes'][0])->toBe('/mnt/deploy/data/srv/app/b:/app/b');
+    });
+
+    it('absolute source under a bind key still maps by longest-prefix match', function (): void {
+        $rewriter = new DeployComposeRewriter('/srv/app', [
+            '/srv/app' => '/mnt/deploy/data/srv/app',
+            '/srv/app/data' => '/mnt/deploy/data/data/app',
+        ]);
+        $yaml = "services:\n  web:\n    volumes:\n      - /srv/app/data:/app/data\n";
+        $result = $rewriter->rewrite($yaml, '/path/to/docker-compose.yml');
+        $parsed = Yaml::parse($result);
+        expect($parsed['services']['web']['volumes'][0])->toBe('/mnt/deploy/data/data/app:/app/data');
+    });
+
+    it('unmatched relative source is left byte-identical (no silent reinterpretation)', function (): void {
+        $rewriter = new DeployComposeRewriter('/srv/app', ['/srv/app/data' => '/mnt/deploy/data/data/app']);
+        $yaml = "services:\n  web:\n    volumes:\n      - ./unknown:/app/unknown\n";
+        $result = $rewriter->rewrite($yaml, '/path/to/docker-compose.yml');
+        $parsed = Yaml::parse($result);
+        // ./unknown normalizes to /srv/app/unknown, but no bind map match, so left as ./unknown
+        expect($parsed['services']['web']['volumes'][0])->toBe('./unknown:/app/unknown');
+    });
+
     it('throws RuntimeException on ParseException with basename from source path', function (): void {
         $rewriter = new DeployComposeRewriter('/srv/app', []);
         $yaml = "services:\n  web:\n    image: nginx\n      bad:\n        :\n";

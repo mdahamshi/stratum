@@ -363,3 +363,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-27 task-276 Migrate page: per-project deployment status rows and a retry action
 - 2026-10-27 task-277 Docs: ADR-0005 one-click migration deploy + backup-model section 6 redeploy amendment
 - 2026-10-27 task-319 Migration deploy: isolate per-project planning failures and persist a durable failure record
+- 2026-10-27 task-322 Migration deploy: normalize relative bind sources including dot-dot segments

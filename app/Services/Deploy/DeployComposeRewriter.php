@@ -88,29 +88,74 @@ class DeployComposeRewriter
      */
     private function resolveSource(string $source): string|false
     {
+        $normalizedSource = $source;
+
         // Resolve relative source against working_dir
         if (! str_starts_with($source, '/')) {
             if ($this->workingDir === '') {
                 return false;
             }
-            $source = rtrim($this->workingDir, '/').'/'.ltrim($source, './');
+
+            // Normalize the relative path: handle '.' and '..' segments
+            // Join workingDir with the relative source, then normalize path segments
+            $normalizedSource = $this->normalizePath($this->workingDir, $source);
         }
 
         // Match against bind map (longest key wins)
         foreach ($this->sortedBindMapKeys() as $key) {
             $key = rtrim($key, '/');
-            if ($key === '' || ($source !== $key && ! str_starts_with($source, $key.'/'))) {
+            if ($key === '' || ($normalizedSource !== $key && ! str_starts_with($normalizedSource, $key.'/'))) {
                 continue;
             }
 
             $bindDestination = $this->bindMap[$key];
-            $suffix = substr($source, strlen($key));
+            $suffix = substr($normalizedSource, strlen($key));
             $suffix = ltrim($suffix, '/');
 
             return rtrim($bindDestination, '/').($suffix !== '' ? '/'.$suffix : '');
         }
 
+        // No bind map match: if source was relative, leave it byte-identical (no silent reinterpretation)
+        if (! str_starts_with($source, '/')) {
+            return false;
+        }
+
         return false;
+    }
+
+    /**
+     * Normalize a path by resolving '.' and '..' segments.
+     *
+     * Does not use realpath() since paths may not exist on the Laravel host.
+     * Pure string manipulation with POSIX path semantics.
+     */
+    private function normalizePath(string $base, string $relative): string
+    {
+        // Split both paths into segments
+        $baseSegments = array_filter(explode('/', $base), fn ($s) => $s !== '');
+        $relativeSegments = explode('/', $relative);
+
+        // Process relative segments
+        foreach ($relativeSegments as $segment) {
+            if ($segment === '' || $segment === '.') {
+                // Skip empty segments (from leading/trailing/multiple slashes) and '.'
+                continue;
+            }
+            if ($segment === '..') {
+                // Go up one level if possible
+                if (! empty($baseSegments)) {
+                    array_pop($baseSegments);
+                }
+
+                // If baseSegments is empty, we're at root - '..' stays at root
+                continue;
+            }
+            // Regular segment - add it
+            $baseSegments[] = $segment;
+        }
+
+        // Reconstruct the normalized absolute path
+        return '/'.implode('/', $baseSegments);
     }
 
     /**
