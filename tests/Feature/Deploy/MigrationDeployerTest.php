@@ -15,6 +15,7 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
+use App\Models\UserSshKey;
 use App\Services\ContainerPollResult;
 use App\Services\Deploy\ComposeCommandBuilder;
 use App\Services\Deploy\ComposeStackLauncher;
@@ -23,9 +24,14 @@ use App\Services\Deploy\DeployBundleBuilder;
 use App\Services\Deploy\DeploymentPlanner;
 use App\Services\Deploy\MigrationDeployer;
 use App\Services\RemoteContainerProbe;
+use App\Services\SshConnection;
+use App\Services\SshServerExecutor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
 use Mockery;
+use phpseclib4\Exception\ConnectionClosedException;
+use phpseclib4\Exception\TimeoutException as SshTimeoutException;
+use phpseclib4\Net\SSH2;
 use RuntimeException;
 
 uses(RefreshDatabase::class);
@@ -63,6 +69,65 @@ class DeployRecordingExecutor implements ServerExecutor
 
     public function disconnect(Server $server): void {}
 }
+
+/**
+ * Fake SSH connection that throws phpseclib exceptions on exec()
+ * to exercise the real redaction seam in SshConnection::exec().
+ */
+if (! class_exists(FakeSshConnection::class)) {
+    class FakeSshConnection extends SshConnection
+    {
+        public function __construct(
+            private readonly ?SshTimeoutException $timeoutException = null,
+            private readonly ?ConnectionClosedException $closedException = null,
+            private readonly array $throwCommands = [],
+        ) {
+            parent::__construct();
+        }
+
+        public function connect(string $host, int $port): mixed
+        {
+            $ssh = Mockery::mock(SSH2::class);
+            $ssh->shouldReceive('login')->andReturnTrue();
+            $ssh->shouldReceive('getServerPublicHostKey')->andReturn('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBNqOfqR5C3h9E3NvV4YVf5J1aK9Rr0o2qTk1WZ3YzA');
+            $ssh->shouldReceive('setTimeout')->withAnyArgs()->andReturnNull();
+            $ssh->shouldReceive('getStdError')->andReturn('');
+            $ssh->shouldReceive('getExitStatus')->andReturn(0);
+            $ssh->shouldReceive('isTimeout')->andReturnFalse();
+
+            // Set up exec() to throw for specific commands, succeed for others
+            foreach ($this->throwCommands as $commandSubstring) {
+                if ($this->timeoutException !== null) {
+                    $ssh->shouldReceive('exec')
+                        ->withArgs(fn (string $cmd) => str_contains($cmd, $commandSubstring))
+                        ->andThrow($this->timeoutException);
+                } elseif ($this->closedException !== null) {
+                    $ssh->shouldReceive('exec')
+                        ->withArgs(fn (string $cmd) => str_contains($cmd, $commandSubstring))
+                        ->andThrow($this->closedException);
+                }
+            }
+
+            // Default exec() for commands that don't match
+            $ssh->shouldReceive('exec')
+                ->withAnyArgs()
+                ->andReturn('');
+
+            return $ssh;
+        }
+
+        public function authPublicKey(mixed $connection, string $username, string $privateKeyContent): bool
+        {
+            return true;
+        }
+
+        public function hostKeyFingerprint(mixed $connection): string
+        {
+            return 'SHA256:test';
+        }
+    }
+
+} // end if class_exists
 
 /**
  * Create a standard restore for testing
@@ -2872,5 +2937,287 @@ describe('MigrationDeployer::deploy - retry ownership and assertNotRunning guard
         expect($downIndex)->not->toBeNull();
         expect($assertIndex)->not->toBeNull();
         expect($downIndex)->toBeLessThan($assertIndex); // down runs before assertNotRunning
+    });
+});
+
+describe('Credential redaction at SSH seam — full deploy flow', function (): void {
+    beforeEach(function (): void {
+        Config::set('deploy.base_dir', '/mnt/deploy');
+        Config::set('deploy.up_timeout_seconds', 900);
+        Config::set('deploy.db_poll_interval_ms', 2000);
+        Config::set('deploy.log_tail_lines', 200);
+    });
+
+    it('persists redacted MYSQL_PWD in Deployment.error when phpseclib timeout occurs during mysql import', function (): void {
+        $user = User::factory()->create();
+        $sourceServer = Server::factory()->create(['user_id' => $user->id, 'name' => 'Source Server']);
+        $targetServer = Server::factory()->create(['user_id' => $user->id, 'name' => 'Target Server']);
+
+        // Create SSH keys for both servers
+        $sourceSshKey = UserSshKey::factory()->create(['user_id' => $user->id]);
+        $targetSshKey = UserSshKey::factory()->create(['user_id' => $user->id]);
+        $sourceServer->ssh_key_id = $sourceSshKey->id;
+        $sourceServer->save();
+        $targetServer->ssh_key_id = $targetSshKey->id;
+        $targetServer->save();
+
+        $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+        $backup = Backup::factory()->create([
+            'server_id' => $sourceServer->id,
+            'destination_id' => $destination->id,
+            'status' => BackupStatus::COMPLETED,
+            'snapshot_id' => 'snap123',
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml', '/opt/web/.env'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [
+                    [
+                        'compose_project' => 'web-app',
+                        'service' => 'db',
+                        'container_name' => 'web-app-db-1',
+                        'engine' => 'mysql',
+                        'database' => 'app',
+                        'user' => 'app',
+                        'password' => 'secretpassword123',
+                        'dump_path' => '/var/tmp/stratum/restores/1/1/1/db/app.sql',
+                        'dump_mount' => '/mnt/restore',
+                        'status' => 'ok',
+                    ],
+                ],
+            ],
+        ]);
+
+        // Create Application record for the db service so planner finds it
+        Application::factory()->create([
+            'server_id' => $sourceServer->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'mysql:8',
+            'slug' => 'web-app-db',
+            'metadata' => [
+                'labels' => [
+                    'com.docker.compose.service' => 'db',
+                    'com.docker.compose.project' => 'web-app',
+                ],
+            ],
+            'runtime_env' => ['MYSQL_DATABASE=app', 'MYSQL_USER=app', 'MYSQL_PASSWORD=secretpassword123'],
+        ]);
+
+        // Use a fake SSH connection that throws phpseclib SshTimeoutException on exec()
+        // for the importer (when it runs the mysql import command).
+        // Use DeployRecordingExecutor for main executor and launcher.
+        $importerFakeSsh = new FakeSshConnection(
+            timeoutException: new SshTimeoutException('timed out'),
+            throwCommands: ['mysql'],
+        );
+        $importerExecutor = new SshServerExecutor($importerFakeSsh);
+
+        $mainExecutor = new DeployRecordingExecutor;
+        $mainExecutor->responses = [
+            new CommandResult(0, "services:\n  web:\n    image: nginx\n  db:\n    image: mysql\n", ''),
+            new CommandResult(0, "FOO=bar\n", ''),
+        ];
+
+        $compose = new ComposeCommandBuilder;
+        $importer = new DatabaseImporter($importerExecutor, $compose);
+
+        $launcherExecutor = new DeployRecordingExecutor;
+        $launcherExecutor->responses = [
+            // assertNotRunning ps -q
+            new CommandResult(0, '', ''),
+            // down (cleanup on failure)
+            new CommandResult(0, '', ''),
+            // docker logs --tail
+            new CommandResult(0, '', ''),
+        ];
+
+        $probe = Mockery::mock(RemoteContainerProbe::class);
+        $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        ));
+        $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+        $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+        // Bundle executor
+        $bundleExecutor = Mockery::mock(ServerExecutor::class);
+        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $bundle = new DeployBundleBuilder($bundleExecutor);
+
+        $planner = new DeploymentPlanner;
+
+        $deployer = new MigrationDeployer(
+            $mainExecutor,
+            $planner,
+            $bundle,
+            $importer,
+            $launcher
+        );
+
+        $restore = Restore::factory()->create([
+            'server_id' => $sourceServer->id,
+            'backup_id' => $backup->id,
+            'target_server_id' => $targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+            'deploy_after_restore' => true,
+        ]);
+
+        // Deploy should fail during DUMPS phase due to importer timeout
+        $deployer->deploy($restore);
+
+        // Check the persisted Deployment.error
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', 'web-app')
+            ->first();
+
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBe(DeploymentPhase::DUMPS);
+        expect($deployment->error)->not->toBeNull();
+        // The error should contain the redacted MYSQL_PWD
+        expect($deployment->error)->not->toContain('secretpassword123');
+        expect($deployment->error)->toContain('***');
+        expect($deployment->error)->toContain('MYSQL_PWD=***');
+    });
+
+    it('persists redacted MYSQL_PWD in Deployment.error when phpseclib connection closed occurs during mysql import', function (): void {
+        $user = User::factory()->create();
+        $sourceServer = Server::factory()->create(['user_id' => $user->id, 'name' => 'Source Server']);
+        $targetServer = Server::factory()->create(['user_id' => $user->id, 'name' => 'Target Server']);
+
+        // Create SSH keys for both servers
+        $sourceSshKey = UserSshKey::factory()->create(['user_id' => $user->id]);
+        $targetSshKey = UserSshKey::factory()->create(['user_id' => $user->id]);
+        $sourceServer->ssh_key_id = $sourceSshKey->id;
+        $sourceServer->save();
+        $targetServer->ssh_key_id = $targetSshKey->id;
+        $targetServer->save();
+
+        $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+        $backup = Backup::factory()->create([
+            'server_id' => $sourceServer->id,
+            'destination_id' => $destination->id,
+            'status' => BackupStatus::COMPLETED,
+            'snapshot_id' => 'snap123',
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml', '/opt/web/.env'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [
+                    [
+                        'compose_project' => 'web-app',
+                        'service' => 'db',
+                        'container_name' => 'web-app-db-1',
+                        'engine' => 'mysql',
+                        'database' => 'app',
+                        'user' => 'app',
+                        'password' => 'anothersecret456',
+                        'dump_path' => '/var/tmp/stratum/restores/1/1/1/db/app.sql',
+                        'dump_mount' => '/mnt/restore',
+                        'status' => 'ok',
+                    ],
+                ],
+            ],
+        ]);
+
+        Application::factory()->create([
+            'server_id' => $sourceServer->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'mysql:8',
+            'slug' => 'web-app-db',
+            'metadata' => [
+                'labels' => [
+                    'com.docker.compose.service' => 'db',
+                    'com.docker.compose.project' => 'web-app',
+                ],
+            ],
+            'runtime_env' => ['MYSQL_DATABASE=app', 'MYSQL_USER=app', 'MYSQL_PASSWORD=anothersecret456'],
+        ]);
+
+        // Use a fake SSH connection that throws phpseclib ConnectionClosedException on exec()
+        $importerFakeSsh = new FakeSshConnection(
+            closedException: new ConnectionClosedException('closed'),
+            throwCommands: ['mysql'],
+        );
+        $importerExecutor = new SshServerExecutor($importerFakeSsh);
+
+        $mainExecutor = new DeployRecordingExecutor;
+        $mainExecutor->responses = [
+            new CommandResult(0, "services:\n  web:\n    image: nginx\n  db:\n    image: mysql\n", ''),
+            new CommandResult(0, "FOO=bar\n", ''),
+        ];
+
+        $compose = new ComposeCommandBuilder;
+        $importer = new DatabaseImporter($importerExecutor, $compose);
+
+        $launcherExecutor = new DeployRecordingExecutor;
+        $launcherExecutor->responses = [
+            new CommandResult(0, '', ''),
+            new CommandResult(0, '', ''),
+            new CommandResult(0, '', ''),
+        ];
+
+        $probe = Mockery::mock(RemoteContainerProbe::class);
+        $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        ));
+        $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+        $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+        $bundleExecutor = Mockery::mock(ServerExecutor::class);
+        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $bundle = new DeployBundleBuilder($bundleExecutor);
+
+        $planner = new DeploymentPlanner;
+
+        $deployer = new MigrationDeployer(
+            $mainExecutor,
+            $planner,
+            $bundle,
+            $importer,
+            $launcher
+        );
+
+        $restore = Restore::factory()->create([
+            'server_id' => $sourceServer->id,
+            'backup_id' => $backup->id,
+            'target_server_id' => $targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+            'deploy_after_restore' => true,
+        ]);
+
+        // Deploy should fail during DUMPS phase due to importer connection closed
+        $deployer->deploy($restore);
+
+        // Check the persisted Deployment.error
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', 'web-app')
+            ->first();
+
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBe(DeploymentPhase::DUMPS);
+        expect($deployment->error)->not->toBeNull();
+        // The error should contain the redacted MYSQL_PWD
+        expect($deployment->error)->not->toContain('anothersecret456');
+        expect($deployment->error)->toContain('***');
+        expect($deployment->error)->toContain('MYSQL_PWD=***');
     });
 });
