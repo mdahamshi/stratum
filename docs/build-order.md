@@ -374,3 +374,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-27 task-324 Migration deploy: redact bare MYSQL_PWD and PGPASSWORD assignments at the source seam
 - 2026-10-27 task-326 Migrate page: post-deploy guidance shows the deploy path and stops claiming the old location
 - 2026-10-27 task-327 Migrate page: retry feedback uses the working Flux toast channel
+- 2026-10-27 task-329 RunDeploymentJob tests: assert the deploy delegation and guard contract

@@ -185,6 +185,67 @@ function createMockThrowingDeployer(): MigrationDeployer
     return $deployer;
 }
 
+/**
+ * Create a spy MigrationDeployer that records deploy() calls and verifies the Restore argument.
+ * Guard behavior (deploy_after_restore, status, target_server_id) is tested in MigrationDeployerTest.
+ */
+function createDeployerSpy(Restore $expectedRestore): MigrationDeployer
+{
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->with(Mockery::type(Server::class), 'printf %s "$HOME"')
+        ->andReturn(new CommandResult(0, '/home/user', ''));
+    $executor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $executor->shouldReceive('disconnect')->andReturnNull();
+
+    $planner = new DeploymentPlanner;
+
+    $bundleExecutor = Mockery::mock(ServerExecutor::class);
+    $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $bundleExecutor->shouldReceive('disconnect')->andReturnNull();
+    $bundle = new DeployBundleBuilder($bundleExecutor);
+
+    $importerExecutor = Mockery::mock(ServerExecutor::class);
+    $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $importerExecutor->shouldReceive('disconnect')->andReturnNull();
+    $compose = new ComposeCommandBuilder;
+    $importer = new DatabaseImporter($importerExecutor, $compose);
+
+    $launcherExecutor = Mockery::mock(ServerExecutor::class);
+    $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $launcherExecutor->shouldReceive('disconnect')->andReturnNull();
+    $probe = Mockery::mock(RemoteContainerProbe::class);
+    $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+        timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+    ));
+    $probe->shouldReceive('cleanupContainer')->andReturnNull();
+    $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+    $realDeployer = new MigrationDeployer(
+        $executor,
+        $planner,
+        $bundle,
+        $importer,
+        $launcher
+    );
+
+    // Create a partial mock that records deploy() calls and verifies the Restore argument
+    $deployer = Mockery::mock($realDeployer);
+    $deployer->shouldReceive('deploy')
+        ->once()
+        ->with(Mockery::on(function (Restore $passed) use ($expectedRestore) {
+            return $passed->id === $expectedRestore->id
+                && $passed->relationLoaded('server')
+                && $passed->relationLoaded('backup')
+                && $passed->relationLoaded('targetServer');
+        }))
+        ->andReturnUsing(function (Restore $restore) use ($realDeployer) {
+            return $realDeployer->deploy($restore);
+        });
+
+    return $deployer;
+}
+
 describe('RunDeploymentJob', function (): void {
     it('implements ShouldQueue and carries the restore id', function (): void {
         $restore = Restore::factory()->create([
@@ -219,7 +280,7 @@ describe('RunDeploymentJob', function (): void {
         Queue::assertPushed(RunDeploymentJob::class, fn (RunDeploymentJob $job): bool => $job->connection === 'redis-long');
     });
 
-    it('handle calls MigrationDeployer::deploy with the restore', function (): void {
+    it('handle calls MigrationDeployer::deploy exactly once with the loaded restore (server, backup, targetServer relations)', function (): void {
         $restore = Restore::factory()->create([
             'server_id' => $this->server->id,
             'backup_id' => $this->backup->id,
@@ -229,14 +290,17 @@ describe('RunDeploymentJob', function (): void {
             'target_path' => '/restore/path',
         ]);
 
-        $deployer = createTestDeployer();
+        // Create a spy that records the call and delegates to real deployer
+        $deployer = createDeployerSpy($restore);
 
-        // Should not throw - deploy() will hit guards and return early
         $job = new RunDeploymentJob($restore->id);
         $job->handle($deployer);
+
+        // The spy's shouldReceive('deploy')->once() will fail if not called exactly once
+        // The andReturnUsing verifies the restore passed has the correct id and relations loaded
     });
 
-    it('deployer guard: does nothing when deploy_after_restore is false', function (): void {
+    it('deployer guard: calls deploy() once with restore when deploy_after_restore is false (guard behavior covered in MigrationDeployerTest)', function (): void {
         $restore = Restore::factory()->create([
             'server_id' => $this->server->id,
             'backup_id' => $this->backup->id,
@@ -245,14 +309,17 @@ describe('RunDeploymentJob', function (): void {
             'target_server_id' => Server::factory()->create()->id,
         ]);
 
-        $deployer = createTestDeployer();
+        // Create a spy that records the call
+        $deployer = createDeployerSpy($restore);
 
-        // Should not throw - deploy() will hit guards and return early
         $job = new RunDeploymentJob($restore->id);
         $job->handle($deployer);
+
+        // The spy's shouldReceive('deploy')->once() verifies deployer is called once
+        // MigrationDeployerTest covers the guard returning early without executor commands
     });
 
-    it('deployer guard: does nothing when restore status is not COMPLETED', function (): void {
+    it('deployer guard: calls deploy() once with restore when restore status is not COMPLETED (guard behavior covered in MigrationDeployerTest)', function (): void {
         $restore = Restore::factory()->create([
             'server_id' => $this->server->id,
             'backup_id' => $this->backup->id,
@@ -261,14 +328,17 @@ describe('RunDeploymentJob', function (): void {
             'target_server_id' => Server::factory()->create()->id,
         ]);
 
-        $deployer = createTestDeployer();
+        // Create a spy that records the call
+        $deployer = createDeployerSpy($restore);
 
-        // Should not throw - deploy() will hit guards and return early
         $job = new RunDeploymentJob($restore->id);
         $job->handle($deployer);
+
+        // The spy's shouldReceive('deploy')->once() verifies deployer is called once
+        // MigrationDeployerTest covers the guard returning early without executor commands
     });
 
-    it('deployer guard: does nothing when target_server_id is null', function (): void {
+    it('deployer guard: calls deploy() once with restore when target_server_id is null (guard behavior covered in MigrationDeployerTest)', function (): void {
         $restore = Restore::factory()->create([
             'server_id' => $this->server->id,
             'backup_id' => $this->backup->id,
@@ -277,11 +347,14 @@ describe('RunDeploymentJob', function (): void {
             'target_server_id' => null,
         ]);
 
-        $deployer = createTestDeployer();
+        // Create a spy that records the call
+        $deployer = createDeployerSpy($restore);
 
-        // Should not throw - deploy() will hit guards and return early
         $job = new RunDeploymentJob($restore->id);
         $job->handle($deployer);
+
+        // The spy's shouldReceive('deploy')->once() verifies deployer is called once
+        // MigrationDeployerTest covers the guard returning early without executor commands
     });
 
     it('handle catches any throwable from deploy() and does not rethrow', function (): void {
@@ -324,6 +397,7 @@ describe('RunDeploymentJob', function (): void {
         ]);
 
         // Create a mocked deployer whose deploy() throws directly
+        // This tests RunDeploymentJob's own catch block
         $deployer = createMockThrowingDeployer();
 
         Log::spy();
@@ -375,7 +449,7 @@ describe('RunRestoreJob dispatches RunDeploymentJob', function (): void {
         expect($fresh->status)->toBe(RestoreStatus::COMPLETED)
             ->and($fresh->deploy_after_restore)->toBeTrue();
 
-        Queue::assertPushed(RunDeploymentJob::class, function ($dispatchedJob) use ($restore) {
+        Queue::assertPushedTimes(RunDeploymentJob::class, 1, function ($dispatchedJob) use ($restore) {
             return $dispatchedJob->restoreId === $restore->id;
         });
     });
