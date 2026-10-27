@@ -149,6 +149,7 @@ describe('ComposeStackLauncher::pull', function (): void {
 
         $pollOptions = PollOptions::simple(config('deploy.up_timeout_seconds'), config('deploy.db_poll_interval_ms'));
         $containerNamePrefix = 'stratum-deploy-pull-test-project-';
+        $capturedCommand = null;
 
         // The probe's runAndPoll returns a success result
         $pollResult = new ContainerPollResult(
@@ -161,9 +162,18 @@ describe('ComposeStackLauncher::pull', function (): void {
         $this->probe
             ->shouldReceive('runAndPoll')
             ->once()
-            ->with(Mockery::type(Server::class), Mockery::on(function ($name) use ($containerNamePrefix) {
-                return str_starts_with($name, $containerNamePrefix);
-            }), Mockery::type('string'), Mockery::type(PollOptions::class))
+            ->with(
+                Mockery::type(Server::class),
+                Mockery::on(function ($name) use ($containerNamePrefix) {
+                    return str_starts_with($name, $containerNamePrefix);
+                }),
+                Mockery::on(function ($cmd) use (&$capturedCommand) {
+                    $capturedCommand = $cmd;
+
+                    return true;
+                }),
+                Mockery::type(PollOptions::class)
+            )
             ->andReturn($pollResult);
 
         $this->probe
@@ -174,6 +184,14 @@ describe('ComposeStackLauncher::pull', function (): void {
             }));
 
         $this->launcher->pull($server, $project);
+
+        // Assert the command that was passed to runAndPoll
+        expect($capturedCommand)->not->toBeNull();
+        expect($capturedCommand)->toContain("docker run -d --name 'stratum-deploy-pull-test-project-");
+        expect($capturedCommand)->toContain('docker compose');
+        expect($capturedCommand)->toContain(' pull');
+        expect($capturedCommand)->toContain(config('deploy.compose_helper_image'));
+        expect($capturedCommand)->not->toContain('up -d');
     });
 
     it('throws RuntimeException with scrubbed log tail on pull failure', function (): void {
@@ -187,12 +205,23 @@ describe('ComposeStackLauncher::pull', function (): void {
             state: ['running' => false, 'exit_code' => 1, 'health' => null]
         );
 
+        $capturedCommand = null;
+
         $this->probe
             ->shouldReceive('runAndPoll')
             ->once()
-            ->with(Mockery::type(Server::class), Mockery::on(function ($name) {
-                return str_starts_with($name, 'stratum-deploy-pull-test-project-');
-            }), Mockery::type('string'), Mockery::type(PollOptions::class))
+            ->with(
+                Mockery::type(Server::class),
+                Mockery::on(function ($name) {
+                    return str_starts_with($name, 'stratum-deploy-pull-test-project-');
+                }),
+                Mockery::on(function ($cmd) use (&$capturedCommand) {
+                    $capturedCommand = $cmd;
+
+                    return true;
+                }),
+                Mockery::type(PollOptions::class)
+            )
             ->andReturn($pollResult);
 
         // Executor returns logs for the failed container (with -e pattern that CommandRedactor handles)
@@ -238,12 +267,23 @@ describe('ComposeStackLauncher::pull', function (): void {
             launch_error: 'docker: Error response from daemon: pull access denied'
         );
 
+        $capturedCommand = null;
+
         $this->probe
             ->shouldReceive('runAndPoll')
             ->once()
-            ->with(Mockery::type(Server::class), Mockery::on(function ($name) {
-                return str_starts_with($name, 'stratum-deploy-pull-test-project-');
-            }), Mockery::type('string'), Mockery::type(PollOptions::class))
+            ->with(
+                Mockery::type(Server::class),
+                Mockery::on(function ($name) {
+                    return str_starts_with($name, 'stratum-deploy-pull-test-project-');
+                }),
+                Mockery::on(function ($cmd) use (&$capturedCommand) {
+                    $capturedCommand = $cmd;
+
+                    return true;
+                }),
+                Mockery::type(PollOptions::class)
+            )
             ->andReturn($pollResult);
 
         // For launch_failed, captureFailureLogs uses launch_error, not docker logs
@@ -276,12 +316,23 @@ describe('ComposeStackLauncher::up', function (): void {
             state: ['running' => false, 'exit_code' => 0, 'health' => null]
         );
 
+        $capturedCommand = null;
+
         $this->probe
             ->shouldReceive('runAndPoll')
             ->once()
-            ->with(Mockery::type(Server::class), Mockery::on(function ($name) {
-                return str_starts_with($name, 'stratum-deploy-up-test-project-');
-            }), Mockery::type('string'), Mockery::type(PollOptions::class))
+            ->with(
+                Mockery::type(Server::class),
+                Mockery::on(function ($name) {
+                    return str_starts_with($name, 'stratum-deploy-up-test-project-');
+                }),
+                Mockery::on(function ($cmd) use (&$capturedCommand) {
+                    $capturedCommand = $cmd;
+
+                    return true;
+                }),
+                Mockery::type(PollOptions::class)
+            )
             ->andReturn($pollResult);
 
         $this->probe
@@ -292,6 +343,14 @@ describe('ComposeStackLauncher::up', function (): void {
             }));
 
         $this->launcher->up($server, $project);
+
+        // Assert the command that was passed to runAndPoll
+        expect($capturedCommand)->not->toBeNull();
+        expect($capturedCommand)->toContain("docker run -d --name 'stratum-deploy-up-test-project-");
+        expect($capturedCommand)->toContain('docker compose');
+        expect($capturedCommand)->toContain(' up -d');
+        expect($capturedCommand)->toContain(config('deploy.compose_helper_image'));
+        expect($capturedCommand)->not->toContain(' pull');
     });
 
     it('throws RuntimeException with scrubbed log tail on up failure and runs down best-effort', function (): void {
@@ -305,12 +364,23 @@ describe('ComposeStackLauncher::up', function (): void {
             state: ['running' => false, 'exit_code' => 1, 'health' => null]
         );
 
+        $capturedCommand = null;
+
         $this->probe
             ->shouldReceive('runAndPoll')
             ->once()
-            ->with(Mockery::type(Server::class), Mockery::on(function ($name) {
-                return str_starts_with($name, 'stratum-deploy-up-test-project-');
-            }), Mockery::type('string'), Mockery::type(PollOptions::class))
+            ->with(
+                Mockery::type(Server::class),
+                Mockery::on(function ($name) {
+                    return str_starts_with($name, 'stratum-deploy-up-test-project-');
+                }),
+                Mockery::on(function ($cmd) use (&$capturedCommand) {
+                    $capturedCommand = $cmd;
+
+                    return true;
+                }),
+                Mockery::type(PollOptions::class)
+            )
             ->andReturn($pollResult);
 
         // Executor returns logs for the failed container (with -e pattern that CommandRedactor handles)
@@ -365,12 +435,23 @@ describe('ComposeStackLauncher::up', function (): void {
             launch_error: 'docker: Error response from daemon: conflict'
         );
 
+        $capturedCommand = null;
+
         $this->probe
             ->shouldReceive('runAndPoll')
             ->once()
-            ->with(Mockery::type(Server::class), Mockery::on(function ($name) {
-                return str_starts_with($name, 'stratum-deploy-up-test-project-');
-            }), Mockery::type('string'), Mockery::type(PollOptions::class))
+            ->with(
+                Mockery::type(Server::class),
+                Mockery::on(function ($name) {
+                    return str_starts_with($name, 'stratum-deploy-up-test-project-');
+                }),
+                Mockery::on(function ($cmd) use (&$capturedCommand) {
+                    $capturedCommand = $cmd;
+
+                    return true;
+                }),
+                Mockery::type(PollOptions::class)
+            )
             ->andReturn($pollResult);
 
         // For launch_failed, captureFailureLogs uses launch_error, not docker logs
@@ -529,8 +610,8 @@ describe('ComposeStackLauncher::lastLogTail', function (): void {
     });
 });
 
-describe('ComposeStackLauncher integration: pull before up', function (): void {
-    it('happy path issues pull before up, each as detached helper container', function (): void {
+describe('ComposeStackLauncher integration: pull and up both work', function (): void {
+    it('issues pull and up as detached helper containers', function (): void {
         $server = mockServerForLauncher();
         $project = buildLauncherProject(['slug' => 'test-project']);
 
