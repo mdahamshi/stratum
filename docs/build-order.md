@@ -360,3 +360,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-27 task-273 MigrationDeployer: per-project phase orchestration (volumes -> images -> dumps -> start) with Deployment rows
 - 2026-10-27 task-274 Deploy trigger: RunDeploymentJob, post-restore dispatch, and the deploy flag through RunMigrationJob
 - 2026-10-27 task-275 Migrate wizard: deploy-after-restore checkbox (default on) + orchestrator-managed warning
+- 2026-10-27 task-276 Migrate page: per-project deployment status rows and a retry action

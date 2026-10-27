@@ -3,9 +3,12 @@
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
+use App\Enums\DeploymentPhase;
+use App\Enums\DeploymentStatus;
 use App\Enums\Policy;
 use App\Enums\RestoreStatus;
 use App\Enums\ServerConnectionStatus;
+use App\Jobs\RunDeploymentJob;
 use App\Jobs\RunMigrationJob;
 use App\Livewire\Concerns\ProvidesRestoreArtifacts;
 use App\Models\Application;
@@ -273,10 +276,42 @@ new #[Title('Migrate')] class extends Component {
     {
         return Restore::where('server_id', $this->server->id)
             ->whereNotNull('target_server_id')
-            ->with(['targetServer', 'backup'])
+            ->with(['targetServer', 'backup', 'deployments'])
             ->orderByDesc('id')
             ->limit(10)
             ->get();
+    }
+
+    /**
+     * Retry a failed deployment for a completed restore.
+     */
+    public function retryDeployment(int $restoreId): void
+    {
+        $restore = $this->authorizeDownload($restoreId);
+
+        // Check if any deployment is RUNNING
+        $runningDeployment = $restore->deployments()->where('status', DeploymentStatus::RUNNING)->exists();
+
+        if ($runningDeployment) {
+            $this->dispatch('toast', text: 'Deployment already running', variant: 'danger');
+            return;
+        }
+
+        // Reset all FAILED deployments to PENDING with cleared fields
+        $restore
+            ->deployments()
+            ->where('status', DeploymentStatus::FAILED)
+            ->update([
+                'status' => DeploymentStatus::PENDING,
+                'phase' => null,
+                'error' => null,
+                'log_tail' => null,
+                'completed_at' => null,
+            ]);
+
+        RunDeploymentJob::dispatch($restore->id);
+
+        $this->dispatch('toast', text: 'Deployment retry queued', variant: 'success');
     }
 
     public function updatedTargetServerId(): void
@@ -724,6 +759,67 @@ new #[Title('Migrate')] class extends Component {
                             @if ($restore->status === RestoreStatus::COMPLETED)
                                 <x-restore.compose-downloads :restore="$restore" :entries="$this->composeArtifactsFor($restore)" />
                                 <x-restore.relaunch-commands :restore="$restore" :applications="$this->relaunchApplicationsFor($restore)" :restored-paths="$this->restoredHostPathsFor($restore)" />
+
+                                {{-- Deployment block --}}
+                                <div class="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800" wire:poll.5s>
+                                    @php
+                                        $deployments = $restore->deployments;
+                                        $hasRunningOrPending = $deployments->whereIn('status', [DeploymentStatus::PENDING, DeploymentStatus::RUNNING])->isNotEmpty();
+                                        $hasFailed = $deployments->where('status', DeploymentStatus::FAILED)->isNotEmpty();
+                                        $hasAny = $deployments->isNotEmpty();
+                                    @endphp
+
+                                    @if (!$restore->deploy_after_restore && !$hasAny)
+                                        <flux:text size="sm" class="text-zinc-500" data-test="deployment-not-requested">
+                                            {{ __('Not deployed') }}
+                                        </flux:text>
+                                    @elseif ($hasRunningOrPending)
+                                        <flux:text size="sm" class="text-blue-600 dark:text-blue-400" data-test="deployment-in-progress">
+                                            {{ __('Deploying...') }}
+                                        </flux:text>
+                                    @elseif ($hasAny)
+                                        @foreach ($deployments as $deployment)
+                                            @php
+                                                $statusLabel = match ($deployment->status) {
+                                                    DeploymentStatus::PENDING => 'Pending',
+                                                    DeploymentStatus::RUNNING => 'Running',
+                                                    DeploymentStatus::SUCCEEDED => 'Succeeded',
+                                                    DeploymentStatus::FAILED => 'Failed',
+                                                };
+                                                $statusBadgeColor = match ($deployment->status) {
+                                                    DeploymentStatus::PENDING => 'gray',
+                                                    DeploymentStatus::RUNNING => 'blue',
+                                                    DeploymentStatus::SUCCEEDED => 'green',
+                                                    DeploymentStatus::FAILED => 'red',
+                                                };
+                                            @endphp
+                                            <div class="mt-2" data-test="deployment-row">
+                                                <flux:text size="sm" class="font-medium">
+                                                    {{ $deployment->project }}
+                                                    <flux:badge :color="$statusBadgeColor" class="ml-2" data-test="deployment-status-{{ $deployment->status->value }}">
+                                                        {{ $statusLabel }}
+                                                    </flux:badge>
+                                                </flux:text>
+                                                @if ($deployment->phase !== null)
+                                                    <flux:text size="xs" class="text-zinc-500">
+                                                        {{ $deployment->phase->value }}
+                                                    </flux:text>
+                                                @endif
+                                                @if ($deployment->status === DeploymentStatus::FAILED && $deployment->error)
+                                                    <flux:text size="xs" class="text-red-600 dark:text-red-400 truncate">
+                                                        {{ Str::limit($deployment->error, 200) }}
+                                                    </flux:text>
+                                                @endif
+                                            </div>
+                                        @endforeach
+
+                                        @if ($hasFailed)
+                                            <flux:button variant="outline" size="sm" class="mt-2" wire:click="retryDeployment({{ $restore->id }})" data-test="retry-deployment">
+                                                {{ __('Retry deployment') }}
+                                            </flux:button>
+                                        @endif
+                                    @endif
+                                </div>
                             @endif
                             @if ($restore->status === RestoreStatus::FAILED && $restore->error)
                                 <flux:text size="sm" class="block truncate text-red-600 dark:text-red-400">
