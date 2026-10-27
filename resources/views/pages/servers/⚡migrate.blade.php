@@ -815,7 +815,11 @@ new #[Title('Migrate')] class extends Component {
                                         $hasPending = $deployments->where('status', DeploymentStatus::PENDING)->isNotEmpty();
                                         $hasFailed = $deployments->where('status', DeploymentStatus::FAILED)->isNotEmpty();
                                         $hasAny = $deployments->isNotEmpty();
-                                        $showRetryButton = $hasFailed && !$hasRunning && !$hasPending;
+                                        // Exclude retry if any deployment has a non-retryable error (contains "not retryable")
+                                        $hasNonRetryableError = $deployments->where('status', DeploymentStatus::FAILED)
+                                            ->filter(fn ($d) => $d->error && str_contains($d->error, 'not retryable'))
+                                            ->isNotEmpty();
+                                        $showRetryButton = $hasFailed && !$hasRunning && !$hasPending && !$hasNonRetryableError;
                                     @endphp
 
                                     @if (!$hasAny)

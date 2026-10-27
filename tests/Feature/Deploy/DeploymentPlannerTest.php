@@ -1382,3 +1382,209 @@ describe('DeploymentPlanner::build - restore-scoped identity and slug collision'
         expect($project['slug'])->toBe('stratum-'.$this->targetServer->id.'-'.$restore->id.'-my-app');
     });
 });
+
+describe('DeploymentPlanner::parseDeclaredVolumes - multi-document merging', function (): void {
+    it('merges multi-document declarations preserving external from any document', function (): void {
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [],
+            ],
+        ]);
+
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'image' => 'nginx:latest',
+        ]);
+
+        StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'docker_volume_name' => 'my_external_volume',
+            'mount_path' => '/var/lib/data',
+            'mount_type' => MountType::VOLUME,
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        // Multi-document YAML: first document has no external, second has external: true
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - ext_vol:/var/lib/data\nvolumes:\n  ext_vol:\n    # first document - no external\n---\nservices:\n  api:\n    image: my-api\nvolumes:\n  ext_vol:\n    external: true\n    name: my_external_volume\n",
+        ];
+
+        $planner = new DeploymentPlanner;
+        $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+        $project = $plan['projects'][0];
+        // Should have error because volume is external (merged from second document)
+        expect($project['error'])->not->toBeNull();
+        expect($project['error'])->toContain('external');
+    });
+
+    it('merges multi-document declarations preserving explicit name from any document', function (): void {
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [],
+            ],
+        ]);
+
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'image' => 'nginx:latest',
+        ]);
+
+        StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'docker_volume_name' => 'my_named_volume',
+            'mount_path' => '/var/lib/data',
+            'mount_type' => MountType::VOLUME,
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        // Multi-document YAML: first document has no name, second has explicit name
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - ext_vol:/var/lib/data\nvolumes:\n  ext_vol:\n    # first document - no name\n---\nservices:\n  api:\n    image: my-api\nvolumes:\n  ext_vol:\n    name: my_named_volume\n",
+        ];
+
+        $planner = new DeploymentPlanner;
+        $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+        $project = $plan['projects'][0];
+        // Should resolve volume key via name match from second document
+        expect($project['volumes'])->toHaveCount(1);
+        expect($project['volumes'][0]['key'])->toBe('ext_vol');
+    });
+
+    it('merges multi-document declarations preserving external from FIRST document when second lacks it', function (): void {
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [],
+            ],
+        ]);
+
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'image' => 'nginx:latest',
+        ]);
+
+        StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'docker_volume_name' => 'my_external_volume',
+            'mount_path' => '/var/lib/data',
+            'mount_type' => MountType::VOLUME,
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        // Multi-document YAML: FIRST document has external: true, second does NOT
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - ext_vol:/var/lib/data\nvolumes:\n  ext_vol:\n    external: true\n    name: my_external_volume\n---\nservices:\n  api:\n    image: my-api\nvolumes:\n  ext_vol:\n    # second document - no external, no name\n",
+        ];
+
+        $planner = new DeploymentPlanner;
+        $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+        $project = $plan['projects'][0];
+        // Should have error because volume is external (preserved from first document)
+        expect($project['error'])->not->toBeNull();
+        expect($project['error'])->toContain('external');
+    });
+
+    it('merges multi-document declarations preserving explicit name from FIRST document when second lacks it', function (): void {
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [],
+            ],
+        ]);
+
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'image' => 'nginx:latest',
+        ]);
+
+        StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'docker_volume_name' => 'my_named_volume',
+            'mount_path' => '/var/lib/data',
+            'mount_type' => MountType::VOLUME,
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        // Multi-document YAML: FIRST document has explicit name, second does NOT
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - ext_vol:/var/lib/data\nvolumes:\n  ext_vol:\n    name: my_named_volume\n---\nservices:\n  api:\n    image: my-api\nvolumes:\n  ext_vol:\n    # second document - no name\n",
+        ];
+
+        $planner = new DeploymentPlanner;
+        $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+        $project = $plan['projects'][0];
+        // Should resolve volume key via name match from first document
+        expect($project['volumes'])->toHaveCount(1);
+        expect($project['volumes'][0]['key'])->toBe('ext_vol');
+    });
+});

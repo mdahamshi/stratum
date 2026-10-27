@@ -288,8 +288,11 @@ class MigrationDeployer
             }
 
             // Clean up database service volumes to ensure empty target on retry
-            // This removes named volumes that persist across 'docker compose down' (without -v)
-            $this->cleanupDatabaseVolumes($target, $project);
+            // This removes ONLY volumes owned by this deployment (<slug>_<key> for non-explicit, non-external)
+            $this->cleanupDatabaseVolumes($target, $project, $deployment);
+
+            // Refresh deployment to get any non-retryable error set by cleanupDatabaseVolumes
+            $deployment->refresh();
         }
 
         // Track whether containers may have been started (so we can clean up on failure)
@@ -302,11 +305,13 @@ class MigrationDeployer
             $this->launcher->assertNotRunning($target, $project);
 
             // Now mark as RUNNING with started_at (inside the same try so guard failure leaves started_at null)
+            // Preserve non-retryable error if present (contains "not retryable")
+            $preservedError = (str_contains($deployment->error ?? '', 'not retryable')) ? $deployment->error : null;
             $deployment->update([
                 'status' => DeploymentStatus::RUNNING,
                 'phase' => DeploymentPhase::VOLUMES,
                 'started_at' => now(),
-                'error' => null,
+                'error' => $preservedError,
                 'log_tail' => null,
             ]);
 
@@ -326,11 +331,12 @@ class MigrationDeployer
             $mayHaveStarted = true;
             $this->launcher->up($target, $project);
 
-            // Success
+            // Success - preserve non-retryable error if present
+            $preservedError = (str_contains($deployment->error ?? '', 'not retryable')) ? $deployment->error : null;
             $deployment->update([
                 'status' => DeploymentStatus::SUCCEEDED,
                 'completed_at' => now(),
-                'error' => null,
+                'error' => $preservedError,
                 'log_tail' => null,
             ]);
         } catch (Throwable $e) {
@@ -349,7 +355,11 @@ class MigrationDeployer
             // This is already the case since we only set started_at after assertNotRunning succeeds
 
             // Failure: record scrubbed error and log tail, then continue with next project
-            $error = ResticJsonParser::tailErrorOutput($e->getMessage());
+            // Preserve any "not retryable" error marker from cleanupDatabaseVolumes
+            $preservedError = (str_contains($deployment->error ?? '', 'not retryable')) ? $deployment->error : null;
+            $freshError = ResticJsonParser::tailErrorOutput($e->getMessage());
+            // If we have a preserved non-retryable marker, append the fresh error to it
+            $error = $preservedError !== null ? $preservedError.'; '.$freshError : $freshError;
             $logTail = $this->launcher->lastLogTail() ?: null;
 
             $deployment->update([
@@ -366,21 +376,21 @@ class MigrationDeployer
     /**
      * Clean up database service volumes for a project on retry.
      *
-     * Removes named volumes that belong to database services in this project's
-     * compose stack. Uses the declared volume name from the compose file when
-     * present (name: web-app_db_data), otherwise falls back to the compose
-     * project format (<slug>_<volume_key>). Skips external volumes entirely.
-     * Ensures we don't touch volumes from other compose projects or bind-mounted data.
+     * Removes ONLY volumes owned by this deployment: the <slug>_<key> form for
+     * declarations with NO explicit name: and NOT external: true.
+     * Skips explicit-name and external volumes entirely, recording a non-retryable
+     * error on the deployment row so the UI can suppress the retry button.
      *
      * @param  array<string, mixed>  $project  Full project plan from DeploymentPlanner::build()
      *                                         Requires 'slug' and 'databases' with 'volume_keys' and 'volume_declarations'
      */
-    private function cleanupDatabaseVolumes(Server $target, array $project): void
+    private function cleanupDatabaseVolumes(Server $target, array $project, Deployment $deployment): void
     {
         $slug = $project['slug'];
         /** @var list<array{volume_keys: list<string>, volume_declarations: array<string, array{external: bool, name?: string}>}> $databases */
         $databases = $project['databases'];
         $volumeCount = 0;
+        $nonRetryableErrors = [];
 
         foreach ($databases as $db) {
             $volumeKeys = $db['volume_keys'];
@@ -390,16 +400,32 @@ class MigrationDeployer
 
                 // Skip external volumes - they are managed outside this deployment
                 if ($declaration['external'] === true) {
-                    Log::debug('Skipping external database volume on retry', [
+                    $volumeName = $declaration['name'] ?? $slug.'_'.$volumeKey;
+                    $nonRetryableErrors[] = "database volume {$volumeName} is external; deployment is not retryable";
+                    Log::debug('Skipping external database volume on retry (non-retryable)', [
                         'project' => $project['project'],
                         'volume_key' => $volumeKey,
+                        'volume_name' => $volumeName,
                     ]);
 
                     continue;
                 }
 
-                // Use declared name if present, otherwise compose project format
-                $volumeName = $declaration['name'] ?? $slug.'_'.$volumeKey;
+                // Skip explicit-name volumes - they are not restore-scoped (shared across deployments)
+                if (isset($declaration['name']) && $declaration['name'] !== '') {
+                    $volumeName = $declaration['name'];
+                    $nonRetryableErrors[] = "database volume {$volumeName} is not restore-scoped; deployment is not retryable";
+                    Log::debug('Skipping explicit-name database volume on retry (non-retryable)', [
+                        'project' => $project['project'],
+                        'volume_key' => $volumeKey,
+                        'volume_name' => $volumeName,
+                    ]);
+
+                    continue;
+                }
+
+                // This deployment owns the volume: use <slug>_<key> format
+                $volumeName = $slug.'_'.$volumeKey;
                 $volumeCount++;
 
                 $cmd = 'docker volume rm '.escapeshellarg($volumeName);
@@ -416,10 +442,17 @@ class MigrationDeployer
             }
         }
 
+        // Record non-retryable error on deployment if any volumes were skipped
+        if ($nonRetryableErrors !== []) {
+            $error = implode('; ', $nonRetryableErrors);
+            $deployment->update(['error' => $error]);
+        }
+
         Log::info('cleanupDatabaseVolumes called', [
             'project' => $project['project'],
             'slug' => $slug,
             'volume_count' => $volumeCount,
+            'non_retryable_errors' => $nonRetryableErrors,
         ]);
     }
 }

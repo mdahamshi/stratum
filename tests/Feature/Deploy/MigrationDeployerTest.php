@@ -2148,7 +2148,7 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
         expect($countTablesCallCount)->toBe(2);
     });
 
-    it('retry clears database service volume with explicit name: override from compose', function (): void {
+    it('retry does NOT clear database service volume with explicit name: and marks row non-retryable', function (): void {
         // Set up manifest with database and compose files that declare a named volume with explicit name:
         $this->backup->update([
             'manifest' => [
@@ -2199,13 +2199,15 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
         // Use DeployRecordingExecutor for the main executor to capture all commands
         $executor = new DeployRecordingExecutor;
         $executor->responses = [
-            // First attempt: cat compose files (2)
-            new CommandResult(0, $composeYaml, ''),
-            new CommandResult(0, "FOO=bar\n", ''),
             // Retry attempt: cat compose files (2)
             new CommandResult(0, $composeYaml, ''),
             new CommandResult(0, "FOO=bar\n", ''),
-            // Retry attempt: cleanupDatabaseVolumes volume rm (1) - should use explicit name
+            // Retry attempt: down (retry cleanup)
+            new CommandResult(0, '', ''),
+            // Retry attempt: NO volume rm for explicit name (cleanupDatabaseVolumes skips it)
+            // Retry attempt: ps -q (assertNotRunning after retry cleanup)
+            new CommandResult(0, '', ''),
+            // Retry attempt: docker logs --tail (success)
             new CommandResult(0, '', ''),
         ];
 
@@ -2230,10 +2232,8 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
             }
             if (str_contains($cmd, 'pg_restore')) {
                 $pgRestoreCallCount++;
-                if ($pgRestoreCallCount === 1) {
-                    throw new RuntimeException('import failed: connection refused');
-                }
 
+                // On retry (this deploy call), pg_restore should succeed
                 return new CommandResult(0, '', '');
             }
 
@@ -2251,9 +2251,6 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
         })->andReturn(new CommandResult(0, '', ''));
         $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
             return str_contains($cmd, ' down') && ! str_contains($cmd, 'ps -q');
-        })->andReturn(new CommandResult(0, '', ''));
-        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
-            return str_contains($cmd, 'volume rm');
         })->andReturn(new CommandResult(0, '', ''));
 
         $probe = Mockery::mock(RemoteContainerProbe::class);
@@ -2274,38 +2271,201 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
 
         $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
         $slug = 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app';
+        // Create deployment in RETRY state: started_at set, phase DUMPS (previous attempt failed during DUMPS)
         Deployment::factory()->create([
             'restore_id' => $restore->id,
             'project' => 'web-app',
-            'status' => DeploymentStatus::PENDING,
-            'phase' => DeploymentPhase::VOLUMES,
+            'status' => DeploymentStatus::FAILED,
+            'phase' => DeploymentPhase::DUMPS,
             'deploy_path' => '/mnt/deploy/'.$slug,
+            'started_at' => now()->subHour(),
+            'completed_at' => now()->subHour(),
+            'error' => 'import failed: connection refused',
         ]);
 
-        // First deploy attempt - fails during DUMPS
+        // Deploy call (this is the retry) - should run cleanupDatabaseVolumes and set non-retryable error, then succeed
         $deployer->deploy($restore);
 
-        // Second deploy attempt (retry) - should succeed and clean up volumes using explicit name
-        $deployer->deploy($restore);
-
-        // Verify retry succeeded
+        // Verify retry succeeded and non-retryable error was recorded
         $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
         expect($deployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+        expect($deployment->error)->toContain('not restore-scoped');
+        expect($deployment->error)->toContain('web-app_db_data');
+        expect($deployment->error)->toContain('not retryable');
 
-        // Verify database volume cleanup used the explicit name 'web-app_db_data', NOT <slug>_db-data
-        $expectedExplicitName = 'web-app_db_data';
-        $wrongSlugName = $slug.'_db-data';
+        // Verify NO volume rm command was issued for the explicit name volume
         $volumeRmCalls = collect($executor->executed)
             ->filter(fn ($call) => str_contains($call['command'], 'volume rm'))
             ->values()
             ->all();
-        expect(count($volumeRmCalls))->toBe(1);
-        $cmd = $volumeRmCalls[0]['command'];
-        expect($cmd)->toContain("docker volume rm '{$expectedExplicitName}'");
-        expect($cmd)->not->toContain("docker volume rm '{$wrongSlugName}'");
+        expect(count($volumeRmCalls))->toBe(0);
     });
 
-    it('retry skips external: true database volumes and issues no volume rm for them', function (): void {
+    it('retry with explicit-name database volume fails at empty-target guard and preserves non-retryable error', function (): void {
+        // This test covers the scenario where:
+        // 1. A database volume has an explicit name: (not restore-scoped)
+        // 2. cleanupDatabaseVolumes skips it and records "not retryable" error
+        // 3. The DB container still mounts the non-empty volume
+        // 4. assertTargetEmpty() throws because count(*) > 0
+        // 5. The catch block must PRESERVE the "not retryable" marker alongside the guard error
+
+        // Set up manifest with database and compose files that declare a named volume with explicit name:
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml', '/opt/web/.env'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [
+                    [
+                        'compose_project' => 'web-app',
+                        'service' => 'db',
+                        'container_name' => 'web-app-db-1',
+                        'engine' => 'postgres',
+                        'database' => 'app',
+                        'user' => 'app',
+                        'password' => 'secret',
+                        'dump_path' => '/var/tmp/stratum/restores/1/1/1/db/app.sql',
+                        'dump_mount' => '/mnt/restore',
+                        'status' => 'ok',
+                    ],
+                ],
+            ],
+        ]);
+
+        // Create Application record for the db service so planner finds it
+        Application::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'postgres:15',
+            'slug' => 'web-app-db',
+            'metadata' => [
+                'labels' => [
+                    'com.docker.compose.service' => 'db',
+                    'com.docker.compose.project' => 'web-app',
+                ],
+            ],
+            'runtime_env' => ['POSTGRES_DB=app', 'POSTGRES_USER=app', 'POSTGRES_PASSWORD=secret'],
+        ]);
+
+        // Compose file with named volume for db service WITH explicit name: override
+        $composeYaml = "services:\n  web:\n    image: nginx\n  db:\n    image: postgres:15\n    volumes:\n      - db-data:/var/lib/postgresql/data\nvolumes:\n  db-data:\n    name: web-app_db_data\n";
+
+        // Use DeployRecordingExecutor for the main executor to capture all commands
+        $executor = new DeployRecordingExecutor;
+        $executor->responses = [
+            // Retry attempt: cat compose files (2)
+            new CommandResult(0, $composeYaml, ''),
+            new CommandResult(0, "FOO=bar\n", ''),
+            // Retry attempt: down (retry cleanup)
+            new CommandResult(0, '', ''),
+            // Retry attempt: NO volume rm for explicit name (cleanupDatabaseVolumes skips it)
+            // Retry attempt: ps -q (assertNotRunning after retry cleanup)
+            new CommandResult(0, '', ''),
+            // Retry attempt: docker logs --tail (for failure)
+            new CommandResult(0, '', ''),
+        ];
+
+        $planner = new DeploymentPlanner;
+
+        $bundleExecutor = Mockery::mock(ServerExecutor::class);
+        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $bundle = new DeployBundleBuilder($bundleExecutor);
+
+        // Importer: count(*) returns non-zero (3) -> empty-target guard throws
+        $importerExecutor = Mockery::mock(ServerExecutor::class);
+        $importerExecutor->shouldReceive('execute')->andReturnUsing(function ($server, $cmd) {
+            if (str_contains($cmd, 'up -d')) {
+                return new CommandResult(0, '', '');
+            }
+            if (str_contains($cmd, 'pg_isready')) {
+                return new CommandResult(0, '', '');
+            }
+            if (str_contains($cmd, 'count(*)')) {
+                // Non-empty target - guard fails
+                return new CommandResult(0, '3', '');
+            }
+            if (str_contains($cmd, 'pg_restore')) {
+                // Should never reach here because guard throws first
+                throw new RuntimeException('unexpected pg_restore call');
+            }
+
+            return new CommandResult(0, '', '');
+        });
+        $compose = new ComposeCommandBuilder;
+        $importer = new DatabaseImporter($importerExecutor, $compose);
+
+        $launcherExecutor = Mockery::mock(ServerExecutor::class);
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'docker logs --tail');
+        })->andReturn(new CommandResult(0, '', ''));
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'ps -q');
+        })->andReturn(new CommandResult(0, '', ''));
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, ' down') && ! str_contains($cmd, 'ps -q');
+        })->andReturn(new CommandResult(0, '', ''));
+
+        $probe = Mockery::mock(RemoteContainerProbe::class);
+        $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        ));
+        $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+        $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+        $deployer = new MigrationDeployer(
+            $executor,
+            $planner,
+            $bundle,
+            $importer,
+            $launcher
+        );
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $slug = 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app';
+        // Create deployment in RETRY state: started_at set, phase DUMPS (previous attempt failed during DUMPS)
+        Deployment::factory()->create([
+            'restore_id' => $restore->id,
+            'project' => 'web-app',
+            'status' => DeploymentStatus::FAILED,
+            'phase' => DeploymentPhase::DUMPS,
+            'deploy_path' => '/mnt/deploy/'.$slug,
+            'started_at' => now()->subHour(),
+            'completed_at' => now()->subHour(),
+            'error' => 'import failed: connection refused',
+        ]);
+
+        // Deploy call (this is the retry) - cleanupDatabaseVolumes sets non-retryable error,
+        // then importer fails at empty-target guard
+        $deployer->deploy($restore);
+
+        // Verify retry FAILED at DUMPS phase
+        $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBe(DeploymentPhase::DUMPS);
+
+        // Error must contain BOTH the non-retryable marker AND the guard failure text
+        expect($deployment->error)->not->toBeNull();
+        expect($deployment->error)->toContain('not restore-scoped');
+        expect($deployment->error)->toContain('web-app_db_data');
+        expect($deployment->error)->toContain('not retryable');
+        expect($deployment->error)->toContain('already contains tables');
+
+        // Verify NO volume rm command was issued for the explicit name volume
+        $volumeRmCalls = collect($executor->executed)
+            ->filter(fn ($call) => str_contains($call['command'], 'volume rm'))
+            ->values()
+            ->all();
+        expect(count($volumeRmCalls))->toBe(0);
+    });
+
+    it('retry skips external: true database volumes, issues no volume rm, and marks row non-retryable', function (): void {
         // Set up manifest with database and compose files that declare an external volume
         $this->backup->update([
             'manifest' => [
@@ -2356,13 +2516,16 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
         // Use DeployRecordingExecutor for the main executor to capture all commands
         $executor = new DeployRecordingExecutor;
         $executor->responses = [
-            // First attempt: cat compose files (2)
-            new CommandResult(0, $composeYaml, ''),
-            new CommandResult(0, "FOO=bar\n", ''),
             // Retry attempt: cat compose files (2)
             new CommandResult(0, $composeYaml, ''),
             new CommandResult(0, "FOO=bar\n", ''),
-            // No volume rm expected for external volume
+            // Retry attempt: down (retry cleanup)
+            new CommandResult(0, '', ''),
+            // Retry attempt: NO volume rm for external (cleanupDatabaseVolumes skips it)
+            // Retry attempt: ps -q (assertNotRunning after retry cleanup)
+            new CommandResult(0, '', ''),
+            // Retry attempt: docker logs --tail (success)
+            new CommandResult(0, '', ''),
         ];
 
         // Create a deployer where importer fails on first call but succeeds on retry
@@ -2386,10 +2549,8 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
             }
             if (str_contains($cmd, 'pg_restore')) {
                 $pgRestoreCallCount++;
-                if ($pgRestoreCallCount === 1) {
-                    throw new RuntimeException('import failed: connection refused');
-                }
 
+                // On retry (this deploy call), pg_restore should succeed
                 return new CommandResult(0, '', '');
             }
 
@@ -2427,23 +2588,26 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
 
         $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
         $slug = 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app';
+        // Create deployment in RETRY state: started_at set, phase DUMPS (previous attempt failed during DUMPS)
         Deployment::factory()->create([
             'restore_id' => $restore->id,
             'project' => 'web-app',
-            'status' => DeploymentStatus::PENDING,
-            'phase' => DeploymentPhase::VOLUMES,
+            'status' => DeploymentStatus::FAILED,
+            'phase' => DeploymentPhase::DUMPS,
             'deploy_path' => '/mnt/deploy/'.$slug,
+            'started_at' => now()->subHour(),
+            'completed_at' => now()->subHour(),
+            'error' => 'import failed: connection refused',
         ]);
 
-        // First deploy attempt - fails during DUMPS
+        // Deploy call (this is the retry) - should run cleanupDatabaseVolumes and set non-retryable error, then succeed
         $deployer->deploy($restore);
 
-        // Second deploy attempt (retry) - should succeed, NO volume rm for external volume
-        $deployer->deploy($restore);
-
-        // Verify retry succeeded
+        // Verify retry succeeded and non-retryable error was recorded
         $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
         expect($deployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+        expect($deployment->error)->toContain('external');
+        expect($deployment->error)->toContain('not retryable');
 
         // Verify NO volume rm command was issued for the external volume
         $volumeRmCalls = collect($executor->executed)
@@ -2451,6 +2615,350 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
             ->values()
             ->all();
         expect(count($volumeRmCalls))->toBe(0);
+    });
+
+    it('retry clears default-named database volume (<slug>_<key>) and second empty-target guard sees count 0', function (): void {
+        // Set up manifest with database and compose files that declare a named volume WITHOUT explicit name:
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml', '/opt/web/.env'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [
+                    [
+                        'compose_project' => 'web-app',
+                        'service' => 'db',
+                        'container_name' => 'web-app-db-1',
+                        'engine' => 'postgres',
+                        'database' => 'app',
+                        'user' => 'app',
+                        'password' => 'secret',
+                        'dump_path' => '/var/tmp/stratum/restores/1/1/1/db/app.sql',
+                        'dump_mount' => '/mnt/restore',
+                        'status' => 'ok',
+                    ],
+                ],
+            ],
+        ]);
+
+        // Create Application record for the db service so planner finds it
+        Application::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'postgres:15',
+            'slug' => 'web-app-db',
+            'metadata' => [
+                'labels' => [
+                    'com.docker.compose.service' => 'db',
+                    'com.docker.compose.project' => 'web-app',
+                ],
+            ],
+            'runtime_env' => ['POSTGRES_DB=app', 'POSTGRES_USER=app', 'POSTGRES_PASSWORD=secret'],
+        ]);
+
+        // Compose file with named volume for db service (NO explicit name:)
+        $composeYaml = "services:\n  web:\n    image: nginx\n  db:\n    image: postgres:15\n    volumes:\n      - db-data:/var/lib/postgresql/data\nvolumes:\n  db-data:\n";
+
+        // Use DeployRecordingExecutor for the main executor to capture all commands
+        $executor = new DeployRecordingExecutor;
+        $executor->responses = [
+            // Retry attempt: cat compose files (2)
+            new CommandResult(0, $composeYaml, ''),
+            new CommandResult(0, "FOO=bar\n", ''),
+            // Retry attempt: down (retry cleanup)
+            new CommandResult(0, '', ''),
+            // Retry attempt: cleanupDatabaseVolumes volume rm (1) - should use <slug>_db-data
+            new CommandResult(0, '', ''),
+            // Retry attempt: ps -q (assertNotRunning after retry cleanup)
+            new CommandResult(0, '', ''),
+            // Retry attempt: docker logs --tail (success)
+            new CommandResult(0, '', ''),
+        ];
+
+        $countTablesCallCount = 0;
+        $pgRestoreCallCount = 0;
+
+        $planner = new DeploymentPlanner;
+
+        $bundleExecutor = Mockery::mock(ServerExecutor::class);
+        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $bundle = new DeployBundleBuilder($bundleExecutor);
+
+        $importerExecutor = Mockery::mock(ServerExecutor::class);
+        $importerExecutor->shouldReceive('execute')->andReturnUsing(function ($server, $cmd) use (&$countTablesCallCount, &$pgRestoreCallCount) {
+            if (str_contains($cmd, 'up -d')) {
+                return new CommandResult(0, '', '');
+            }
+            if (str_contains($cmd, 'pg_isready')) {
+                return new CommandResult(0, '', '');
+            }
+            if (str_contains($cmd, 'count(*)')) {
+                $countTablesCallCount++;
+
+                return new CommandResult(0, '0', '');
+            }
+            if (str_contains($cmd, 'pg_restore')) {
+                $pgRestoreCallCount++;
+
+                // On retry (this deploy call), pg_restore should succeed
+                return new CommandResult(0, '', '');
+            }
+
+            return new CommandResult(0, '', '');
+        });
+        $compose = new ComposeCommandBuilder;
+        $importer = new DatabaseImporter($importerExecutor, $compose);
+
+        $probe = Mockery::mock(RemoteContainerProbe::class);
+        $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        ));
+        $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+        $launcher = new ComposeStackLauncher($executor, $compose, $probe);
+
+        $deployer = new MigrationDeployer(
+            $executor,
+            $planner,
+            $bundle,
+            $importer,
+            $launcher
+        );
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $slug = 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app';
+        // Create deployment in RETRY state: started_at set, phase DUMPS (previous attempt failed during DUMPS)
+        Deployment::factory()->create([
+            'restore_id' => $restore->id,
+            'project' => 'web-app',
+            'status' => DeploymentStatus::FAILED,
+            'phase' => DeploymentPhase::DUMPS,
+            'deploy_path' => '/mnt/deploy/'.$slug,
+            'started_at' => now()->subHour(),
+            'completed_at' => now()->subHour(),
+            'error' => 'import failed: connection refused',
+        ]);
+
+        // First deploy call (this is the retry) - should run cleanupDatabaseVolumes and succeed
+        $deployer->deploy($restore);
+
+        // Verify retry succeeded
+        $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+        expect($deployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+
+        // Verify database volume cleanup used <slug>_db-data format
+        $expectedVolumeName = $slug.'_db-data';
+        $volumeRmCalls = collect($executor->executed)
+            ->filter(fn ($call) => str_contains($call['command'], 'volume rm') && str_contains($call['command'], $expectedVolumeName))
+            ->values()
+            ->all();
+        expect(count($volumeRmCalls))->toBe(1); // Once on retry
+
+        // Verify the empty-target guard (countTablesCallCount) received count 0
+        expect($countTablesCallCount)->toBe(1);
+
+        // Verify no non-retryable error was recorded
+        expect($deployment->error)->toBeNull();
+    });
+
+    it('two restores sharing an explicit name do not remove it and both rows are non-retryable', function (): void {
+        // This test simulates two restores of the same project to the same target
+        // Both declare the same explicit volume name (e.g., from a shared external volume)
+        // Neither should remove the volume on retry, and both should be marked non-retryable
+
+        // Both restores use the same explicit volume name
+        $composeYaml = "services:\n  web:\n    image: nginx\n  db:\n    image: postgres:15\n    volumes:\n      - db-data:/var/lib/postgresql/data\nvolumes:\n  db-data:\n    name: shared_explicit_volume\n";
+
+        // Update backup manifest with db_dumps
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml', '/opt/web/.env'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [
+                    [
+                        'compose_project' => 'web-app',
+                        'service' => 'db',
+                        'container_name' => 'web-app-db-1',
+                        'engine' => 'postgres',
+                        'database' => 'app',
+                        'user' => 'app',
+                        'password' => 'secret',
+                        'dump_path' => '/var/tmp/stratum/restores/1/1/1/db/app.sql',
+                        'dump_mount' => '/mnt/restore',
+                        'status' => 'ok',
+                    ],
+                ],
+            ],
+        ]);
+
+        // Create Application record for the db service so planner finds it
+        Application::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'postgres:15',
+            'slug' => 'web-app-db',
+            'metadata' => [
+                'labels' => [
+                    'com.docker.compose.service' => 'db',
+                    'com.docker.compose.project' => 'web-app',
+                ],
+            ],
+            'runtime_env' => ['POSTGRES_DB=app', 'POSTGRES_USER=app', 'POSTGRES_PASSWORD=secret'],
+        ]);
+
+        // Test restore1
+        $restore1 = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $slug1 = 'stratum-'.$this->targetServer->id.'-'.$restore1->id.'-web-app';
+
+        $executor1 = new DeployRecordingExecutor;
+        $executor1->responses = [
+            new CommandResult(0, $composeYaml, ''),
+            new CommandResult(0, "FOO=bar\n", ''),
+        ];
+
+        $planner = new DeploymentPlanner;
+        $bundleExecutor = Mockery::mock(ServerExecutor::class);
+        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $bundle = new DeployBundleBuilder($bundleExecutor);
+
+        $importerExecutor = Mockery::mock(ServerExecutor::class);
+        $importerExecutor->shouldReceive('execute')->andReturnUsing(function ($server, $cmd) {
+            if (str_contains($cmd, 'up -d')) {
+                return new CommandResult(0, '', '');
+            }
+            if (str_contains($cmd, 'pg_isready')) {
+                return new CommandResult(0, '', '');
+            }
+            if (str_contains($cmd, 'count(*)')) {
+                return new CommandResult(0, '0', '');
+            }
+            if (str_contains($cmd, 'pg_restore')) {
+                return new CommandResult(0, '', '');
+            }
+
+            return new CommandResult(0, '', '');
+        });
+        $compose = new ComposeCommandBuilder;
+        $importer = new DatabaseImporter($importerExecutor, $compose);
+
+        $launcherExecutor = Mockery::mock(ServerExecutor::class);
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'docker logs --tail');
+        })->andReturn(new CommandResult(0, '', ''));
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'ps -q');
+        })->andReturn(new CommandResult(0, '', ''));
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, ' down') && ! str_contains($cmd, 'ps -q');
+        })->andReturn(new CommandResult(0, '', ''));
+
+        $probe = Mockery::mock(RemoteContainerProbe::class);
+        $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        ));
+        $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+        $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+        $deployer = new MigrationDeployer(
+            $executor1,
+            $planner,
+            $bundle,
+            $importer,
+            $launcher
+        );
+
+        Deployment::factory()->create([
+            'restore_id' => $restore1->id,
+            'project' => 'web-app',
+            'status' => DeploymentStatus::FAILED,
+            'phase' => DeploymentPhase::DUMPS,
+            'deploy_path' => '/mnt/deploy/'.$slug1,
+            'started_at' => now()->subHour(),
+            'completed_at' => now()->subHour(),
+            'error' => 'import failed: connection refused',
+        ]);
+
+        $deployer->deploy($restore1);
+
+        $deployment1 = Deployment::where('restore_id', $restore1->getKey())->where('project', 'web-app')->first();
+        expect($deployment1)->not->toBeNull();
+        expect($deployment1->status)->toBe(DeploymentStatus::SUCCEEDED);
+        expect($deployment1->error)->not->toBeNull();
+        expect($deployment1->error)->toContain('not restore-scoped');
+        expect($deployment1->error)->toContain('shared_explicit_volume');
+        expect($deployment1->error)->toContain('not retryable');
+
+        // Test restore2 with separate executor
+        $restore2 = Restore::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+            'deploy_after_restore' => true,
+        ]);
+        $slug2 = 'stratum-'.$this->targetServer->id.'-'.$restore2->id.'-web-app';
+
+        $executor2 = new DeployRecordingExecutor;
+        $executor2->responses = [
+            new CommandResult(0, $composeYaml, ''),
+            new CommandResult(0, "FOO=bar\n", ''),
+        ];
+
+        $launcher2 = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+        $deployer2 = new MigrationDeployer(
+            $executor2,
+            $planner,
+            $bundle,
+            $importer,
+            $launcher2
+        );
+
+        Deployment::factory()->create([
+            'restore_id' => $restore2->id,
+            'project' => 'web-app',
+            'status' => DeploymentStatus::FAILED,
+            'phase' => DeploymentPhase::DUMPS,
+            'deploy_path' => '/mnt/deploy/'.$slug2,
+            'started_at' => now()->subHour(),
+            'completed_at' => now()->subHour(),
+            'error' => 'import failed: connection refused',
+        ]);
+
+        $deployer2->deploy($restore2);
+
+        $deployment2 = Deployment::where('restore_id', $restore2->getKey())->where('project', 'web-app')->first();
+        expect($deployment2)->not->toBeNull();
+        expect($deployment2->status)->toBe(DeploymentStatus::SUCCEEDED);
+        expect($deployment2->error)->not->toBeNull();
+        expect($deployment2->error)->toContain('not restore-scoped');
+        expect($deployment2->error)->toContain('shared_explicit_volume');
+        expect($deployment2->error)->toContain('not retryable');
+
+        // Verify NO volume rm for the shared explicit volume across both executors
+        $volumeRmCalls1 = collect($executor1->executed)
+            ->filter(fn ($call) => str_contains($call['command'], 'volume rm'))
+            ->values()
+            ->all();
+        $volumeRmCalls2 = collect($executor2->executed)
+            ->filter(fn ($call) => str_contains($call['command'], 'volume rm'))
+            ->values()
+            ->all();
+        expect(count($volumeRmCalls1) + count($volumeRmCalls2))->toBe(0);
     });
 });
 

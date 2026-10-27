@@ -958,3 +958,85 @@ test('migration started toast for backup mode with deploy off shows data-only te
     // The toast should be dispatched with success variant and data-only text
     $component->assertDispatched('toast', variant: 'success', text: 'Migration started from backup #'.$backup->id.' — data lands in a fresh folder on the target, source stays untouched');
 });
+
+/**
+ * Test: FAILED deployment with non-retryable error (explicit-name/external volume) hides retry button
+ * while plain FAILED deployment shows retry button
+ */
+test('failed deployment with non-retryable error hides retry button but plain failed shows it', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    // Deployment with non-retryable error (explicit-name volume)
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'web-app',
+        'status' => DeploymentStatus::FAILED,
+        'phase' => DeploymentPhase::DUMPS,
+        'error' => 'database volume shared_vol is not restore-scoped; deployment is not retryable',
+        'completed_at' => now(),
+    ]);
+
+    // Deployment with plain error (retryable)
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'api-service',
+        'status' => DeploymentStatus::FAILED,
+        'phase' => DeploymentPhase::DUMPS,
+        'error' => 'import failed: connection refused',
+        'completed_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // Verify both deployments are rendered
+    $component->assertSee('web-app');
+    $component->assertSee('api-service');
+    $component->assertSee('data-test="deployment-status-failed"', escape: false);
+
+    // The non-retryable error deployment should NOT show retry button
+    // The retry button is at page level, not per-row, so we check it's NOT present at all
+    // when ANY deployment has a non-retryable error
+    $component->assertDontSee('data-test="retry-deployment"', escape: false);
+    $component->assertDontSee('Retry deployment');
+
+    // Now test with ONLY a plain failed deployment (no non-retryable errors)
+    $restore2 = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/2',
+        'deploy_after_restore' => true,
+    ]);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore2->id,
+        'project' => 'api-service',
+        'status' => DeploymentStatus::FAILED,
+        'phase' => DeploymentPhase::DUMPS,
+        'error' => 'import failed: connection refused',
+        'completed_at' => now(),
+    ]);
+
+    $component2 = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // Verify the plain failed deployment shows retry button
+    $component2->assertSee('api-service');
+    $component2->assertSee('data-test="deployment-status-failed"', escape: false);
+    $component2->assertSee('data-test="retry-deployment"', escape: false);
+    $component2->assertSee('Retry deployment');
+});

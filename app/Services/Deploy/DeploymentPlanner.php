@@ -421,15 +421,19 @@ class DeploymentPlanner
                 // Handle volumes at top level
                 if (isset($parsed['volumes']) && is_array($parsed['volumes'])) {
                     foreach ($parsed['volumes'] as $key => $config) {
-                        $volumes[$key] = [
-                            'external' => false,
-                        ];
+                        // Initialize if not exists
+                        if (! isset($volumes[$key])) {
+                            $volumes[$key] = [
+                                'external' => false,
+                            ];
+                        }
+                        // Merge: preserve external=true and name from ANY document
                         if (is_array($config)) {
                             if (isset($config['external']) && $config['external'] === true) {
                                 $volumes[$key]['external'] = true;
                             }
                             if (isset($config['name']) && is_string($config['name'])) {
-                                // Track named volumes
+                                // Track named volumes - keep the first name found (or any, they should be consistent)
                                 $volumes[$key]['name'] = $config['name'];
                             }
                         }

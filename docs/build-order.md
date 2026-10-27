@@ -383,3 +383,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-27 task-336 Umbrella fix F8: prove credential redaction at the SSH seam and in Deployment.error
 - 2026-10-27 task-337 Umbrella fix F9: assert the pushed job's restore id instead of an ignored closure
 - 2026-10-28 task-338 Umbrella fix F10: make the launcher tail test throw-mandatory
+- 2026-10-28 task-340 Umbrella fix F3: only remove database volumes this deployment owns; mark unsafe rows non-retryable
