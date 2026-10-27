@@ -33,7 +33,17 @@ class DeploymentPlanner
      *         services: list<array{name: string, image: string, engine: string|null}>,
      *         binds: list<array{host_path: string, source: string, destination: string, move: bool}>,
      *         volumes: list<array{key: string, source: string, destination: string}>,
-     *         databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>,
+     *         databases: list<array{
+     *             service: string,
+     *             engine: string,
+     *             database: string,
+     *             user: string,
+     *             password: string,
+     *             dump_source: string,
+     *             dump_mount: string,
+     *             volume_keys: list<string>,
+     *             volume_declarations: array<string, array{external: bool, name?: string}>
+     *         }>,
      *         error: string|null,
      *     }>
      * }
@@ -165,7 +175,7 @@ class DeploymentPlanner
             $databases = [];
             $databaseError = null;
             try {
-                $databases = $this->buildDatabases($project, $projectApps, $manifestDbDumps, $targetPath);
+                $databases = $this->buildDatabases($project, $projectApps, $manifestDbDumps, $targetPath, $composeYaml, $projectComposePaths);
             } catch (InvalidArgumentException $e) {
                 $databaseError = $e->getMessage();
                 $databases = [];
@@ -432,9 +442,21 @@ class DeploymentPlanner
     /**
      * @param  list<array>  $manifestDbDumps
      * @param  Collection<int, Application>  $projectApps
-     * @return list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>
+     * @param  array<string, string>  $composeYaml
+     * @param  list<string>  $projectComposePaths
+     * @return list<array{
+     *     service: string,
+     *     engine: string,
+     *     database: string,
+     *     user: string,
+     *     password: string,
+     *     dump_source: string,
+     *     dump_mount: string,
+     *     volume_keys: list<string>,
+     *     volume_declarations: array<string, array{external: bool, name?: string}>
+     * }>
      */
-    private function buildDatabases(string $project, Collection $projectApps, array $manifestDbDumps, string $targetPath): array
+    private function buildDatabases(string $project, Collection $projectApps, array $manifestDbDumps, string $targetPath, array $composeYaml, array $projectComposePaths): array
     {
         $databases = [];
 
@@ -489,6 +511,13 @@ class DeploymentPlanner
                 throw new InvalidArgumentException("cannot derive database credentials for service {$serviceName} in project {$project}");
             }
 
+            $volumeKeys = $this->getDatabaseServiceVolumeKeys($project, $serviceName, $composeYaml, $projectComposePaths);
+            $declaredVolumes = $this->parseDeclaredVolumes($project, $composeYaml, $targetPath, $projectComposePaths);
+            $volumeDeclarations = [];
+            foreach ($volumeKeys as $key) {
+                $volumeDeclarations[$key] = $declaredVolumes[$key] ?? ['external' => false];
+            }
+
             $databases[] = [
                 'service' => $serviceName,
                 'engine' => $engine,
@@ -497,10 +526,78 @@ class DeploymentPlanner
                 'password' => $credentials['password'],
                 'dump_source' => $targetPath.'/'.ltrim($dump['dump_path'], '/'),
                 'dump_mount' => '/stratum-dumps',
+                'volume_keys' => $volumeKeys,
+                'volume_declarations' => $volumeDeclarations,
             ];
         }
 
         return $databases;
+    }
+
+    /**
+     * Get the volume keys used by a database service from the compose files.
+     *
+     * @param  array<string, string>  $composeYaml
+     * @param  list<string>  $projectComposePaths
+     * @return list<string> Volume keys (as declared in the compose file's volumes section)
+     */
+    private function getDatabaseServiceVolumeKeys(string $project, string $serviceName, array $composeYaml, array $projectComposePaths): array
+    {
+        $volumeKeys = [];
+
+        foreach ($projectComposePaths as $path) {
+            if (! isset($composeYaml[$path])) {
+                continue;
+            }
+            $yaml = $composeYaml[$path];
+
+            // Split multi-document YAML
+            $documents = preg_split('/\n---\n/', $yaml);
+            if ($documents === false) {
+                continue;
+            }
+            foreach ($documents as $doc) {
+                $doc = trim($doc);
+                if ($doc === '') {
+                    continue;
+                }
+
+                try {
+                    $parsed = Yaml::parse($doc);
+                } catch (\Throwable) {
+                    continue;
+                }
+                if (! is_array($parsed)) {
+                    continue;
+                }
+
+                // Find the service and its volumes
+                if (isset($parsed['services']) && is_array($parsed['services'])) {
+                    foreach ($parsed['services'] as $svcName => $svcConfig) {
+                        if ($svcName !== $serviceName) {
+                            continue;
+                        }
+                        if (! isset($svcConfig['volumes']) || ! is_array($svcConfig['volumes'])) {
+                            continue;
+                        }
+                        foreach ($svcConfig['volumes'] as $volumeSpec) {
+                            // Volume spec can be "key:path" or just "key" (short syntax)
+                            // We need to extract the key (left side before colon if present)
+                            if (is_string($volumeSpec)) {
+                                $parts = explode(':', $volumeSpec, 2);
+                                $key = $parts[0];
+                                $volumeKeys[] = $key;
+                            } elseif (is_array($volumeSpec) && isset($volumeSpec['source'])) {
+                                // Long syntax: {source: 'key', target: 'path', ...}
+                                $volumeKeys[] = $volumeSpec['source'];
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return array_values(array_unique($volumeKeys));
     }
 
     /**

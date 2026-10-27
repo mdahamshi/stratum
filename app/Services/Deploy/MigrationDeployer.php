@@ -253,7 +253,7 @@ class MigrationDeployer
      *     services: list<array{name: string, image: string, engine: string|null}>,
      *     binds: list<array{host_path: string, source: string, destination: string, move: bool}>,
      *     volumes: list<array{key: string, source: string, destination: string}>,
-     *     databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>,
+     *     databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string, volume_keys: list<string>}>,
      * }  $project
      */
     private function deployProject(Restore $restore, Server $target, array $project): void
@@ -279,6 +279,10 @@ class MigrationDeployer
             } catch (Throwable) {
                 // Down failure never stops the retry
             }
+
+            // Clean up database service volumes to ensure empty target on retry
+            // This removes named volumes that persist across 'docker compose down' (without -v)
+            $this->cleanupDatabaseVolumes($target, $project);
         }
 
         // Update to RUNNING with started_at
@@ -345,5 +349,65 @@ class MigrationDeployer
 
             // Do not rethrow; continue with next project
         }
+    }
+
+    /**
+     * Clean up database service volumes for a project on retry.
+     *
+     * Removes named volumes that belong to database services in this project's
+     * compose stack. Uses the declared volume name from the compose file when
+     * present (name: web-app_db_data), otherwise falls back to the compose
+     * project format (<slug>_<volume_key>). Skips external volumes entirely.
+     * Ensures we don't touch volumes from other compose projects or bind-mounted data.
+     *
+     * @param  array<string, mixed>  $project  Full project plan from DeploymentPlanner::build()
+     *                                         Requires 'slug' and 'databases' with 'volume_keys' and 'volume_declarations'
+     */
+    private function cleanupDatabaseVolumes(Server $target, array $project): void
+    {
+        $slug = $project['slug'];
+        /** @var list<array{volume_keys: list<string>, volume_declarations: array<string, array{external: bool, name?: string}>}> $databases */
+        $databases = $project['databases'];
+        $volumeCount = 0;
+
+        foreach ($databases as $db) {
+            $volumeKeys = $db['volume_keys'];
+            $declarations = $db['volume_declarations'];
+            foreach ($volumeKeys as $volumeKey) {
+                $declaration = $declarations[$volumeKey] ?? ['external' => false];
+
+                // Skip external volumes - they are managed outside this deployment
+                if ($declaration['external'] === true) {
+                    Log::debug('Skipping external database volume on retry', [
+                        'project' => $project['project'],
+                        'volume_key' => $volumeKey,
+                    ]);
+
+                    continue;
+                }
+
+                // Use declared name if present, otherwise compose project format
+                $volumeName = $declaration['name'] ?? $slug.'_'.$volumeKey;
+                $volumeCount++;
+
+                $cmd = 'docker volume rm '.escapeshellarg($volumeName);
+                $result = $this->executor->execute($target, $cmd);
+                // Non-zero exit is swallowed (volume may not exist, or may be in use)
+                // We log but don't fail the deployment for volume cleanup issues
+                if ($result->failed()) {
+                    Log::debug('Failed to remove database volume on retry', [
+                        'project' => $project['project'],
+                        'volume' => $volumeName,
+                        'error' => $result->stderr,
+                    ]);
+                }
+            }
+        }
+
+        Log::info('cleanupDatabaseVolumes called', [
+            'project' => $project['project'],
+            'slug' => $slug,
+            'volume_count' => $volumeCount,
+        ]);
     }
 }

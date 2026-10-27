@@ -257,7 +257,7 @@ final class DatabaseImporter
 
         $count = (int) trim($result->stdout);
         if ($count > 0) {
-            throw new RuntimeException("target database {$database} already contains tables; a database-service bind mount may have carried restored data and the dump import was refused");
+            throw new RuntimeException("target database {$database} already contains tables; a named-volume database retains the previous import and the dump import was refused");
         }
     }
 

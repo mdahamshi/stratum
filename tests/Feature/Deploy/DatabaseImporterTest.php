@@ -216,7 +216,7 @@ describe('DatabaseImporter::import', function (): void {
             ->andReturn(new CommandResult(0, '5', ''));
 
         expect(fn () => $this->importer->import($server, $project))
-            ->toThrow(RuntimeException::class, 'target database mydb already contains tables; a database-service bind mount may have carried restored data and the dump import was refused');
+            ->toThrow(RuntimeException::class, 'target database mydb already contains tables; a named-volume database retains the previous import and the dump import was refused');
     });
 
     // (d) zero readiness budget throws
