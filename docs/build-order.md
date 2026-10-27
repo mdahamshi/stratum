@@ -361,3 +361,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-27 task-274 Deploy trigger: RunDeploymentJob, post-restore dispatch, and the deploy flag through RunMigrationJob
 - 2026-10-27 task-275 Migrate wizard: deploy-after-restore checkbox (default on) + orchestrator-managed warning
 - 2026-10-27 task-276 Migrate page: per-project deployment status rows and a retry action
+- 2026-10-27 task-277 Docs: ADR-0005 one-click migration deploy + backup-model section 6 redeploy amendment
