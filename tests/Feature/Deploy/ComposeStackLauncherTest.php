@@ -547,12 +547,12 @@ describe('ComposeStackLauncher::lastLogTail', function (): void {
             ->shouldReceive('cleanupContainer')
             ->once();
 
-        try {
-            $this->launcher->pull($server, $project);
-        } catch (RuntimeException) {
-        }
+        expect(fn () => $this->launcher->pull($server, $project))
+            ->toThrow(RuntimeException::class);
 
         $tail = $this->launcher->lastLogTail();
+        expect($tail)->not->toBe('');
+
         $lines = explode("\n", trim($tail));
         expect(count($lines))->toBeLessThanOrEqual(200);
     });
