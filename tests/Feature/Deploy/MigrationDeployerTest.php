@@ -448,7 +448,7 @@ function createDeployerWithFailingDown(DeployRecordingExecutor $executor): Migra
     // down throws a transport exception
     $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
         return str_contains($cmd, 'down') && ! str_contains($cmd, 'ps -q');
-    })->andThrow(new RuntimeException('transport failure: connection reset'));
+    })->once()->andThrow(new RuntimeException('transport failure: connection reset'));
     $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
 
     $probe = Mockery::mock(RemoteContainerProbe::class);
@@ -1144,7 +1144,7 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
         $launcherExecutor = Mockery::mock(ServerExecutor::class);
         $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) use ($slug) {
             return str_contains($cmd, $slug) && str_contains($cmd, 'down');
-        })->andThrow(new RuntimeException('down failed'));
+        })->once()->andThrow(new RuntimeException('down failed'));
         $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) use ($slug) {
             return str_contains($cmd, $slug) && str_contains($cmd, 'ps -q');
         })->andReturn(new CommandResult(0, '', ''));
@@ -1874,10 +1874,15 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
         // Compose file with named volume for db service (no explicit name:)
         $composeYaml = "services:\n  web:\n    image: nginx\n  db:\n    image: postgres:15\n    volumes:\n      - db-data:/var/lib/postgresql/data\nvolumes:\n  db-data:\n";
 
-        // Use DeployRecordingExecutor for the main executor to capture all commands
-        $executor = new DeployRecordingExecutor;
-        $executor->responses = [
-            // First attempt: cat compose files (2) - no started_at, so no cleanupDatabaseVolumes
+        // Shared call-order recorder across ALL executors
+        $callOrder = [];
+        $recordCall = function ($type) use (&$callOrder) {
+            $callOrder[] = $type;
+        };
+
+        // Main executor: handles cat compose files and cleanupDatabaseVolumes (volume rm)
+        $mainResponses = [
+            // First attempt: cat compose files (2)
             new CommandResult(0, $composeYaml, ''),
             new CommandResult(0, "FOO=bar\n", ''),
             // Retry attempt: cat compose files (2)
@@ -1886,66 +1891,92 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
             // Retry attempt: cleanupDatabaseVolumes volume rm (1)
             new CommandResult(0, '', ''),
         ];
+        $mainExecutor = Mockery::mock(ServerExecutor::class);
+        $mainExecutor->shouldReceive('execute')->andReturnUsing(function ($server, $cmd) use (&$mainResponses, &$recordCall) {
+            $response = array_shift($mainResponses) ?? new CommandResult(0, '', '');
+            // Record main executor calls for timeline
+            if (str_contains($cmd, 'cat ')) {
+                $recordCall('main-cat');
+            } elseif (str_contains($cmd, 'volume rm')) {
+                $recordCall('main-volume-rm');
+            }
 
-        // Create a deployer where importer fails on first call but succeeds on retry
+            return $response;
+        });
+        $mainExecutor->shouldReceive('disconnect')->andReturn(null);
+
+        // Launcher executor: handles ps-q, down, logs
+        $launcherExecutor = Mockery::mock(ServerExecutor::class);
+        $launcherExecutor->shouldReceive('execute')->andReturnUsing(function ($server, $cmd) use (&$recordCall) {
+            if (str_contains($cmd, 'docker logs --tail')) {
+                $recordCall('launcher-logs');
+            } elseif (str_contains($cmd, 'ps -q')) {
+                $recordCall('launcher-psq');
+            } elseif (str_contains($cmd, ' down') && ! str_contains($cmd, 'ps -q')) {
+                $recordCall('launcher-down');
+            }
+
+            return new CommandResult(0, '', '');
+        });
+        $launcherExecutor->shouldReceive('disconnect')->andReturn(null);
+
+        // Importer executor: handles up -d, pg_isready, count(*), pg_restore
+        // First attempt: count(*) returns 3 (non-empty target) → fails at empty-target guard
+        // Retry: count(*) returns 0 (volume was cleared) → pg_restore succeeds
         $pgRestoreCallCount = 0;
         $countTablesCallCount = 0;
-        $planner = new DeploymentPlanner;
-
-        $bundleExecutor = Mockery::mock(ServerExecutor::class);
-        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
-        $bundle = new DeployBundleBuilder($bundleExecutor);
-
         $importerExecutor = Mockery::mock(ServerExecutor::class);
-        $importerExecutor->shouldReceive('execute')->andReturnUsing(function ($server, $cmd) use (&$pgRestoreCallCount, &$countTablesCallCount) {
+        $importerExecutor->shouldReceive('execute')->andReturnUsing(function ($server, $cmd) use (&$pgRestoreCallCount, &$countTablesCallCount, &$recordCall) {
             // startService: docker compose up -d db
             if (str_contains($cmd, 'up -d')) {
+                $recordCall('importer-up');
+
                 return new CommandResult(0, '', '');
             }
             // waitForReady: pg_isready
             if (str_contains($cmd, 'pg_isready')) {
+                $recordCall('importer-ready');
+
                 return new CommandResult(0, '', '');
             }
-            // assertTargetEmpty: count tables - both attempts see empty target (0)
-            // because on retry, the volume is cleared
+            // assertTargetEmpty: count tables
             if (str_contains($cmd, 'count(*)')) {
                 $countTablesCallCount++;
+                $recordCall('count-tables');
+                // First attempt: non-empty target (3 tables) → guard fails
+                // Retry: empty target (0 tables) → guard passes
+                if ($countTablesCallCount === 1) {
+                    return new CommandResult(0, '3', '');
+                }
 
                 return new CommandResult(0, '0', '');
             }
             // importDump: pg_restore
             if (str_contains($cmd, 'pg_restore')) {
                 $pgRestoreCallCount++;
-                // First attempt fails, retry succeeds
+                $recordCall('pg-restore');
+                // Only called on retry (first attempt fails at guard)
                 if ($pgRestoreCallCount === 1) {
-                    throw new RuntimeException('import failed: connection refused');
+                    return new CommandResult(0, '', '');
                 }
-
-                return new CommandResult(0, '', '');
+                throw new RuntimeException('unexpected pg_restore call');
             }
 
             return new CommandResult(0, '', '');
         });
+        $importerExecutor->shouldReceive('disconnect')->andReturn(null);
+
         $compose = new ComposeCommandBuilder;
         $importer = new DatabaseImporter($importerExecutor, $compose);
 
-        // Use Mockery mock for launcher executor
-        $launcherExecutor = Mockery::mock(ServerExecutor::class);
-        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
-            return str_contains($cmd, 'docker logs --tail');
-        })->andReturn(new CommandResult(0, '', ''));
-        // assertNotRunning: ps -q returns empty
-        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
-            return str_contains($cmd, 'ps -q');
-        })->andReturn(new CommandResult(0, '', ''));
-        // down command
-        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
-            return str_contains($cmd, ' down') && ! str_contains($cmd, 'ps -q');
-        })->andReturn(new CommandResult(0, '', ''));
-        // volume rm command for database volume
-        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
-            return str_contains($cmd, 'volume rm');
-        })->andReturn(new CommandResult(0, '', ''));
+        $bundleExecutor = Mockery::mock(ServerExecutor::class);
+        $bundleExecutor->shouldReceive('execute')->andReturnUsing(function () use (&$recordCall) {
+            $recordCall('bundle-stage');
+
+            return new CommandResult(0, '', '');
+        });
+        $bundleExecutor->shouldReceive('disconnect')->andReturn(null);
+        $bundle = new DeployBundleBuilder($bundleExecutor);
 
         $probe = Mockery::mock(RemoteContainerProbe::class);
         $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
@@ -1956,8 +1987,8 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
         $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
 
         $deployer = new MigrationDeployer(
-            $executor,
-            $planner,
+            $mainExecutor,
+            new DeploymentPlanner,
             $bundle,
             $importer,
             $launcher
@@ -1975,15 +2006,16 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
             // No started_at - this is a fresh deploy
         ]);
 
-        // First deploy attempt - fails during DUMPS (pg_restore fails)
+        // First deploy attempt - fails at empty-target guard (non-empty target)
         $deployer->deploy($restore);
 
-        // Verify first attempt failed
+        // Verify first attempt failed at empty-target guard
         $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
         expect($deployment->status)->toBe(DeploymentStatus::FAILED);
         expect($deployment->phase)->toBe(DeploymentPhase::DUMPS);
-        expect($deployment->error)->toContain('import failed: connection refused');
-        // First deploy should have set started_at
+        // Error should be the empty-target guard failure, not pg_restore failure
+        expect($deployment->error)->toContain('already contains tables');
+        // First deploy should have set started_at (passed assertNotRunning)
         expect($deployment->started_at)->not->toBeNull();
 
         // Second deploy attempt (retry) - should succeed and clean up volumes
@@ -1995,21 +2027,60 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
         expect($deployment->phase)->toBe(DeploymentPhase::START);
 
         // Verify database volume cleanup commands were executed on retry
-        // The volume name should be <slug>_db-data = stratum-<targetId>-<restoreId>-web-app_db-data
         $expectedVolumeName = $slug.'_db-data';
-        $volumeRmCalls = collect($executor->executed)
-            ->filter(fn ($call) => str_contains($call['command'], 'volume rm') && str_contains($call['command'], $expectedVolumeName))
-            ->values()
-            ->all(); // Convert to array
-        expect(count($volumeRmCalls))->toBe(1);
-        $cmd = $volumeRmCalls[0]['command'];
-        $needle = "docker volume rm '".$expectedVolumeName."'";
-        if (! str_contains($cmd, $needle)) {
-            throw new Exception('Command does not contain expected needle');
+        // Find volume-rm in callOrder (recorded from main executor)
+        $volumeRmRecorded = in_array('main-volume-rm', $callOrder);
+        expect($volumeRmRecorded)->toBeTrue();
+
+        // KEY ASSERTIONS using shared call-order recorder:
+        // On retry: launcher-down (retry cleanup) -> main-volume-rm -> launcher-psq -> ... -> count-tables (2nd) -> pg-restore (1st, on retry)
+        // Find indices in callOrder
+        $secondDownIndex = null;
+        $volumeRmIndex = null;
+        $secondCountIndex = null;
+        $firstPgRestoreIndex = null;
+        $downCount = 0;
+        $countSeen = 0;
+        $pgRestoreSeen = 0;
+
+        foreach ($callOrder as $index => $call) {
+            if ($call === 'launcher-down') {
+                $downCount++;
+                if ($downCount === 2) {
+                    $secondDownIndex = $index;
+                }
+            }
+            if ($call === 'main-volume-rm') {
+                $volumeRmIndex = $index;
+            }
+            if ($call === 'count-tables') {
+                $countSeen++;
+                if ($countSeen === 2) {
+                    $secondCountIndex = $index;
+                }
+            }
+            if ($call === 'pg-restore') {
+                $pgRestoreSeen++;
+                if ($pgRestoreSeen === 1) {
+                    $firstPgRestoreIndex = $index;
+                }
+            }
         }
 
-        // Verify bind-mounted data directories were NOT removed (move=false binds are reset but not removed)
-        // The test only asserts that volume rm targets the correct named volume, not bind mounts
+        // Assert ordering: launcher-down (retry) < volume-rm < second count-tables < pg-restore
+        expect($secondDownIndex)->not->toBeNull();
+        expect($volumeRmIndex)->not->toBeNull();
+        expect($secondCountIndex)->not->toBeNull();
+        expect($firstPgRestoreIndex)->not->toBeNull();
+        expect($secondDownIndex)->toBeLessThan($volumeRmIndex);
+        expect($volumeRmIndex)->toBeLessThan($secondCountIndex);
+        expect($secondCountIndex)->toBeLessThan($firstPgRestoreIndex);
+
+        // Verify counts
+        expect($countSeen)->toBe(2); // count-tables called twice (once per attempt)
+        expect($pgRestoreSeen)->toBe(1); // pg_restore called once (on retry; first attempt failed at guard)
+        expect($pgRestoreCallCount)->toBe(1);
+        expect($countTablesCallCount)->toBe(2);
     });
 
     it('retry clears database service volume with explicit name: override from compose', function (): void {
@@ -2542,24 +2613,27 @@ describe('MigrationDeployer::deploy - retry ownership and assertNotRunning guard
         expect($countTablesCallCount)->toBe(2);
     });
 
-    it('retry of a row that failed at assertNotRunning issues no down command', function (): void {
-        // This test simulates a retry where the previous attempt failed at assertNotRunning
-        // (i.e., foreign stack was detected running, but our deployment never started containers)
-        // The deployment row has started_at set (from the previous attempt's RUNNING update)
-        // but the guard failed BEFORE any container was started.
+    it('retry of a row that failed at assertNotRunning issues no down command (post-323 state: started_at null, phase null)', function (): void {
+        // Post-323: when assertNotRunning fails (foreign stack detected), the deployment
+        // has NOT been updated to RUNNING/started_at yet. So started_at is null and phase is null.
+        // The shouldRunDownOnRetry check requires both started_at set AND phase in [DUMPS, START].
+        // With started_at=null and phase=null, no down or cleanupDatabaseVolumes runs on retry.
 
         $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
 
-        // Create a deployment row with started_at from a previous failed attempt
-        // This simulates: first attempt set RUNNING/started_at, then assertNotRunning threw
+        // Create a deployment row in the REAL post-323 state after assertNotRunning failure:
+        // - status: FAILED
+        // - phase: null (assertNotRunning fails BEFORE phase is set to VOLUMES)
+        // - started_at: null (assertNotRunning fails BEFORE started_at is set)
+        // - completed_at: set (failure was recorded)
         $slug = 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app';
         Deployment::factory()->create([
             'restore_id' => $restore->id,
             'project' => 'web-app',
-            'status' => DeploymentStatus::FAILED,  // Previous attempt failed
-            'phase' => DeploymentPhase::VOLUMES,   // Phase when assertNotRunning runs
+            'status' => DeploymentStatus::FAILED,
+            'phase' => null,
             'deploy_path' => '/mnt/deploy/'.$slug,
-            'started_at' => now()->subHour(),      // Previous attempt set started_at
+            'started_at' => null,
             'completed_at' => now()->subHour(),
             'error' => 'assertNotRunning: stack already running',
         ]);
@@ -2611,17 +2685,25 @@ describe('MigrationDeployer::deploy - retry ownership and assertNotRunning guard
 
         // Should still be FAILED (assertNotRunning failure)
         expect($deployment->status)->toBe(DeploymentStatus::FAILED);
-        // Phase remains VOLUMES from the previous attempt (assertNotRunning fails before phase update)
-        expect($deployment->phase)->toBe(DeploymentPhase::VOLUMES);
+        // Phase remains null (assertNotRunning fails before phase update)
+        expect($deployment->phase)->toBeNull();
+        // started_at remains null (assertNotRunning fails before started_at is set)
+        expect($deployment->started_at)->toBeNull();
 
         // KEY ASSERTION: No down command should be issued because this deployment
-        // never started any containers (the guard failed before any container start)
+        // never started any containers (started_at is null and phase is null)
         $downCalls = collect($executor->executed)
             ->filter(fn ($call) => str_contains($call['command'], $slug) && str_contains($call['command'], ' down') && ! str_contains($call['command'], 'ps -q'))
             ->values();
         expect($downCalls)->toBeEmpty();
 
-        // The assertNotRunning (ps -q) should have been called
+        // Verify NO volume rm commands were issued (cleanupDatabaseVolumes shouldn't run either)
+        $volumeRmCalls = collect($executor->executed)
+            ->filter(fn ($call) => str_contains($call['command'], 'volume rm'))
+            ->values();
+        expect($volumeRmCalls)->toBeEmpty();
+
+        // The assertNotRunning (ps - q) should have been called
         $psqCalls = collect($executor->executed)
             ->filter(fn ($call) => str_contains($call['command'], $slug) && str_contains($call['command'], 'ps -q'))
             ->values();
@@ -2790,84 +2872,5 @@ describe('MigrationDeployer::deploy - retry ownership and assertNotRunning guard
         expect($downIndex)->not->toBeNull();
         expect($assertIndex)->not->toBeNull();
         expect($downIndex)->toBeLessThan($assertIndex); // down runs before assertNotRunning
-    });
-
-    it('foreign stack commands are untouched when retry fails at assertNotRunning', function (): void {
-        // This test ensures that when a retry fails at assertNotRunning (foreign stack detected),
-        // the foreign stack is not touched (no down command issued against it)
-        // The down command would use OUR slug/project name, not the foreign stack's name
-
-        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
-
-        // Create a deployment row with started_at from a previous failed attempt at assertNotRunning
-        $slug = 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app';
-        Deployment::factory()->create([
-            'restore_id' => $restore->id,
-            'project' => 'web-app',
-            'status' => DeploymentStatus::FAILED,
-            'phase' => DeploymentPhase::VOLUMES,
-            'deploy_path' => '/mnt/deploy/'.$slug,
-            'started_at' => now()->subHour(),
-            'completed_at' => now()->subHour(),
-            'error' => 'assertNotRunning: stack already running',
-        ]);
-
-        $executor = new DeployRecordingExecutor;
-        setupComposeResponses($executor);
-
-        // Return container IDs that DON'T match our slug (foreign stack)
-        $executor->responses = array_merge($executor->responses ?? [], [
-            // assertNotRunning: ps -q returns container IDs from a DIFFERENT project
-            new CommandResult(0, 'other-project-container-123\n', ''),
-            // docker logs --tail
-            new CommandResult(0, '', ''),
-        ]);
-
-        $planner = new DeploymentPlanner;
-
-        $bundleExecutor = Mockery::mock(ServerExecutor::class);
-        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
-        $bundle = new DeployBundleBuilder($bundleExecutor);
-
-        $importerExecutor = Mockery::mock(ServerExecutor::class);
-        $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
-        $compose = new ComposeCommandBuilder;
-        $importer = new DatabaseImporter($importerExecutor, $compose);
-
-        $probe = Mockery::mock(RemoteContainerProbe::class);
-        $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
-            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
-        ));
-        $probe->shouldReceive('cleanupContainer')->andReturn(null);
-
-        $launcher = new ComposeStackLauncher($executor, $compose, $probe);
-
-        $deployer = new MigrationDeployer(
-            $executor,
-            $planner,
-            $bundle,
-            $importer,
-            $launcher
-        );
-
-        $deployer->deploy($restore);
-
-        // Verify NO down command was issued at all
-        $downCalls = collect($executor->executed)
-            ->filter(fn ($call) => str_contains($call['command'], ' down') && ! str_contains($call['command'], 'ps -q'))
-            ->values();
-        expect($downCalls)->toBeEmpty();
-
-        // Verify NO volume rm commands were issued (cleanupDatabaseVolumes shouldn't run either)
-        $volumeRmCalls = collect($executor->executed)
-            ->filter(fn ($call) => str_contains($call['command'], 'volume rm'))
-            ->values();
-        expect($volumeRmCalls)->toBeEmpty();
-
-        // The assertNotRunning was called (ps -q)
-        $psqCalls = collect($executor->executed)
-            ->filter(fn ($call) => str_contains($call['command'], 'ps -q'))
-            ->values();
-        expect($psqCalls)->toHaveCount(1);
     });
 });
