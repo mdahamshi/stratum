@@ -370,9 +370,17 @@ new #[Title('Migrate')] class extends Component {
         $audit->record(AuditAction::MIGRATION_RUN, AuditResult::SUCCESS, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'source_mode' => $this->sourceMode, 'backup_id' => $this->sourceMode === 'backup' ? $this->backupId : null, 'deploy_after_restore' => $this->deployAfterRestore]);
 
         if ($this->sourceMode === 'backup') {
-            $this->dispatch('toast', text: "Migration started from backup #{$this->backupId} — data lands in a fresh folder on the target, source stays untouched", variant: 'success');
+            if ($this->deployAfterRestore) {
+                $this->dispatch('toast', text: __('Migration started from backup #:id — data will be restored and deployed to the target', ['id' => $this->backupId]), variant: 'success');
+            } else {
+                $this->dispatch('toast', text: __('Migration started from backup #:id — data lands in a fresh folder on the target, source stays untouched', ['id' => $this->backupId]), variant: 'success');
+            }
         } else {
-            $this->dispatch('toast', text: 'Migration started — data lands in a fresh folder on the target, source stays untouched', variant: 'success');
+            if ($this->deployAfterRestore) {
+                $this->dispatch('toast', text: __('Migration started — data will be restored and deployed to the target'), variant: 'success');
+            } else {
+                $this->dispatch('toast', text: __('Migration started — data lands in a fresh folder on the target, source stays untouched'), variant: 'success');
+            }
         }
 
         $this->resetWizard();
@@ -700,7 +708,11 @@ new #[Title('Migrate')] class extends Component {
                     </div>
 
                     <div class="text-zinc-500 dark:text-zinc-400 italic">
-                        {{ __('Data lands in a fresh folder on the target; named docker volumes and database imports stay manual.') }}
+                        @if ($this->deployAfterRestore)
+                            {{ __('Named docker volumes are remapped, database dumps are imported, and data is moved to the deploy root.') }}
+                        @else
+                            {{ __('Data lands in a fresh folder on the target; named docker volumes and database imports stay manual.') }}
+                        @endif
                     </div>
                 </div>
             </flux:card>
@@ -753,12 +765,28 @@ new #[Title('Migrate')] class extends Component {
                                     {{ strtoupper($restore->status->value) }}
                                 </flux:badge>
                             </flux:text>
-                            <flux:text size="sm" class="block truncate font-mono text-zinc-500">
-                                {{ $restore->target_path ?? '—' }}
-                            </flux:text>
+                            @php
+                                $hasSucceededDeployment = $restore->deployments->where('status', DeploymentStatus::SUCCEEDED)->isNotEmpty();
+                                $hasAnyDeployment = $restore->deployments->isNotEmpty();
+                                $showDeployPath = $hasSucceededDeployment;
+                                $showRelaunchCommand = $restore->status === RestoreStatus::COMPLETED && !$hasAnyDeployment && !$restore->deploy_after_restore;
+                            @endphp
+                            @if ($showDeployPath)
+                                @foreach ($restore->deployments->where('status', DeploymentStatus::SUCCEEDED) as $deployment)
+                                    <flux:text size="sm" class="block truncate font-mono text-emerald-600 dark:text-emerald-400" data-test="deploy-path">
+                                        {{ $deployment->deploy_path ?? '—' }}
+                                    </flux:text>
+                                @endforeach
+                            @else
+                                <flux:text size="sm" class="block truncate font-mono text-zinc-500">
+                                    {{ $restore->target_path ?? '—' }}
+                                </flux:text>
+                            @endif
                             @if ($restore->status === RestoreStatus::COMPLETED)
-                                <x-restore.compose-downloads :restore="$restore" :entries="$this->composeArtifactsFor($restore)" />
-                                <x-restore.relaunch-commands :restore="$restore" :applications="$this->relaunchApplicationsFor($restore)" :restored-paths="$this->restoredHostPathsFor($restore)" />
+                                <x-restore.compose-downloads :restore="$restore" :entries="$this->composeArtifactsFor($restore)" :deploy-after-restore="$restore->deploy_after_restore" />
+                                @if ($showRelaunchCommand)
+                                    <x-restore.relaunch-commands :restore="$restore" :applications="$this->relaunchApplicationsFor($restore)" :restored-paths="$this->restoredHostPathsFor($restore)" />
+                                @endif
 
                                 {{-- Deployment block --}}
                                 <div class="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800" wire:poll.5s>
@@ -816,6 +844,11 @@ new #[Title('Migrate')] class extends Component {
                                                         </flux:badge>
                                                     @endif
                                                 </flux:text>
+                                                @if ($deployment->status === DeploymentStatus::SUCCEEDED && $deployment->deploy_path)
+                                                    <flux:text size="sm" class="font-mono text-emerald-600 dark:text-emerald-400" data-test="deploy-path">
+                                                        {{ $deployment->deploy_path }}
+                                                    </flux:text>
+                                                @endif
                                                 @if ($deployment->phase !== null)
                                                     <flux:text size="xs" class="text-zinc-500">
                                                         {{ $deployment->phase->value }}

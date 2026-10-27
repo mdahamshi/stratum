@@ -505,3 +505,267 @@ test('zero deployments with deploy after restore true renders deployment empty s
     // No retry button when there are no failed deployments
     $component->assertDontSee('data-test="retry-deployment"', escape: false);
 });
+
+/**
+ * Test: SUCCEEDED deployment renders deploy_path and does NOT render relaunch command
+ */
+test('succeeded deployment renders deploy_path and hides relaunch command', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    $deployment = Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::SUCCEEDED,
+        'phase' => DeploymentPhase::START,
+        'deploy_path' => '/home/stratum/apps/web',
+        'completed_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // Verify deploy path is rendered with data-test="deploy-path"
+    $component->assertSee('data-test="deploy-path"', escape: false);
+    $component->assertSee('/home/stratum/apps/web');
+    // Verify relaunch command is NOT rendered (since deploy succeeded)
+    $component->assertDontSee('data-test="copy-relaunch-command"', escape: false);
+    $component->assertDontSee('Relaunch command');
+});
+
+/**
+ * Test: Data-only restore (deploy_after_restore=false, no deployments) renders relaunch command
+ */
+test('data-only restore renders relaunch command', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => false,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // Verify relaunch-commands component IS rendered for data-only restore
+    // It shows "No captured runtime env" when no apps with runtime_env exist
+    $component->assertSee('No captured runtime env');
+    $component->assertSee('border-t border-zinc-100 pt-3', escape: false);
+    // Verify deploy path is NOT rendered
+    $component->assertDontSee('data-test="deploy-path"', escape: false);
+});
+
+/**
+ * Test: Partially failed deploy (one succeeded, one failed) shows deploy path for succeeded and failed row
+ */
+test('partially failed deploy shows deploy path for succeeded and failed row', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    $deployment1 = Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::SUCCEEDED,
+        'phase' => DeploymentPhase::START,
+        'deploy_path' => '/home/stratum/apps/web',
+        'completed_at' => now(),
+    ]);
+
+    $deployment2 = Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'api',
+        'status' => DeploymentStatus::FAILED,
+        'phase' => DeploymentPhase::VOLUMES,
+        'error' => 'Volume mount failed',
+        'completed_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // Verify deploy path is shown for succeeded deployment
+    $component->assertSee('data-test="deploy-path"', escape: false);
+    $component->assertSee('/home/stratum/apps/web');
+    // Verify failed deployment row is shown
+    $component->assertSee('data-test="deployment-status-failed"', escape: false);
+    $component->assertSee('Volume mount failed');
+    // Does NOT claim data is at target_path
+    $component->assertDontSee('/var/tmp/stratum/restores/1/1');
+});
+
+/**
+ * Test: Copy text shows remapped/imported when deploy_after_restore is true
+ */
+test('copy text shows remapped and imported when deploy after restore is true', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup')
+        ->set('backupId', $backup->id);
+
+    // Verify copy mentions remapped volumes and imported databases
+    $component->assertSee('remapped');
+    $component->assertSee('imported');
+    // Does NOT say manual/data-only
+    $component->assertDontSee('stay manual');
+});
+
+/**
+ * Test: Copy text shows manual when deploy_after_restore is false
+ */
+test('copy text shows manual when deploy after restore is false', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => false,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup')
+        ->set('backupId', $backup->id)
+        ->set('deployAfterRestore', false);
+
+    // Verify copy mentions manual handling
+    $component->assertSee('manual');
+    // Does NOT say remapped/imported
+    $component->assertDontSee('remapped');
+    $component->assertDontSee('imported');
+});
+
+/**
+ * Test: Migration started toast does not claim data stays at target_path when deploy is on
+ */
+test('migration started toast does not claim target_path when deploy is on', function (): void {
+    // Need a finalized plan for fresh backup mode
+    $this->plan->update(['finalized_at' => now(), 'blocked_reason' => null]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'fresh')
+        ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', true)
+        ->call('confirmMigration');
+
+    // The toast should be dispatched with success variant and correct text
+    $component->assertDispatched('toast', variant: 'success', text: 'Migration started — data will be restored and deployed to the target');
+    // Should NOT contain the old "data lands in a fresh folder" text
+    $component->assertNotDispatched('toast', variant: 'success', text: 'Migration started — data lands in a fresh folder on the target, source stays untouched');
+});
+
+/**
+ * Test: Migration started toast for backup mode with deploy on shows correct text
+ */
+test('migration started toast for backup mode with deploy on shows correct text', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup')
+        ->set('backupId', $backup->id)
+        ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', true)
+        ->call('confirmMigration');
+
+    // The toast should be dispatched with success variant and correct text
+    $component->assertDispatched('toast', variant: 'success', text: 'Migration started from backup #'.$backup->id.' — data will be restored and deployed to the target');
+    // Should NOT contain the old "data lands in a fresh folder" text
+    $component->assertNotDispatched('toast', variant: 'success', text: 'Migration started from backup #'.$backup->id.' — data lands in a fresh folder on the target, source stays untouched');
+});
+
+/**
+ * Test: Migration started toast for fresh mode with deploy off shows data-only text
+ */
+test('migration started toast for fresh mode with deploy off shows data-only text', function (): void {
+    // Need a finalized plan for fresh backup mode
+    $this->plan->update(['finalized_at' => now(), 'blocked_reason' => null]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'fresh')
+        ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', false)
+        ->call('confirmMigration');
+
+    // The toast should be dispatched with success variant and data-only text
+    $component->assertDispatched('toast', variant: 'success', text: 'Migration started — data lands in a fresh folder on the target, source stays untouched');
+});
+
+/**
+ * Test: Migration started toast for backup mode with deploy off shows data-only text
+ */
+test('migration started toast for backup mode with deploy off shows data-only text', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup')
+        ->set('backupId', $backup->id)
+        ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', false)
+        ->call('confirmMigration');
+
+    // The toast should be dispatched with success variant and data-only text
+    $component->assertDispatched('toast', variant: 'success', text: 'Migration started from backup #'.$backup->id.' — data lands in a fresh folder on the target, source stays untouched');
+});

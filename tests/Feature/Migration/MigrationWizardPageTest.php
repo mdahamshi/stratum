@@ -231,6 +231,7 @@ test('confirm dispatches RunMigrationJob with Queue::fake, toasts success, and r
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
         ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', false)
         ->call('confirmMigration');
 
     $component->assertDispatched('toast', variant: 'success', text: 'Migration started — data lands in a fresh folder on the target, source stays untouched');
@@ -635,6 +636,7 @@ test('backup mode with selected target+backup dispatches RunMigrationJob with so
         ->set('sourceMode', 'backup')
         ->set('targetServerId', $this->target->id)
         ->set('backupId', $backup->id)
+        ->set('deployAfterRestore', false)
         ->call('confirmMigration');
 
     $component->assertDispatched('toast', variant: 'success', text: "Migration started from backup #{$backup->id} — data lands in a fresh folder on the target, source stays untouched");
@@ -664,6 +666,7 @@ test('fresh mode still dispatches with backupId null and keeps the existing succ
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
         ->set('sourceMode', 'fresh')
         ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', false)
         ->call('confirmMigration');
 
     $component->assertDispatched('toast', variant: 'success', text: 'Migration started — data lands in a fresh folder on the target, source stays untouched');
@@ -790,7 +793,8 @@ test('backup preview renders manifest-sourced contents and hides latest plan ite
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
         ->set('sourceMode', 'backup')
         ->set('targetServerId', $this->target->id)
-        ->set('backupId', $backup->id);
+        ->set('backupId', $backup->id)
+        ->set('deployAfterRestore', false);
 
     $component->assertSee('data-test="backup-preview"', escape: false)
         ->assertSee("Backup #{$backup->id}")
@@ -817,7 +821,8 @@ test('legacy backup with null manifest renders backup preview with dashes and ze
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
         ->set('sourceMode', 'backup')
         ->set('targetServerId', $this->target->id)
-        ->set('backupId', $backup->id);
+        ->set('backupId', $backup->id)
+        ->set('deployAfterRestore', false);
 
     $component->assertSee('data-test="backup-preview"', escape: false)
         ->assertSee("Backup #{$backup->id}")

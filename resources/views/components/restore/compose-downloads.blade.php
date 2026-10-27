@@ -1,4 +1,4 @@
-@props(['restore', 'entries'])
+@props(['restore', 'entries', 'deployAfterRestore' => false])
 
 @if (count($entries) > 0)
     <div class="mt-2" data-test="compose-downloads">
@@ -13,6 +13,12 @@
                 @endif
             </div>
         @endforeach
-        <flux:text size="sm" class="text-zinc-500">{{ __('Named docker volumes are left as-is and need manual handling.') }}</flux:text>
+        <flux:text size="sm" class="text-zinc-500">
+            @if ($deployAfterRestore)
+                {{ __('Named docker volumes are remapped, database dumps are imported, and data is moved to the deploy root.') }}
+            @else
+                {{ __('Named docker volumes are left as-is and need manual handling.') }}
+            @endif
+        </flux:text>
     </div>
 @endif
