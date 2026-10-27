@@ -38,10 +38,44 @@ new #[Title('Migrate')] class extends Component {
 
     public ?int $backupId = null;
 
+    public bool $deployAfterRestore = true;
+
     public function mount(Server $server): void
     {
         $this->authorize('view', $server);
         $this->server = $server;
+
+        // If the source server's stacks are managed by an orchestrator, default to not auto-deploy
+        // User can still override by ticking the checkbox
+        if ($this->managedBy() !== null) {
+            $this->deployAfterRestore = false;
+        }
+    }
+
+    /**
+     * Detect if the source server's applications are managed by an orchestrator.
+     * Returns 'Coolify' if any application metadata has a label starting with 'coolify.',
+     * 'Dokploy' if any has a label starting with 'dokploy.', null otherwise.
+     */
+    #[Computed]
+    public function managedBy(): ?string
+    {
+        $applications = Application::query()->where('server_id', $this->server->id)->get();
+
+        foreach ($applications as $application) {
+            $labels = $application->metadata['labels'] ?? [];
+
+            foreach (array_keys($labels) as $labelKey) {
+                if (Str::startsWith($labelKey, 'coolify.')) {
+                    return 'Coolify';
+                }
+                if (Str::startsWith($labelKey, 'dokploy.')) {
+                    return 'Dokploy';
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -296,9 +330,9 @@ new #[Title('Migrate')] class extends Component {
             return;
         }
 
-        RunMigrationJob::dispatch($this->server->id, $target->id, $this->sourceMode === 'backup' ? $this->backupId : null);
+        RunMigrationJob::dispatch($this->server->id, $target->id, $this->sourceMode === 'backup' ? $this->backupId : null, $this->deployAfterRestore);
 
-        $audit->record(AuditAction::MIGRATION_RUN, AuditResult::SUCCESS, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'source_mode' => $this->sourceMode, 'backup_id' => $this->sourceMode === 'backup' ? $this->backupId : null]);
+        $audit->record(AuditAction::MIGRATION_RUN, AuditResult::SUCCESS, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'source_mode' => $this->sourceMode, 'backup_id' => $this->sourceMode === 'backup' ? $this->backupId : null, 'deploy_after_restore' => $this->deployAfterRestore]);
 
         if ($this->sourceMode === 'backup') {
             $this->dispatch('toast', text: "Migration started from backup #{$this->backupId} — data lands in a fresh folder on the target, source stays untouched", variant: 'success');
@@ -760,6 +794,23 @@ new #[Title('Migrate')] class extends Component {
                             </div>
                         </div>
                     @endif
+
+                    {{-- Deploy after restore checkbox --}}
+                    <div class="mt-4">
+                        @if ($this->managedBy() !== null)
+                            <flux:callout variant="warning" icon="exclamation-triangle" data-test="callout-managed-orchestrator">
+                                <flux:callout.text class="text-sm">
+                                    {{ "This server's stacks are managed by {$this->managedBy()}. Stratum will deliver the data but not start the stack unless you tick the box." }}
+                                </flux:callout.text>
+                            </flux:callout>
+                        @endif
+
+                        <flux:field>
+                            <flux:checkbox wire:model="deployAfterRestore" data-test="deploy-after-restore">
+                                {{ __('Start the stack on the target after the restore') }}
+                            </flux:checkbox>
+                        </flux:field>
+                    </div>
 
                     <div class="flex justify-end space-x-2 rtl:space-x-reverse">
                         <flux:button variant="filled" wire:click="closeConfirm">{{ __('Cancel') }}</flux:button>
