@@ -309,6 +309,279 @@ function createDeployerWithFailingStage(DeployRecordingExecutor $executor): Migr
     );
 }
 
+/**
+ * Create a deployer where importer fails during DUMPS phase (after starting containers)
+ * Uses mocked importer that throws immediately, and DeployRecordingExecutor for launcher to capture down command
+ */
+function createDeployerWithFailingImporterReal(DeployRecordingExecutor $executor): MigrationDeployer
+{
+    $planner = new DeploymentPlanner;
+
+    $bundleExecutor = Mockery::mock(ServerExecutor::class);
+    $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $bundle = new DeployBundleBuilder($bundleExecutor);
+
+    // Use mocked importer that throws on any execute (simulates failure during import)
+    $importerExecutor = Mockery::mock(ServerExecutor::class);
+    $importerExecutor->shouldReceive('execute')->andThrow(new RuntimeException('import failed: connection refused'));
+    $compose = new ComposeCommandBuilder;
+    $importer = new DatabaseImporter($importerExecutor, $compose);
+
+    // Use DeployRecordingExecutor for launcher to capture down command
+    // Set up responses for launcher commands
+    $executor->responses = array_merge($executor->responses ?? [], [
+        // assertNotRunning: ps -q returns empty
+        new CommandResult(0, '', ''),
+        // pull: not called in this test (probe mocked)
+        // down: called on failure
+        new CommandResult(0, '', ''),
+        // docker logs --tail
+        new CommandResult(0, '', ''),
+    ]);
+
+    $probe = Mockery::mock(RemoteContainerProbe::class);
+    $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+        timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+    ));
+    $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+    $launcher = new ComposeStackLauncher($executor, $compose, $probe);
+
+    return new MigrationDeployer(
+        $executor,
+        $planner,
+        $bundle,
+        $importer,
+        $launcher
+    );
+}
+
+/**
+ * Create a deployer where assertNotRunning fails (foreign stack running)
+ * Uses real ComposeStackLauncher with DeployRecordingExecutor that returns running containers
+ */
+function createDeployerWithAssertNotRunningFailure(DeployRecordingExecutor $executor): MigrationDeployer
+{
+    $planner = new DeploymentPlanner;
+
+    $bundleExecutor = Mockery::mock(ServerExecutor::class);
+    $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $bundle = new DeployBundleBuilder($bundleExecutor);
+
+    $importerExecutor = Mockery::mock(ServerExecutor::class);
+    $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $compose = new ComposeCommandBuilder;
+    $importer = new DatabaseImporter($importerExecutor, $compose);
+
+    // Use DeployRecordingExecutor for launcher
+    // assertNotRunning returns container IDs (non-empty) -> throws
+    $executor->responses = array_merge($executor->responses ?? [], [
+        // assertNotRunning: ps -q returns container IDs
+        new CommandResult(0, 'container123\n', ''),
+        // docker logs --tail (called in catch block for error logging)
+        new CommandResult(0, '', ''),
+    ]);
+
+    $probe = Mockery::mock(RemoteContainerProbe::class);
+    $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+        timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+    ));
+    $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+    $launcher = new ComposeStackLauncher($executor, $compose, $probe);
+
+    return new MigrationDeployer(
+        $executor,
+        $planner,
+        $bundle,
+        $importer,
+        $launcher
+    );
+}
+
+/**
+ * Create a deployer where launcher down throws a transport exception
+ * Uses DeployRecordingExecutor for launcher to capture down command
+ */
+function createDeployerWithFailingDown(DeployRecordingExecutor $executor): MigrationDeployer
+{
+    $planner = new DeploymentPlanner;
+
+    $bundleExecutor = Mockery::mock(ServerExecutor::class);
+    $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $bundle = new DeployBundleBuilder($bundleExecutor);
+
+    // Importer starts container then fails on import
+    $importerExecutor = Mockery::mock(ServerExecutor::class);
+    $importerExecutor->shouldReceive('execute')->andReturnUsing(function ($server, $cmd) {
+        // startService: docker compose up -d db
+        if (str_contains($cmd, 'up -d')) {
+            return new CommandResult(0, '', '');
+        }
+        // waitForReady: pg_isready - return success
+        if (str_contains($cmd, 'pg_isready')) {
+            return new CommandResult(0, '', '');
+        }
+        // assertTargetEmpty: count tables
+        if (str_contains($cmd, 'count(*)')) {
+            return new CommandResult(0, '0', '');
+        }
+        // importDump: pg_restore - this fails
+        if (str_contains($cmd, 'pg_restore')) {
+            throw new RuntimeException('import failed: connection refused');
+        }
+
+        return new CommandResult(0, '', '');
+    });
+    $compose = new ComposeCommandBuilder;
+    $importer = new DatabaseImporter($importerExecutor, $compose);
+
+    // Use DeployRecordingExecutor for launcher - but we need to make down throw
+    // We'll use a mock for the launcher executor that throws on down
+    $launcherExecutor = Mockery::mock(ServerExecutor::class);
+    $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+        return str_contains($cmd, 'ps -q');
+    })->andReturn(new CommandResult(0, '', ''));
+    $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+        return str_contains($cmd, 'docker logs --tail');
+    })->andReturn(new CommandResult(0, '', ''));
+    // down throws a transport exception
+    $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+        return str_contains($cmd, 'down') && ! str_contains($cmd, 'ps -q');
+    })->andThrow(new RuntimeException('transport failure: connection reset'));
+    $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+
+    $probe = Mockery::mock(RemoteContainerProbe::class);
+    $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+        timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+    ));
+    $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+    $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+    return new MigrationDeployer(
+        $executor,
+        $planner,
+        $bundle,
+        $importer,
+        $launcher
+    );
+}
+
+/**
+ * Create a deployer where importer fails on readiness timeout (after starting container)
+ * Uses DeployRecordingExecutor for launcher to capture down command
+ */
+function createDeployerWithFailingReadiness(DeployRecordingExecutor $executor): MigrationDeployer
+{
+    $planner = new DeploymentPlanner;
+
+    $bundleExecutor = Mockery::mock(ServerExecutor::class);
+    $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $bundle = new DeployBundleBuilder($bundleExecutor);
+
+    $importerExecutor = Mockery::mock(ServerExecutor::class);
+    $importerExecutor->shouldReceive('execute')->andReturnUsing(function ($server, $cmd) {
+        // startService: docker compose up -d db
+        if (str_contains($cmd, 'up -d')) {
+            return new CommandResult(0, '', '');
+        }
+        // waitForReady: pg_isready - always fails (readiness timeout)
+        if (str_contains($cmd, 'pg_isready')) {
+            return new CommandResult(1, '', 'connection refused');
+        }
+
+        return new CommandResult(0, '', '');
+    });
+    $compose = new ComposeCommandBuilder;
+    $importer = new DatabaseImporter($importerExecutor, $compose);
+
+    // Use DeployRecordingExecutor for launcher to capture down command
+    $executor->responses = array_merge($executor->responses ?? [], [
+        // assertNotRunning: ps -q returns empty
+        new CommandResult(0, '', ''),
+        // down: called on failure
+        new CommandResult(0, '', ''),
+        // docker logs --tail
+        new CommandResult(0, '', ''),
+    ]);
+
+    $probe = Mockery::mock(RemoteContainerProbe::class);
+    $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+        timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+    ));
+    $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+    $launcher = new ComposeStackLauncher($executor, $compose, $probe);
+
+    return new MigrationDeployer(
+        $executor,
+        $planner,
+        $bundle,
+        $importer,
+        $launcher
+    );
+}
+
+/**
+ * Create a deployer where importer fails on empty-target guard (after starting container)
+ * Uses DeployRecordingExecutor for launcher to capture down command
+ */
+function createDeployerWithFailingEmptyTarget(DeployRecordingExecutor $executor): MigrationDeployer
+{
+    $planner = new DeploymentPlanner;
+
+    $bundleExecutor = Mockery::mock(ServerExecutor::class);
+    $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $bundle = new DeployBundleBuilder($bundleExecutor);
+
+    $importerExecutor = Mockery::mock(ServerExecutor::class);
+    $importerExecutor->shouldReceive('execute')->andReturnUsing(function ($server, $cmd) {
+        // startService: docker compose up -d db
+        if (str_contains($cmd, 'up -d')) {
+            return new CommandResult(0, '', '');
+        }
+        // waitForReady: pg_isready - return success
+        if (str_contains($cmd, 'pg_isready')) {
+            return new CommandResult(0, '', '');
+        }
+        // assertTargetEmpty: count tables - returns count > 0
+        if (str_contains($cmd, 'count(*)')) {
+            return new CommandResult(0, '5', '');
+        }
+
+        return new CommandResult(0, '', '');
+    });
+    $compose = new ComposeCommandBuilder;
+    $importer = new DatabaseImporter($importerExecutor, $compose);
+
+    // Use DeployRecordingExecutor for launcher to capture down command
+    $executor->responses = array_merge($executor->responses ?? [], [
+        // assertNotRunning: ps -q returns empty
+        new CommandResult(0, '', ''),
+        // down: called on failure
+        new CommandResult(0, '', ''),
+        // docker logs --tail
+        new CommandResult(0, '', ''),
+    ]);
+
+    $probe = Mockery::mock(RemoteContainerProbe::class);
+    $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+        timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+    ));
+    $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+    $launcher = new ComposeStackLauncher($executor, $compose, $probe);
+
+    return new MigrationDeployer(
+        $executor,
+        $planner,
+        $bundle,
+        $importer,
+        $launcher
+    );
+}
+
 beforeEach(function (): void {
     $this->user = User::factory()->create();
     $this->sourceServer = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Source Server']);
@@ -1221,5 +1494,329 @@ describe('MigrationDeployer::deploy - error handling', function (): void {
         expect($deployment->phase)->toBeNull();
         expect($deployment->error)->toContain('PASSWORD=***');
         expect($deployment->error)->not->toContain('secret123');
+    });
+});
+
+describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (): void {
+    beforeEach(function (): void {
+        Config::set('deploy.base_dir', '/mnt/deploy');
+        Config::set('deploy.up_timeout_seconds', 900);
+        Config::set('deploy.db_poll_interval_ms', 2000);
+        Config::set('deploy.log_tail_lines', 200);
+    });
+
+    it('DUMPS-phase import failure issues docker compose down without -v before marking FAILED', function (): void {
+        // Add a database to the manifest so importer runs
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml', '/opt/web/.env'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [
+                    [
+                        'compose_project' => 'web-app',
+                        'service' => 'db',
+                        'container_name' => 'web-app-db-1',
+                        'engine' => 'postgres',
+                        'database' => 'app',
+                        'user' => 'app',
+                        'password' => 'secret',
+                        'dump_path' => '/var/tmp/stratum/restores/1/1/1/db/app.sql',
+                        'dump_mount' => '/mnt/restore',
+                        'status' => 'ok',
+                    ],
+                ],
+            ],
+        ]);
+
+        // Create Application record for the db service so planner finds it
+        Application::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'postgres:15',
+            'slug' => 'web-app-db',
+            'metadata' => [
+                'labels' => [
+                    'com.docker.compose.service' => 'db',
+                    'com.docker.compose.project' => 'web-app',
+                ],
+            ],
+            'runtime_env' => ['POSTGRES_DB=app', 'POSTGRES_USER=app', 'POSTGRES_PASSWORD=secret'],
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+        // Need 2 cat responses for compose files (docker-compose.yml, .env)
+        // Launcher responses (assertNotRunning ps-q, down, logs) are added by test helper
+        $executor->responses = [
+            new CommandResult(0, "services:\n  web:\n    image: nginx\n  db:\n    image: postgres\n", ''),
+            new CommandResult(0, "FOO=bar\n", ''),
+        ];
+        $deployer = createDeployerWithFailingImporterReal($executor);
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBe(DeploymentPhase::DUMPS);
+        expect($deployment->completed_at)->not->toBeNull();
+        // Error should be the import error, not a cleanup error
+        expect($deployment->error)->toContain('import failed: connection refused');
+        expect($deployment->error)->not->toContain('transport failure');
+
+        // Verify down command was issued without -v (i.e., not "down -v")
+        $downCalls = collect($executor->executed)
+            ->filter(fn ($call) => str_contains($call['command'], 'web-app') && str_contains($call['command'], ' down') && ! str_contains($call['command'], 'ps -q'))
+            ->values();
+        expect($downCalls)->toHaveCount(1);
+        // Check for "down -v" (with space before -v) to avoid false positive from "docker run -v"
+        expect($downCalls[0]['command'])->not->toContain('down -v');
+        expect($downCalls[0]['command'])->toContain('web-app');
+    });
+
+    it('DUMPS-phase readiness timeout issues docker compose down without -v before marking FAILED', function (): void {
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml', '/opt/web/.env'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [
+                    [
+                        'compose_project' => 'web-app',
+                        'service' => 'db',
+                        'container_name' => 'web-app-db-1',
+                        'engine' => 'postgres',
+                        'database' => 'app',
+                        'user' => 'app',
+                        'password' => 'secret',
+                        'dump_path' => '/var/tmp/stratum/restores/1/1/1/db/app.sql',
+                        'dump_mount' => '/mnt/restore',
+                        'status' => 'ok',
+                    ],
+                ],
+            ],
+        ]);
+
+        Application::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'postgres:15',
+            'slug' => 'web-app-db',
+            'metadata' => [
+                'labels' => [
+                    'com.docker.compose.service' => 'db',
+                    'com.docker.compose.project' => 'web-app',
+                ],
+            ],
+            'runtime_env' => ['POSTGRES_DB=app', 'POSTGRES_USER=app', 'POSTGRES_PASSWORD=secret'],
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+        // Need 2 cat responses for compose files (docker-compose.yml, .env)
+        // Launcher responses (assertNotRunning ps-q, down, logs) are added by test helper
+        $executor->responses = [
+            new CommandResult(0, "services:\n  web:\n    image: nginx\n  db:\n    image: postgres\n", ''),
+            new CommandResult(0, "FOO=bar\n", ''),
+        ];
+        $deployer = createDeployerWithFailingReadiness($executor);
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBe(DeploymentPhase::DUMPS);
+        // Error should be the readiness error
+        expect($deployment->error)->toContain('did not become ready');
+
+        // Verify down command was issued without -v
+        $downCalls = collect($executor->executed)
+            ->filter(fn ($call) => str_contains($call['command'], 'web-app') && str_contains($call['command'], ' down') && ! str_contains($call['command'], 'ps -q'))
+            ->values();
+        expect($downCalls)->toHaveCount(1);
+        expect($downCalls[0]['command'])->not->toContain('down -v');
+    });
+
+    it('DUMPS-phase empty-target guard failure issues docker compose down without -v before marking FAILED', function (): void {
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml', '/opt/web/.env'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [
+                    [
+                        'compose_project' => 'web-app',
+                        'service' => 'db',
+                        'container_name' => 'web-app-db-1',
+                        'engine' => 'postgres',
+                        'database' => 'app',
+                        'user' => 'app',
+                        'password' => 'secret',
+                        'dump_path' => '/var/tmp/stratum/restores/1/1/1/db/app.sql',
+                        'dump_mount' => '/mnt/restore',
+                        'status' => 'ok',
+                    ],
+                ],
+            ],
+        ]);
+
+        Application::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'postgres:15',
+            'slug' => 'web-app-db',
+            'metadata' => [
+                'labels' => [
+                    'com.docker.compose.service' => 'db',
+                    'com.docker.compose.project' => 'web-app',
+                ],
+            ],
+            'runtime_env' => ['POSTGRES_DB=app', 'POSTGRES_USER=app', 'POSTGRES_PASSWORD=secret'],
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+        // Need 2 cat responses for compose files (docker-compose.yml, .env)
+        // Launcher responses (assertNotRunning ps-q, down, logs) are added by test helper
+        $executor->responses = [
+            new CommandResult(0, "services:\n  web:\n    image: nginx\n  db:\n    image: postgres\n", ''),
+            new CommandResult(0, "FOO=bar\n", ''),
+        ];
+        $deployer = createDeployerWithFailingEmptyTarget($executor);
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBe(DeploymentPhase::DUMPS);
+        // Error should be the empty-target error
+        expect($deployment->error)->toContain('already contains tables');
+
+        // Verify down command was issued without -v
+        $downCalls = collect($executor->executed)
+            ->filter(fn ($call) => str_contains($call['command'], 'web-app') && str_contains($call['command'], ' down') && ! str_contains($call['command'], 'ps -q'))
+            ->values();
+        expect($downCalls)->toHaveCount(1);
+        expect($downCalls[0]['command'])->not->toContain('down -v');
+    });
+
+    it('VOLUMES-phase failure before any container start issues NO down command', function (): void {
+        $executor = new DeployRecordingExecutor;
+        setupComposeResponses($executor);
+        $deployer = createDeployerWithFailingStage($executor);
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBe(DeploymentPhase::VOLUMES);
+
+        // Verify NO down command was issued
+        $downCalls = collect($executor->executed)
+            ->filter(fn ($call) => str_contains($call['command'], 'web-app') && str_contains($call['command'], ' down') && ! str_contains($call['command'], 'ps -q'))
+            ->values();
+        expect($downCalls)->toBeEmpty();
+    });
+
+    it('assertNotRunning failure (foreign stack) issues NO down command', function (): void {
+        $executor = new DeployRecordingExecutor;
+        setupComposeResponses($executor);
+        $deployer = createDeployerWithAssertNotRunningFailure($executor);
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBe(DeploymentPhase::VOLUMES); // Phase set before assertNotRunning
+
+        // Verify NO down command was issued
+        $downCalls = collect($executor->executed)
+            ->filter(fn ($call) => str_contains($call['command'], 'web-app') && str_contains($call['command'], ' down') && ! str_contains($call['command'], 'ps -q'))
+            ->values();
+        expect($downCalls)->toBeEmpty();
+    });
+
+    it('down throwing transport exception preserves original stage error', function (): void {
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml', '/opt/web/.env'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [
+                    [
+                        'compose_project' => 'web-app',
+                        'service' => 'db',
+                        'container_name' => 'web-app-db-1',
+                        'engine' => 'postgres',
+                        'database' => 'app',
+                        'user' => 'app',
+                        'password' => 'secret',
+                        'dump_path' => '/var/tmp/stratum/restores/1/1/1/db/app.sql',
+                        'dump_mount' => '/mnt/restore',
+                        'status' => 'ok',
+                    ],
+                ],
+            ],
+        ]);
+
+        Application::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'postgres:15',
+            'slug' => 'web-app-db',
+            'metadata' => [
+                'labels' => [
+                    'com.docker.compose.service' => 'db',
+                    'com.docker.compose.project' => 'web-app',
+                ],
+            ],
+            'runtime_env' => ['POSTGRES_DB=app', 'POSTGRES_USER=app', 'POSTGRES_PASSWORD=secret'],
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+        // Need 2 cat responses for compose files (docker-compose.yml, .env)
+        // Launcher responses (assertNotRunning ps-q, down, logs) are added by test helper
+        $executor->responses = [
+            new CommandResult(0, "services:\n  web:\n    image: nginx\n  db:\n    image: postgres\n", ''),
+            new CommandResult(0, "FOO=bar\n", ''),
+        ];
+        $deployer = createDeployerWithFailingDown($executor);
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBe(DeploymentPhase::DUMPS);
+        // Error should be the original import error, not the transport failure
+        expect($deployment->error)->toContain('import failed: connection refused');
+        expect($deployment->error)->not->toContain('transport failure');
+        expect($deployment->error)->not->toContain('connection reset');
     });
 });

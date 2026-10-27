@@ -290,6 +290,9 @@ class MigrationDeployer
             'log_tail' => null,
         ]);
 
+        // Track whether containers may have been started (so we can clean up on failure)
+        $mayHaveStarted = false;
+
         try {
             // Phase: VOLUMES - stage the bundle
             $this->launcher->assertNotRunning($target, $project);
@@ -300,12 +303,14 @@ class MigrationDeployer
             $deployment->update(['phase' => DeploymentPhase::IMAGES]);
             $this->launcher->pull($target, $project);
 
-            // Phase: DUMPS - import databases
+            // Phase: DUMPS - import databases (starts database containers)
             $deployment->update(['phase' => DeploymentPhase::DUMPS]);
+            $mayHaveStarted = true;
             $this->importer->import($target, $project);
 
             // Phase: START - bring up the stack
             $deployment->update(['phase' => DeploymentPhase::START]);
+            $mayHaveStarted = true;
             $this->launcher->up($target, $project);
 
             // Success
@@ -316,6 +321,17 @@ class MigrationDeployer
                 'log_tail' => null,
             ]);
         } catch (Throwable $e) {
+            // If containers may have been started, run down best-effort before recording failure
+            // Do not run down for VOLUMES-phase failure before any container start,
+            // and never run down after assertNotRunning failure (foreign stack)
+            if ($mayHaveStarted) {
+                try {
+                    $this->launcher->down($target, $project);
+                } catch (Throwable) {
+                    // Down failure (transport exception, etc.) must not mask the primary error
+                }
+            }
+
             // Failure: record scrubbed error and log tail, then continue with next project
             $error = ResticJsonParser::tailErrorOutput($e->getMessage());
             $logTail = $this->launcher->lastLogTail() ?: null;

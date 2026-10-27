@@ -368,3 +368,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-27 task-330 ComposeStackLauncher tests: assert the detached pull and up commands
 - 2026-10-27 task-332 DeploymentModelTest: rely on the migration constraints and pin the schema default
 - 2026-10-27 task-328 Roadmap phase 12: record the shipped optional compose deploy
+- 2026-10-27 task-320 Migration deploy: tear down containers started before a database-phase failure
