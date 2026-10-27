@@ -764,20 +764,31 @@ new #[Title('Migrate')] class extends Component {
                                 <div class="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800" wire:poll.5s>
                                     @php
                                         $deployments = $restore->deployments;
-                                        $hasRunningOrPending = $deployments->whereIn('status', [DeploymentStatus::PENDING, DeploymentStatus::RUNNING])->isNotEmpty();
+                                        $hasRunning = $deployments->where('status', DeploymentStatus::RUNNING)->isNotEmpty();
+                                        $hasPending = $deployments->where('status', DeploymentStatus::PENDING)->isNotEmpty();
                                         $hasFailed = $deployments->where('status', DeploymentStatus::FAILED)->isNotEmpty();
                                         $hasAny = $deployments->isNotEmpty();
+                                        $showRetryButton = $hasFailed && !$hasRunning && !$hasPending;
                                     @endphp
 
-                                    @if (!$restore->deploy_after_restore && !$hasAny)
-                                        <flux:text size="sm" class="text-zinc-500" data-test="deployment-not-requested">
-                                            {{ __('Not deployed') }}
-                                        </flux:text>
-                                    @elseif ($hasRunningOrPending)
-                                        <flux:text size="sm" class="text-blue-600 dark:text-blue-400" data-test="deployment-in-progress">
-                                            {{ __('Deploying...') }}
-                                        </flux:text>
-                                    @elseif ($hasAny)
+                                    @if (!$hasAny)
+                                        @if (!$restore->deploy_after_restore)
+                                            <flux:text size="sm" class="text-zinc-500" data-test="deployment-not-requested">
+                                                {{ __('Not deployed') }}
+                                            </flux:text>
+                                        @else
+                                            <div data-test="deployment-empty">
+                                                <flux:text size="sm" class="text-zinc-500">
+                                                    {{ __('No compose projects to deploy') }}
+                                                </flux:text>
+                                                @if ($showRetryButton)
+                                                    <flux:button variant="outline" size="sm" class="mt-2" wire:click="retryDeployment({{ $restore->id }})" data-test="retry-deployment">
+                                                        {{ __('Retry deployment') }}
+                                                    </flux:button>
+                                                @endif
+                                            </div>
+                                        @endif
+                                    @else
                                         @foreach ($deployments as $deployment)
                                             @php
                                                 $statusLabel = match ($deployment->status) {
@@ -792,13 +803,18 @@ new #[Title('Migrate')] class extends Component {
                                                     DeploymentStatus::SUCCEEDED => 'green',
                                                     DeploymentStatus::FAILED => 'red',
                                                 };
+                                                $isInProgress = in_array($deployment->status, [DeploymentStatus::PENDING, DeploymentStatus::RUNNING], true);
                                             @endphp
                                             <div class="mt-2" data-test="deployment-row">
                                                 <flux:text size="sm" class="font-medium">
                                                     {{ $deployment->project }}
-                                                    <flux:badge :color="$statusBadgeColor" class="ml-2" data-test="deployment-status-{{ $deployment->status->value }}">
-                                                        {{ $statusLabel }}
-                                                    </flux:badge>
+                                                    @if ($isInProgress)
+                                                        <x-ops.in-flight variant="row" :label="$statusLabel" :badgeLabel="$statusLabel" badgeColor="{{ $statusBadgeColor }}" class="ml-2" data-test="deployment-status-{{ $deployment->status->value }}" role="status" aria-live="polite" />
+                                                    @else
+                                                        <flux:badge :color="$statusBadgeColor" class="ml-2" data-test="deployment-status-{{ $deployment->status->value }}">
+                                                            {{ $statusLabel }}
+                                                        </flux:badge>
+                                                    @endif
                                                 </flux:text>
                                                 @if ($deployment->phase !== null)
                                                     <flux:text size="xs" class="text-zinc-500">
@@ -813,7 +829,7 @@ new #[Title('Migrate')] class extends Component {
                                             </div>
                                         @endforeach
 
-                                        @if ($hasFailed)
+                                        @if ($showRetryButton)
                                             <flux:button variant="outline" size="sm" class="mt-2" wire:click="retryDeployment({{ $restore->id }})" data-test="retry-deployment">
                                                 {{ __('Retry deployment') }}
                                             </flux:button>
