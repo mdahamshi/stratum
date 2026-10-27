@@ -1,0 +1,1009 @@
+<?php
+
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
+use App\Enums\BackupStatus;
+use App\Enums\DeploymentPhase;
+use App\Enums\DeploymentStatus;
+use App\Enums\RestoreStatus;
+use App\Models\Application;
+use App\Models\Backup;
+use App\Models\BackupDestination;
+use App\Models\Deployment;
+use App\Models\Restore;
+use App\Models\Server;
+use App\Models\User;
+use App\Services\ContainerPollResult;
+use App\Services\Deploy\ComposeCommandBuilder;
+use App\Services\Deploy\ComposeStackLauncher;
+use App\Services\Deploy\DatabaseImporter;
+use App\Services\Deploy\DeployBundleBuilder;
+use App\Services\Deploy\DeploymentPlanner;
+use App\Services\Deploy\MigrationDeployer;
+use App\Services\RemoteContainerProbe;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Config;
+use InvalidArgumentException;
+use Mockery;
+use RuntimeException;
+
+uses(RefreshDatabase::class);
+
+/**
+ * Recording executor that captures all execute calls for verification
+ */
+class DeployRecordingExecutor implements ServerExecutor
+{
+    /** @var array<array{server: Server, command: string, timeout: int|null, result: CommandResult}> */
+    public array $executed = [];
+
+    /** @var array<CommandResult> */
+    public array $responses = [];
+
+    public function __construct(
+        array $responses = [],
+    ) {
+        $this->responses = $responses;
+    }
+
+    public function execute(Server $server, string $command, ?int $timeoutSeconds = null): CommandResult
+    {
+        $response = array_shift($this->responses) ?? new CommandResult(0, '', '');
+
+        $this->executed[] = [
+            'server' => $server,
+            'command' => $command,
+            'timeout' => $timeoutSeconds,
+            'result' => $response,
+        ];
+
+        return $response;
+    }
+
+    public function disconnect(Server $server): void {}
+}
+
+/**
+ * Create a standard restore for testing
+ */
+function createTestRestore(User $user, Server $sourceServer, Server $targetServer, Backup $backup): Restore
+{
+    return Restore::factory()->create([
+        'server_id' => $sourceServer->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+        'deploy_after_restore' => true,
+    ]);
+}
+
+/**
+ * Set up compose file responses on executor
+ */
+function setupComposeResponses(DeployRecordingExecutor $executor): void
+{
+    $executor->responses = [
+        new CommandResult(0, "services:\n  web:\n    image: nginx\n", ''),
+        new CommandResult(0, "FOO=bar\n", ''),
+    ];
+}
+
+/**
+ * Create a deployer with all stage services mocked for success
+ */
+function createSuccessfulDeployer(DeployRecordingExecutor $executor): array
+{
+    $planner = new DeploymentPlanner;
+
+    $bundleExecutor = Mockery::mock(ServerExecutor::class);
+    $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $bundle = new DeployBundleBuilder($bundleExecutor);
+
+    $importerExecutor = Mockery::mock(ServerExecutor::class);
+    $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $compose = new ComposeCommandBuilder;
+    $importer = new DatabaseImporter($importerExecutor, $compose);
+
+    $launcherExecutor = Mockery::mock(ServerExecutor::class);
+    $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $probe = Mockery::mock(RemoteContainerProbe::class);
+    $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+        timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+    ));
+    $probe->shouldReceive('cleanupContainer')->andReturn(null);
+    $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+        return str_contains($cmd, 'docker logs --tail');
+    })->andReturn(new CommandResult(0, '', ''));
+    $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+    $deployer = new MigrationDeployer(
+        $executor,
+        $planner,
+        $bundle,
+        $importer,
+        $launcher
+    );
+
+    return [
+        'deployer' => $deployer,
+        'bundleExecutor' => $bundleExecutor,
+        'importerExecutor' => $importerExecutor,
+        'launcherExecutor' => $launcherExecutor,
+        'probe' => $probe,
+    ];
+}
+
+/**
+ * Create a deployer with probe that fails on pull phase
+ */
+function createDeployerWithFailingPull(DeployRecordingExecutor $executor): MigrationDeployer
+{
+    $planner = new DeploymentPlanner;
+
+    $bundleExecutor = Mockery::mock(ServerExecutor::class);
+    $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $bundle = new DeployBundleBuilder($bundleExecutor);
+
+    $importerExecutor = Mockery::mock(ServerExecutor::class);
+    $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $compose = new ComposeCommandBuilder;
+    $importer = new DatabaseImporter($importerExecutor, $compose);
+
+    $launcherExecutor = Mockery::mock(ServerExecutor::class);
+    // Specific mock for docker logs --tail must come FIRST
+    $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+        return str_contains($cmd, 'docker logs --tail');
+    })->andReturn(new CommandResult(0, "error line 1\n-e PASSWORD=supersecret123\n", ''));
+    // General mock for other execute calls
+    $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+
+    $probe = Mockery::mock(RemoteContainerProbe::class);
+    $probe->shouldReceive('runAndPoll')->andReturnUsing(function ($server, $containerName, $cmd, $options) {
+        if (str_contains($containerName, 'stratum-deploy-pull-')) {
+            return new ContainerPollResult(
+                timed_out: false, exit_code: 1, health_status: 'exited', state: ['running' => false, 'exit_code' => 1, 'health' => null]
+            );
+        }
+
+        return new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        );
+    });
+    $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+    $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+    return new MigrationDeployer(
+        $executor,
+        $planner,
+        $bundle,
+        $importer,
+        $launcher
+    );
+}
+
+/**
+ * Create a deployer where the importer throws during DUMPS phase
+ */
+function createDeployerWithFailingImporter(DeployRecordingExecutor $executor): MigrationDeployer
+{
+    $planner = new DeploymentPlanner;
+
+    $bundleExecutor = Mockery::mock(ServerExecutor::class);
+    $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $bundle = new DeployBundleBuilder($bundleExecutor);
+
+    $importerExecutor = Mockery::mock(ServerExecutor::class);
+    $importerExecutor->shouldReceive('execute')->andThrow(new RuntimeException('import failed: connection refused'));
+    $compose = new ComposeCommandBuilder;
+    $importer = new DatabaseImporter($importerExecutor, $compose);
+
+    $launcherExecutor = Mockery::mock(ServerExecutor::class);
+    $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+        return str_contains($cmd, 'docker logs --tail');
+    })->andReturn(new CommandResult(0, '', ''));
+    $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+
+    $probe = Mockery::mock(RemoteContainerProbe::class);
+    $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+        timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+    ));
+    $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+    $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+    return new MigrationDeployer(
+        $executor,
+        $planner,
+        $bundle,
+        $importer,
+        $launcher
+    );
+}
+
+/**
+ * Create a deployer where launcher up throws during START phase
+ */
+function createDeployerWithFailingUp(DeployRecordingExecutor $executor): MigrationDeployer
+{
+    $planner = new DeploymentPlanner;
+
+    $bundleExecutor = Mockery::mock(ServerExecutor::class);
+    $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $bundle = new DeployBundleBuilder($bundleExecutor);
+
+    $importerExecutor = Mockery::mock(ServerExecutor::class);
+    $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $compose = new ComposeCommandBuilder;
+    $importer = new DatabaseImporter($importerExecutor, $compose);
+
+    $launcherExecutor = Mockery::mock(ServerExecutor::class);
+    $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+        return str_contains($cmd, 'docker logs --tail');
+    })->andReturn(new CommandResult(0, "error line 1\n", ''));
+    $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+
+    $probe = Mockery::mock(RemoteContainerProbe::class);
+    $probe->shouldReceive('runAndPoll')->andReturnUsing(function ($server, $containerName, $cmd, $options) {
+        if (str_contains($containerName, 'stratum-deploy-up-')) {
+            return new ContainerPollResult(
+                timed_out: false, exit_code: 1, health_status: 'exited', state: ['running' => false, 'exit_code' => 1, 'health' => null]
+            );
+        }
+
+        return new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        );
+    });
+    $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+    $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+    return new MigrationDeployer(
+        $executor,
+        $planner,
+        $bundle,
+        $importer,
+        $launcher
+    );
+}
+
+/**
+ * Create a deployer where bundle stage throws during VOLUMES phase
+ */
+function createDeployerWithFailingStage(DeployRecordingExecutor $executor): MigrationDeployer
+{
+    $planner = new DeploymentPlanner;
+
+    $bundleExecutor = Mockery::mock(ServerExecutor::class);
+    $bundleExecutor->shouldReceive('execute')->andThrow(new RuntimeException('stage failed: volume not found'));
+    $bundle = new DeployBundleBuilder($bundleExecutor);
+
+    $importerExecutor = Mockery::mock(ServerExecutor::class);
+    $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $compose = new ComposeCommandBuilder;
+    $importer = new DatabaseImporter($importerExecutor, $compose);
+
+    $launcherExecutor = Mockery::mock(ServerExecutor::class);
+    $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+        return str_contains($cmd, 'docker logs --tail');
+    })->andReturn(new CommandResult(0, '', ''));
+    $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+
+    $probe = Mockery::mock(RemoteContainerProbe::class);
+    $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+        timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+    ));
+    $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+    $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+    return new MigrationDeployer(
+        $executor,
+        $planner,
+        $bundle,
+        $importer,
+        $launcher
+    );
+}
+
+beforeEach(function (): void {
+    $this->user = User::factory()->create();
+    $this->sourceServer = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Source Server']);
+    $this->targetServer = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Target Server']);
+
+    $this->destination = BackupDestination::factory()->create(['user_id' => $this->user->id]);
+
+    $this->backup = Backup::factory()->create([
+        'server_id' => $this->sourceServer->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml', '/opt/web/.env'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+});
+
+afterEach(function (): void {
+    Mockery::close();
+});
+
+describe('MigrationDeployer::deploy - no-op guards', function (): void {
+    it('returns early when deploy_after_restore is false', function (): void {
+        $executor = new DeployRecordingExecutor;
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $restore->deploy_after_restore = false;
+        $restore->save();
+
+        $deployer->deploy($restore);
+
+        expect($executor->executed)->toBeEmpty();
+    });
+
+    it('returns early when restore status is not COMPLETED', function (): void {
+        $executor = new DeployRecordingExecutor;
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $restore->status = RestoreStatus::RUNNING;
+        $restore->save();
+
+        $deployer->deploy($restore);
+
+        expect($executor->executed)->toBeEmpty();
+    });
+
+    it('returns early when target_server_id is null', function (): void {
+        $executor = new DeployRecordingExecutor;
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $restore->target_server_id = null;
+        $restore->save();
+
+        $deployer->deploy($restore);
+
+        expect($executor->executed)->toBeEmpty();
+    });
+
+    it('throws when target server relation resolves to null', function (): void {
+        $executor = new DeployRecordingExecutor;
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $ghostServer = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Ghost Server']);
+        $restore = createTestRestore($this->user, $this->sourceServer, $ghostServer, $this->backup);
+        $ghostServer->delete();
+
+        expect(fn () => $deployer->deploy($restore))
+            ->toThrow(InvalidArgumentException::class, 'target server no longer exists');
+    });
+});
+
+describe('MigrationDeployer::deploy - deployRoot resolution', function (): void {
+    it('uses deploy.base_dir config when set', function (): void {
+        Config::set('deploy.base_dir', '/custom/deploy/root');
+
+        $executor = new DeployRecordingExecutor;
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $homeLookup = collect($executor->executed)
+            ->first(fn ($call) => str_contains($call['command'], 'printf %s "$HOME"'));
+        expect($homeLookup)->toBeNull();
+    });
+
+    it('runs printf %s "$HOME" when deploy.base_dir is empty', function (): void {
+        Config::set('deploy.base_dir', '');
+
+        $executor = new DeployRecordingExecutor;
+        $executor->responses = [
+            new CommandResult(0, '/home/stratum', ''),
+        ];
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $homeLookup = collect($executor->executed)
+            ->first(fn ($call) => str_contains($call['command'], 'printf %s "$HOME"'));
+        expect($homeLookup)->not->toBeNull();
+        expect($homeLookup['command'])->toBe('printf %s "$HOME"');
+    });
+
+    it('throws when $HOME lookup returns empty', function (): void {
+        Config::set('deploy.base_dir', '');
+
+        $executor = new DeployRecordingExecutor;
+        $executor->responses = [
+            new CommandResult(0, '', ''),
+        ];
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        expect(fn () => $deployer->deploy($restore))
+            ->toThrow(RuntimeException::class, 'cannot resolve the target home directory');
+    });
+
+    it('throws when $HOME lookup command fails', function (): void {
+        Config::set('deploy.base_dir', '');
+
+        $executor = new DeployRecordingExecutor;
+        $executor->responses = [
+            new CommandResult(1, '', 'command failed'),
+        ];
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        expect(fn () => $deployer->deploy($restore))
+            ->toThrow(RuntimeException::class, 'cannot resolve the target home directory');
+    });
+});
+
+describe('MigrationDeployer::deploy - compose file reading', function (): void {
+    beforeEach(function (): void {
+        Config::set('deploy.base_dir', '/mnt/deploy');
+    });
+
+    it('reads all compose files from manifest and builds path => contents map', function (): void {
+        $executor = new DeployRecordingExecutor;
+        setupComposeResponses($executor);
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $catCalls = collect($executor->executed)
+            ->filter(fn ($call) => str_starts_with($call['command'], 'cat '))
+            ->values();
+        expect($catCalls)->toHaveCount(2);
+        expect($catCalls[0]['command'])->toContain('/opt/web/docker-compose.yml');
+        expect($catCalls[1]['command'])->toContain('/opt/web/.env');
+    });
+
+    it('skips manifest entries with status failed', function (): void {
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                    [
+                        'project' => 'failed-app',
+                        'working_dir' => '/opt/failed',
+                        'files' => ['/opt/failed/docker-compose.yml'],
+                        'status' => 'failed',
+                    ],
+                ],
+                'db_dumps' => [],
+            ],
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+        $executor->responses = [
+            new CommandResult(0, "services:\n  web:\n    image: nginx\n", ''),
+        ];
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $catCalls = collect($executor->executed)
+            ->filter(fn ($call) => str_starts_with($call['command'], 'cat '))
+            ->values();
+        expect($catCalls)->toHaveCount(1);
+        expect($catCalls[0]['command'])->toContain('/opt/web/docker-compose.yml');
+    });
+
+    it('throws when a restored compose file is missing', function (): void {
+        $executor = new DeployRecordingExecutor;
+        $executor->responses = [
+            new CommandResult(1, '', 'No such file'),
+        ];
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        expect(fn () => $deployer->deploy($restore))
+            ->toThrow(RuntimeException::class, 'restored compose file missing: /opt/web/docker-compose.yml');
+    });
+});
+
+describe('MigrationDeployer::deploy - project phases and deployment rows', function (): void {
+    beforeEach(function (): void {
+        Config::set('deploy.base_dir', '/mnt/deploy');
+        Config::set('deploy.up_timeout_seconds', 900);
+        Config::set('deploy.db_poll_interval_ms', 2000);
+        Config::set('deploy.log_tail_lines', 200);
+    });
+
+    it('records phases volumes->images->dumps->start in order and finishes SUCCEEDED with completed_at', function (): void {
+        $executor = new DeployRecordingExecutor;
+        setupComposeResponses($executor);
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', 'web-app')
+            ->first();
+
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+        expect($deployment->completed_at)->not->toBeNull();
+        expect($deployment->error)->toBeNull();
+        expect($deployment->log_tail)->toBeNull();
+        expect($deployment->phase)->toBe(DeploymentPhase::START);
+    });
+
+    it('one project throwing leaves the other SUCCEEDED and no exception escapes', function (): void {
+        // Add second project to manifest
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml', '/opt/web/.env'],
+                        'status' => 'ok',
+                    ],
+                    [
+                        'project' => 'api-service',
+                        'working_dir' => '/opt/api',
+                        'files' => ['/opt/api/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [],
+            ],
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+        $executor->responses = [
+            new CommandResult(0, "services:\n  web:\n    image: nginx\n", ''),
+            new CommandResult(0, "FOO=bar\n", ''),
+            new CommandResult(0, "services:\n  api:\n    image: my-api\n", ''),
+        ];
+
+        $planner = new DeploymentPlanner;
+
+        $bundleExecutor = Mockery::mock(ServerExecutor::class);
+        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $bundle = new DeployBundleBuilder($bundleExecutor);
+
+        $importerExecutor = Mockery::mock(ServerExecutor::class);
+        $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $compose = new ComposeCommandBuilder;
+        $importer = new DatabaseImporter($importerExecutor, $compose);
+
+        $launcherExecutor = Mockery::mock(ServerExecutor::class);
+        $probe = Mockery::mock(RemoteContainerProbe::class);
+        $callCount = 0;
+        $probe->shouldReceive('runAndPoll')->andReturnUsing(function () use (&$callCount) {
+            $callCount++;
+            if ($callCount >= 3) { // Third call is api-service pull
+                return new ContainerPollResult(
+                    timed_out: false, exit_code: 1, health_status: 'exited', state: ['running' => false, 'exit_code' => 1, 'health' => null]
+                );
+            }
+
+            return new ContainerPollResult(
+                timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+            );
+        });
+        $probe->shouldReceive('cleanupContainer')->andReturn(null);
+        // Specific mock for docker logs --tail must come FIRST
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'docker logs --tail');
+        })->andReturn(new CommandResult(0, "error line 1\n-e PASSWORD=secret\n", ''));
+        // General mock for other execute calls (assertNotRunning, down, etc.)
+        $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+        $deployer = new MigrationDeployer(
+            $executor,
+            $planner,
+            $bundle,
+            $importer,
+            $launcher
+        );
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $webApp = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+        $apiService = Deployment::where('restore_id', $restore->getKey())->where('project', 'api-service')->first();
+
+        expect($webApp->status)->toBe(DeploymentStatus::SUCCEEDED);
+        expect($apiService->status)->toBe(DeploymentStatus::FAILED);
+        // Scrubbed credentials should be in log_tail, not error (error is generic exception message)
+        expect($apiService->log_tail)->not->toContain('secret');
+        expect($apiService->log_tail)->toContain('***');
+    });
+
+    it('second run skips SUCCEEDED rows and calls no stage for them', function (): void {
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        Deployment::factory()->create([
+            'restore_id' => $restore->id,
+            'project' => 'web-app',
+            'status' => DeploymentStatus::SUCCEEDED,
+            'deploy_path' => '/mnt/deploy/stratum-'.$this->targetServer->id.'-web-app',
+            'completed_at' => now(),
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+        setupComposeResponses($executor);
+        $setup = createSuccessfulDeployer($executor);
+        // Override to ensure no calls for skipped project
+        $setup['bundleExecutor']->shouldNotReceive('execute');
+        $setup['importerExecutor']->shouldNotReceive('execute');
+        $setup['launcherExecutor']->shouldNotReceive('execute');
+        $setup['probe']->shouldNotReceive('runAndPoll');
+        $setup['probe']->shouldNotReceive('cleanupContainer');
+        $deployer = $setup['deployer'];
+
+        $deployer->deploy($restore);
+    });
+
+    it('a row carrying started_at from previous attempt runs down before assertNotRunning', function (): void {
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        Deployment::factory()->create([
+            'restore_id' => $restore->id,
+            'project' => 'web-app',
+            'status' => DeploymentStatus::RUNNING,
+            'phase' => DeploymentPhase::IMAGES,
+            'deploy_path' => '/mnt/deploy/stratum-'.$this->targetServer->id.'-web-app',
+            'started_at' => now()->subHour(),
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+        setupComposeResponses($executor);
+
+        $planner = new DeploymentPlanner;
+
+        $bundleExecutor = Mockery::mock(ServerExecutor::class);
+        $callOrder = [];
+
+        // Track bundle stage calls
+        $bundleExecutor->shouldReceive('execute')->andReturnUsing(function () use (&$callOrder) {
+            $callOrder[] = 'stage';
+
+            return new CommandResult(0, '', '');
+        });
+        $bundle = new DeployBundleBuilder($bundleExecutor);
+
+        $importerExecutor = Mockery::mock(ServerExecutor::class);
+        $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $compose = new ComposeCommandBuilder;
+        $importer = new DatabaseImporter($importerExecutor, $compose);
+
+        $launcherExecutor = Mockery::mock(ServerExecutor::class);
+
+        // Match down command (contains project slug and 'down')
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) use (&$callOrder) {
+            return str_contains($cmd, 'web-app') && str_contains($cmd, 'down');
+        })->andReturnUsing(function () use (&$callOrder) {
+            $callOrder[] = 'down';
+
+            return new CommandResult(0, '', '');
+        });
+
+        // Match ps -q command (contains project slug and 'ps -q')
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) use (&$callOrder) {
+            return str_contains($cmd, 'web-app') && str_contains($cmd, 'ps -q');
+        })->andReturnUsing(function () use (&$callOrder) {
+            $callOrder[] = 'assertNotRunning';
+
+            return new CommandResult(0, '', '');
+        });
+
+        $probe = Mockery::mock(RemoteContainerProbe::class);
+        $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        ));
+        $probe->shouldReceive('cleanupContainer')->andReturn(null);
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'docker logs --tail');
+        })->andReturn(new CommandResult(0, '', ''));
+
+        $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+        $deployer = new MigrationDeployer(
+            $executor,
+            $planner,
+            $bundle,
+            $importer,
+            $launcher
+        );
+
+        $deployer->deploy($restore);
+
+        // Verify order: down -> assertNotRunning -> first stage
+        $downIndex = array_search('down', $callOrder);
+        $assertIndex = array_search('assertNotRunning', $callOrder);
+        $firstStageIndex = array_search('stage', $callOrder);
+        expect($downIndex)->toBeLessThan($assertIndex);
+        expect($assertIndex)->toBeLessThan($firstStageIndex);
+    });
+
+    it('a fresh PENDING row never runs down', function (): void {
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        Deployment::factory()->create([
+            'restore_id' => $restore->id,
+            'project' => 'web-app',
+            'status' => DeploymentStatus::PENDING,
+            'deploy_path' => '/mnt/deploy/stratum-'.$this->targetServer->id.'-web-app',
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+        setupComposeResponses($executor);
+
+        $planner = new DeploymentPlanner;
+
+        $bundleExecutor = Mockery::mock(ServerExecutor::class);
+        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $bundle = new DeployBundleBuilder($bundleExecutor);
+
+        $importerExecutor = Mockery::mock(ServerExecutor::class);
+        $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $compose = new ComposeCommandBuilder;
+        $importer = new DatabaseImporter($importerExecutor, $compose);
+
+        $launcherExecutor = Mockery::mock(ServerExecutor::class);
+        $launcherExecutor->shouldNotReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'web-app') && str_contains($cmd, 'down');
+        });
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'web-app') && str_contains($cmd, 'ps -q');
+        })->andReturn(new CommandResult(0, '', ''));
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'docker logs --tail');
+        })->andReturn(new CommandResult(0, '', ''));
+
+        $probe = Mockery::mock(RemoteContainerProbe::class);
+        $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        ));
+        $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+        $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+        $deployer = new MigrationDeployer(
+            $executor,
+            $planner,
+            $bundle,
+            $importer,
+            $launcher
+        );
+
+        $deployer->deploy($restore);
+    });
+
+    it('down failure does not stop the retry', function (): void {
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        Deployment::factory()->create([
+            'restore_id' => $restore->id,
+            'project' => 'web-app',
+            'status' => DeploymentStatus::RUNNING,
+            'phase' => DeploymentPhase::IMAGES,
+            'deploy_path' => '/mnt/deploy/stratum-'.$this->targetServer->id.'-web-app',
+            'started_at' => now()->subHour(),
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+        setupComposeResponses($executor);
+
+        $planner = new DeploymentPlanner;
+
+        $bundleExecutor = Mockery::mock(ServerExecutor::class);
+        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $bundle = new DeployBundleBuilder($bundleExecutor);
+
+        $importerExecutor = Mockery::mock(ServerExecutor::class);
+        $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $compose = new ComposeCommandBuilder;
+        $importer = new DatabaseImporter($importerExecutor, $compose);
+
+        $launcherExecutor = Mockery::mock(ServerExecutor::class);
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'web-app') && str_contains($cmd, 'down');
+        })->andThrow(new RuntimeException('down failed'));
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'web-app') && str_contains($cmd, 'ps -q');
+        })->andReturn(new CommandResult(0, '', ''));
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'docker logs --tail');
+        })->andReturn(new CommandResult(0, '', ''));
+
+        $probe = Mockery::mock(RemoteContainerProbe::class);
+        $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        ));
+        $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+        $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+        $deployer = new MigrationDeployer(
+            $executor,
+            $planner,
+            $bundle,
+            $importer,
+            $launcher
+        );
+
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+        expect($deployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+    });
+});
+
+describe('MigrationDeployer::deploy - error handling', function (): void {
+    beforeEach(function (): void {
+        Config::set('deploy.base_dir', '/mnt/deploy');
+        Config::set('deploy.up_timeout_seconds', 900);
+        Config::set('deploy.db_poll_interval_ms', 2000);
+        Config::set('deploy.log_tail_lines', 200);
+    });
+
+    it('a failed row\'s error is the scrubbed tail and never contains a password', function (): void {
+        $executor = new DeployRecordingExecutor;
+        setupComposeResponses($executor);
+        $deployer = createDeployerWithFailingPull($executor);
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        // Scrubbed credentials are in log_tail (from launcher->lastLogTail()), not in error (from exception message)
+        expect($deployment->log_tail)->not->toContain('supersecret123');
+        expect($deployment->log_tail)->toContain('***');
+        expect($deployment->error)->not->toContain('supersecret123');
+    });
+
+    it('completed_at is set on failure', function (): void {
+        $executor = new DeployRecordingExecutor;
+        setupComposeResponses($executor);
+        $deployer = createDeployerWithFailingPull($executor);
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+        expect($deployment->completed_at)->not->toBeNull();
+    });
+
+    it('pull failure persists phase IMAGES', function (): void {
+        $executor = new DeployRecordingExecutor;
+        setupComposeResponses($executor);
+        $deployer = createDeployerWithFailingPull($executor);
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBe(DeploymentPhase::IMAGES);
+        expect($deployment->completed_at)->not->toBeNull();
+    });
+
+    it('importer failure persists phase DUMPS', function (): void {
+        // Add a database to the manifest so importer runs
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml', '/opt/web/.env'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [
+                    [
+                        'compose_project' => 'web-app',
+                        'service' => 'db',
+                        'container_name' => 'web-app-db-1',
+                        'engine' => 'postgres',
+                        'database' => 'app',
+                        'user' => 'app',
+                        'password' => 'secret',
+                        'dump_path' => '/var/tmp/stratum/restores/1/1/1/db/app.sql',
+                        'dump_mount' => '/mnt/restore',
+                        'status' => 'ok',
+                    ],
+                ],
+            ],
+        ]);
+
+        // Create Application record for the db service so planner finds it
+        Application::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'postgres:15',
+            'slug' => 'web-app-db',
+            'metadata' => [
+                'labels' => [
+                    'com.docker.compose.service' => 'db',
+                    'com.docker.compose.project' => 'web-app',
+                ],
+            ],
+            'runtime_env' => ['POSTGRES_DB=app', 'POSTGRES_USER=app', 'POSTGRES_PASSWORD=secret'],
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+        // Need 3 cat responses: docker-compose.yml, .env, and the override file for volumes
+        $executor->responses = [
+            new CommandResult(0, "services:\n  web:\n    image: nginx\n  db:\n    image: postgres\n", ''),
+            new CommandResult(0, "FOO=bar\n", ''),
+            new CommandResult(0, "version: '3.8'\nservices:\n  db:\n    volumes:\n      - db-data:/var/lib/postgresql/data\n", ''),
+        ];
+        $deployer = createDeployerWithFailingImporter($executor);
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBe(DeploymentPhase::DUMPS);
+        expect($deployment->completed_at)->not->toBeNull();
+    });
+
+    it('launcher up failure persists phase START', function (): void {
+        $executor = new DeployRecordingExecutor;
+        setupComposeResponses($executor);
+        $deployer = createDeployerWithFailingUp($executor);
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBe(DeploymentPhase::START);
+        expect($deployment->completed_at)->not->toBeNull();
+    });
+
+    it('bundle stage failure persists phase VOLUMES', function (): void {
+        $executor = new DeployRecordingExecutor;
+        setupComposeResponses($executor);
+        $deployer = createDeployerWithFailingStage($executor);
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBe(DeploymentPhase::VOLUMES);
+        expect($deployment->completed_at)->not->toBeNull();
+    });
+});

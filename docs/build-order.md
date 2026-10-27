@@ -357,3 +357,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-26 task-270 DeployBundleBuilder: stage compose + .env, move data into the deploy root, write the volume/dump override
 - 2026-10-27 task-271 Compose helper command builder + database importer (readiness, empty-target guard, per-engine restore)
 - 2026-10-27 task-272 ComposeStackLauncher: already-running guard, detached pull, detached up, down-on-failure, bounded log tail
+- 2026-10-27 task-273 MigrationDeployer: per-project phase orchestration (volumes -> images -> dumps -> start) with Deployment rows
