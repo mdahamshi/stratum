@@ -13,6 +13,11 @@ use InvalidArgumentException;
 use Symfony\Component\Yaml\Yaml;
 
 /**
+ * Exception thrown when two projects in a single deployment plan would have colliding slugs.
+ */
+class DeploymentSlugCollisionException extends InvalidArgumentException {}
+
+/**
  * Builds a deploy plan from a completed restore.
  * Pure function — no I/O, no DB writes, no config reads.
  */
@@ -80,13 +85,16 @@ class DeploymentPlanner
         $deployRoot = rtrim($deployRoot, '/');
         $projects = [];
 
-        foreach ($manifestComposeFiles as $entry) {
+        // Track slugs within this plan to detect collisions
+        $slugsInPlan = [];
+
+        foreach ($manifestComposeFiles as $index => $entry) {
             $status = $entry['status'] ?? 'ok';
             if ($status === 'failed') {
                 continue;
             }
 
-            $project = $entry['project'] ?? 'unknown';
+            $rawProject = $entry['project'] ?? null;
             $workingDir = $entry['working_dir'] ?? '';
             $manifestPaths = $entry['files'] ?? [];
 
@@ -105,7 +113,30 @@ class DeploymentPlanner
                 continue;
             }
 
-            $slug = 'stratum-'.$targetServerId.'-'.Str::slug($project);
+            // Determine project name for slug: use raw project if available, otherwise derive stable unique key
+            // from manifest entry (working_dir + index) to avoid all 'unknown' entries colliding
+            if ($rawProject !== null && $rawProject !== '') {
+                $project = $rawProject;
+            } else {
+                // Derive stable unique key from working_dir and index
+                $baseName = $workingDir !== '' ? basename($workingDir) : 'project';
+                $project = $baseName.'-'.($index + 1);
+            }
+
+            $restoreId = $restore->id;
+
+            // Build slug: stratum-<targetServerId>-<restoreId>-<project-slug>
+            $slug = 'stratum-'.$targetServerId.'-'.$restoreId.'-'.Str::slug($project);
+
+            // Check for slug collision within this plan
+            if (isset($slugsInPlan[$slug])) {
+                // Two different manifest entries would produce the same slug
+                throw new DeploymentSlugCollisionException(
+                    "slug collision in deployment plan: projects '{$slugsInPlan[$slug]}' and '{$project}' both slug to '{$slug}'"
+                );
+            }
+            $slugsInPlan[$slug] = $project;
+
             $deployPath = $deployRoot.'/'.$slug;
             $composeDir = $deployPath.'/compose';
 

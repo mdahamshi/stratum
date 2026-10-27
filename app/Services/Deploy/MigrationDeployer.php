@@ -272,8 +272,15 @@ class MigrationDeployer
             return;
         }
 
-        // If this row has a started_at from a previous attempt, run down best-effort first
-        if ($deployment->started_at !== null) {
+        // If this row has a started_at from a previous attempt that actually started containers,
+        // run down best-effort first (before assertNotRunning).
+        // We only do this if started_at is set AND the previous phase indicates containers were started
+        // (DUMPS or START phase). If phase is VOLUMES or null, the previous attempt failed
+        // at or before assertNotRunning, so no containers were started by this deployment.
+        $shouldRunDownOnRetry = $deployment->started_at !== null
+            && in_array($deployment->phase, [DeploymentPhase::DUMPS, DeploymentPhase::START], true);
+
+        if ($shouldRunDownOnRetry) {
             try {
                 $this->launcher->down($target, $project);
             } catch (Throwable) {
@@ -285,22 +292,24 @@ class MigrationDeployer
             $this->cleanupDatabaseVolumes($target, $project);
         }
 
-        // Update to RUNNING with started_at
-        $deployment->update([
-            'status' => DeploymentStatus::RUNNING,
-            'phase' => DeploymentPhase::VOLUMES,
-            'started_at' => now(),
-            'error' => null,
-            'log_tail' => null,
-        ]);
-
         // Track whether containers may have been started (so we can clean up on failure)
         $mayHaveStarted = false;
 
         try {
             // Phase: VOLUMES - stage the bundle
+            // Run assertNotRunning BEFORE marking RUNNING/started_at
+            // If this fails (foreign stack), started_at remains null and retry won't run down
             $this->launcher->assertNotRunning($target, $project);
-            $deployment->update(['phase' => DeploymentPhase::VOLUMES]);
+
+            // Now mark as RUNNING with started_at (inside the same try so guard failure leaves started_at null)
+            $deployment->update([
+                'status' => DeploymentStatus::RUNNING,
+                'phase' => DeploymentPhase::VOLUMES,
+                'started_at' => now(),
+                'error' => null,
+                'log_tail' => null,
+            ]);
+
             $this->bundle->stage($target, $project);
 
             // Phase: IMAGES - pull images (fail-early before any container starts)
@@ -335,6 +344,9 @@ class MigrationDeployer
                     // Down failure (transport exception, etc.) must not mask the primary error
                 }
             }
+
+            // If the failure was at assertNotRunning (before started_at was set), ensure started_at is null
+            // This is already the case since we only set started_at after assertNotRunning succeeds
 
             // Failure: record scrubbed error and log tail, then continue with next project
             $error = ResticJsonParser::tailErrorOutput($e->getMessage());

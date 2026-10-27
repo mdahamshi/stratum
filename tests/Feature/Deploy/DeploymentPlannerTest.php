@@ -79,28 +79,28 @@ it('builds two projects from manifest.compose_files with slug, working_dir, depl
     $project1 = $plan['projects'][0];
     expect($project1['project'])->toBe('web-app');
     expect($project1['working_dir'])->toBe('/opt/web');
-    expect($project1['slug'])->toBe('stratum-'.$this->targetServer->id.'-web-app');
-    expect($project1['deploy_path'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-web-app');
-    expect($project1['compose_dir'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-web-app/compose');
+    expect($project1['slug'])->toBe('stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app');
+    expect($project1['deploy_path'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app');
+    expect($project1['compose_dir'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app/compose');
     expect($project1['files'])->toHaveCount(1);
     expect($project1['files'][0]['source'])->toBe('/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml');
-    expect($project1['files'][0]['destination'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-web-app/compose/docker-compose.yml');
+    expect($project1['files'][0]['destination'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app/compose/docker-compose.yml');
     expect($project1['env'])->not->toBeNull();
     expect($project1['env']['source'])->toBe('/var/tmp/stratum/restores/1/1/1/opt/web/.env');
-    expect($project1['env']['destination'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-web-app/compose/.env');
+    expect($project1['env']['destination'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app/compose/.env');
 
     // Second project: api-service
     $project2 = $plan['projects'][1];
     expect($project2['project'])->toBe('api-service');
     expect($project2['working_dir'])->toBe('/opt/api');
-    expect($project2['slug'])->toBe('stratum-'.$this->targetServer->id.'-api-service');
-    expect($project2['deploy_path'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-api-service');
-    expect($project2['compose_dir'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-api-service/compose');
+    expect($project2['slug'])->toBe('stratum-'.$this->targetServer->id.'-'.$restore->id.'-api-service');
+    expect($project2['deploy_path'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-api-service');
+    expect($project2['compose_dir'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-api-service/compose');
     expect($project2['files'])->toHaveCount(2);
     expect($project2['files'][0]['source'])->toBe('/var/tmp/stratum/restores/1/1/1/opt/api/docker-compose.yml');
-    expect($project2['files'][0]['destination'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-api-service/compose/docker-compose.yml');
+    expect($project2['files'][0]['destination'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-api-service/compose/docker-compose.yml');
     expect($project2['files'][1]['source'])->toBe('/var/tmp/stratum/restores/1/1/1/opt/api/docker-compose.override.yml');
-    expect($project2['files'][1]['destination'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-api-service/compose/docker-compose.override.yml');
+    expect($project2['files'][1]['destination'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-api-service/compose/docker-compose.override.yml');
     expect($project2['env'])->toBeNull();
 });
 
@@ -155,7 +155,7 @@ it('maps a bind host_path under deploy_path/data with original host_path preserv
     expect($bind['host_path'])->toBe('/data/web-content');  // original host_path preserved
     expect($bind['source'])->toBe('/var/tmp/stratum/restores/1/1/1/data/web-content');  // source under target_path
     // spec: destination = $deploy_path.'/data/'.ltrim($hostPath,'/') = /mnt/deploy/.../data/data/web-content
-    expect($bind['destination'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-web-app/data/data/web-content');
+    expect($bind['destination'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app/data/data/web-content');
     expect($bind['move'])->toBeTrue();  // non-database bind -> move=true
 });
 
@@ -209,7 +209,7 @@ it('resolves named volume app_db_data to key db_data with source under target_pa
     expect($volume['key'])->toBe('db_data');
     expect($volume['source'])->toBe('/var/tmp/stratum/restores/1/1/1/var/lib/docker/volumes/web-app_db_data/_data');  // actual source path
     // Str::slug('db_data') = 'db-data'
-    expect($volume['destination'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-web-app/volumes/db-data');
+    expect($volume['destination'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app/volumes/db-data');
 });
 
 it('excludes postgres service volume from volumes while its dump resolves and credentials are derived from runtime_env', function (): void {
@@ -1126,4 +1126,171 @@ it('reports underivable credentials error per project while valid project still 
     expect($apiServicePlan)->not->toBeNull();
     expect($apiServicePlan['error'])->not->toBeNull();
     expect($apiServicePlan['error'])->toContain('cannot derive database credentials');
+});
+
+describe('DeploymentPlanner::build - restore-scoped identity and slug collision', function (): void {
+    it('two restores of the same project to the same target produce different deploy_path, slug, and compose -p values', function (): void {
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [],
+            ],
+        ]);
+
+        $restore1 = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        $restore2 = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/2/2',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n",
+            '/var/tmp/stratum/restores/1/2/2/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n",
+        ];
+
+        $planner = new DeploymentPlanner;
+        $plan1 = $planner->build($restore1, '/mnt/deploy', $composeYaml);
+        $plan2 = $planner->build($restore2, '/mnt/deploy', $composeYaml);
+
+        $project1 = $plan1['projects'][0];
+        $project2 = $plan2['projects'][0];
+
+        // Different slugs
+        expect($project1['slug'])->not->toBe($project2['slug']);
+        // Different deploy paths
+        expect($project1['deploy_path'])->not->toBe($project2['deploy_path']);
+        // Different compose directories
+        expect($project1['compose_dir'])->not->toBe($project2['compose_dir']);
+        // Both contain the restore ID in slug
+        expect($project1['slug'])->toContain((string) $restore1->id);
+        expect($project2['slug'])->toContain((string) $restore2->id);
+        // Slug format: stratum-<targetServerId>-<restoreId>-<project-slug>
+        expect($project1['slug'])->toMatch('/^stratum-'.$this->targetServer->id.'-'.$restore1->id.'-web-app$/');
+        expect($project2['slug'])->toMatch('/^stratum-'.$this->targetServer->id.'-'.$restore2->id.'-web-app$/');
+    });
+
+    it('two projects whose names slug-collide in one plan throw a named exception or are deterministically disambiguated', function (): void {
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'my_app',       // slugs to 'my-app'
+                        'working_dir' => '/opt/app1',
+                        'files' => ['/opt/app1/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                    [
+                        'project' => 'my-app',       // also slugs to 'my-app'
+                        'working_dir' => '/opt/app2',
+                        'files' => ['/opt/app2/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [],
+            ],
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/app1/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n",
+            '/var/tmp/stratum/restores/1/1/1/opt/app2/docker-compose.yml' => "services:\n  api:\n    image: my-api:latest\n",
+        ];
+
+        $planner = new DeploymentPlanner;
+
+        // Should throw a named exception (e.g., InvalidArgumentException with specific message)
+        // or deterministically disambiguate (e.g., append index)
+        // Per the task: "throw a named exception or disambiguate deterministically instead of merging rows"
+        expect(fn () => $planner->build($restore, '/mnt/deploy', $composeYaml))
+            ->toThrow(InvalidArgumentException::class, 'slug collision');
+    });
+
+    it('an unlabelled manifest entry gets a stable unique key, not unknown for every entry', function (): void {
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => null,         // null project
+                        'working_dir' => '/opt/app1',
+                        'files' => ['/opt/app1/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                    [
+                        'project' => '',           // empty project
+                        'working_dir' => '/opt/app2',
+                        'files' => ['/opt/app2/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                    [
+                        'project' => 'unknown',    // explicitly 'unknown'
+                        'working_dir' => '/opt/app3',
+                        'files' => ['/opt/app3/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [],
+            ],
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/app1/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n",
+            '/var/tmp/stratum/restores/1/1/1/opt/app2/docker-compose.yml' => "services:\n  api:\n    image: my-api:latest\n",
+            '/var/tmp/stratum/restores/1/1/1/opt/app3/docker-compose.yml' => "services:\n  db:\n    image: postgres:latest\n",
+        ];
+
+        $planner = new DeploymentPlanner;
+        $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+        expect($plan['projects'])->toHaveCount(3);
+
+        // Each project should have a unique slug
+        $slugs = collect($plan['projects'])->pluck('slug')->all();
+        expect($slugs)->toHaveCount(3);
+        expect(array_unique($slugs))->toHaveCount(3); // All unique
+
+        // No slug should be just 'stratum-<target>-unknown' for multiple entries
+        $unknownSlugs = array_filter($slugs, fn ($s) => str_ends_with($s, '-unknown'));
+        expect($unknownSlugs)->toHaveCount(1); // Only the explicitly 'unknown' one
+
+        // The null and empty projects should get unique stable keys derived from manifest entry
+        // (e.g., working_dir + index or similar deterministic approach)
+        foreach ($plan['projects'] as $project) {
+            // None should have a slug ending in just 'unknown' (except the explicitly named one)
+            if ($project['project'] !== 'unknown') {
+                expect($project['slug'])->not->toEndWith('-unknown');
+            }
+        }
+    });
 });
