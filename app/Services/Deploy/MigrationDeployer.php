@@ -11,7 +11,7 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Services\Backup\ResticJsonParser;
 use Illuminate\Support\Facades\Config;
-use InvalidArgumentException;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
 
@@ -23,7 +23,7 @@ use Throwable;
  *
  * Deployment rows are the persistent record; one project's failure does not stop others.
  */
-final class MigrationDeployer
+class MigrationDeployer
 {
     public function __construct(
         private readonly ServerExecutor $executor,
@@ -36,8 +36,7 @@ final class MigrationDeployer
     /**
      * Deploy a completed restore to the target server.
      *
-     * @throws InvalidArgumentException If target server no longer exists, or restore has no target path
-     * @throws RuntimeException If home directory cannot be resolved or a restored compose file is missing
+     * Does not throw; all failures are recorded as Deployment rows.
      */
     public function deploy(Restore $restore): void
     {
@@ -51,22 +50,133 @@ final class MigrationDeployer
         // Resolve target server
         $target = $restore->targetServer;
         if ($target === null) {
-            throw new InvalidArgumentException('target server no longer exists');
+            $this->recordWholeRunFailure($restore, 'target server no longer exists');
+
+            return;
         }
 
         // Resolve deploy root
-        $deployRoot = $this->resolveDeployRoot($target);
+        $deployRoot = null;
+        try {
+            $deployRoot = $this->resolveDeployRoot($target);
+        } catch (Throwable $e) {
+            $this->recordWholeRunFailure($restore, $e->getMessage());
+
+            return;
+        }
 
         // Read restored compose files from manifest
-        $composeYaml = $this->readComposeFiles($restore, $target);
+        $composeYaml = [];
+        try {
+            $composeYaml = $this->readComposeFiles($restore, $target);
+        } catch (Throwable $e) {
+            $this->recordWholeRunFailure($restore, $e->getMessage());
+
+            return;
+        }
 
         // Build the deployment plan
-        $plan = $this->planner->build($restore, $deployRoot, $composeYaml);
+        try {
+            $plan = $this->planner->build($restore, $deployRoot, $composeYaml);
+        } catch (Throwable $e) {
+            $this->recordWholeRunFailure($restore, $e->getMessage());
+
+            $error = ResticJsonParser::tailErrorOutput($e->getMessage());
+            Log::error('MigrationDeployer caught planner exception', [
+                'restore_id' => $restore->id,
+                'error' => $error,
+            ]);
+
+            return;
+        }
 
         // Process each project in plan order
         foreach ($plan['projects'] as $project) {
+            // If project has a planning error, record FAILED and continue
+            if (! empty($project['error'])) {
+                $this->recordProjectPlanningFailure($restore, $target, $project);
+
+                continue;
+            }
             $this->deployProject($restore, $target, $project);
         }
+    }
+
+    /**
+     * Record a planning failure for a single project.
+     *
+     * @param  array{
+     *     project: string,
+     *     working_dir: string,
+     *     slug: string,
+     *     deploy_path: string,
+     *     compose_dir: string,
+     *     files: list<array{source: string, destination: string}>,
+     *     env: array{source: string, destination: string}|null,
+     *     services: list<array{name: string, image: string, engine: string|null}>,
+     *     binds: list<array{host_path: string, source: string, destination: string, move: bool}>,
+     *     volumes: list<array{key: string, source: string, destination: string}>,
+     *     databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>,
+     *     error: string|null,
+     * }  $project
+     */
+    private function recordProjectPlanningFailure(Restore $restore, Server $target, array $project): void
+    {
+        $deployment = Deployment::firstOrCreate(
+            ['restore_id' => $restore->getKey(), 'project' => $project['project']],
+            [
+                'status' => DeploymentStatus::PENDING,
+                'deploy_path' => $project['deploy_path'],
+            ]
+        );
+
+        // Skip if already succeeded
+        if ($deployment->status === DeploymentStatus::SUCCEEDED) {
+            return;
+        }
+
+        // Update to FAILED with phase null and redacted error
+        $error = ResticJsonParser::tailErrorOutput($project['error']);
+
+        $deployment->update([
+            'status' => DeploymentStatus::FAILED,
+            'phase' => null,
+            'started_at' => now(),
+            'completed_at' => now(),
+            'error' => $error,
+            'log_tail' => null,
+        ]);
+    }
+
+    /**
+     * Record a failure that cannot be attributed to a specific project.
+     */
+    public function recordWholeRunFailure(Restore $restore, string $errorMessage): void
+    {
+        $deployment = Deployment::firstOrCreate(
+            ['restore_id' => $restore->getKey(), 'project' => '__deployment__'],
+            [
+                'status' => DeploymentStatus::PENDING,
+                'deploy_path' => null,
+            ]
+        );
+
+        // Skip if already succeeded
+        if ($deployment->status === DeploymentStatus::SUCCEEDED) {
+            return;
+        }
+
+        // Update to FAILED with phase null and redacted error
+        $error = ResticJsonParser::tailErrorOutput($errorMessage);
+
+        $deployment->update([
+            'status' => DeploymentStatus::FAILED,
+            'phase' => null,
+            'started_at' => now(),
+            'completed_at' => now(),
+            'error' => $error,
+            'log_tail' => null,
+        ]);
     }
 
     /**

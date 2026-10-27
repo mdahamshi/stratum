@@ -3,11 +3,13 @@
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Enums\BackupStatus;
+use App\Enums\DeploymentStatus;
 use App\Enums\RestoreStatus;
 use App\Jobs\RunDeploymentJob;
 use App\Jobs\RunRestoreJob;
 use App\Models\Backup;
 use App\Models\BackupDestination;
+use App\Models\Deployment;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Services\ContainerPollResult;
@@ -22,7 +24,10 @@ use App\Services\Restore\RestoreRunner;
 use App\Services\Restore\StaleInFlightRestoreReaper;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Mockery;
+use Throwable;
 
 uses(RefreshDatabase::class);
 
@@ -77,6 +82,107 @@ function createTestDeployer(): MigrationDeployer
         $importer,
         $launcher
     );
+}
+
+function createThrowingDeployer(): MigrationDeployer
+{
+    // Create a real deployer with a mock planner that throws during build
+    // The deploy() method catches this and logs with redacted error
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->with(Mockery::type(Server::class), 'printf %s "$HOME"')
+        ->andReturn(new CommandResult(0, '/home/user', ''));
+    $executor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $executor->shouldReceive('disconnect')->andReturnNull();
+
+    // Planner that throws
+    $planner = Mockery::mock(DeploymentPlanner::class);
+    $planner->shouldReceive('build')
+        ->andThrow(new RuntimeException('unexpected error -e PASSWORD=secret123'));
+
+    $bundleExecutor = Mockery::mock(ServerExecutor::class);
+    $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $bundleExecutor->shouldReceive('disconnect')->andReturnNull();
+    $bundle = new DeployBundleBuilder($bundleExecutor);
+
+    $importerExecutor = Mockery::mock(ServerExecutor::class);
+    $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $importerExecutor->shouldReceive('disconnect')->andReturnNull();
+    $compose = new ComposeCommandBuilder;
+    $importer = new DatabaseImporter($importerExecutor, $compose);
+
+    $launcherExecutor = Mockery::mock(ServerExecutor::class);
+    $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $launcherExecutor->shouldReceive('disconnect')->andReturnNull();
+    $probe = Mockery::mock(RemoteContainerProbe::class);
+    $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+        timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+    ));
+    $probe->shouldReceive('cleanupContainer')->andReturnNull();
+    $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+    return new MigrationDeployer(
+        $executor,
+        $planner,
+        $bundle,
+        $importer,
+        $launcher
+    );
+}
+
+/**
+ * Create a partial mock of MigrationDeployer whose deploy() throws but recordWholeRunFailure() works.
+ * This tests RunDeploymentJob's own catch block, not MigrationDeployer's internal catch.
+ */
+function createMockThrowingDeployer(): MigrationDeployer
+{
+    // Create a minimal real deployer
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->with(Mockery::type(Server::class), 'printf %s "$HOME"')
+        ->andReturn(new CommandResult(0, '/home/user', ''));
+    $executor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $executor->shouldReceive('disconnect')->andReturnNull();
+
+    $planner = new DeploymentPlanner;
+
+    $bundleExecutor = Mockery::mock(ServerExecutor::class);
+    $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $bundleExecutor->shouldReceive('disconnect')->andReturnNull();
+    $bundle = new DeployBundleBuilder($bundleExecutor);
+
+    $importerExecutor = Mockery::mock(ServerExecutor::class);
+    $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $importerExecutor->shouldReceive('disconnect')->andReturnNull();
+    $compose = new ComposeCommandBuilder;
+    $importer = new DatabaseImporter($importerExecutor, $compose);
+
+    $launcherExecutor = Mockery::mock(ServerExecutor::class);
+    $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $launcherExecutor->shouldReceive('disconnect')->andReturnNull();
+    $probe = Mockery::mock(RemoteContainerProbe::class);
+    $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+        timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+    ));
+    $probe->shouldReceive('cleanupContainer')->andReturnNull();
+    $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+    $realDeployer = new MigrationDeployer(
+        $executor,
+        $planner,
+        $bundle,
+        $importer,
+        $launcher
+    );
+
+    // Create a partial mock that only overrides deploy()
+    $deployer = Mockery::mock($realDeployer);
+    $deployer->shouldReceive('deploy')
+        ->once()
+        ->andThrow(new RuntimeException('unexpected error -e PASSWORD=secret123'));
+    // recordWholeRunFailure() will use the real implementation
+
+    return $deployer;
 }
 
 describe('RunDeploymentJob', function (): void {
@@ -176,6 +282,63 @@ describe('RunDeploymentJob', function (): void {
         // Should not throw - deploy() will hit guards and return early
         $job = new RunDeploymentJob($restore->id);
         $job->handle($deployer);
+    });
+
+    it('handle catches any throwable from deploy() and does not rethrow', function (): void {
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'status' => RestoreStatus::COMPLETED,
+            'deploy_after_restore' => true,
+            'target_server_id' => Server::factory()->create()->id,
+            'target_path' => '/restore/path',
+        ]);
+
+        // Create a mocked deployer whose deploy() throws directly
+        // This tests RunDeploymentJob's own catch block
+        $deployer = createMockThrowingDeployer();
+
+        $job = new RunDeploymentJob($restore->id);
+        // Should not throw - exception is caught and recorded
+        $job->handle($deployer);
+
+        // Should have created a durable FAILED deployment row with project __deployment__
+        $deployment = Deployment::where('restore_id', $restore->id)
+            ->where('project', '__deployment__')
+            ->first();
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBeNull();
+        expect($deployment->error)->toContain('unexpected error');
+        expect($deployment->error)->not->toContain('secret123');
+    });
+
+    it('handle logs the failure when deploy() throws', function (): void {
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'status' => RestoreStatus::COMPLETED,
+            'deploy_after_restore' => true,
+            'target_server_id' => Server::factory()->create()->id,
+            'target_path' => '/restore/path',
+        ]);
+
+        // Create a mocked deployer whose deploy() throws directly
+        $deployer = createMockThrowingDeployer();
+
+        Log::spy();
+
+        $job = new RunDeploymentJob($restore->id);
+        $job->handle($deployer);
+
+        // Verify the job's own logging (not MigrationDeployer's)
+        Log::shouldHaveReceived('error')->withArgs(function ($message, $context) use ($restore) {
+            return $message === 'RunDeploymentJob caught unexpected exception'
+                && isset($context['restore_id'])
+                && $context['restore_id'] === $restore->id
+                && str_contains($context['error'], 'unexpected error')
+                && ! str_contains($context['error'], 'secret123');
+        }, 1);
     });
 });
 

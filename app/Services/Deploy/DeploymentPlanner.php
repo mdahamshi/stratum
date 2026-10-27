@@ -34,6 +34,7 @@ class DeploymentPlanner
      *         binds: list<array{host_path: string, source: string, destination: string, move: bool}>,
      *         volumes: list<array{key: string, source: string, destination: string}>,
      *         databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>,
+     *         error: string|null,
      *     }>
      * }
      */
@@ -151,10 +152,33 @@ class DeploymentPlanner
             $binds = $this->buildBinds($project, $projectApps, $storageItems, $targetPath, $deployPath);
 
             // Build volumes from StorageItems of project's applications
-            $volumes = $this->buildVolumes($project, $projectApps, $storageItems, $targetPath, $deployPath, $composeYaml, $projectComposePaths);
+            $volumes = [];
+            $volumeError = null;
+            try {
+                $volumes = $this->buildVolumes($project, $projectApps, $storageItems, $targetPath, $deployPath, $composeYaml, $projectComposePaths);
+            } catch (InvalidArgumentException $e) {
+                $volumeError = $e->getMessage();
+                $volumes = [];
+            }
 
             // Build databases from db_dumps
-            $databases = $this->buildDatabases($project, $projectApps, $manifestDbDumps, $targetPath);
+            $databases = [];
+            $databaseError = null;
+            try {
+                $databases = $this->buildDatabases($project, $projectApps, $manifestDbDumps, $targetPath);
+            } catch (InvalidArgumentException $e) {
+                $databaseError = $e->getMessage();
+                $databases = [];
+            }
+
+            // Combine errors
+            $error = null;
+            if ($volumeError !== null) {
+                $error = $volumeError;
+            }
+            if ($databaseError !== null) {
+                $error = $error ? $error.'; '.$databaseError : $databaseError;
+            }
 
             $projects[] = [
                 'project' => $project,
@@ -168,6 +192,7 @@ class DeploymentPlanner
                 'binds' => $binds,
                 'volumes' => $volumes,
                 'databases' => $databases,
+                'error' => $error,
             ];
         }
 

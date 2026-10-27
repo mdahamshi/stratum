@@ -5,6 +5,7 @@ use App\Contracts\ServerExecutor;
 use App\Enums\BackupStatus;
 use App\Enums\DeploymentPhase;
 use App\Enums\DeploymentStatus;
+use App\Enums\MountType;
 use App\Enums\RestoreStatus;
 use App\Models\Application;
 use App\Models\Backup;
@@ -12,6 +13,7 @@ use App\Models\BackupDestination;
 use App\Models\Deployment;
 use App\Models\Restore;
 use App\Models\Server;
+use App\Models\StorageItem;
 use App\Models\User;
 use App\Services\ContainerPollResult;
 use App\Services\Deploy\ComposeCommandBuilder;
@@ -23,7 +25,6 @@ use App\Services\Deploy\MigrationDeployer;
 use App\Services\RemoteContainerProbe;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
-use InvalidArgumentException;
 use Mockery;
 use RuntimeException;
 
@@ -381,7 +382,7 @@ describe('MigrationDeployer::deploy - no-op guards', function (): void {
         expect($executor->executed)->toBeEmpty();
     });
 
-    it('throws when target server relation resolves to null', function (): void {
+    it('records whole-run failure when target server relation resolves to null', function (): void {
         $executor = new DeployRecordingExecutor;
         $setup = createSuccessfulDeployer($executor);
         $deployer = $setup['deployer'];
@@ -390,8 +391,16 @@ describe('MigrationDeployer::deploy - no-op guards', function (): void {
         $restore = createTestRestore($this->user, $this->sourceServer, $ghostServer, $this->backup);
         $ghostServer->delete();
 
-        expect(fn () => $deployer->deploy($restore))
-            ->toThrow(InvalidArgumentException::class, 'target server no longer exists');
+        $deployer->deploy($restore);
+
+        // Should create a FAILED deployment row with project __deployment__
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', '__deployment__')
+            ->first();
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBeNull();
+        expect($deployment->error)->toContain('target server no longer exists');
     });
 });
 
@@ -430,7 +439,7 @@ describe('MigrationDeployer::deploy - deployRoot resolution', function (): void 
         expect($homeLookup['command'])->toBe('printf %s "$HOME"');
     });
 
-    it('throws when $HOME lookup returns empty', function (): void {
+    it('records whole-run failure when $HOME lookup returns empty', function (): void {
         Config::set('deploy.base_dir', '');
 
         $executor = new DeployRecordingExecutor;
@@ -441,11 +450,19 @@ describe('MigrationDeployer::deploy - deployRoot resolution', function (): void 
         $deployer = $setup['deployer'];
 
         $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
-        expect(fn () => $deployer->deploy($restore))
-            ->toThrow(RuntimeException::class, 'cannot resolve the target home directory');
+        $deployer->deploy($restore);
+
+        // Should create a FAILED deployment row with project __deployment__
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', '__deployment__')
+            ->first();
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBeNull();
+        expect($deployment->error)->toContain('cannot resolve the target home directory');
     });
 
-    it('throws when $HOME lookup command fails', function (): void {
+    it('records whole-run failure when $HOME lookup command fails', function (): void {
         Config::set('deploy.base_dir', '');
 
         $executor = new DeployRecordingExecutor;
@@ -456,8 +473,16 @@ describe('MigrationDeployer::deploy - deployRoot resolution', function (): void 
         $deployer = $setup['deployer'];
 
         $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
-        expect(fn () => $deployer->deploy($restore))
-            ->toThrow(RuntimeException::class, 'cannot resolve the target home directory');
+        $deployer->deploy($restore);
+
+        // Should create a FAILED deployment row with project __deployment__
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', '__deployment__')
+            ->first();
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBeNull();
+        expect($deployment->error)->toContain('cannot resolve the target home directory');
     });
 });
 
@@ -521,7 +546,7 @@ describe('MigrationDeployer::deploy - compose file reading', function (): void {
         expect($catCalls[0]['command'])->toContain('/opt/web/docker-compose.yml');
     });
 
-    it('throws when a restored compose file is missing', function (): void {
+    it('records whole-run failure when a restored compose file is missing', function (): void {
         $executor = new DeployRecordingExecutor;
         $executor->responses = [
             new CommandResult(1, '', 'No such file'),
@@ -530,8 +555,16 @@ describe('MigrationDeployer::deploy - compose file reading', function (): void {
         $deployer = $setup['deployer'];
 
         $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
-        expect(fn () => $deployer->deploy($restore))
-            ->toThrow(RuntimeException::class, 'restored compose file missing: /opt/web/docker-compose.yml');
+        $deployer->deploy($restore);
+
+        // Should create a FAILED deployment row with project __deployment__
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', '__deployment__')
+            ->first();
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBeNull();
+        expect($deployment->error)->toContain('restored compose file missing');
     });
 });
 
@@ -1005,5 +1038,188 @@ describe('MigrationDeployer::deploy - error handling', function (): void {
         expect($deployment->status)->toBe(DeploymentStatus::FAILED);
         expect($deployment->phase)->toBe(DeploymentPhase::VOLUMES);
         expect($deployment->completed_at)->not->toBeNull();
+    });
+
+    it('one project planning error yields FAILED row with phase null while sibling project reaches SUCCEEDED', function (): void {
+        // Add second project to manifest - one with external volume (planning error), one valid
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                    [
+                        'project' => 'api-service',
+                        'working_dir' => '/opt/api',
+                        'files' => ['/opt/api/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [],
+            ],
+        ]);
+
+        $webApp = Application::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'compose_project' => 'web-app',
+            'image' => 'nginx:latest',
+        ]);
+
+        $apiApp = Application::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'compose_project' => 'api-service',
+            'image' => 'nginx:latest',
+        ]);
+
+        // api-service has external volume
+        StorageItem::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'application_id' => $apiApp->id,
+            'docker_volume_name' => 'api_db_data',
+            'mount_path' => '/var/lib/data',
+            'mount_type' => MountType::VOLUME,
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+        $executor->responses = [
+            new CommandResult(0, "services:\n  web:\n    image: nginx\n    volumes:\n      - db_data:/var/lib/data\nvolumes:\n  db_data:\n    name: web-app_db_data\n", ''),
+            new CommandResult(0, "services:\n  api:\n    image: nginx\n    volumes:\n      - db_data:/var/lib/data\nvolumes:\n  db_data:\n    name: api_db_data\n    external: true\n", ''),
+        ];
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        // web-app should succeed
+        $webAppDeployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+        expect($webAppDeployment)->not->toBeNull();
+        expect($webAppDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+        expect($webAppDeployment->phase)->toBe(DeploymentPhase::START);
+
+        // api-service should have FAILED with phase null and redacted error
+        $apiDeployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'api-service')->first();
+        expect($apiDeployment)->not->toBeNull();
+        expect($apiDeployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($apiDeployment->phase)->toBeNull();
+        expect($apiDeployment->error)->not->toBeNull();
+        expect($apiDeployment->error)->toContain('external');
+    });
+
+    it('missing restored compose file yields durable FAILED row with project __deployment__ and no exception escapes', function (): void {
+        $executor = new DeployRecordingExecutor;
+        $executor->responses = [
+            new CommandResult(1, '', 'No such file'),
+        ];
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        // Should create a FAILED deployment row with project __deployment__
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', '__deployment__')
+            ->first();
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBeNull();
+        expect($deployment->error)->toContain('restored compose file missing');
+    });
+
+    it('unresolvable home directory yields durable FAILED row with project __deployment__', function (): void {
+        Config::set('deploy.base_dir', '');
+
+        $executor = new DeployRecordingExecutor;
+        $executor->responses = [
+            new CommandResult(0, '', ''),
+        ];
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        // Should create a FAILED deployment row with project __deployment__
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', '__deployment__')
+            ->first();
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBeNull();
+        expect($deployment->error)->toContain('cannot resolve the target home directory');
+    });
+
+    it('null target server yields durable FAILED row with project __deployment__', function (): void {
+        $executor = new DeployRecordingExecutor;
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $ghostServer = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Ghost Server']);
+        $restore = createTestRestore($this->user, $this->sourceServer, $ghostServer, $this->backup);
+        $ghostServer->delete();
+
+        $deployer->deploy($restore);
+
+        // Should create a FAILED deployment row with project __deployment__
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', '__deployment__')
+            ->first();
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBeNull();
+        expect($deployment->error)->toContain('target server no longer exists');
+    });
+
+    it('planner throw with credential pattern yields durable FAILED row with project __deployment__ and redacted error', function (): void {
+        $executor = new DeployRecordingExecutor;
+        setupComposeResponses($executor);
+
+        // Create a deployer with a mock planner that throws an exception containing credentials
+        $mockPlanner = Mockery::mock(DeploymentPlanner::class);
+        $mockPlanner->shouldReceive('build')
+            ->andThrow(new RuntimeException('planning failed -e PASSWORD=secret123'));
+
+        $bundleExecutor = Mockery::mock(ServerExecutor::class);
+        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $bundle = new DeployBundleBuilder($bundleExecutor);
+
+        $importerExecutor = Mockery::mock(ServerExecutor::class);
+        $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $compose = new ComposeCommandBuilder;
+        $importer = new DatabaseImporter($importerExecutor, $compose);
+
+        $launcherExecutor = Mockery::mock(ServerExecutor::class);
+        $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $probe = Mockery::mock(RemoteContainerProbe::class);
+        $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        ));
+        $probe->shouldReceive('cleanupContainer')->andReturn(null);
+        $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+        $deployer = new MigrationDeployer(
+            $executor,
+            $mockPlanner,
+            $bundle,
+            $importer,
+            $launcher
+        );
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        // Should create a FAILED deployment row with project __deployment__
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', '__deployment__')
+            ->first();
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBeNull();
+        expect($deployment->error)->toContain('PASSWORD=***');
+        expect($deployment->error)->not->toContain('secret123');
     });
 });

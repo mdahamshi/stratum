@@ -3,12 +3,15 @@
 namespace App\Jobs;
 
 use App\Models\Restore;
+use App\Services\Backup\ResticJsonParser;
 use App\Services\Deploy\MigrationDeployer;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Deploys a completed migration restore.
@@ -41,6 +44,20 @@ class RunDeploymentJob implements ShouldQueue
         $restore = Restore::with(['server', 'backup', 'targetServer'])
             ->findOrFail($this->restoreId);
 
-        $deployer->deploy($restore);
+        try {
+            $deployer->deploy($restore);
+        } catch (Throwable $e) {
+            // Safety net: MigrationDeployer::deploy() should not throw, but if it does,
+            // record a durable whole-run failure and log it. Do not rethrow.
+            $error = ResticJsonParser::tailErrorOutput($e->getMessage());
+
+            $deployer->recordWholeRunFailure($restore, $e->getMessage());
+
+            Log::error('RunDeploymentJob caught unexpected exception', [
+                'restore_id' => $restore->id,
+                'error' => $error,
+                'trace' => $e->getTraceAsString(),
+            ]);
+        }
     }
 }

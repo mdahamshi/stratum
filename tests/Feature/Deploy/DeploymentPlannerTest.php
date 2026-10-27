@@ -346,9 +346,13 @@ it('throws exception when db dump is skipped', function (): void {
     ];
 
     $planner = new DeploymentPlanner;
+    $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
-    expect(fn () => $planner->build($restore, '/mnt/deploy', $composeYaml))
-        ->toThrow(InvalidArgumentException::class, 'no completed database dump for service db in project web-app');
+    // Should return plan with error instead of throwing
+    expect($plan['projects'])->toHaveCount(1);
+    $project = $plan['projects'][0];
+    expect($project['error'])->not->toBeNull();
+    expect($project['error'])->toContain('no completed database dump');
 });
 
 it('engineFor detects postgres and returns null for redis', function (): void {
@@ -650,9 +654,13 @@ it('throws when volume is not declared in compose files', function (): void {
     ];
 
     $planner = new DeploymentPlanner;
+    $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
-    expect(fn () => $planner->build($restore, '/mnt/deploy', $composeYaml))
-        ->toThrow(InvalidArgumentException::class, 'volume web-app_undeclared_volume is not declared in the compose files of project web-app');
+    // Should return plan with error instead of throwing
+    expect($plan['projects'])->toHaveCount(1);
+    $project = $plan['projects'][0];
+    expect($project['error'])->not->toBeNull();
+    expect($project['error'])->toContain('not declared');
 });
 
 it('throws when volume is external', function (): void {
@@ -697,9 +705,13 @@ it('throws when volume is external', function (): void {
     ];
 
     $planner = new DeploymentPlanner;
+    $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
-    expect(fn () => $planner->build($restore, '/mnt/deploy', $composeYaml))
-        ->toThrow(InvalidArgumentException::class, 'volume external_volume is external; deploy cannot remap it');
+    // Should return plan with error instead of throwing
+    expect($plan['projects'])->toHaveCount(1);
+    $project = $plan['projects'][0];
+    expect($project['error'])->not->toBeNull();
+    expect($project['error'])->toContain('external');
 });
 
 it('skips manifest entries with status failed', function (): void {
@@ -777,7 +789,7 @@ it('project with compose manifest but no Application rows still plans with empty
     expect($plan['projects'][0]['services'])->toBe([]);
 });
 
-it('isolates volumes per project: web-app volume maps while api-service external volume throws', function (): void {
+it('isolates volumes per project: web-app volume maps while api-service external volume reports error', function (): void {
     $this->backup->update([
         'manifest' => [
             'compose_files' => [
@@ -840,9 +852,278 @@ it('isolates volumes per project: web-app volume maps while api-service external
     ];
 
     $planner = new DeploymentPlanner;
+    $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
-    // Before fix: web-app fails because it sees api-service's external volume
-    // After fix: web-app succeeds, then api-service throws for its external volume
-    expect(fn () => $planner->build($restore, '/mnt/deploy', $composeYaml))
-        ->toThrow(InvalidArgumentException::class, 'volume api_db_data is external; deploy cannot remap it');
+    // web-app should be planned successfully with volumes and binds
+    $webAppPlan = collect($plan['projects'])->firstWhere('project', 'web-app');
+    expect($webAppPlan)->not->toBeNull();
+    expect($webAppPlan['error'])->toBeNull();
+    expect($webAppPlan['volumes'])->toHaveCount(1);
+    expect($webAppPlan['volumes'][0]['key'])->toBe('db_data');
+    expect($webAppPlan['binds'])->toBe([]);
+
+    // api-service should have an error for external volume
+    $apiServicePlan = collect($plan['projects'])->firstWhere('project', 'api-service');
+    expect($apiServicePlan)->not->toBeNull();
+    expect($apiServicePlan['error'])->not->toBeNull();
+    expect($apiServicePlan['error'])->toContain('external');
+});
+
+it('reports undeclared volume error per project while valid project still plans', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+                [
+                    'project' => 'api-service',
+                    'working_dir' => '/opt/api',
+                    'files' => ['/opt/api/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $webApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+    ]);
+
+    $apiApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'api-service',
+        'image' => 'nginx:latest',
+    ]);
+
+    // web-app has declared volume
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $webApp->id,
+        'docker_volume_name' => 'web-app_db_data',
+        'mount_path' => '/var/lib/data',
+        'mount_type' => MountType::VOLUME,
+    ]);
+
+    // api-service has undeclared volume
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $apiApp->id,
+        'docker_volume_name' => 'api_undeclared_volume',
+        'mount_path' => '/var/lib/data',
+        'mount_type' => MountType::VOLUME,
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - db_data:/var/lib/data\nvolumes:\n  db_data:\n    name: web-app_db_data\n",
+        '/var/tmp/stratum/restores/1/1/1/opt/api/docker-compose.yml' => "services:\n  api:\n    image: nginx:latest\n    volumes:\n      - undeclared_volume:/var/lib/data\nvolumes:\n  undeclared_volume:\n    name: different_name\n",
+    ];
+
+    $planner = new DeploymentPlanner;
+    $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+    // web-app should be planned successfully
+    $webAppPlan = collect($plan['projects'])->firstWhere('project', 'web-app');
+    expect($webAppPlan)->not->toBeNull();
+    expect($webAppPlan['error'])->toBeNull();
+    expect($webAppPlan['volumes'])->toHaveCount(1);
+
+    // api-service should have an error for undeclared volume
+    $apiServicePlan = collect($plan['projects'])->firstWhere('project', 'api-service');
+    expect($apiServicePlan)->not->toBeNull();
+    expect($apiServicePlan['error'])->not->toBeNull();
+    expect($apiServicePlan['error'])->toContain('not declared');
+});
+
+it('reports missing database dump error per project while valid project still plans', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+                [
+                    'project' => 'api-service',
+                    'working_dir' => '/opt/api',
+                    'files' => ['/opt/api/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [
+                [
+                    'compose_project' => 'web-app',
+                    'service' => 'db',
+                    'container_name' => 'web-app-db-1',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/web-app-db.sql',
+                    'status' => 'ok',
+                ],
+                // api-service has no dump
+            ],
+        ],
+    ]);
+
+    $webApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+    ]);
+
+    $webDbApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'container_name' => 'web-app-db-1',
+        'image' => 'postgres:16-alpine',
+        'runtime_env' => ['POSTGRES_USER=myuser', 'POSTGRES_DB=mydb', 'POSTGRES_PASSWORD=secretpass'],
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
+    ]);
+
+    $apiApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'api-service',
+        'container_name' => 'api-db-1',
+        'image' => 'postgres:16-alpine',
+        'runtime_env' => ['POSTGRES_USER=apiuser', 'POSTGRES_DB=apidb', 'POSTGRES_PASSWORD=apipass'],
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n  db:\n    image: postgres:16-alpine\n",
+        '/var/tmp/stratum/restores/1/1/1/opt/api/docker-compose.yml' => "services:\n  api:\n    image: nginx:latest\n  db:\n    image: postgres:16-alpine\n",
+    ];
+
+    $planner = new DeploymentPlanner;
+    $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+    // web-app should be planned successfully with database
+    $webAppPlan = collect($plan['projects'])->firstWhere('project', 'web-app');
+    expect($webAppPlan)->not->toBeNull();
+    expect($webAppPlan['error'])->toBeNull();
+    expect($webAppPlan['databases'])->toHaveCount(1);
+
+    // api-service should have an error for missing dump
+    $apiServicePlan = collect($plan['projects'])->firstWhere('project', 'api-service');
+    expect($apiServicePlan)->not->toBeNull();
+    expect($apiServicePlan['error'])->not->toBeNull();
+    expect($apiServicePlan['error'])->toContain('no completed database dump');
+});
+
+it('reports underivable credentials error per project while valid project still plans', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+                [
+                    'project' => 'api-service',
+                    'working_dir' => '/opt/api',
+                    'files' => ['/opt/api/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [
+                [
+                    'compose_project' => 'web-app',
+                    'service' => 'db',
+                    'container_name' => 'web-app-db-1',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/web-app-db.sql',
+                    'status' => 'ok',
+                ],
+                [
+                    'compose_project' => 'api-service',
+                    'service' => 'db',
+                    'container_name' => 'api-db-1',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/api-db.sql',
+                    'status' => 'ok',
+                ],
+            ],
+        ],
+    ]);
+
+    $webApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+    ]);
+
+    $webDbApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'container_name' => 'web-app-db-1',
+        'image' => 'postgres:16-alpine',
+        'runtime_env' => ['POSTGRES_USER=myuser', 'POSTGRES_DB=mydb', 'POSTGRES_PASSWORD=secretpass'],
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
+    ]);
+
+    // api-service has postgres but NO runtime_env -> credentials cannot be derived
+    $apiApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'api-service',
+        'image' => 'nginx:latest',
+    ]);
+
+    $apiDbApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'api-service',
+        'container_name' => 'api-db-1',
+        'image' => 'postgres:16-alpine',
+        'runtime_env' => [], // Missing required env vars
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n  db:\n    image: postgres:16-alpine\n",
+        '/var/tmp/stratum/restores/1/1/1/opt/api/docker-compose.yml' => "services:\n  api:\n    image: nginx:latest\n  db:\n    image: postgres:16-alpine\n",
+    ];
+
+    $planner = new DeploymentPlanner;
+    $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+    // web-app should be planned successfully with database
+    $webAppPlan = collect($plan['projects'])->firstWhere('project', 'web-app');
+    expect($webAppPlan)->not->toBeNull();
+    expect($webAppPlan['error'])->toBeNull();
+    expect($webAppPlan['databases'])->toHaveCount(1);
+
+    // api-service should have an error for underivable credentials
+    $apiServicePlan = collect($plan['projects'])->firstWhere('project', 'api-service');
+    expect($apiServicePlan)->not->toBeNull();
+    expect($apiServicePlan['error'])->not->toBeNull();
+    expect($apiServicePlan['error'])->toContain('cannot derive database credentials');
 });
