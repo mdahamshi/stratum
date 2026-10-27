@@ -16,15 +16,50 @@ class DeploymentModelTest extends TestCase
 {
     use RefreshDatabase;
 
-    protected function setUp(): void
+    /**
+     * Check if a CHECK constraint exists on a table.
+     */
+    private function constraintExists(string $table, string $constraint): bool
     {
-        parent::setUp();
+        $driver = DB::connection()->getDriverName();
 
-        // Apply enum check constraints for deployments table
-        EnumCheckConstraints::add('deployments');
+        if ($driver === 'pgsql') {
+            $row = DB::selectOne(
+                'select exists (select 1 from pg_constraint where conname = ? and conrelid = ?::regclass) as constraint_exists',
+                [$constraint, $table],
+            );
+
+            return (bool) ($row->constraint_exists ?? false);
+        }
+
+        $row = DB::selectOne(
+            'select exists (select 1 from information_schema.TABLE_CONSTRAINTS where TABLE_SCHEMA = ? and TABLE_NAME = ? and CONSTRAINT_NAME = ?) as constraint_exists',
+            [DB::connection()->getDatabaseName(), $table, $constraint],
+        );
+
+        return (bool) ($row->constraint_exists ?? false);
     }
 
-    public function test_default_status_is_pending(): void
+    public function test_default_status_is_pending_from_schema_default(): void
+    {
+        $restore = Restore::factory()->create();
+
+        // Create a deployment WITHOUT setting status - relies on DB schema default
+        $deployment = Deployment::create([
+            'restore_id' => $restore->id,
+            'project' => 'test-schema-default',
+        ]);
+
+        // Refresh from database to get the actual stored value
+        $deployment->refresh();
+
+        // Assert the database default 'pending' was applied
+        $this->assertEquals('pending', $deployment->status->value);
+        $this->assertInstanceOf(DeploymentStatus::class, $deployment->status);
+        $this->assertEquals(DeploymentStatus::PENDING, $deployment->status);
+    }
+
+    public function test_factory_default_status_is_pending(): void
     {
         $restore = Restore::factory()->create();
 
@@ -129,6 +164,26 @@ class DeploymentModelTest extends TestCase
 
         $this->assertDatabaseMissing('deployments', ['id' => $deployment1->id]);
         $this->assertDatabaseMissing('deployments', ['id' => $deployment2->id]);
+    }
+
+    public function test_check_constraints_exist_after_migration(): void
+    {
+        $driver = DB::connection()->getDriverName();
+
+        if ($driver === 'sqlite') {
+            $this->markTestSkipped('SQLite does not enforce CHECK constraints');
+        }
+
+        // Assert the named check constraints exist after migration runs
+        $this->assertTrue(
+            $this->constraintExists('deployments', EnumCheckConstraints::constraintName('deployments', 'status')),
+            'chk_deployments_status constraint should exist'
+        );
+
+        $this->assertTrue(
+            $this->constraintExists('deployments', EnumCheckConstraints::constraintName('deployments', 'phase')),
+            'chk_deployments_phase constraint should exist'
+        );
     }
 
     public function test_check_constraints_reject_invalid_status(): void
