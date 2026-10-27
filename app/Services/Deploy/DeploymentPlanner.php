@@ -113,9 +113,9 @@ class DeploymentPlanner
                 continue;
             }
 
-            // Determine project name for slug: use raw project if available, otherwise derive stable unique key
+            // Determine project name for slug: use raw project if available and not 'unknown', otherwise derive stable unique key
             // from manifest entry (working_dir + index) to avoid all 'unknown' entries colliding
-            if ($rawProject !== null && $rawProject !== '') {
+            if ($rawProject !== null && $rawProject !== '' && $rawProject !== 'unknown') {
                 $project = $rawProject;
             } else {
                 // Derive stable unique key from working_dir and index

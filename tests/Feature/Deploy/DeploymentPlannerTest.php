@@ -1246,7 +1246,7 @@ describe('DeploymentPlanner::build - restore-scoped identity and slug collision'
                         'status' => 'ok',
                     ],
                     [
-                        'project' => 'unknown',    // explicitly 'unknown'
+                        'project' => 'unknown',    // explicitly 'unknown' - should be treated as unlabelled
                         'working_dir' => '/opt/app3',
                         'files' => ['/opt/app3/docker-compose.yml'],
                         'status' => 'ok',
@@ -1280,17 +1280,105 @@ describe('DeploymentPlanner::build - restore-scoped identity and slug collision'
         expect($slugs)->toHaveCount(3);
         expect(array_unique($slugs))->toHaveCount(3); // All unique
 
-        // No slug should be just 'stratum-<target>-unknown' for multiple entries
+        // No slug should end in 'unknown' - all three (null, empty, 'unknown') are treated as unlabelled
         $unknownSlugs = array_filter($slugs, fn ($s) => str_ends_with($s, '-unknown'));
-        expect($unknownSlugs)->toHaveCount(1); // Only the explicitly 'unknown' one
+        expect($unknownSlugs)->toHaveCount(0);
 
-        // The null and empty projects should get unique stable keys derived from manifest entry
-        // (e.g., working_dir + index or similar deterministic approach)
+        // All projects should get unique stable keys derived from manifest entry
+        // (e.g., working_dir basename + index)
         foreach ($plan['projects'] as $project) {
-            // None should have a slug ending in just 'unknown' (except the explicitly named one)
-            if ($project['project'] !== 'unknown') {
-                expect($project['slug'])->not->toEndWith('-unknown');
-            }
+            expect($project['slug'])->not->toEndWith('-unknown');
         }
+    });
+
+    it('two manifest entries with project unknown and different working dirs produce distinct slugs', function (): void {
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'unknown',
+                        'working_dir' => '/opt/app1',
+                        'files' => ['/opt/app1/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                    [
+                        'project' => 'unknown',
+                        'working_dir' => '/opt/app2',
+                        'files' => ['/opt/app2/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [],
+            ],
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/app1/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n",
+            '/var/tmp/stratum/restores/1/1/1/opt/app2/docker-compose.yml' => "services:\n  api:\n    image: my-api:latest\n",
+        ];
+
+        $planner = new DeploymentPlanner;
+        $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+        expect($plan['projects'])->toHaveCount(2);
+
+        // Each project should have a unique slug
+        $slugs = collect($plan['projects'])->pluck('slug')->all();
+        expect($slugs)->toHaveCount(2);
+        expect(array_unique($slugs))->toHaveCount(2); // All unique
+
+        // Neither slug should end in just 'unknown' - both should get derived keys
+        foreach ($slugs as $slug) {
+            expect($slug)->not->toEndWith('-unknown');
+        }
+
+        // Each project should have a distinct deploy_path
+        $deployPaths = collect($plan['projects'])->pluck('deploy_path')->all();
+        expect($deployPaths)->toHaveCount(2);
+        expect(array_unique($deployPaths))->toHaveCount(2);
+    });
+
+    it('an explicit non-unknown project keeps its project name and slug unchanged', function (): void {
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'my-app',
+                        'working_dir' => '/opt/my-app',
+                        'files' => ['/opt/my-app/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [],
+            ],
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/my-app/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n",
+        ];
+
+        $planner = new DeploymentPlanner;
+        $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+        expect($plan['projects'])->toHaveCount(1);
+        $project = $plan['projects'][0];
+        expect($project['project'])->toBe('my-app');
+        expect($project['slug'])->toBe('stratum-'.$this->targetServer->id.'-'.$restore->id.'-my-app');
     });
 });
