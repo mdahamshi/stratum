@@ -376,3 +376,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-27 task-327 Migrate page: retry feedback uses the working Flux toast channel
 - 2026-10-27 task-329 RunDeploymentJob tests: assert the deploy delegation and guard contract
 - 2026-10-27 task-331 Deploy exception tests: fail when no exception is thrown and prove password redaction
+- 2026-10-27 task-333 Umbrella fix F1: retry preserves deployment ownership end-to-end

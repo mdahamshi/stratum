@@ -252,6 +252,189 @@ test('retry deployment resets failed deployment to pending and dispatches job', 
 });
 
 /**
+ * Test: retryDeployment on a FAILED DUMPS row preserves the ownership signal
+ * (started_at and phase DUMPS) so MigrationDeployer runs down() and cleanupDatabaseVolumes()
+ * on the next attempt.
+ */
+test('retry deployment preserves ownership signal for failed DUMPS row with started_at', function (): void {
+    Queue::fake();
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    // Create a deployment that failed at DUMPS phase with started_at set
+    // This simulates a previous attempt that actually started containers (database import)
+    $deployment = Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::FAILED,
+        'phase' => DeploymentPhase::DUMPS,
+        'started_at' => now()->subHour(),  // Ownership signal: containers were started
+        'error' => 'Import failed: connection refused',
+        'log_tail' => 'some logs',
+        'completed_at' => now()->subHour(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->call('retryDeployment', $restore->id);
+
+    // Verify toast success
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success'
+            && ($params['slots']['text'] ?? '') === 'Deployment retry queued';
+    });
+
+    // Verify deployment was reset to PENDING but PRESERVES ownership signal
+    $deployment->refresh();
+    expect($deployment->status)->toBe(DeploymentStatus::PENDING)
+        ->and($deployment->phase)->toBe(DeploymentPhase::DUMPS)  // Phase preserved!
+        ->and($deployment->started_at)->not->toBeNull()         // started_at preserved!
+        ->and($deployment->error)->toBeNull()
+        ->and($deployment->log_tail)->toBeNull()
+        ->and($deployment->completed_at)->toBeNull();
+
+    // Verify RunDeploymentJob was dispatched
+    Queue::assertPushed(RunDeploymentJob::class, function ($job) use ($restore) {
+        return $job->restoreId === $restore->id;
+    });
+});
+
+/**
+ * Test: retryDeployment on a FAILED START row preserves the ownership signal
+ * (started_at and phase START) so MigrationDeployer runs down() and cleanupDatabaseVolumes()
+ * on the next attempt.
+ */
+test('retry deployment preserves ownership signal for failed START row with started_at', function (): void {
+    Queue::fake();
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    // Create a deployment that failed at START phase with started_at set
+    // This simulates a previous attempt that reached 'docker compose up'
+    $deployment = Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::FAILED,
+        'phase' => DeploymentPhase::START,
+        'started_at' => now()->subHour(),  // Ownership signal: containers were started
+        'error' => 'Docker daemon not responding',
+        'log_tail' => 'some logs',
+        'completed_at' => now()->subHour(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->call('retryDeployment', $restore->id);
+
+    // Verify toast success
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success'
+            && ($params['slots']['text'] ?? '') === 'Deployment retry queued';
+    });
+
+    // Verify deployment was reset to PENDING but PRESERVES ownership signal
+    $deployment->refresh();
+    expect($deployment->status)->toBe(DeploymentStatus::PENDING)
+        ->and($deployment->phase)->toBe(DeploymentPhase::START)  // Phase preserved!
+        ->and($deployment->started_at)->not->toBeNull()         // started_at preserved!
+        ->and($deployment->error)->toBeNull()
+        ->and($deployment->log_tail)->toBeNull()
+        ->and($deployment->completed_at)->toBeNull();
+
+    // Verify RunDeploymentJob was dispatched
+    Queue::assertPushed(RunDeploymentJob::class, function ($job) use ($restore) {
+        return $job->restoreId === $restore->id;
+    });
+});
+
+/**
+ * Test: retryDeployment on a FAILED VOLUMES row with started_at NULL does NOT preserve phase
+ * (no ownership signal because assertNotRunning guard failed before any container start)
+ */
+test('retry deployment clears phase for failed VOLUMES row with no started_at', function (): void {
+    Queue::fake();
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    // Create a deployment that failed at VOLUMES phase with NO started_at
+    // This simulates a failure at assertNotRunning (foreign stack detected)
+    // before any container was started
+    $deployment = Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::FAILED,
+        'phase' => DeploymentPhase::VOLUMES,
+        'started_at' => null,  // No ownership signal - never started containers
+        'error' => 'assertNotRunning: stack already running',
+        'log_tail' => 'some logs',
+        'completed_at' => now()->subHour(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->call('retryDeployment', $restore->id);
+
+    // Verify toast success
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success'
+            && ($params['slots']['text'] ?? '') === 'Deployment retry queued';
+    });
+
+    // Verify deployment was reset to PENDING with phase cleared (no ownership signal)
+    $deployment->refresh();
+    expect($deployment->status)->toBe(DeploymentStatus::PENDING)
+        ->and($deployment->phase)->toBeNull()  // Phase cleared - no ownership signal
+        ->and($deployment->started_at)->toBeNull()
+        ->and($deployment->error)->toBeNull()
+        ->and($deployment->log_tail)->toBeNull()
+        ->and($deployment->completed_at)->toBeNull();
+
+    // Verify RunDeploymentJob was dispatched
+    Queue::assertPushed(RunDeploymentJob::class, function ($job) use ($restore) {
+        return $job->restoreId === $restore->id;
+    });
+});
+
+/**
  * Test: retryDeployment while a deployment is RUNNING dispatches nothing and pushes the 'Deployment already running' toast
  */
 test('retry deployment while running shows toast and dispatches nothing', function (): void {

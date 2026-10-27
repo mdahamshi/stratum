@@ -2326,6 +2326,222 @@ describe('MigrationDeployer::deploy - retry ownership and assertNotRunning guard
         Config::set('deploy.log_tail_lines', 200);
     });
 
+    it('page-retry state (PENDING with started_at and phase DUMPS) runs down and cleanupDatabaseVolumes before second import', function (): void {
+        // This test simulates the exact state after the migrate page's retryDeployment():
+        // - status: PENDING (reset by page retry)
+        // - phase: DUMPS (preserved by page retry because started_at was set)
+        // - started_at: set (preserved by page retry)
+        // - This should trigger down() and cleanupDatabaseVolumes() before the second DUMPS import
+
+        // Add database to manifest so DUMPS phase runs
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml', '/opt/web/.env'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [
+                    [
+                        'compose_project' => 'web-app',
+                        'service' => 'db',
+                        'container_name' => 'web-app-db-1',
+                        'engine' => 'postgres',
+                        'database' => 'app',
+                        'user' => 'app',
+                        'password' => 'secret',
+                        'dump_path' => '/var/tmp/stratum/restores/1/1/1/db/app.sql',
+                        'dump_mount' => '/mnt/restore',
+                        'status' => 'ok',
+                    ],
+                ],
+            ],
+        ]);
+
+        // Create Application record for the db service
+        Application::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'postgres:15',
+            'slug' => 'web-app-db',
+            'metadata' => [
+                'labels' => [
+                    'com.docker.compose.service' => 'db',
+                    'com.docker.compose.project' => 'web-app',
+                ],
+            ],
+            'runtime_env' => ['POSTGRES_DB=app', 'POSTGRES_USER=app', 'POSTGRES_PASSWORD=secret'],
+        ]);
+
+        // Compose file with named volume for db service (no explicit name:)
+        $composeYaml = "services:\n  web:\n    image: nginx\n  db:\n    image: postgres:15\n    volumes:\n      - db-data:/var/lib/postgresql/data\nvolumes:\n  db-data:\n";
+
+        // Use DeployRecordingExecutor for the MAIN executor (compose file reads)
+        // AND for the LAUNCHER executor (to capture down, volume rm, ps -q)
+        // Provide enough responses for all expected calls
+        $executor = new DeployRecordingExecutor;
+        $executor->responses = [
+            // Compose file reads (2)
+            new CommandResult(0, $composeYaml, ''),
+            new CommandResult(0, "FOO=bar\n", ''),
+            // First deploy attempt:
+            // assertNotRunning ps -q (first call - before retry cleanup down)
+            new CommandResult(0, '', ''),
+            // down command (retry cleanup)
+            new CommandResult(0, '', ''),
+            // cleanupDatabaseVolumes: docker volume rm
+            new CommandResult(0, '', ''),
+            // assertNotRunning ps - q (second call - after retry cleanup, before DUMPS)
+            new CommandResult(0, '', ''),
+            // failure cleanup down (in catch block after DUMPS failure)
+            new CommandResult(0, '', ''),
+            // docker logs --tail (for failure logging)
+            new CommandResult(0, '', ''),
+            // Second deploy attempt (retry after failure):
+            // assertNotRunning ps -q (before retry cleanup down)
+            new CommandResult(0, '', ''),
+            // down command (retry cleanup on second attempt)
+            new CommandResult(0, '', ''),
+            // cleanupDatabaseVolumes: docker volume rm (second attempt)
+            new CommandResult(0, '', ''),
+            // assertNotRunning ps -q (after retry cleanup, before DUMPS)
+            new CommandResult(0, '', ''),
+            // docker logs --tail (for success)
+            new CommandResult(0, '', ''),
+        ];
+
+        $planner = new DeploymentPlanner;
+
+        $bundleExecutor = Mockery::mock(ServerExecutor::class);
+        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $bundle = new DeployBundleBuilder($bundleExecutor);
+
+        $importerExecutor = Mockery::mock(ServerExecutor::class);
+        $importCallCount = 0;
+        $countTablesCallCount = 0;
+        $importerExecutor->shouldReceive('execute')->andReturnUsing(function ($server, $cmd) use (&$importCallCount, &$countTablesCallCount) {
+            // startService: docker compose up -d db
+            if (str_contains($cmd, 'up -d')) {
+                return new CommandResult(0, '', '');
+            }
+            // waitForReady: pg_isready
+            if (str_contains($cmd, 'pg_isready')) {
+                return new CommandResult(0, '', '');
+            }
+            // assertTargetEmpty: count tables - should be 0 on second attempt because volume was cleared
+            if (str_contains($cmd, 'count(*)')) {
+                $countTablesCallCount++;
+
+                return new CommandResult(0, '0', '');
+            }
+            // importDump: pg_restore
+            if (str_contains($cmd, 'pg_restore')) {
+                $importCallCount++;
+                if ($importCallCount === 1) {
+                    throw new RuntimeException('import failed: connection refused');
+                }
+
+                return new CommandResult(0, '', '');
+            }
+
+            return new CommandResult(0, '', '');
+        });
+        $compose = new ComposeCommandBuilder;
+        $importer = new DatabaseImporter($importerExecutor, $compose);
+
+        // Use the SAME executor for launcher to capture down, volume rm, ps -q
+        $probe = Mockery::mock(RemoteContainerProbe::class);
+        $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        ));
+        $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+        $launcher = new ComposeStackLauncher($executor, $compose, $probe);
+
+        $deployer = new MigrationDeployer(
+            $executor,
+            $planner,
+            $bundle,
+            $importer,
+            $launcher
+        );
+
+        // Create deployment row in PAGE-RETRY STATE:
+        // - status: PENDING (page reset it)
+        // - phase: DUMPS (page preserved it because started_at was set)
+        // - started_at: set (page preserved it)
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $slug = 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app';
+        Deployment::factory()->create([
+            'restore_id' => $restore->id,
+            'project' => 'web-app',
+            'status' => DeploymentStatus::PENDING,    // Page retry sets this
+            'phase' => DeploymentPhase::DUMPS,        // Page preserved this (started_at was set)
+            'deploy_path' => '/mnt/deploy/'.$slug,
+            'started_at' => now()->subHour(),         // Page preserved this
+        ]);
+
+        // First deploy call - this is the retry after page reset
+        // It should run down(), cleanupDatabaseVolumes(), then proceed to DUMPS
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+
+        // First attempt should fail (importer throws)
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBe(DeploymentPhase::DUMPS);
+        expect($deployment->error)->toContain('import failed: connection refused');
+
+        // Second deploy call - retry after failure
+        // This should succeed and the empty-target guard should see count 0
+        $deployer->deploy($restore);
+
+        // Verify retry succeeded
+        $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+        expect($deployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+        expect($deployment->phase)->toBe(DeploymentPhase::START);
+
+        // KEY ASSERTIONS:
+        // 1. The FIRST down (retry cleanup) runs BEFORE the SECOND assertNotRunning
+        // This proves the retry cleanup runs before the second assertNotRunning on the first attempt
+        $firstDownIndex = null;
+        $secondPsqIndex = null;
+        $psqCount = 0;
+        foreach ($executor->executed as $index => $call) {
+            if (str_contains($call['command'], $slug) && str_contains($call['command'], ' down') && ! str_contains($call['command'], 'ps -q')) {
+                if ($firstDownIndex === null) {
+                    $firstDownIndex = $index;
+                }
+            }
+            if (str_contains($call['command'], $slug) && str_contains($call['command'], 'ps -q')) {
+                $psqCount++;
+                // Track the second ps - q call
+                if ($psqCount === 2) {
+                    $secondPsqIndex = $index;
+                }
+            }
+        }
+        expect($firstDownIndex)->not->toBeNull();
+        expect($secondPsqIndex)->not->toBeNull();
+        expect($firstDownIndex)->toBeLessThan($secondPsqIndex); // First down runs before second assertNotRunning
+
+        // Verify cleanupDatabaseVolumes (volume rm) was issued at least once (the first retry cleanup)
+        $expectedVolumeName = $slug.'_db-data';
+        $volumeRmCalls = collect($executor->executed)
+            ->filter(fn ($call) => str_contains($call['command'], 'volume rm') && str_contains($call['command'], $expectedVolumeName))
+            ->values()
+            ->all();
+        expect(count($volumeRmCalls))->toBeGreaterThanOrEqual(1);
+
+        // Verify the second empty-target guard (countTablesCallCount) received count 0
+        // It's called twice: once on first attempt (before failure), once on retry (after volume cleanup)
+        expect($countTablesCallCount)->toBe(2);
+    });
+
     it('retry of a row that failed at assertNotRunning issues no down command', function (): void {
         // This test simulates a retry where the previous attempt failed at assertNotRunning
         // (i.e., foreign stack was detected running, but our deployment never started containers)

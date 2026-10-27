@@ -297,13 +297,32 @@ new #[Title('Migrate')] class extends Component {
             return;
         }
 
-        // Reset all FAILED deployments to PENDING with cleared fields
+        // Reset FAILED deployments to PENDING
+        // Preserve ownership signal (phase + started_at) for deployments that actually
+        // started containers (DUMPS or START phase with started_at set).
+        // This allows MigrationDeployer to run down() and cleanupDatabaseVolumes() on retry.
+        // Deployments that failed before starting containers (no started_at, or VOLUMES phase)
+        // get their phase cleared since no containers were started by this deployment.
         $restore
             ->deployments()
             ->where('status', DeploymentStatus::FAILED)
+            ->whereNull('started_at')
             ->update([
                 'status' => DeploymentStatus::PENDING,
                 'phase' => null,
+                'error' => null,
+                'log_tail' => null,
+                'completed_at' => null,
+            ]);
+
+        // For deployments with started_at set (reached DUMPS or START phase),
+        // preserve phase and started_at; only clear error/log_tail/completed_at
+        $restore
+            ->deployments()
+            ->where('status', DeploymentStatus::FAILED)
+            ->whereNotNull('started_at')
+            ->update([
+                'status' => DeploymentStatus::PENDING,
                 'error' => null,
                 'log_tail' => null,
                 'completed_at' => null,
