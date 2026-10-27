@@ -371,3 +371,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-27 task-320 Migration deploy: tear down containers started before a database-phase failure
 - 2026-10-27 task-321 Migration deploy: retry resets the deployment's own database volumes
 - 2026-10-27 task-323 Migration deploy: restore-scoped stack identity and retry ownership
+- 2026-10-27 task-324 Migration deploy: redact bare MYSQL_PWD and PGPASSWORD assignments at the source seam

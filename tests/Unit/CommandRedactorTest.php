@@ -1,6 +1,7 @@
 <?php
 
 use App\Support\CommandRedactor;
+use App\Support\ShellQuote;
 
 /**
  * Unit tests for the redaction seam's masking rules (ADR 0001 decision 4).
@@ -107,4 +108,82 @@ it('tolerates the -e flag without whitespace before the key (no false negative o
     // No space means it is not the documented `-e KEY=value` shape; leave it be
     // rather than guess, but make sure the pass does not mangle the rest.
     expect($redacted)->toBe('docker run -eRESTIC_PASSWORD=nope restic/restic');
+});
+
+describe('Bare shell credential assignments (MYSQL_PWD, PGPASSWORD, etc.)', function (): void {
+    it('masks MYSQL_PWD with single-quoted value', function (): void {
+        $redacted = CommandRedactor::redact("sh -c 'MYSQL_PWD='\''secret'\'' mysql -u root'");
+
+        expect($redacted)
+            ->not->toContain('secret')
+            ->toContain('MYSQL_PWD=***');
+    });
+
+    it('masks MYSQL_PWD with unquoted value', function (): void {
+        $redacted = CommandRedactor::redact('MYSQL_PWD=secret mysql -u root');
+
+        expect($redacted)
+            ->not->toContain('secret')
+            ->toContain('MYSQL_PWD=***');
+    });
+
+    it('masks PGPASSWORD with double-quoted value', function (): void {
+        $redacted = CommandRedactor::redact('PGPASSWORD="secret" pg_dump');
+
+        expect($redacted)
+            ->not->toContain('secret')
+            ->toContain('PGPASSWORD=***');
+    });
+
+    it('masks MYSQL_ROOT_PASSWORD with single-quoted value', function (): void {
+        $redacted = CommandRedactor::redact("MYSQL_ROOT_PASSWORD='rootsecret' mysqldump");
+
+        expect($redacted)
+            ->not->toContain('rootsecret')
+            ->toContain('MYSQL_ROOT_PASSWORD=***');
+    });
+
+    it('masks POSTGRES_PASSWORD with unquoted value', function (): void {
+        $redacted = CommandRedactor::redact('POSTGRES_PASSWORD=pgsecret psql');
+
+        expect($redacted)
+            ->not->toContain('pgsecret')
+            ->toContain('POSTGRES_PASSWORD=***');
+    });
+
+    it('masks bare credential inside sh -c command with escaped single quotes', function (): void {
+        // Simulate the exact pattern DatabaseImporter produces: ShellQuote::quote wraps in single quotes
+        // and escapes embedded single quotes as '\''
+        $password = "pa'ss";
+        $quotedPassword = ShellQuote::quote($password); // 'pa'\''ss'
+        $inner = "MYSQL_PWD={$quotedPassword} mysql -u root";
+        $cmd = 'sh -c '.ShellQuote::quote($inner);
+
+        $redacted = CommandRedactor::redact($cmd);
+
+        expect($redacted)
+            ->not->toContain("pa'ss")
+            ->not->toContain('pa')
+            ->not->toContain('ss')
+            ->toContain('MYSQL_PWD=***');
+    });
+
+    it('does not mask ordinary KEY=value assignments', function (): void {
+        $redacted = CommandRedactor::redact("FOO=bar baz=qux sh -c 'MYSQL_PWD=secret mysql'");
+
+        expect($redacted)
+            ->toContain('FOO=bar')
+            ->toContain('baz=qux')
+            ->toContain('MYSQL_PWD=***');
+    });
+
+    it('keeps existing -e and --password redaction working', function (): void {
+        $redacted = CommandRedactor::redact("docker run -e MYSQL_PWD='secret' --password=hidden restic backup");
+
+        expect($redacted)
+            ->not->toContain('secret')
+            ->not->toContain('hidden')
+            ->toContain('-e MYSQL_PWD=***')
+            ->toContain('--password=***');
+    });
 });

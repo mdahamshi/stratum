@@ -2,9 +2,13 @@
 
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
+use App\Exceptions\ConnectionException;
+use App\Exceptions\TimeoutException;
 use App\Models\Server;
+use App\Services\Backup\ResticJsonParser;
 use App\Services\Deploy\ComposeCommandBuilder;
 use App\Services\Deploy\DatabaseImporter;
+use App\Support\CommandRedactor;
 use App\Support\ShellQuote;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery;
@@ -765,6 +769,133 @@ describe('DatabaseImporter::import', function (): void {
                 ->andReturn(new CommandResult(0, '', ''));
 
             $this->importer->import($server = mockServerForImporter(), $project);
+        });
+    });
+
+    describe('Credential redaction on SSH failures', function (): void {
+        it('redacts MYSQL_PWD in TimeoutException message and tailErrorOutput for mysql readiness command', function (): void {
+            $server = mockServerForImporter();
+            $project = buildImporterProject([
+                'databases' => [
+                    [
+                        'service' => 'db',
+                        'engine' => 'mysql',
+                        'database' => 'mydb',
+                        'user' => 'myuser',
+                        'password' => 'fakepassword123',
+                        'dump_source' => '/restore/dumps/db.sql',
+                        'dump_mount' => '/stratum-dumps',
+                    ],
+                ],
+            ]);
+
+            // Build the readiness command that contains MYSQL_PWD
+            $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+            $readyInner = 'MYSQL_PWD='.ShellQuote::quote('fakepassword123').' mysqladmin ping -u '.ShellQuote::quote('myuser').' --silent';
+            $readyCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($readyInner));
+            // Simulate what SshConnection::exec does: redact the command before embedding in exception
+            $redactedReadyCmd = CommandRedactor::redact($readyCmd);
+
+            // up -d db succeeds
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '', ''));
+
+            // Readiness check throws TimeoutException (simulating SSH timeout with redacted command)
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
+                ->andThrow(new TimeoutException("SSH command timed out: {$redactedReadyCmd}"));
+
+            try {
+                $this->importer->import($server, $project);
+                $this->fail('expected TimeoutException from import()');
+            } catch (TimeoutException $e) {
+                $message = $e->getMessage();
+                // Exception message should not contain the password
+                expect($message)->not->toContain('fakepassword123');
+                // Exception message should contain the mask
+                expect($message)->toContain('***');
+                // tailErrorOutput should also not contain the password
+                $tailed = ResticJsonParser::tailErrorOutput($message);
+                expect($tailed)->not->toContain('fakepassword123');
+                expect($tailed)->toContain('***');
+            }
+        });
+
+        it('redacts MYSQL_PWD in ConnectionException message and tailErrorOutput for mysql import command', function (): void {
+            $server = mockServerForImporter();
+            $project = buildImporterProject([
+                'databases' => [
+                    [
+                        'service' => 'db',
+                        'engine' => 'mysql',
+                        'database' => 'mydb',
+                        'user' => 'myuser',
+                        'password' => 'anotherfake456',
+                        'dump_source' => '/restore/dumps/db.sql',
+                        'dump_mount' => '/stratum-dumps',
+                    ],
+                ],
+            ]);
+
+            // Build all commands up to import
+            $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+            $readyInner = 'MYSQL_PWD='.ShellQuote::quote('anotherfake456').' mysqladmin ping -u '.ShellQuote::quote('myuser').' --silent';
+            $readyCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($readyInner));
+            $guardSql = "select count(*) from information_schema.tables where table_schema = 'mydb'";
+            $emptyGuardInner = 'MYSQL_PWD='.ShellQuote::quote('anotherfake456').' mysql -u '.ShellQuote::quote('myuser').' -N -B -e '.ShellQuote::quote($guardSql);
+            $emptyGuardCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($emptyGuardInner));
+            $importInner = 'MYSQL_PWD='.ShellQuote::quote('anotherfake456').' mysql -u '.ShellQuote::quote('myuser').' '.ShellQuote::quote('mydb').' < '.ShellQuote::quote('/stratum-dumps/db.sql');
+            $importCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' sh -c '.ShellQuote::quote($importInner));
+            // Simulate what SshConnection::exec does: redact the command before embedding in exception
+            $redactedImportCmd = CommandRedactor::redact($importCmd);
+
+            // up -d db
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '', ''));
+
+            // Readiness check
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '', ''));
+
+            // Empty-target guard
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $emptyGuardCmd, Mockery::any())
+                ->andReturn(new CommandResult(0, '0', ''));
+
+            // Import throws ConnectionException (simulating SSH connection closed with redacted command)
+            $this->executor
+                ->shouldReceive('execute')
+                ->once()
+                ->with(Mockery::type(Server::class), $importCmd, Mockery::any())
+                ->andThrow(new ConnectionException("SSH connection closed during command: {$redactedImportCmd}"));
+
+            try {
+                $this->importer->import($server, $project);
+                $this->fail('expected ConnectionException from import()');
+            } catch (ConnectionException $e) {
+                $message = $e->getMessage();
+                // Exception message should not contain the password
+                expect($message)->not->toContain('anotherfake456');
+                // Exception message should contain the mask
+                expect($message)->toContain('***');
+                // tailErrorOutput should also not contain the password
+                $tailed = ResticJsonParser::tailErrorOutput($message);
+                expect($tailed)->not->toContain('anotherfake456');
+                expect($tailed)->toContain('***');
+            }
         });
     });
 });
