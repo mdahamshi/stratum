@@ -3451,6 +3451,210 @@ describe('MigrationDeployer::deploy - retry ownership and assertNotRunning guard
         expect($assertIndex)->not->toBeNull();
         expect($downIndex)->toBeLessThan($assertIndex); // down runs before assertNotRunning
     });
+
+    it('retry row with started_at set and phase IMAGES issues no down and no volume rm, proceeds into phase loop', function (): void {
+        // This test proves the phase half of the retry-ownership gate:
+        // A row with started_at set and phase IMAGES (which is NOT in [DUMPS, START])
+        // should NOT run docker compose down and should NOT run cleanupDatabaseVolumes (docker volume rm).
+        // It SHOULD proceed into the phase loop (i.e., run assertNotRunning, then VOLUMES phase).
+        // The test MUST fail if the gate is widened to started_at !== null alone.
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+
+        // Create a deployment row with started_at set and phase IMAGES
+        // This simulates a previous attempt that reached IMAGES phase (pulled images) but failed
+        $slug = 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app';
+        Deployment::factory()->create([
+            'restore_id' => $restore->id,
+            'project' => 'web-app',
+            'status' => DeploymentStatus::FAILED,
+            'phase' => DeploymentPhase::IMAGES,   // Previous attempt reached IMAGES (no containers started yet)
+            'deploy_path' => '/mnt/deploy/'.$slug,
+            'started_at' => now()->subHour(),
+            'completed_at' => now()->subHour(),
+            'error' => 'pull failed: network error',
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+        setupComposeResponses($executor);
+
+        // The executor will be used for launcher too; we need responses for:
+        // 1. assertNotRunning ps -q (should be called, since no down runs)
+        // 2. docker logs --tail (for success)
+        $executor->responses = array_merge($executor->responses ?? [], [
+            // assertNotRunning: ps -q returns empty (no foreign stack)
+            new CommandResult(0, '', ''),
+            // docker logs --tail (for success)
+            new CommandResult(0, '', ''),
+        ]);
+
+        $planner = new DeploymentPlanner;
+
+        $bundleExecutor = Mockery::mock(ServerExecutor::class);
+        $callOrder = [];
+
+        $bundleExecutor->shouldReceive('execute')->andReturnUsing(function () use (&$callOrder) {
+            $callOrder[] = 'stage';
+
+            return new CommandResult(0, '', '');
+        });
+        $bundle = new DeployBundleBuilder($bundleExecutor);
+
+        $importerExecutor = Mockery::mock(ServerExecutor::class);
+        $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $compose = new ComposeCommandBuilder;
+        $importer = new DatabaseImporter($importerExecutor, $compose);
+
+        $probe = Mockery::mock(RemoteContainerProbe::class);
+        $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        ));
+        $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+        $launcher = new ComposeStackLauncher($executor, $compose, $probe);
+
+        $deployer = new MigrationDeployer(
+            $executor,
+            $planner,
+            $bundle,
+            $importer,
+            $launcher
+        );
+
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+
+        // Should have proceeded to DUMPS or START (i.e., not failed at teardown)
+        // Since there's no DB in this test, it will go through VOLUMES -> IMAGES -> DUMPS -> START
+        // and succeed (no databases to import)
+        expect($deployment)->not->toBeNull();
+        // Deployment should succeed (no DB to fail on)
+        expect($deployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+
+        // KEY ASSERTIONS:
+        // 1. NO down command was issued (retry cleanup should NOT run for IMAGES phase)
+        $downCalls = collect($executor->executed)
+            ->filter(fn ($call) => str_contains($call['command'], $slug) && str_contains($call['command'], ' down') && ! str_contains($call['command'], 'ps -q'))
+            ->values();
+        expect($downCalls)->toBeEmpty();
+
+        // 2. NO volume rm command was issued (cleanupDatabaseVolumes should NOT run for IMAGES phase)
+        $volumeRmCalls = collect($executor->executed)
+            ->filter(fn ($call) => str_contains($call['command'], 'volume rm'))
+            ->values();
+        expect($volumeRmCalls)->toBeEmpty();
+
+        // 3. assertNotRunning (ps -q) WAS called (proceeded into phase loop)
+        $psqCalls = collect($executor->executed)
+            ->filter(fn ($call) => str_contains($call['command'], $slug) && str_contains($call['command'], 'ps -q'))
+            ->values();
+        expect($psqCalls)->toHaveCount(1);
+
+        // 4. Bundle stage WAS called (VOLUMES phase ran)
+        expect(in_array('stage', $callOrder))->toBeTrue();
+    });
+
+    it('retry row with started_at set and phase VOLUMES issues no down and no volume rm, proceeds into phase loop', function (): void {
+        // This test proves the phase half of the retry-ownership gate:
+        // A row with started_at set and phase VOLUMES (which is NOT in [DUMPS, START])
+        // should NOT run docker compose down and should NOT run cleanupDatabaseVolumes (docker volume rm).
+        // It SHOULD proceed into the phase loop (i.e., run assertNotRunning, then VOLUMES phase).
+        // The test MUST fail if the gate is widened to started_at !== null alone.
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+
+        // Create a deployment row with started_at set and phase VOLUMES
+        // This simulates a previous attempt that reached VOLUMES phase (staged bundle) but failed
+        $slug = 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app';
+        Deployment::factory()->create([
+            'restore_id' => $restore->id,
+            'project' => 'web-app',
+            'status' => DeploymentStatus::FAILED,
+            'phase' => DeploymentPhase::VOLUMES,  // Previous attempt reached VOLUMES (no containers started yet)
+            'deploy_path' => '/mnt/deploy/'.$slug,
+            'started_at' => now()->subHour(),
+            'completed_at' => now()->subHour(),
+            'error' => 'stage failed: volume not found',
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+        setupComposeResponses($executor);
+
+        // The executor will be used for launcher too; we need responses for:
+        // 1. assertNotRunning ps -q (should be called, since no down runs)
+        // 2. docker logs --tail (for success)
+        $executor->responses = array_merge($executor->responses ?? [], [
+            // assertNotRunning: ps -q returns empty (no foreign stack)
+            new CommandResult(0, '', ''),
+            // docker logs --tail (for success)
+            new CommandResult(0, '', ''),
+        ]);
+
+        $planner = new DeploymentPlanner;
+
+        $bundleExecutor = Mockery::mock(ServerExecutor::class);
+        $callOrder = [];
+
+        $bundleExecutor->shouldReceive('execute')->andReturnUsing(function () use (&$callOrder) {
+            $callOrder[] = 'stage';
+
+            return new CommandResult(0, '', '');
+        });
+        $bundle = new DeployBundleBuilder($bundleExecutor);
+
+        $importerExecutor = Mockery::mock(ServerExecutor::class);
+        $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $compose = new ComposeCommandBuilder;
+        $importer = new DatabaseImporter($importerExecutor, $compose);
+
+        $probe = Mockery::mock(RemoteContainerProbe::class);
+        $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        ));
+        $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+        $launcher = new ComposeStackLauncher($executor, $compose, $probe);
+
+        $deployer = new MigrationDeployer(
+            $executor,
+            $planner,
+            $bundle,
+            $importer,
+            $launcher
+        );
+
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+
+        // Should have proceeded to DUMPS or START (i.e., not failed at teardown)
+        expect($deployment)->not->toBeNull();
+        // Deployment should succeed (no DB to fail on)
+        expect($deployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+
+        // KEY ASSERTIONS:
+        // 1. NO down command was issued (retry cleanup should NOT run for VOLUMES phase)
+        $downCalls = collect($executor->executed)
+            ->filter(fn ($call) => str_contains($call['command'], $slug) && str_contains($call['command'], ' down') && ! str_contains($call['command'], 'ps -q'))
+            ->values();
+        expect($downCalls)->toBeEmpty();
+
+        // 2. NO volume rm command was issued (cleanupDatabaseVolumes should NOT run for VOLUMES phase)
+        $volumeRmCalls = collect($executor->executed)
+            ->filter(fn ($call) => str_contains($call['command'], 'volume rm'))
+            ->values();
+        expect($volumeRmCalls)->toBeEmpty();
+
+        // 3. assertNotRunning (ps -q) WAS called (proceeded into phase loop)
+        $psqCalls = collect($executor->executed)
+            ->filter(fn ($call) => str_contains($call['command'], $slug) && str_contains($call['command'], 'ps -q'))
+            ->values();
+        expect($psqCalls)->toHaveCount(1);
+
+        // 4. Bundle stage WAS called (VOLUMES phase ran)
+        expect(in_array('stage', $callOrder))->toBeTrue();
+    });
 });
 
 describe('Credential redaction at SSH seam — full deploy flow', function (): void {
