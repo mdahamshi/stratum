@@ -785,18 +785,25 @@ new #[Title('Migrate')] class extends Component {
                                 </flux:badge>
                             </flux:text>
                             @php
-                                $hasAnyDeployment = $restore->deployments->isNotEmpty();
-                                // Any project deployment with a deploy_path (exclude __deployment__ sentinel)
-                                $hasDeployPath = $restore->deployments->where('project', '!=', '__deployment__')->where('deploy_path', '!=', null)->isNotEmpty();
-                                $showRelaunchCommand = $restore->status === RestoreStatus::COMPLETED && !$hasAnyDeployment;
+                                // Project deployments = all deployments excluding __deployment__ sentinel
+                                $projectDeployments = $restore->deployments->reject(fn($d) => $d->project === '__deployment__');
+
+                                // A project deployment has "started" if started_at is not null
+                                $hasStartedProjectDeployment = $projectDeployments->where('started_at', '!=', null)->isNotEmpty();
+
+                                // Show deploy_path only for project deployments that have started (started_at not null)
+                                $startedProjectDeploymentsWithPath = $projectDeployments->where('started_at', '!=', null)->where('deploy_path', '!=', null);
+
+                                // Show relaunch command if no project deployment has started
+                                $showRelaunchCommand = $restore->status === RestoreStatus::COMPLETED && !$hasStartedProjectDeployment;
                             @endphp
-                            @if ($hasDeployPath)
-                                @foreach ($restore->deployments->where('project', '!=', '__deployment__')->where('deploy_path', '!=', null) as $deployment)
+                            @if ($startedProjectDeploymentsWithPath->isNotEmpty())
+                                @foreach ($startedProjectDeploymentsWithPath as $deployment)
                                     <flux:text size="sm" class="block truncate font-mono text-recovery-teal" data-test="deploy-path">
                                         {{ $deployment->deploy_path }}
                                     </flux:text>
                                 @endforeach
-                            @elseif (!$hasAnyDeployment)
+                            @else
                                 <flux:text size="sm" class="block truncate font-mono text-zinc-500">
                                     {{ $restore->target_path ?? '—' }}
                                 </flux:text>
@@ -870,6 +877,8 @@ new #[Title('Migrate')] class extends Component {
                                         @foreach ($projectDeployments as $deployment)
                                             @php
                                                 $isInProgress = in_array($deployment->status, [DeploymentStatus::PENDING, DeploymentStatus::RUNNING], true);
+                                                // Only show deploy_path if this deployment has started (started_at not null)
+                                                $showDeployPath = $deployment->started_at !== null;
                                             @endphp
                                             <div class="mt-2" data-test="deployment-row">
                                                 <div class="flex items-center gap-2">
@@ -882,7 +891,7 @@ new #[Title('Migrate')] class extends Component {
                                                         </flux:badge>
                                                     @endif
                                                 </div>
-                                                @if ($deployment->deploy_path)
+                                                @if ($showDeployPath && $deployment->deploy_path)
                                                     <flux:text size="sm" class="font-mono text-recovery-teal" data-test="deploy-path">
                                                         {{ $deployment->deploy_path }}
                                                     </flux:text>

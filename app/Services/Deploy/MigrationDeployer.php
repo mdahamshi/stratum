@@ -162,12 +162,12 @@ class MigrationDeployer
         }
 
         // Update to FAILED with phase null and redacted error
+        // started_at is NOT set because planning failure happens before any container start
         $error = ResticJsonParser::tailErrorOutput($project['error']);
 
         $deployment->update([
             'status' => DeploymentStatus::FAILED,
             'phase' => null,
-            'started_at' => now(),
             'completed_at' => now(),
             'error' => $error,
             'log_tail' => null,
@@ -193,12 +193,12 @@ class MigrationDeployer
         }
 
         // Update to FAILED with phase null and redacted error
+        // started_at is NOT set because whole-run failure happens before any project deployment starts
         $error = ResticJsonParser::tailErrorOutput($errorMessage);
 
         $deployment->update([
             'status' => DeploymentStatus::FAILED,
             'phase' => null,
-            'started_at' => now(),
             'completed_at' => now(),
             'error' => $error,
             'log_tail' => null,

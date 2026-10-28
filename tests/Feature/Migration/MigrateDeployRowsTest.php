@@ -721,6 +721,7 @@ test('succeeded deployment renders deploy_path and hides relaunch command', func
         'status' => DeploymentStatus::SUCCEEDED,
         'phase' => DeploymentPhase::START,
         'deploy_path' => '/home/stratum/apps/web',
+        'started_at' => now()->subHour(),
         'completed_at' => now(),
     ]);
 
@@ -760,6 +761,7 @@ test('succeeded deployment renders deploy_path with recovery-teal token and tran
         'status' => DeploymentStatus::SUCCEEDED,
         'phase' => DeploymentPhase::START,
         'deploy_path' => '/home/stratum/apps/web',
+        'started_at' => now()->subHour(),
         'completed_at' => now(),
     ]);
 
@@ -839,6 +841,7 @@ test('partially failed deploy shows deploy path for succeeded and failed row', f
         'status' => DeploymentStatus::SUCCEEDED,
         'phase' => DeploymentPhase::START,
         'deploy_path' => '/home/stratum/apps/web',
+        'started_at' => now()->subHour(),
         'completed_at' => now(),
     ]);
 
@@ -847,6 +850,7 @@ test('partially failed deploy shows deploy path for succeeded and failed row', f
         'project' => 'api',
         'status' => DeploymentStatus::FAILED,
         'phase' => DeploymentPhase::VOLUMES,
+        'started_at' => now()->subHour(),
         'error' => 'Volume mount failed',
         'completed_at' => now(),
     ]);
@@ -1280,12 +1284,14 @@ test('all-failed deployments render each row deploy_path and hide target_path', 
     ]);
 
     // Single FAILED deployment with deploy_path and error
+    // started_at is set to simulate a deployment that actually started (reached DUMPS phase)
     Deployment::factory()->create([
         'restore_id' => $restore->id,
         'project' => 'web',
         'status' => DeploymentStatus::FAILED,
         'phase' => DeploymentPhase::VOLUMES,
         'deploy_path' => '/home/stratum/apps/web',
+        'started_at' => now()->subHour(),
         'error' => 'Volume mount failed: permission denied',
         'completed_at' => now(),
     ]);
@@ -1583,4 +1589,116 @@ test('deploy on restore with compose projects shows remapped imported in compose
     $component->assertSee('remapped');
     $component->assertSee('imported');
     $component->assertDontSee('stay manual');
+});
+
+/**
+ * Test: A completed restore with only a FAILED __deployment__ sentinel renders target_path
+ * and the relaunch marker, renders no deploy path for the sentinel, and keeps the
+ * sentinel failure block plus retry.
+ */
+test('only __deployment__ failure renders target_path and relaunch marker with sentinel failure block and retry', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    // Only whole-run failure (__deployment__ sentinel) with NO started_at
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => '__deployment__',
+        'status' => DeploymentStatus::FAILED,
+        'phase' => null,
+        'started_at' => null,
+        'error' => 'Cannot resolve target home directory',
+        'completed_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // The __deployment__ row should NOT appear as a project badge/row
+    $component->assertDontSee('__deployment__');
+    $component->assertDontSee('data-test="deployment-row"', escape: false);
+
+    // Should render target_path (since no project deployment has started_at)
+    // target_path is rendered without data-test="deploy-path" (that's only for project deploy paths)
+    $component->assertSee('/var/tmp/stratum/restores/1/1');
+    $component->assertDontSee('data-test="deploy-path"', escape: false);
+
+    // Should render the relaunch command (since no project deployment has started)
+    $component->assertSee('No captured runtime env');
+    $component->assertSee('border-t border-zinc-100 pt-3', escape: false);
+
+    // The whole-run failure should render as a failure block
+    $component->assertSee('Cannot resolve target home directory');
+    $component->assertSee('data-test="deployment-sentinel-failure"', escape: false);
+
+    // Should have a retry button for the whole-run failure
+    $component->assertSee('data-test="retry-deployment"', escape: false);
+    $component->assertSee('Retry deployment');
+});
+
+/**
+ * Test: A FAILED project row with started_at null and a plan deploy_path
+ * renders target_path and the relaunch marker, not that deploy_path.
+ */
+test('failed project row with no started_at renders target_path not plan deploy_path', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    // FAILED project deployment with deploy_path but NO started_at
+    // (planning failure or failed at assertNotRunning before any container start)
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'web-app',
+        'status' => DeploymentStatus::FAILED,
+        'phase' => DeploymentPhase::VOLUMES,
+        'deploy_path' => '/home/stratum/apps/web-app',
+        'started_at' => null,
+        'error' => 'Volume mount failed: permission denied',
+        'completed_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // Should render target_path (since project deployment has no started_at)
+    // target_path is rendered without data-test="deploy-path" (that's only for project deploy paths)
+    $component->assertSee('/var/tmp/stratum/restores/1/1');
+    $component->assertDontSee('data-test="deploy-path"', escape: false);
+
+    // Should NOT render the plan's deploy_path
+    $component->assertDontSee('/home/stratum/apps/web-app');
+
+    // Should render the relaunch command (since no project deployment has started)
+    $component->assertSee('No captured runtime env');
+    $component->assertSee('border-t border-zinc-100 pt-3', escape: false);
+
+    // The failed project row should still render with its error
+    $component->assertSee('web-app');
+    $component->assertSee('Volume mount failed: permission denied');
+    $component->assertSee('data-test="deployment-status-failed"', escape: false);
+    $component->assertSee('data-test="deployment-row"', escape: false);
 });

@@ -3822,3 +3822,98 @@ describe('MigrationDeployer::deploy - __deployment__ sentinel lifecycle', functi
         expect($projectDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
     });
 });
+
+/**
+ * Test: A planning-failure row and a whole-run sentinel row both have started_at null
+ * and completed_at set.
+ */
+test('planning failure and whole-run sentinel have started_at null and completed_at set', function (): void {
+    // Test recordProjectPlanningFailure creates a row with started_at null and completed_at set
+    $executor = new DeployRecordingExecutor;
+    setupComposeResponses($executor);
+    $setup = createSuccessfulDeployer($executor);
+    $deployer = $setup['deployer'];
+
+    // Create a backup with a project that has an external volume (planning error)
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+                [
+                    'project' => 'api-service',
+                    'working_dir' => '/opt/api',
+                    'files' => ['/opt/api/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $webApp = Application::factory()->create([
+        'server_id' => $this->sourceServer->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+    ]);
+
+    $apiApp = Application::factory()->create([
+        'server_id' => $this->sourceServer->id,
+        'compose_project' => 'api-service',
+        'image' => 'nginx:latest',
+    ]);
+
+    // api-service has external volume
+    StorageItem::factory()->create([
+        'server_id' => $this->sourceServer->id,
+        'application_id' => $apiApp->id,
+        'docker_volume_name' => 'api_db_data',
+        'mount_path' => '/var/lib/data',
+        'mount_type' => MountType::VOLUME,
+    ]);
+
+    $executor->responses = [
+        new CommandResult(0, "services:\n  web:\n    image: nginx\n    volumes:\n      - db_data:/var/lib/data\nvolumes:\n  db_data:\n    name: web-app_db_data\n", ''),
+        new CommandResult(0, "services:\n  api:\n    image: nginx\n    volumes:\n      - db_data:/var/lib/data\nvolumes:\n  db_data:\n    name: api_db_data\n    external: true\n", ''),
+    ];
+
+    $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+    $deployer->deploy($restore);
+
+    // api-service should have FAILED with phase null and NO started_at
+    $apiDeployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'api-service')->first();
+    expect($apiDeployment)->not->toBeNull();
+    expect($apiDeployment->status)->toBe(DeploymentStatus::FAILED);
+    expect($apiDeployment->phase)->toBeNull();
+    expect($apiDeployment->started_at)->toBeNull();
+    expect($apiDeployment->completed_at)->not->toBeNull();
+    // Error should indicate the external volume issue
+    expect($apiDeployment->error)->not->toBeNull();
+});
+
+test('whole-run sentinel has started_at null and completed_at set', function (): void {
+    $executor = new DeployRecordingExecutor;
+    $executor->responses = [
+        new CommandResult(1, '', 'No such file'),
+    ];
+    $setup = createSuccessfulDeployer($executor);
+    $deployer = $setup['deployer'];
+
+    $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+    $deployer->deploy($restore);
+
+    // Should create a FAILED deployment row with project __deployment__
+    $deployment = Deployment::where('restore_id', $restore->getKey())
+        ->where('project', '__deployment__')
+        ->first();
+    expect($deployment)->not->toBeNull();
+    expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+    expect($deployment->phase)->toBeNull();
+    expect($deployment->started_at)->toBeNull();
+    expect($deployment->completed_at)->not->toBeNull();
+    expect($deployment->error)->not->toBeNull();
+});

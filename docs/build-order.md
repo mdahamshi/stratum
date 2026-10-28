@@ -394,3 +394,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-28 task-315 Report HTML export: port the backup savings hero card into the downloadable report
 - 2026-10-28 task-348 Round-2 fix R1: planner resolves the data behind unlabelled compose entries
 - 2026-10-28 task-349 Round-2 fix R2: rewriter classifies named volumes and slash-relative sources
+- 2026-10-28 task-350 Round-2 fix R3: failure states show the data location that actually exists
