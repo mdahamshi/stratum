@@ -140,6 +140,83 @@ function createMockThrowingDeployer(): MigrationDeployer
 }
 
 /**
+ * Create a mock deployer that throws an exception from a function with a secret argument.
+ * This tests that the log context does not include function call arguments (which can contain secrets).
+ */
+function createMockThrowingDeployerWithSecretArg(): MigrationDeployer
+{
+    // Create a minimal real deployer
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->with(Mockery::type(Server::class), 'printf %s "$HOME"')
+        ->andReturn(new CommandResult(0, '/home/user', ''));
+    $executor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $executor->shouldReceive('disconnect')->andReturnNull();
+
+    $planner = new DeploymentPlanner;
+
+    $bundleExecutor = Mockery::mock(ServerExecutor::class);
+    $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $bundleExecutor->shouldReceive('disconnect')->andReturnNull();
+    $bundle = new DeployBundleBuilder($bundleExecutor);
+
+    $importerExecutor = Mockery::mock(ServerExecutor::class);
+    $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $importerExecutor->shouldReceive('disconnect')->andReturnNull();
+    $compose = new ComposeCommandBuilder;
+    $importer = new DatabaseImporter($importerExecutor, $compose);
+
+    $launcherExecutor = Mockery::mock(ServerExecutor::class);
+    $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+    $launcherExecutor->shouldReceive('disconnect')->andReturnNull();
+    $probe = Mockery::mock(RemoteContainerProbe::class);
+    $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+        timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+    ));
+    $probe->shouldReceive('cleanupContainer')->andReturnNull();
+    $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+    $realDeployer = new MigrationDeployer(
+        $executor,
+        $planner,
+        $bundle,
+        $importer,
+        $launcher
+    );
+
+    // Create a partial mock that throws from a function with a secret argument
+    // The secret is passed as a function argument, not embedded in the exception message
+    $deployer = Mockery::mock($realDeployer);
+    $deployer->shouldReceive('deploy')
+        ->once()
+        ->andThrow(callInternalFunctionWithSecret('super-secret-db-password-123'));
+    // recordWholeRunFailure() will use the real implementation
+
+    return $deployer;
+}
+
+/**
+ * Helper that returns an exception thrown from an internal function that takes a secret argument.
+ * The trace would include the secret if getTraceAsString() were logged.
+ */
+function callInternalFunctionWithSecret(string $secret): RuntimeException
+{
+    try {
+        internalFunctionThatThrows($secret);
+    } catch (RuntimeException $e) {
+        return $e;
+    }
+
+    // Should never reach here
+    return new RuntimeException('unexpected');
+}
+
+function internalFunctionThatThrows(string $password): void
+{
+    throw new RuntimeException('database connection failed');
+}
+
+/**
  * Create a spy MigrationDeployer that records deploy() calls and verifies the Restore argument.
  * Guard behavior (deploy_after_restore, status, target_server_id) is tested in MigrationDeployerTest.
  */
@@ -367,6 +444,47 @@ describe('RunDeploymentJob', function (): void {
                 && str_contains($context['error'], 'unexpected error')
                 && ! str_contains($context['error'], 'secret123');
         }, 1);
+    });
+
+    it('handle logs exception class but not secret arguments from trace', function (): void {
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'status' => RestoreStatus::COMPLETED,
+            'deploy_after_restore' => true,
+            'target_server_id' => Server::factory()->create()->id,
+            'target_path' => '/restore/path',
+        ]);
+
+        // Create a mocked deployer that throws from a function with a secret argument
+        $deployer = createMockThrowingDeployerWithSecretArg();
+
+        Log::spy();
+
+        $job = new RunDeploymentJob($restore->id);
+        $job->handle($deployer);
+
+        // Verify the job's own logging - should NOT contain the secret from the trace
+        // and should NOT contain argument text (since we removed trace logging)
+        Log::shouldHaveReceived('error')->withArgs(function ($message, $context) use ($restore) {
+            return $message === 'RunDeploymentJob caught unexpected exception'
+                && isset($context['restore_id'])
+                && $context['restore_id'] === $restore->id
+                && str_contains($context['error'], 'database connection failed')
+                && ! str_contains($context['error'], 'super-secret-db-password-123')
+                && isset($context['exception'])
+                && $context['exception'] === RuntimeException::class
+                // Verify no trace key exists (we removed it)
+                && ! array_key_exists('trace', $context);
+        }, 1);
+
+        // Verify the durable Deployment row error is redacted (doesn't contain the secret)
+        $deployment = Deployment::where('restore_id', $restore->id)
+            ->where('project', '__deployment__')
+            ->first();
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->error)->not->toContain('super-secret-db-password-123');
     });
 });
 

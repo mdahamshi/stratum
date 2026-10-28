@@ -56,7 +56,7 @@ class RunDeploymentJob implements ShouldQueue
             Log::error('RunDeploymentJob caught unexpected exception', [
                 'restore_id' => $restore->id,
                 'error' => $error,
-                'trace' => $e->getTraceAsString(),
+                'exception' => $e::class,
             ]);
         }
     }
