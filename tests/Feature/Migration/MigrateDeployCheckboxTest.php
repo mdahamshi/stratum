@@ -82,7 +82,9 @@ test('deploy after restore checkbox renders checked by default and dispatches Ru
 
     $component->call('confirmMigration');
 
-    $component->assertDispatched('toast', variant: 'success');
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success';
+    });
 
     Queue::assertPushed(RunMigrationJob::class, function ($job) {
         return $job->sourceServerId === $this->source->id
@@ -107,7 +109,9 @@ test('unticking deploy after restore checkbox dispatches RunMigrationJob with fo
         ->set('deployAfterRestore', false)
         ->call('confirmMigration');
 
-    $component->assertDispatched('toast', variant: 'success');
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success';
+    });
 
     Queue::assertPushed(RunMigrationJob::class, function ($job) {
         return $job->sourceServerId === $this->source->id
@@ -197,7 +201,9 @@ test('ticking deploy after restore on managed source dispatches RunMigrationJob 
         ->set('deployAfterRestore', true) // User ticks the box
         ->call('confirmMigration');
 
-    $component->assertDispatched('toast', variant: 'success');
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success';
+    });
 
     Queue::assertPushed(RunMigrationJob::class, function ($job) {
         return $job->sourceServerId === $this->source->id

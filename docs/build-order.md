@@ -386,3 +386,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-28 task-340 Umbrella fix F3: only remove database volumes this deployment owns; mark unsafe rows non-retryable
 - 2026-10-28 task-342 Umbrella fix F4: settle the __deployment__ sentinel and render it as a whole-run failure
 - 2026-10-28 task-343 Umbrella fix F5: all-failed deploys show the deploy path, never the emptied target
+- 2026-10-28 task-344 Umbrella fix F6: move every remaining migrate-page toast to toast-show

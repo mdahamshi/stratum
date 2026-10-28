@@ -354,7 +354,7 @@ new #[Title('Migrate')] class extends Component {
         $target = $this->selectedTarget;
 
         if ($target === null) {
-            $this->dispatch('toast', text: 'Select a target server', variant: 'error');
+            Flux::toast(variant: 'danger', text: 'Select a target server');
 
             return;
         }
@@ -364,14 +364,14 @@ new #[Title('Migrate')] class extends Component {
         if ($this->sourceMode === 'fresh') {
             if ($this->hasRunningBackup) {
                 $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Running backup exists', 'source_mode' => $this->sourceMode, 'backup_id' => null]);
-                $this->dispatch('toast', text: 'A RUNNING backup already exists for this source and its destination', variant: 'error');
+                Flux::toast(variant: 'danger', text: 'A RUNNING backup already exists for this source and its destination');
 
                 return;
             }
         } else {
             if ($this->selectedBackup === null) {
                 $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Select a completed backup', 'source_mode' => $this->sourceMode, 'backup_id' => $this->backupId]);
-                $this->dispatch('toast', text: 'Select a completed backup', variant: 'error');
+                Flux::toast(variant: 'danger', text: 'Select a completed backup');
 
                 return;
             }
@@ -379,7 +379,7 @@ new #[Title('Migrate')] class extends Component {
 
         if ($this->hasActiveRestoreOnTarget) {
             $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Active restore on target', 'source_mode' => $this->sourceMode, 'backup_id' => $this->sourceMode === 'backup' ? $this->backupId : null]);
-            $this->dispatch('toast', text: 'A QUEUED or RUNNING restore already exists executing on the target', variant: 'error');
+            Flux::toast(variant: 'danger', text: 'A QUEUED or RUNNING restore already exists executing on the target');
 
             return;
         }
@@ -390,15 +390,15 @@ new #[Title('Migrate')] class extends Component {
 
         if ($this->sourceMode === 'backup') {
             if ($this->deployAfterRestore) {
-                $this->dispatch('toast', text: __('Migration started from backup #:id — data will be restored and deployed to the target', ['id' => $this->backupId]), variant: 'success');
+                Flux::toast(variant: 'success', text: __('Migration started from backup #:id — data will be restored and deployed to the target', ['id' => $this->backupId]));
             } else {
-                $this->dispatch('toast', text: __('Migration started from backup #:id — data lands in a fresh folder on the target, source stays untouched', ['id' => $this->backupId]), variant: 'success');
+                Flux::toast(variant: 'success', text: __('Migration started from backup #:id — data lands in a fresh folder on the target, source stays untouched', ['id' => $this->backupId]));
             }
         } else {
             if ($this->deployAfterRestore) {
-                $this->dispatch('toast', text: __('Migration started — data will be restored and deployed to the target'), variant: 'success');
+                Flux::toast(variant: 'success', text: __('Migration started — data will be restored and deployed to the target'));
             } else {
-                $this->dispatch('toast', text: __('Migration started — data lands in a fresh folder on the target, source stays untouched'), variant: 'success');
+                Flux::toast(variant: 'success', text: __('Migration started — data lands in a fresh folder on the target, source stays untouched'));
             }
         }
 

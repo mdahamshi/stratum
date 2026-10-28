@@ -234,7 +234,10 @@ test('confirm dispatches RunMigrationJob with Queue::fake, toasts success, and r
         ->set('deployAfterRestore', false)
         ->call('confirmMigration');
 
-    $component->assertDispatched('toast', variant: 'success', text: 'Migration started — data lands in a fresh folder on the target, source stays untouched');
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success'
+            && ($params['slots']['text'] ?? '') === 'Migration started — data lands in a fresh folder on the target, source stays untouched';
+    });
 
     Queue::assertPushed(RunMigrationJob::class, function ($job) {
         return $job->sourceServerId === $this->source->id
@@ -270,7 +273,10 @@ test('confirm blocked by RUNNING backup on source/destination', function (): voi
         ->set('targetServerId', $this->target->id)
         ->call('confirmMigration');
 
-    $component->assertDispatched('toast', variant: 'error', text: 'A RUNNING backup already exists for this source and its destination');
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'danger'
+            && ($params['slots']['text'] ?? '') === 'A RUNNING backup already exists for this source and its destination';
+    });
 
     Queue::assertNotPushed(RunMigrationJob::class);
 
@@ -315,7 +321,10 @@ test('confirm blocked by QUEUED restore executing on target', function (): void 
         ->set('targetServerId', $this->target->id)
         ->call('confirmMigration');
 
-    $component->assertDispatched('toast', variant: 'error', text: 'A QUEUED or RUNNING restore already exists executing on the target');
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'danger'
+            && ($params['slots']['text'] ?? '') === 'A QUEUED or RUNNING restore already exists executing on the target';
+    });
 
     Queue::assertNotPushed(RunMigrationJob::class);
 
@@ -360,7 +369,10 @@ test('confirm blocked by RUNNING restore executing on target', function (): void
         ->set('targetServerId', $this->target->id)
         ->call('confirmMigration');
 
-    $component->assertDispatched('toast', variant: 'error', text: 'A QUEUED or RUNNING restore already exists executing on the target');
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'danger'
+            && ($params['slots']['text'] ?? '') === 'A QUEUED or RUNNING restore already exists executing on the target';
+    });
 
     Queue::assertNotPushed(RunMigrationJob::class);
 
@@ -617,7 +629,10 @@ test('backup mode with zero completed backups renders data-test="callout-no-back
     $component->assertSee('data-test="callout-no-backups"', escape: false);
 
     $component->call('confirmMigration');
-    $component->assertDispatched('toast', variant: 'error', text: 'Select a completed backup');
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'danger'
+            && ($params['slots']['text'] ?? '') === 'Select a completed backup';
+    });
     Queue::assertNotPushed(RunMigrationJob::class);
 });
 
@@ -639,7 +654,10 @@ test('backup mode with selected target+backup dispatches RunMigrationJob with so
         ->set('deployAfterRestore', false)
         ->call('confirmMigration');
 
-    $component->assertDispatched('toast', variant: 'success', text: "Migration started from backup #{$backup->id} — data lands in a fresh folder on the target, source stays untouched");
+    $component->assertDispatched('toast-show', function (string $name, array $params) use ($backup): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success'
+            && ($params['slots']['text'] ?? '') === "Migration started from backup #{$backup->id} — data lands in a fresh folder on the target, source stays untouched";
+    });
 
     Queue::assertPushed(RunMigrationJob::class, function ($job) use ($backup) {
         return $job->sourceServerId === $this->source->id
@@ -669,7 +687,10 @@ test('fresh mode still dispatches with backupId null and keeps the existing succ
         ->set('deployAfterRestore', false)
         ->call('confirmMigration');
 
-    $component->assertDispatched('toast', variant: 'success', text: 'Migration started — data lands in a fresh folder on the target, source stays untouched');
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success'
+            && ($params['slots']['text'] ?? '') === 'Migration started — data lands in a fresh folder on the target, source stays untouched';
+    });
 
     Queue::assertPushed(RunMigrationJob::class, function ($job) {
         return $job->sourceServerId === $this->source->id
@@ -711,7 +732,9 @@ test('in backup mode a RUNNING backup row does not refuse the migration, while a
         ->set('backupId', $backup->id)
         ->call('confirmMigration');
 
-    $component->assertDispatched('toast', variant: 'success');
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success';
+    });
     Queue::assertPushed(RunMigrationJob::class);
 
     // Now test restore blocking still applies
@@ -735,7 +758,10 @@ test('in backup mode a RUNNING backup row does not refuse the migration, while a
         ->set('backupId', $backup->id)
         ->call('confirmMigration');
 
-    $component2->assertDispatched('toast', variant: 'error', text: 'A QUEUED or RUNNING restore already exists executing on the target');
+    $component2->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'danger'
+            && ($params['slots']['text'] ?? '') === 'A QUEUED or RUNNING restore already exists executing on the target';
+    });
     Queue::assertNotPushed(RunMigrationJob::class);
 });
 

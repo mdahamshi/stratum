@@ -891,9 +891,15 @@ test('migration started toast does not claim target_path when deploy is on', fun
         ->call('confirmMigration');
 
     // The toast should be dispatched with success variant and correct text
-    $component->assertDispatched('toast', variant: 'success', text: 'Migration started — data will be restored and deployed to the target');
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success'
+            && ($params['slots']['text'] ?? '') === 'Migration started — data will be restored and deployed to the target';
+    });
     // Should NOT contain the old "data lands in a fresh folder" text
-    $component->assertNotDispatched('toast', variant: 'success', text: 'Migration started — data lands in a fresh folder on the target, source stays untouched');
+    $component->assertNotDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success'
+            && ($params['slots']['text'] ?? '') === 'Migration started — data lands in a fresh folder on the target, source stays untouched';
+    });
 });
 
 /**
@@ -915,9 +921,15 @@ test('migration started toast for backup mode with deploy on shows correct text'
         ->call('confirmMigration');
 
     // The toast should be dispatched with success variant and correct text
-    $component->assertDispatched('toast', variant: 'success', text: 'Migration started from backup #'.$backup->id.' — data will be restored and deployed to the target');
+    $component->assertDispatched('toast-show', function (string $name, array $params) use ($backup): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success'
+            && ($params['slots']['text'] ?? '') === 'Migration started from backup #'.$backup->id.' — data will be restored and deployed to the target';
+    });
     // Should NOT contain the old "data lands in a fresh folder" text
-    $component->assertNotDispatched('toast', variant: 'success', text: 'Migration started from backup #'.$backup->id.' — data lands in a fresh folder on the target, source stays untouched');
+    $component->assertNotDispatched('toast-show', function (string $name, array $params) use ($backup): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success'
+            && ($params['slots']['text'] ?? '') === 'Migration started from backup #'.$backup->id.' — data lands in a fresh folder on the target, source stays untouched';
+    });
 });
 
 /**
@@ -934,7 +946,10 @@ test('migration started toast for fresh mode with deploy off shows data-only tex
         ->call('confirmMigration');
 
     // The toast should be dispatched with success variant and data-only text
-    $component->assertDispatched('toast', variant: 'success', text: 'Migration started — data lands in a fresh folder on the target, source stays untouched');
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success'
+            && ($params['slots']['text'] ?? '') === 'Migration started — data lands in a fresh folder on the target, source stays untouched';
+    });
 });
 
 /**
@@ -956,7 +971,10 @@ test('migration started toast for backup mode with deploy off shows data-only te
         ->call('confirmMigration');
 
     // The toast should be dispatched with success variant and data-only text
-    $component->assertDispatched('toast', variant: 'success', text: 'Migration started from backup #'.$backup->id.' — data lands in a fresh folder on the target, source stays untouched');
+    $component->assertDispatched('toast-show', function (string $name, array $params) use ($backup): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success'
+            && ($params['slots']['text'] ?? '') === 'Migration started from backup #'.$backup->id.' — data lands in a fresh folder on the target, source stays untouched';
+    });
 });
 
 /**
