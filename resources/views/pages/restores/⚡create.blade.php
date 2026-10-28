@@ -174,7 +174,12 @@ new #[Title('Restore')] class extends Component {
             return collect();
         }
 
-        return Restore::where('server_id', $this->selectedServer->id)->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))->with('backup')->orderByDesc('id')->limit(10)->get();
+        return Restore::where('server_id', $this->selectedServer->id)
+            ->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))
+            ->with(['backup', 'deployments'])
+            ->orderByDesc('id')
+            ->limit(10)
+            ->get();
     }
 
     #[Computed]
@@ -663,16 +668,38 @@ new #[Title('Restore')] class extends Component {
                                             {{ strtoupper($restore->status->value) }}
                                         </flux:badge>
                                     </flux:text>
-                                    <flux:text size="sm" class="block truncate font-mono text-zinc-500">
-                                        {{ $restore->target_path ?? '—' }}
-                                    </flux:text>
+                                    @php
+                                        // For migration restores (target_server_id set), check if any project deployment has started
+                                        $isMigrationRestore = $restore->target_server_id !== null;
+                                        $projectDeployments = $isMigrationRestore ? $restore->deployments->reject(fn($d) => $d->project === '__deployment__') : collect();
+
+                                        $hasStartedProjectDeployment = $projectDeployments->where('started_at', '!=', null)->isNotEmpty();
+                                        $startedProjectDeploymentsWithPath = $projectDeployments->where('started_at', '!=', null)->where('deploy_path', '!=', null);
+
+                                        // Show relaunch command only for same-host restores OR migration restores with no started project deployments
+                                        $showRelaunchCommand = $restore->status === RestoreStatus::COMPLETED && (!$isMigrationRestore || !$hasStartedProjectDeployment);
+
+                                        // Deploy-after-restore flag driven by actual deploy state, not request flag
+                                        $deployAfterRestore = $isMigrationRestore && $hasStartedProjectDeployment;
+                                    @endphp
+                                    @if ($startedProjectDeploymentsWithPath->isNotEmpty())
+                                        @foreach ($startedProjectDeploymentsWithPath as $deployment)
+                                            <flux:text size="sm" class="block truncate font-mono text-recovery-teal" data-test="deploy-path">
+                                                {{ $deployment->deploy_path }}
+                                            </flux:text>
+                                        @endforeach
+                                    @else
+                                        <flux:text size="sm" class="block truncate font-mono text-zinc-500">
+                                            {{ $restore->target_path ?? '—' }}
+                                        </flux:text>
+                                    @endif
                                     @if ($restore->status === RestoreStatus::FAILED && $restore->error)
                                         <flux:text size="sm" class="block truncate text-red-600 dark:text-red-400">
                                             {{ $restore->error }}
                                         </flux:text>
                                     @endif
                                     @if ($restore->status === RestoreStatus::COMPLETED)
-                                        <x-restore.compose-downloads :restore="$restore" :entries="$this->composeArtifactsFor($restore)" />
+                                        <x-restore.compose-downloads :restore="$restore" :entries="$this->composeArtifactsFor($restore)" :deploy-after-restore="$deployAfterRestore" />
                                     @endif
                                 </div>
                                 <flux:text size="sm" class="shrink-0 text-zinc-500">
@@ -680,7 +707,9 @@ new #[Title('Restore')] class extends Component {
                                 </flux:text>
                             </div>
 
-                            <x-restore.relaunch-commands :restore="$restore" :applications="$this->relaunchApplicationsFor($restore)" :restored-paths="$this->restoredHostPathsFor($restore)" />
+                            @if ($showRelaunchCommand)
+                                <x-restore.relaunch-commands :restore="$restore" :applications="$this->relaunchApplicationsFor($restore)" :restored-paths="$this->restoredHostPathsFor($restore)" />
+                            @endif
                         @endif
                     @empty
                         <flux:text size="sm" class="text-zinc-500">{{ __('No restores for this server yet.') }}

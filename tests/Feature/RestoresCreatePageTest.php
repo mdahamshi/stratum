@@ -4,6 +4,8 @@ use App\Contracts\ServerExecutor;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
+use App\Enums\DeploymentPhase;
+use App\Enums\DeploymentStatus;
 use App\Enums\RestoreStatus;
 use App\Jobs\RunRestoreJob;
 use App\Models\Application;
@@ -11,6 +13,7 @@ use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
+use App\Models\Deployment;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Models\StorageItem;
@@ -1518,4 +1521,220 @@ test('history rows have stable wire:key per restore id (QUEUED wrapper + COMPLET
 
     // COMPLETED row: the row div itself has wire:key
     $component->assertSee('wire:key="restore-'.$completedRestore->id.'"', escape: false);
+});
+
+/**
+ * R4: Round-2 fix for migration restore rendering in recentRestores
+ *
+ * Test 1: A completed migration restore with a SUCCEEDED deployment renders
+ * that deploy_path (not target_path), hides the relaunch marker, and shows
+ * the "deployed compose" wording (drive x-restore.compose-downloads from
+ * the actual deploy state).
+ */
+test('COMPLETED migration restore with SUCCEEDED deployment renders deploy_path hides relaunch shows deployed compose wording', function (): void {
+    // Create source and target servers
+    $source = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Source Server',
+    ]);
+    $target = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Target Server',
+    ]);
+
+    // Create a backup on the source server
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $source->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+        'manifest' => ['compose_files' => [['project' => 'myproject', 'files' => ['/docker-compose.yml', '/.env']]]],
+    ]);
+
+    // Migration restore: server_id = source, target_server_id = target
+    $restore = Restore::factory()->create([
+        'server_id' => $source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'restore_persistent' => true,
+        'deploy_after_restore' => true,
+    ]);
+
+    // Create a SUCCEEDED project deployment (started_at not null)
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'myproject',
+        'status' => DeploymentStatus::SUCCEEDED,
+        'phase' => DeploymentPhase::START,
+        'deploy_path' => '/opt/stratum/deploy/myproject',
+        'started_at' => now()->subMinutes(5),
+        'completed_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $source->id);
+
+    // Should render the deploy_path (not target_path)
+    $component->assertSee('/opt/stratum/deploy/myproject')
+        ->assertDontSee('/var/tmp/stratum/restores/1/1/1');
+
+    // Should NOT show relaunch command section
+    $component->assertDontSee('Relaunch command')
+        ->assertDontSee('docker run')
+        ->assertDontSee('data-test="copy-relaunch-command"', escape: false);
+
+    // Should show the "deployed compose" wording (drive from actual deploy state)
+    $component->assertSee('Named docker volumes are remapped, database dumps are imported, and data is moved to the deploy root.');
+});
+
+/**
+ * R4: Test 2: A completed migration restore with zero project deployments
+ * renders target_path, the relaunch marker, and the manual compose wording.
+ */
+test('COMPLETED migration restore with zero project deployments renders target_path relaunch marker manual compose wording', function (): void {
+    // Create source and target servers
+    $source = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Source Server',
+    ]);
+    $target = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Target Server',
+    ]);
+
+    // Create a backup on the source server
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $source->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+        'manifest' => ['compose_files' => [['project' => 'myproject', 'files' => ['/docker-compose.yml', '/.env']]]],
+    ]);
+
+    // Source application with runtime_env (the app being migrated)
+    $sourceApp = Application::factory()->create([
+        'server_id' => $source->id,
+        'slug' => 'source-app',
+        'name' => 'Source Application',
+        'image' => 'nginx:latest',
+        'runtime_env' => ['ENV1=value1', 'ENV2=value2'],
+    ]);
+
+    // Source storage item included in the backup plan
+    $sourceStorageItem = StorageItem::factory()->create([
+        'server_id' => $source->id,
+        'application_id' => $sourceApp->id,
+        'host_path' => '/data/source-config',
+        'mount_path' => '/etc/nginx',
+    ]);
+
+    // Create a plan on the source server with the storage item included
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $source->id,
+        'finalized_at' => now(),
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $sourceStorageItem->id,
+        'included' => true,
+    ]);
+    $backup->update(['plan_id' => $plan->id]);
+
+    // Migration restore: server_id = source, target_server_id = target
+    // NO deploy_after_restore, NO deployments created
+    $restore = Restore::factory()->create([
+        'server_id' => $source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'restore_persistent' => true,
+        'deploy_after_restore' => false,
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $source->id);
+
+    // Should render target_path (since no project deployment started)
+    $component->assertSee('/var/tmp/stratum/restores/1/1/1');
+
+    // Should show relaunch command section
+    $component->assertSee('Relaunch command')
+        ->assertSee('Source Application (nginx:latest)')
+        ->assertSee('docker run -d --name source-app-restored')
+        ->assertSee('data-test="copy-relaunch-command"', escape: false);
+
+    // Should show the "manual compose" wording
+    $component->assertSee('Named docker volumes are left as-is and need manual handling.');
+});
+
+/**
+ * R4: Test 3: A same-host completed restore (no target_server_id) keeps
+ * its current rendering (target_path + relaunch).
+ */
+test('COMPLETED same-host restore keeps current rendering target_path relaunch manual compose wording', function (): void {
+    // Use the default server from beforeEach (same-host, no target_server_id)
+    $application = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'my-app',
+        'name' => 'My Application',
+        'image' => 'nginx:latest',
+        'runtime_env' => ['ENV1=value1'],
+    ]);
+
+    $storageItem = StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $application->id,
+        'host_path' => '/data/config',
+        'mount_path' => '/etc/nginx',
+    ]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'finalized_at' => now(),
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $storageItem->id,
+        'included' => true,
+    ]);
+
+    $this->backup->update([
+        'plan_id' => $plan->id,
+        'manifest' => ['compose_files' => [['project' => 'myproject', 'files' => ['/docker-compose.yml', '/.env']]]],
+    ]);
+
+    // Same-host restore: NO target_server_id
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => null,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'restore_persistent' => true,
+        'deploy_after_restore' => false,
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    // Should render target_path
+    $component->assertSee('/var/tmp/stratum/restores/1/1/1');
+
+    // Should show relaunch command section
+    $component->assertSee('Relaunch command')
+        ->assertSee('My Application (nginx:latest)')
+        ->assertSee('docker run -d --name my-app-restored')
+        ->assertSee('data-test="copy-relaunch-command"', escape: false);
+
+    // Should show the "manual compose" wording
+    $component->assertSee('Named docker volumes are left as-is and need manual handling.');
 });
