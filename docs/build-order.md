@@ -390,3 +390,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-28 task-345 Umbrella fix F12: legal in-flight row markup with one status and a named live region
 - 2026-10-28 task-346 Umbrella fix F13: recovery-teal deploy path and deployment status badge
 - 2026-10-28 task-347 Umbrella fix F14: relaunch and deploy-on hints follow the real deploy state
+- 2026-10-28 task-339 Umbrella fix F15: amend ADR-0005 and backup-model section 6 to the shipped identity and retry semantics

@@ -13,7 +13,7 @@ Migration helpers stopped at data delivery because the orchestrator redeployed; 
 
 2. **Deployment rows as stack record.** `Deployment` rows are the stack record per (restore, compose project); `Restore` remains the data record.
 
-3. **Staging layout.** Data moves to `$HOME/stratum/apps/<project>` (`DEPLOY_BASE_DIR` override via `config/deploy.php`'s `base_dir`).
+3. **Staging layout.** Data moves to `$HOME/stratum/apps/stratum-<targetServerId>-<restoreId>-<slug(project)>` (`DEPLOY_BASE_DIR` override via `config/deploy.php`'s `base_dir`). The deploy path uses a restore-scoped identity so retries preserve ownership.
 
 4. **Volume remapping.** Named volumes become bind-backed volumes through a generated override; database-service volumes are excluded from the override.
 
@@ -21,7 +21,7 @@ Migration helpers stopped at data delivery because the orchestrator redeployed; 
 
 6. **Compose execution.** Compose runs through a pinned `docker:cli` helper container so the host needs no compose plugin.
 
-7. **Failure behavior.** Failure runs `docker compose down` without `-v` and never rolls data back; no automatic retry.
+7. **Failure behavior.** A failed deployment records a `Deployment` row with `FAILED` status. Manual retry (via the UI) runs `docker compose down` without `-v` to preserve ownership of staged volumes, removes only database volumes the deployment owns (those with the restore-scoped `<slug>_<key>` naming for non-explicit, non-external volumes), then re-runs the deploy phases. A whole-run failure that cannot be attributed to a specific project (e.g., missing compose files, planner exception) writes a `__deployment__` sentinel row with `FAILED` status; a subsequent successful retry removes this sentinel.
 
 ## Consequences
 
