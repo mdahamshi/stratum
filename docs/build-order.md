@@ -392,3 +392,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-28 task-347 Umbrella fix F14: relaunch and deploy-on hints follow the real deploy state
 - 2026-10-28 task-339 Umbrella fix F15: amend ADR-0005 and backup-model section 6 to the shipped identity and retry semantics
 - 2026-10-28 task-315 Report HTML export: port the backup savings hero card into the downloadable report
+- 2026-10-28 task-348 Round-2 fix R1: planner resolves the data behind unlabelled compose entries

@@ -69,11 +69,10 @@ class DeploymentPlanner
         $manifestDbDumps = $backup->manifest['db_dumps'] ?? [];
 
         // Get all applications for the source server, grouped by compose_project
-        /** @var Collection<int, Collection<int, Application>> $applications */
-        $applications = Application::where('server_id', $sourceServer->id)
-            ->whereNotNull('compose_project')
-            ->get()
-            ->groupBy('compose_project');
+        /** @var Collection<int, Application> $allApplications */
+        $allApplications = Application::where('server_id', $sourceServer->id)->get();
+        $applications = $allApplications->groupBy('compose_project');
+        $nullComposeApplications = $allApplications->filter(fn ($a) => $a->compose_project === null);
 
         // Get all storage items for the source server, grouped by application
         /** @var Collection<int, Collection<int, StorageItem>> $storageItems */
@@ -115,8 +114,12 @@ class DeploymentPlanner
 
             // Determine project name for slug: use raw project if available and not 'unknown', otherwise derive stable unique key
             // from manifest entry (working_dir + index) to avoid all 'unknown' entries colliding
+            $isExplicitUnknownLabelled = ($rawProject === 'unknown' && $applications->has('unknown'));
+
             if ($rawProject !== null && $rawProject !== '' && $rawProject !== 'unknown') {
                 $project = $rawProject;
+            } elseif ($isExplicitUnknownLabelled) {
+                $project = 'unknown';
             } else {
                 // Derive stable unique key from working_dir and index
                 $baseName = $workingDir !== '' ? basename($workingDir) : 'project';
@@ -174,9 +177,37 @@ class DeploymentPlanner
             // Collect restored paths for this project's compose files (non-.env files)
             $projectComposePaths = array_column($files, 'source');
 
-            // Build services from Applications
-            /** @var Collection<int, Application> $projectApps */
-            $projectApps = $applications->get($project, collect());
+            $isUnlabelled = ($rawProject === null || $rawProject === '' || $rawProject === 'unknown');
+
+            // Resolve the Applications backing this manifest entry
+            $resolutionError = null;
+            $dumpProjectKey = $rawProject === null || $rawProject === '' ? 'unknown' : (string) $rawProject;
+
+            if ($isUnlabelled) {
+                // Explicitly labelled 'unknown' projects keep their rows when present
+                if ($rawProject === 'unknown' && $applications->has('unknown')) {
+                    $projectApps = $applications->get('unknown', collect());
+                    $dumpProjectKey = 'unknown';
+                } else {
+                    // Resolve null-compose_project Applications by working_dir label
+                    $matched = $nullComposeApplications->filter(function ($app) use ($workingDir) {
+                        $label = $app->metadata['labels']['com.docker.compose.project.working_dir'] ?? null;
+
+                        return $label === $workingDir;
+                    })->values();
+
+                    if ($matched->count() !== 1) {
+                        $projectApps = collect();
+                        $resolutionError = "could not resolve applications for entry {$workingDir}";
+                    } else {
+                        $projectApps = $matched;
+                        $dumpProjectKey = 'unknown';
+                    }
+                }
+            } else {
+                $projectApps = $applications->get($rawProject, collect());
+                $dumpProjectKey = (string) $rawProject;
+            }
             $services = [];
             foreach ($projectApps as $app) {
                 $serviceName = $app->metadata['labels']['com.docker.compose.service'] ?? '';
@@ -196,7 +227,7 @@ class DeploymentPlanner
             $volumes = [];
             $volumeError = null;
             try {
-                $volumes = $this->buildVolumes($project, $projectApps, $storageItems, $targetPath, $deployPath, $composeYaml, $projectComposePaths);
+                $volumes = $this->buildVolumes($project, $projectApps, $storageItems, $targetPath, $deployPath, $composeYaml, $projectComposePaths, $isUnlabelled);
             } catch (InvalidArgumentException $e) {
                 $volumeError = $e->getMessage();
                 $volumes = [];
@@ -206,16 +237,15 @@ class DeploymentPlanner
             $databases = [];
             $databaseError = null;
             try {
-                $databases = $this->buildDatabases($project, $projectApps, $manifestDbDumps, $targetPath, $composeYaml, $projectComposePaths);
+                $databases = $this->buildDatabases($project, $projectApps, $manifestDbDumps, $targetPath, $composeYaml, $projectComposePaths, $dumpProjectKey);
             } catch (InvalidArgumentException $e) {
                 $databaseError = $e->getMessage();
                 $databases = [];
             }
 
-            // Combine errors
-            $error = null;
+            $error = $resolutionError;
             if ($volumeError !== null) {
-                $error = $volumeError;
+                $error = $error ? $error.'; '.$volumeError : $volumeError;
             }
             if ($databaseError !== null) {
                 $error = $error ? $error.'; '.$databaseError : $databaseError;
@@ -326,7 +356,7 @@ class DeploymentPlanner
      * @param  list<string>  $projectComposePaths  Restored paths of this project's compose files
      * @return list<array{key: string, source: string, destination: string}>
      */
-    private function buildVolumes(string $project, Collection $projectApps, Collection $storageItems, string $targetPath, string $deployPath, array $composeYaml, array $projectComposePaths): array
+    private function buildVolumes(string $project, Collection $projectApps, Collection $storageItems, string $targetPath, string $deployPath, array $composeYaml, array $projectComposePaths, bool $includeDatabaseVolumes = false): array
     {
         // First, parse only this project's compose YAML to get declared volumes
         /** @var array<string, array{external: bool, name?: string}> $declaredVolumes */
@@ -340,7 +370,7 @@ class DeploymentPlanner
             if ($app->image !== null && $app->image !== '') {
                 $engine = DatabaseContainerDetector::engineFor($app->image);
             }
-            if ($engine !== null) {
+            if ($engine !== null && ! $includeDatabaseVolumes) {
                 continue;
             }
 
@@ -491,7 +521,7 @@ class DeploymentPlanner
      *     volume_declarations: array<string, array{external: bool, name?: string}>
      * }>
      */
-    private function buildDatabases(string $project, Collection $projectApps, array $manifestDbDumps, string $targetPath, array $composeYaml, array $projectComposePaths): array
+    private function buildDatabases(string $project, Collection $projectApps, array $manifestDbDumps, string $targetPath, array $composeYaml, array $projectComposePaths, ?string $dumpProjectKey = null): array
     {
         $databases = [];
 
@@ -509,8 +539,12 @@ class DeploymentPlanner
 
             // Find matching db_dump
             $dump = null;
+            $matchKey = $dumpProjectKey ?? $project;
             foreach ($manifestDbDumps as $dbDump) {
-                if (($dbDump['compose_project'] ?? '') !== $project) {
+                $dumpProject = $dbDump['compose_project'] ?? '';
+                $projectMatches = ($dumpProject === $matchKey)
+                    || ($matchKey === 'unknown' && in_array($dumpProject, ['unknown', null, ''], true));
+                if (! $projectMatches) {
                     continue;
                 }
                 if (($dbDump['service'] ?? '') !== $serviceName && ($dbDump['container_name'] ?? '') !== $containerName) {

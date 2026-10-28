@@ -1588,3 +1588,234 @@ describe('DeploymentPlanner::parseDeclaredVolumes - multi-document merging', fun
         expect($project['volumes'][0]['key'])->toBe('ext_vol');
     });
 });
+
+describe('DeploymentPlanner::build - unlabelled compose entries resolve data', function (): void {
+    it('manifest entry with project unknown and working_dir /srv/app resolves null-compose_project Application with matching working_dir label and storage item plus matching db_dumps row', function (): void {
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'unknown',
+                        'working_dir' => '/srv/app',
+                        'files' => ['/srv/app/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [
+                    [
+                        'compose_project' => 'unknown',
+                        'service' => 'db',
+                        'container_name' => 'app-db-1',
+                        'dump_path' => '/var/tmp/stratum/1/1/dumps/app-db.sql',
+                        'status' => 'ok',
+                    ],
+                ],
+            ],
+        ]);
+
+        // Application with null compose_project but matching working_dir label
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => null,
+            'container_name' => 'app-db-1',
+            'image' => 'postgres:16-alpine',
+            'runtime_env' => ['POSTGRES_USER=myuser', 'POSTGRES_DB=mydb', 'POSTGRES_PASSWORD=secretpass'],
+            'metadata' => [
+                'labels' => [
+                    'com.docker.compose.service' => 'db',
+                    'com.docker.compose.project.working_dir' => '/srv/app',
+                ],
+            ],
+        ]);
+
+        // Storage item for the database volume
+        StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'docker_volume_name' => 'unknown_db_data',
+            'mount_path' => '/var/lib/postgresql/data',
+            'mount_type' => MountType::VOLUME,
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/srv/app/docker-compose.yml' => "services:\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - db_data:/var/lib/postgresql/data\nvolumes:\n  db_data:\n    name: unknown_db_data\n",
+        ];
+
+        $planner = new DeploymentPlanner;
+        $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+        expect($plan['projects'])->toHaveCount(1);
+        $project = $plan['projects'][0];
+
+        // Project should have the derived name (not 'unknown')
+        expect($project['project'])->not->toBe('unknown');
+        expect($project['project'])->toBe('app-1'); // basename of working_dir + index
+
+        // Services should include the db service
+        expect($project['services'])->toHaveCount(1);
+        expect($project['services'][0]['name'])->toBe('db');
+        expect($project['services'][0]['engine'])->toBe('postgres');
+
+        // Volume should be included
+        expect($project['volumes'])->toHaveCount(1);
+        expect($project['volumes'][0]['key'])->toBe('db_data');
+
+        // Database should be resolved with credentials
+        expect($project['databases'])->toHaveCount(1);
+        $db = $project['databases'][0];
+        expect($db['service'])->toBe('db');
+        expect($db['engine'])->toBe('postgres');
+        expect($db['database'])->toBe('mydb');
+        expect($db['user'])->toBe('myuser');
+        expect($db['password'])->toBe('secretpass');
+        expect($db['dump_source'])->toContain('app-db.sql');
+
+        // No error
+        expect($project['error'])->toBeNull();
+    });
+
+    it('project explicitly labelled unknown with Application carrying compose_project unknown keeps service and database association', function (): void {
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'unknown',
+                        'working_dir' => '/opt/unknown-app',
+                        'files' => ['/opt/unknown-app/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [
+                    [
+                        'compose_project' => 'unknown',
+                        'service' => 'db',
+                        'container_name' => 'unknown-db-1',
+                        'dump_path' => '/var/tmp/stratum/1/1/dumps/unknown-db.sql',
+                        'status' => 'ok',
+                    ],
+                ],
+            ],
+        ]);
+
+        // Application with compose_project explicitly set to 'unknown'
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'unknown',
+            'container_name' => 'unknown-db-1',
+            'image' => 'postgres:16-alpine',
+            'runtime_env' => ['POSTGRES_USER=unknownuser', 'POSTGRES_DB=unknowndb', 'POSTGRES_PASSWORD=unknownpass'],
+            'metadata' => [
+                'labels' => [
+                    'com.docker.compose.service' => 'db',
+                    'com.docker.compose.project.working_dir' => '/opt/unknown-app',
+                ],
+            ],
+        ]);
+
+        StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'docker_volume_name' => 'unknown_db_data',
+            'mount_path' => '/var/lib/postgresql/data',
+            'mount_type' => MountType::VOLUME,
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/unknown-app/docker-compose.yml' => "services:\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - db_data:/var/lib/postgresql/data\nvolumes:\n  db_data:\n    name: unknown_db_data\n",
+        ];
+
+        $planner = new DeploymentPlanner;
+        $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+        expect($plan['projects'])->toHaveCount(1);
+        $project = $plan['projects'][0];
+
+        // Project should keep 'unknown' as the project name since it's explicit
+        expect($project['project'])->toBe('unknown');
+
+        // Services should include the db service
+        expect($project['services'])->toHaveCount(1);
+        expect($project['services'][0]['name'])->toBe('db');
+        expect($project['services'][0]['engine'])->toBe('postgres');
+
+        // Volume should be included
+        expect($project['volumes'])->toHaveCount(1);
+        expect($project['volumes'][0]['key'])->toBe('db_data');
+
+        // Database should be resolved with credentials
+        expect($project['databases'])->toHaveCount(1);
+        $db = $project['databases'][0];
+        expect($db['service'])->toBe('db');
+        expect($db['engine'])->toBe('postgres');
+        expect($db['database'])->toBe('unknowndb');
+        expect($db['user'])->toBe('unknownuser');
+        expect($db['password'])->toBe('unknownpass');
+        expect($db['dump_source'])->toContain('unknown-db.sql');
+
+        // No error
+        expect($project['error'])->toBeNull();
+    });
+
+    it('unlabelled entry whose Applications cannot be resolved gets non-null error and does not silently produce empty services/binds/volumes/databases', function (): void {
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => null,
+                        'working_dir' => '/opt/unresolvable',
+                        'files' => ['/opt/unresolvable/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [],
+            ],
+        ]);
+
+        // No Applications created with matching null compose_project and working_dir label
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/unresolvable/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n",
+        ];
+
+        $planner = new DeploymentPlanner;
+        $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+        expect($plan['projects'])->toHaveCount(1);
+        $project = $plan['projects'][0];
+
+        // Should have an error
+        expect($project['error'])->not->toBeNull();
+        expect($project['error'])->toContain('could not resolve applications');
+
+        // Should NOT silently produce empty services/binds/volumes/databases - the error indicates this
+        // The plan should still have the structure but with error set
+        expect($project['services'])->toBe([]);
+        expect($project['binds'])->toBe([]);
+        expect($project['volumes'])->toBe([]);
+        expect($project['databases'])->toBe([]);
+    });
+});
