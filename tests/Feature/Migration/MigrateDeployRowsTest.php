@@ -111,7 +111,7 @@ test('completed migration with two deployments renders both projects with status
     $component->assertSee('api');
     $component->assertSee('data-test="deployment-status-succeeded"', escape: false);
     $component->assertSee('data-test="deployment-status-failed"', escape: false);
-    $component->assertSee('start');
+    $component->assertSee('Start');
     $component->assertSee('Docker daemon not responding');
 });
 
@@ -186,7 +186,7 @@ test('running deployment renders as row with in-flight indicator and no retry bu
     $component->assertSee('data-test="deployment-row"', escape: false);
     $component->assertSee('web');
     $component->assertSee('data-test="deployment-status-running"', escape: false);
-    $component->assertSee('images');
+    $component->assertSee('Images');
     $component->assertSee('role="status"', escape: false);
     $component->assertSee('aria-live="polite"', escape: false);
     // No retry button when deployment is RUNNING
@@ -732,6 +732,55 @@ test('succeeded deployment renders deploy_path and hides relaunch command', func
     // Verify relaunch command is NOT rendered (since deploy succeeded)
     $component->assertDontSee('data-test="copy-relaunch-command"', escape: false);
     $component->assertDontSee('Relaunch command');
+});
+
+/**
+ * Test: SUCCEEDED deployment renders deploy_path with recovery-teal token and translated status label
+ */
+test('succeeded deployment renders deploy_path with recovery-teal token and translated status label', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    $deployment = Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::SUCCEEDED,
+        'phase' => DeploymentPhase::START,
+        'deploy_path' => '/home/stratum/apps/web',
+        'completed_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // Verify deploy path is rendered with recovery-teal token class (not emerald)
+    $component->assertSee('text-recovery-teal', escape: false);
+    $component->assertSee('/home/stratum/apps/web');
+    // Verify no emerald classes remain
+    $component->assertDontSee('text-emerald-600', escape: false);
+    $component->assertDontSee('dark:text-emerald-400', escape: false);
+
+    // Verify status label is translated (Succeeded, not succeeded)
+    $component->assertSee('data-test="deployment-status-succeeded"', escape: false);
+    $component->assertSee('Succeeded');
+    // Verify badge uses teal color (rendered as text-teal-800 bg-teal-400/20 etc.)
+    $component->assertSee('text-teal-800', escape: false);
+    $component->assertSee('bg-teal-400/20', escape: false);
+
+    // Verify phase label is translated (Start, not start)
+    $component->assertSee('Start');
 });
 
 /**

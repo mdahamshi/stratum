@@ -792,7 +792,7 @@ new #[Title('Migrate')] class extends Component {
                             @endphp
                             @if ($hasDeployPath)
                                 @foreach ($restore->deployments->where('project', '!=', '__deployment__')->where('deploy_path', '!=', null) as $deployment)
-                                    <flux:text size="sm" class="block truncate font-mono text-emerald-600 dark:text-emerald-400" data-test="deploy-path">
+                                    <flux:text size="sm" class="block truncate font-mono text-recovery-teal" data-test="deploy-path">
                                         {{ $deployment->deploy_path }}
                                     </flux:text>
                                 @endforeach
@@ -869,39 +869,27 @@ new #[Title('Migrate')] class extends Component {
                                         {{-- Render project deployment rows (excluding __deployment__) --}}
                                         @foreach ($projectDeployments as $deployment)
                                             @php
-                                                $statusLabel = match ($deployment->status) {
-                                                    DeploymentStatus::PENDING => 'Pending',
-                                                    DeploymentStatus::RUNNING => 'Running',
-                                                    DeploymentStatus::SUCCEEDED => 'Succeeded',
-                                                    DeploymentStatus::FAILED => 'Failed',
-                                                };
-                                                $statusBadgeColor = match ($deployment->status) {
-                                                    DeploymentStatus::PENDING => 'gray',
-                                                    DeploymentStatus::RUNNING => 'blue',
-                                                    DeploymentStatus::SUCCEEDED => 'green',
-                                                    DeploymentStatus::FAILED => 'red',
-                                                };
                                                 $isInProgress = in_array($deployment->status, [DeploymentStatus::PENDING, DeploymentStatus::RUNNING], true);
                                             @endphp
                                             <div class="mt-2" data-test="deployment-row">
                                                 <div class="flex items-center gap-2">
                                                     @if ($isInProgress)
-                                                        <x-ops.in-flight variant="row" :label="$deployment->project" :badgeLabel="$statusLabel" :badgeColor="$statusBadgeColor" class="ml-2" data-test="deployment-status-{{ $deployment->status->value }}" />
+                                                        <x-ops.in-flight variant="row" :label="$deployment->project" :badgeLabel="$deployment->status->label()" :badgeColor="$deployment->status->badgeColor()" class="ml-2" data-test="deployment-status-{{ $deployment->status->value }}" />
                                                     @else
                                                         <span class="font-medium text-sm">{{ $deployment->project }}</span>
-                                                        <flux:badge :color="$statusBadgeColor" class="ml-2" data-test="deployment-status-{{ $deployment->status->value }}">
-                                                            {{ $statusLabel }}
+                                                        <flux:badge :color="$deployment->status->badgeColor()" class="ml-2" data-test="deployment-status-{{ $deployment->status->value }}">
+                                                            {{ $deployment->status->label() }}
                                                         </flux:badge>
                                                     @endif
                                                 </div>
                                                 @if ($deployment->deploy_path)
-                                                    <flux:text size="sm" class="font-mono text-emerald-600 dark:text-emerald-400" data-test="deploy-path">
+                                                    <flux:text size="sm" class="font-mono text-recovery-teal" data-test="deploy-path">
                                                         {{ $deployment->deploy_path }}
                                                     </flux:text>
                                                 @endif
                                                 @if ($deployment->phase !== null)
                                                     <flux:text size="xs" class="text-zinc-500">
-                                                        {{ $deployment->phase->value }}
+                                                        {{ $deployment->phase->label() }}
                                                     </flux:text>
                                                 @endif
                                                 @if ($deployment->status === DeploymentStatus::FAILED && $deployment->error)

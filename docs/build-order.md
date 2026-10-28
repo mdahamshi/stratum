@@ -388,3 +388,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-28 task-343 Umbrella fix F5: all-failed deploys show the deploy path, never the emptied target
 - 2026-10-28 task-344 Umbrella fix F6: move every remaining migrate-page toast to toast-show
 - 2026-10-28 task-345 Umbrella fix F12: legal in-flight row markup with one status and a named live region
+- 2026-10-28 task-346 Umbrella fix F13: recovery-teal deploy path and deployment status badge

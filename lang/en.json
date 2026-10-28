@@ -1,4 +1,12 @@
 {
     "+ 1 unmeasured path": "+ 1 unmeasured path",
-    "+ :count unmeasured paths": "+ :count unmeasured paths"
+    "+ :count unmeasured paths": "+ :count unmeasured paths",
+    "Pending": "Pending",
+    "Running": "Running",
+    "Succeeded": "Succeeded",
+    "Failed": "Failed",
+    "Volumes": "Volumes",
+    "Dumps": "Dumps",
+    "Images": "Images",
+    "Start": "Start"
 }
