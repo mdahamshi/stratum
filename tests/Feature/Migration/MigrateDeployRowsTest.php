@@ -1040,3 +1040,143 @@ test('failed deployment with non-retryable error hides retry button but plain fa
     $component2->assertSee('data-test="retry-deployment"', escape: false);
     $component2->assertSee('Retry deployment');
 });
+
+/**
+ * Test: __deployment__ whole-run failure renders as a failure block (not a project badge)
+ * and a real FAILED project row still renders its retry button
+ */
+test('whole-run failure renders as failure block and failed project row still shows retry button', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    // Whole-run failure (__deployment__ sentinel)
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => '__deployment__',
+        'status' => DeploymentStatus::FAILED,
+        'phase' => null,
+        'error' => 'Target server no longer exists',
+        'completed_at' => now(),
+    ]);
+
+    // Real project that also failed
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'web-app',
+        'status' => DeploymentStatus::FAILED,
+        'phase' => DeploymentPhase::VOLUMES,
+        'error' => 'Volume mount failed: permission denied',
+        'completed_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // The __deployment__ row should NOT appear as a project badge/row
+    $component->assertDontSee('__deployment__');
+
+    // The whole-run failure should render as a failure block (with error text)
+    $component->assertSee('Target server no longer exists');
+    // Should have a retry button for the whole-run failure
+    $component->assertSee('data-test="retry-deployment"', escape: false);
+    $component->assertSee('Retry deployment');
+
+    // The real FAILED project row (web-app) should still render with its error and retry button
+    $component->assertSee('web-app');
+    $component->assertSee('Volume mount failed: permission denied');
+    $component->assertSee('data-test="deployment-status-failed"', escape: false);
+    // The web-app project should have a deployment-row
+    $component->assertSee('data-test="deployment-row"', escape: false);
+});
+
+/**
+ * Test: __deployment__ with PENDING status (should not happen after fix, but test defensive rendering)
+ */
+test('__deployment__ with PENDING status does not render as in-flight project row', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    // Whole-run failure row stuck in PENDING (should be cleaned up on retry, but test defensive rendering)
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => '__deployment__',
+        'status' => DeploymentStatus::PENDING,
+        'phase' => null,
+        'started_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // The __deployment__ row should NOT appear as a project badge/row
+    $component->assertDontSee('__deployment__');
+    // Should NOT show in-flight indicator for __deployment__
+    $component->assertDontSee('data-test="deployment-status-pending"', escape: false);
+});
+
+/**
+ * Test: Only __deployment__ row (no other deployments) renders failure block with retry
+ */
+test('only __deployment__ failure renders failure block with retry button', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    // Only whole-run failure (__deployment__ sentinel)
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => '__deployment__',
+        'status' => DeploymentStatus::FAILED,
+        'phase' => null,
+        'error' => 'Cannot resolve target home directory',
+        'completed_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // The __deployment__ row should NOT appear as a project badge/row
+    $component->assertDontSee('__deployment__');
+    $component->assertDontSee('data-test="deployment-row"', escape: false);
+
+    // The whole-run failure should render as a failure block
+    $component->assertSee('Cannot resolve target home directory');
+    // Should have a retry button for the whole-run failure
+    $component->assertSee('data-test="retry-deployment"', escape: false);
+    $component->assertSee('Retry deployment');
+});

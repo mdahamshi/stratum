@@ -3729,3 +3729,96 @@ describe('Credential redaction at SSH seam — full deploy flow', function (): v
         expect($deployment->error)->toContain('MYSQL_PWD=***');
     });
 });
+
+describe('MigrationDeployer::deploy - __deployment__ sentinel lifecycle', function (): void {
+    beforeEach(function (): void {
+        Config::set('deploy.base_dir', '/mnt/deploy');
+        Config::set('deploy.up_timeout_seconds', 900);
+        Config::set('deploy.db_poll_interval_ms', 2000);
+        Config::set('deploy.log_tail_lines', 200);
+    });
+
+    it('a whole-run failure writes the __deployment__ row with FAILED status', function (): void {
+        $executor = new DeployRecordingExecutor;
+        $executor->responses = [
+            new CommandResult(1, '', 'No such file'),
+        ];
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        // Should create a FAILED deployment row with project __deployment__
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', '__deployment__')
+            ->first();
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBeNull();
+        expect($deployment->error)->toContain('restored compose file missing');
+    });
+
+    it('a subsequent successful run removes the non-terminal __deployment__ row', function (): void {
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+
+        // First run: whole-run failure (missing compose file)
+        $executor1 = new DeployRecordingExecutor;
+        $executor1->responses = [
+            new CommandResult(1, '', 'No such file'),
+        ];
+        $setup1 = createSuccessfulDeployer($executor1);
+        $deployer1 = $setup1['deployer'];
+        $deployer1->deploy($restore);
+
+        // Verify __deployment__ row exists and is FAILED
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', '__deployment__')
+            ->first();
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+
+        // Second run: successful deploy
+        $executor2 = new DeployRecordingExecutor;
+        setupComposeResponses($executor2);
+        $setup2 = createSuccessfulDeployer($executor2);
+        $deployer2 = $setup2['deployer'];
+        $deployer2->deploy($restore);
+
+        // Verify __deployment__ row is removed (no non-terminal row remains)
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', '__deployment__')
+            ->first();
+        expect($deployment)->toBeNull();
+
+        // Verify the actual project deployment succeeded
+        $projectDeployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', 'web-app')
+            ->first();
+        expect($projectDeployment)->not->toBeNull();
+        expect($projectDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+    });
+
+    it('a successful first run never creates a __deployment__ row', function (): void {
+        $executor = new DeployRecordingExecutor;
+        setupComposeResponses($executor);
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        // Verify no __deployment__ row was created
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', '__deployment__')
+            ->first();
+        expect($deployment)->toBeNull();
+
+        // Verify the actual project deployment succeeded
+        $projectDeployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', 'web-app')
+            ->first();
+        expect($projectDeployment)->not->toBeNull();
+        expect($projectDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+    });
+});

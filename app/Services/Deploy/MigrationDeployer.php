@@ -40,6 +40,13 @@ class MigrationDeployer
      */
     public function deploy(Restore $restore): void
     {
+        // Clean up any non-terminal __deployment__ sentinel from a previous interrupted run
+        // Non-terminal means PENDING or RUNNING (in-flight states)
+        Deployment::where('restore_id', $restore->getKey())
+            ->where('project', '__deployment__')
+            ->whereIn('status', [DeploymentStatus::PENDING, DeploymentStatus::RUNNING])
+            ->delete();
+
         // Guard: deploy flag, completed status, and target server must all be present
         if (! $restore->deploy_after_restore
             || $restore->status !== RestoreStatus::COMPLETED
@@ -90,6 +97,9 @@ class MigrationDeployer
             return;
         }
 
+        // Track if any project deployment succeeded (to determine overall success)
+        $anyProjectSucceeded = false;
+
         // Process each project in plan order
         foreach ($plan['projects'] as $project) {
             // If project has a planning error, record FAILED and continue
@@ -99,6 +109,22 @@ class MigrationDeployer
                 continue;
             }
             $this->deployProject($restore, $target, $project);
+
+            // Check if this project succeeded
+            $deployment = Deployment::where('restore_id', $restore->getKey())
+                ->where('project', $project['project'])
+                ->first();
+            if ($deployment && $deployment->status === DeploymentStatus::SUCCEEDED) {
+                $anyProjectSucceeded = true;
+            }
+        }
+
+        // If at least one project succeeded, remove any __deployment__ sentinel row
+        // (a successful retry should not leave a stale whole-run failure)
+        if ($anyProjectSucceeded) {
+            Deployment::where('restore_id', $restore->getKey())
+                ->where('project', '__deployment__')
+                ->delete();
         }
     }
 

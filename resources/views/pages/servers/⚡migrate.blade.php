@@ -811,18 +811,30 @@ new #[Title('Migrate')] class extends Component {
                                 <div class="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800" wire:poll.5s>
                                     @php
                                         $deployments = $restore->deployments;
-                                        $hasRunning = $deployments->where('status', DeploymentStatus::RUNNING)->isNotEmpty();
-                                        $hasPending = $deployments->where('status', DeploymentStatus::PENDING)->isNotEmpty();
-                                        $hasFailed = $deployments->where('status', DeploymentStatus::FAILED)->isNotEmpty();
-                                        $hasAny = $deployments->isNotEmpty();
-                                        // Exclude retry if any deployment has a non-retryable error (contains "not retryable")
-                                        $hasNonRetryableError = $deployments->where('status', DeploymentStatus::FAILED)
-                                            ->filter(fn ($d) => $d->error && str_contains($d->error, 'not retryable'))
-                                            ->isNotEmpty();
-                                        $showRetryButton = $hasFailed && !$hasRunning && !$hasPending && !$hasNonRetryableError;
+
+                                        // Separate __deployment__ sentinel from real project deployments
+                                        $deploymentSentinel = $deployments->firstWhere('project', '__deployment__');
+                                        $projectDeployments = $deployments->reject(fn($d) => $d->project === '__deployment__');
+
+                                        $hasRunning = $projectDeployments->where('status', DeploymentStatus::RUNNING)->isNotEmpty();
+                                        $hasPending = $projectDeployments->where('status', DeploymentStatus::PENDING)->isNotEmpty();
+                                        $hasFailed = $projectDeployments->where('status', DeploymentStatus::FAILED)->isNotEmpty();
+                                        $hasAnyProject = $projectDeployments->isNotEmpty();
+
+                                        // Check for non-retryable errors on project deployments
+                                        $hasNonRetryableError = $projectDeployments->where('status', DeploymentStatus::FAILED)->filter(fn($d) => $d->error && str_contains($d->error, 'not retryable'))->isNotEmpty();
+
+                                        // Sentinel (whole-run failure) handling
+                                        $hasSentinelFailure = $deploymentSentinel && $deploymentSentinel->status === DeploymentStatus::FAILED;
+                                        $sentinelError = $hasSentinelFailure ? $deploymentSentinel->error : null;
+
+                                        // Show retry button if:
+                                        // - There's a sentinel failure (whole-run failure) OR
+                                        // - There are failed project deployments (and no in-flight, no non-retryable)
+                                        $showRetryButton = $hasSentinelFailure || ($hasFailed && !$hasRunning && !$hasPending && !$hasNonRetryableError);
                                     @endphp
 
-                                    @if (!$hasAny)
+                                    @if (!$hasAnyProject && !$hasSentinelFailure)
                                         @if (!$restore->deploy_after_restore)
                                             <flux:text size="sm" class="text-zinc-500" data-test="deployment-not-requested">
                                                 {{ __('Not deployed') }}
@@ -840,7 +852,22 @@ new #[Title('Migrate')] class extends Component {
                                             </div>
                                         @endif
                                     @else
-                                        @foreach ($deployments as $deployment)
+                                        {{-- Render whole-run failure block if sentinel exists and is FAILED --}}
+                                        @if ($hasSentinelFailure)
+                                            <div class="mb-3 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800" data-test="deployment-sentinel-failure">
+                                                <flux:text size="sm" class="font-medium text-red-800 dark:text-red-200">
+                                                    {{ __('Deployment failed') }}
+                                                </flux:text>
+                                                @if ($sentinelError)
+                                                    <flux:text size="xs" class="text-red-600 dark:text-red-400 truncate mt-1">
+                                                        {{ Str::limit($sentinelError, 300) }}
+                                                    </flux:text>
+                                                @endif
+                                            </div>
+                                        @endif
+
+                                        {{-- Render project deployment rows (excluding __deployment__) --}}
+                                        @foreach ($projectDeployments as $deployment)
                                             @php
                                                 $statusLabel = match ($deployment->status) {
                                                     DeploymentStatus::PENDING => 'Pending',
