@@ -727,7 +727,7 @@ new #[Title('Migrate')] class extends Component {
                     </div>
 
                     <div class="text-zinc-500 dark:text-zinc-400 italic">
-                        @if ($this->deployAfterRestore)
+                        @if ($this->deployAfterRestore && $composeProjects)
                             {{ __('Named docker volumes are remapped, database dumps are imported, and data is moved to the deploy root.') }}
                         @else
                             {{ __('Data lands in a fresh folder on the target; named docker volumes and database imports stay manual.') }}
@@ -788,7 +788,7 @@ new #[Title('Migrate')] class extends Component {
                                 $hasAnyDeployment = $restore->deployments->isNotEmpty();
                                 // Any project deployment with a deploy_path (exclude __deployment__ sentinel)
                                 $hasDeployPath = $restore->deployments->where('project', '!=', '__deployment__')->where('deploy_path', '!=', null)->isNotEmpty();
-                                $showRelaunchCommand = $restore->status === RestoreStatus::COMPLETED && !$hasAnyDeployment && !$restore->deploy_after_restore;
+                                $showRelaunchCommand = $restore->status === RestoreStatus::COMPLETED && !$hasAnyDeployment;
                             @endphp
                             @if ($hasDeployPath)
                                 @foreach ($restore->deployments->where('project', '!=', '__deployment__')->where('deploy_path', '!=', null) as $deployment)

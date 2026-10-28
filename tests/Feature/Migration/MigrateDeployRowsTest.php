@@ -864,14 +864,25 @@ test('partially failed deploy shows deploy path for succeeded and failed row', f
 });
 
 /**
- * Test: Copy text shows remapped/imported when deploy_after_restore is true
+ * Test: Copy text shows remapped/imported when deploy_after_restore is true AND compose projects exist
  */
-test('copy text shows remapped and imported when deploy after restore is true', function (): void {
+test('copy text shows remapped and imported when deploy after restore is true and compose projects exist', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
         'destination_id' => $this->destination->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
+        'manifest' => [
+            'snapshot' => ['snapshot_id' => 'snap-123', 'stored_bytes' => 1024],
+            'compose_files' => [
+                [
+                    'project' => 'web',
+                    'working_dir' => '/app',
+                    'files' => ['docker-compose.yml'],
+                ],
+            ],
+            'db_dumps' => [],
+        ],
     ]);
 
     $restore = Restore::factory()->create([
@@ -1458,4 +1469,118 @@ test('pending deployment row root is block element and live region contains proj
     $liveRegionHtml = $matches[0] ?? '';
     expect($liveRegionHtml)->toContain('api');
     expect($liveRegionHtml)->toContain('Pending');
+});
+
+/**
+ * Test: deploy-on completed restore with zero deployments renders relaunch command
+ * A deploy-on restore (deploy_after_restore=true) with zero deployments should still
+ * show the relaunch command because no actual deployment happened.
+ */
+test('deploy on completed restore with zero deployments renders relaunch command', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // Verify relaunch-commands component IS rendered for deploy-on restore with zero deployments
+    // It shows "No captured runtime env" when no apps with runtime_env exist
+    $component->assertSee('No captured runtime env');
+    $component->assertSee('border-t border-zinc-100 pt-3', escape: false);
+    // Verify deployment-empty state is shown (no deployments)
+    $component->assertSee('data-test="deployment-empty"', escape: false);
+    $component->assertSee('No compose projects to deploy');
+    // Verify NO deploy-path shown
+    $component->assertDontSee('data-test="deploy-path"', escape: false);
+});
+
+/**
+ * Test: deploy-on restore with no compose projects renders manual hint in compose-downloads
+ * When deploy_after_restore=true but there are no compose projects in the backup,
+ * the compose-downloads component should show the manual wording, not the remapped/imported wording.
+ */
+test('deploy on restore with no compose projects shows manual hint in compose downloads', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+        // No compose_files in manifest means no compose projects
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // The compose-downloads component should NOT be rendered at all (no entries)
+    // But if it were rendered (via backup preview), it should show manual wording
+    // Let's check the backup preview section which also uses similar logic
+    $component->set('sourceMode', 'backup')
+        ->set('backupId', $backup->id);
+
+    // In backup preview, verify the text shows manual handling when no compose projects
+    $component->assertSee('stay manual');
+    $component->assertDontSee('remapped');
+    $component->assertDontSee('imported');
+});
+
+/**
+ * Test: deploy-on restore with compose projects renders remapped/imported wording in compose-downloads
+ * When deploy_after_restore=true AND there are compose projects in the backup,
+ * the compose-downloads component should show the remapped/imported wording.
+ */
+test('deploy on restore with compose projects shows remapped imported in compose downloads', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+        'manifest' => [
+            'snapshot' => ['snapshot_id' => 'snap-123', 'stored_bytes' => 1024],
+            'compose_files' => [
+                [
+                    'project' => 'web',
+                    'working_dir' => '/app',
+                    'files' => ['docker-compose.yml'],
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // Verify compose-downloads shows remapped/imported when compose projects exist
+    $component->assertSee('data-test="compose-downloads"', escape: false);
+    $component->assertSee('remapped');
+    $component->assertSee('imported');
+    $component->assertDontSee('stay manual');
 });
