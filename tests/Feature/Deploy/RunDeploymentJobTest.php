@@ -602,3 +602,65 @@ describe('RunRestoreJob dispatches RunDeploymentJob', function (): void {
         Queue::assertNotPushed(RunDeploymentJob::class);
     });
 });
+
+describe('RunDeploymentJob unique lock', function (): void {
+    /**
+     * Two dispatches for the same restore while the first is queued push one job.
+     * The unique lock (ShouldBeUnique with uniqueId based on restore id) prevents duplicate dispatch.
+     */
+    it('two dispatches for same restore while first is queued pushes only one job', function (): void {
+        Queue::fake();
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'status' => RestoreStatus::COMPLETED,
+            'deploy_after_restore' => true,
+            'target_server_id' => Server::factory()->create()->id,
+        ]);
+
+        // Dispatch the job twice in quick succession
+        RunDeploymentJob::dispatch($restore->id);
+        RunDeploymentJob::dispatch($restore->id);
+
+        // Only one job should be pushed due to unique lock
+        Queue::assertPushedTimes(RunDeploymentJob::class, 1);
+
+        Queue::assertPushed(RunDeploymentJob::class, function (RunDeploymentJob $job) use ($restore): bool {
+            return $job->restoreId === $restore->id;
+        });
+    });
+
+    /**
+     * After the unique lock is released (job completes or lock TTL expires),
+     * a new dispatch pushes again.
+     */
+    it('dispatch after unique lock releases pushes again', function (): void {
+        Queue::fake();
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'status' => RestoreStatus::COMPLETED,
+            'deploy_after_restore' => true,
+            'target_server_id' => Server::factory()->create()->id,
+        ]);
+
+        // Dispatch first time
+        RunDeploymentJob::dispatch($restore->id);
+
+        Queue::assertPushedTimes(RunDeploymentJob::class, 1);
+
+        // Clear the queue fake to simulate lock release
+        Queue::fake();
+
+        // Dispatch again - should push a new job since the lock was released
+        RunDeploymentJob::dispatch($restore->id);
+
+        Queue::assertPushedTimes(RunDeploymentJob::class, 1);
+
+        Queue::assertPushed(RunDeploymentJob::class, function (RunDeploymentJob $job) use ($restore): bool {
+            return $job->restoreId === $restore->id;
+        });
+    });
+});

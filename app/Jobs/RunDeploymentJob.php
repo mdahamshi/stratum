@@ -6,6 +6,7 @@ use App\Models\Restore;
 use App\Services\Backup\ResticJsonParser;
 use App\Services\Deploy\MigrationDeployer;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -21,8 +22,12 @@ use Throwable;
  * 2-hour timeout, one attempt. The MigrationDeployer owns all guard logic
  * (deploy_after_restore flag, COMPLETED status, target server presence);
  * this job adds none.
+ *
+ * Implements ShouldBeUnique to ensure only one live deployment per restore.
+ * The unique lock TTL (14400s) exceeds the job timeout (7200s) so a duplicate
+ * dispatch while the job is queued or running is a no-op.
  */
-class RunDeploymentJob implements ShouldQueue
+class RunDeploymentJob implements ShouldBeUnique, ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
@@ -32,11 +37,22 @@ class RunDeploymentJob implements ShouldQueue
     /** One attempt: deployment is not idempotent. */
     public int $tries = 1;
 
+    /** Unique lock TTL: 4 hours (exceeds 2-hour job timeout). */
+    public int $uniqueFor = 14400;
+
     public function __construct(
         public int $restoreId,
     ) {
         $this->onConnection('redis-long');
         $this->onQueue('restore');
+    }
+
+    /**
+     * Unique identifier for the lock, based on the restore ID.
+     */
+    public function uniqueId(): string
+    {
+        return 'restore-'.$this->restoreId;
     }
 
     public function handle(MigrationDeployer $deployer): void

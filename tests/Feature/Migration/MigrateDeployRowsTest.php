@@ -1834,3 +1834,179 @@ test('failed project row with no started_at renders target_path not plan deploy_
     $component->assertSee('data-test="deployment-status-failed"', escape: false);
     $component->assertSee('data-test="deployment-row"', escape: false);
 });
+
+describe('RunDeploymentJob unique lock integration', function (): void {
+    /**
+     * Retry with a PENDING or RUNNING project deployment (or sentinel)
+     * leaves rows untouched and dispatches no job.
+     */
+    test('retry deployment with pending row leaves rows untouched and dispatches nothing', function (): void {
+        Queue::fake();
+
+        $backup = Backup::factory()->create([
+            'server_id' => $this->source->id,
+            'destination_id' => $this->destination->id,
+            'status' => BackupStatus::COMPLETED,
+            'snapshot_id' => 'snap-123',
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->source->id,
+            'backup_id' => $backup->id,
+            'target_server_id' => $this->target->id,
+            'status' => RestoreStatus::COMPLETED,
+            'target_path' => '/var/tmp/stratum/restores/1/1',
+            'deploy_after_restore' => true,
+        ]);
+
+        // A FAILED deployment that was reset to PENDING (simulating a previous retry)
+        $deployment = Deployment::factory()->create([
+            'restore_id' => $restore->id,
+            'project' => 'web',
+            'status' => DeploymentStatus::PENDING,
+            'phase' => null,
+            'started_at' => null,
+            'error' => null,
+            'log_tail' => null,
+            'completed_at' => null,
+        ]);
+
+        $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+            ->call('retryDeployment', $restore->id);
+
+        // Verify danger toast (already running)
+        $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+            return ($params['dataset']['variant'] ?? '') === 'danger'
+                && ($params['slots']['text'] ?? '') === 'Deployment already running';
+        });
+
+        // Verify no job was dispatched
+        Queue::assertNotPushed(RunDeploymentJob::class);
+
+        // Verify the PENDING row was NOT modified (still PENDING)
+        $deployment->refresh();
+        expect($deployment->status)->toBe(DeploymentStatus::PENDING)
+            ->and($deployment->phase)->toBeNull()
+            ->and($deployment->error)->toBeNull()
+            ->and($deployment->log_tail)->toBeNull()
+            ->and($deployment->completed_at)->toBeNull();
+    });
+
+    /**
+     * Retry with a RUNNING project deployment leaves rows untouched and dispatches nothing.
+     */
+    test('retry deployment with running row leaves rows untouched and dispatches nothing', function (): void {
+        Queue::fake();
+
+        $backup = Backup::factory()->create([
+            'server_id' => $this->source->id,
+            'destination_id' => $this->destination->id,
+            'status' => BackupStatus::COMPLETED,
+            'snapshot_id' => 'snap-123',
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->source->id,
+            'backup_id' => $backup->id,
+            'target_server_id' => $this->target->id,
+            'status' => RestoreStatus::COMPLETED,
+            'target_path' => '/var/tmp/stratum/restores/1/1',
+            'deploy_after_restore' => true,
+        ]);
+
+        // A RUNNING deployment (simulating an in-flight deployment)
+        $deployment = Deployment::factory()->create([
+            'restore_id' => $restore->id,
+            'project' => 'web',
+            'status' => DeploymentStatus::RUNNING,
+            'phase' => DeploymentPhase::IMAGES,
+            'started_at' => now(),
+            'error' => null,
+            'log_tail' => null,
+            'completed_at' => null,
+        ]);
+
+        $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+            ->call('retryDeployment', $restore->id);
+
+        // Verify danger toast (already running)
+        $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+            return ($params['dataset']['variant'] ?? '') === 'danger'
+                && ($params['slots']['text'] ?? '') === 'Deployment already running';
+        });
+
+        // Verify no job was dispatched
+        Queue::assertNotPushed(RunDeploymentJob::class);
+
+        // Verify the RUNNING row was NOT modified
+        $deployment->refresh();
+        expect($deployment->status)->toBe(DeploymentStatus::RUNNING)
+            ->and($deployment->phase)->toBe(DeploymentPhase::IMAGES)
+            ->and($deployment->started_at)->not->toBeNull()
+            ->and($deployment->error)->toBeNull()
+            ->and($deployment->log_tail)->toBeNull()
+            ->and($deployment->completed_at)->toBeNull();
+    });
+
+    /**
+     * When the dispatch throws (broker rejects), the FAILED rows keep their
+     * status and original error and a danger toast renders.
+     */
+    test('retry deployment broker reject restores failed rows and shows danger toast', function (): void {
+        Queue::fake();
+        // The fake's before-push callback throws during RunDeploymentJob::dispatch,
+        // so the page's catch (Throwable) runs and restores the FAILED rows.
+        Queue::beforePushing(fn () => throw new RuntimeException('broker down'));
+
+        $backup = Backup::factory()->create([
+            'server_id' => $this->source->id,
+            'destination_id' => $this->destination->id,
+            'status' => BackupStatus::COMPLETED,
+            'snapshot_id' => 'snap-123',
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->source->id,
+            'backup_id' => $backup->id,
+            'target_server_id' => $this->target->id,
+            'status' => RestoreStatus::COMPLETED,
+            'target_path' => '/var/tmp/stratum/restores/1/1',
+            'deploy_after_restore' => true,
+        ]);
+
+        $originalError = 'Volume mount failed: permission denied';
+        $originalCompletedAt = now();
+
+        $deployment = Deployment::factory()->create([
+            'restore_id' => $restore->id,
+            'project' => 'web',
+            'status' => DeploymentStatus::FAILED,
+            'phase' => DeploymentPhase::VOLUMES,
+            'started_at' => null,
+            'error' => $originalError,
+            'log_tail' => 'some log output',
+            'completed_at' => $originalCompletedAt,
+        ]);
+
+        $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+            ->call('retryDeployment', $restore->id);
+
+        // Verify the row is restored to its original FAILED state
+        $deployment->refresh();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED)
+            ->and($deployment->phase)->toBe(DeploymentPhase::VOLUMES)
+            ->and($deployment->started_at)->toBeNull()
+            ->and($deployment->error)->toBe($originalError)
+            ->and($deployment->log_tail)->toBe('some log output')
+            ->and($deployment->completed_at)->not->toBeNull();
+
+        // Verify the danger toast text contains the failure marker
+        $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+            return ($params['dataset']['variant'] ?? '') === 'danger'
+                && str_contains($params['slots']['text'] ?? '', 'Deployment retry failed');
+        });
+
+        // Verify no job was pushed (broker rejected the dispatch)
+        Queue::assertNotPushed(RunDeploymentJob::class);
+    });
+});

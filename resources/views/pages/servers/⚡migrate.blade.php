@@ -289,13 +289,35 @@ new #[Title('Migrate')] class extends Component {
     {
         $restore = $this->authorizeDownload($restoreId);
 
-        // Check if any deployment is RUNNING
-        $runningDeployment = $restore->deployments()->where('status', DeploymentStatus::RUNNING)->exists();
+        // Check if any project deployment or sentinel is PENDING or RUNNING
+        $inFlightDeployment = $restore
+            ->deployments()
+            ->whereIn('status', [DeploymentStatus::PENDING, DeploymentStatus::RUNNING])
+            ->exists();
 
-        if ($runningDeployment) {
+        if ($inFlightDeployment) {
             Flux::toast(variant: 'danger', text: 'Deployment already running');
             return;
         }
+
+        // Capture original state of FAILED deployments for potential rollback
+        $failedDeployments = $restore
+            ->deployments()
+            ->where('status', DeploymentStatus::FAILED)
+            ->get()
+            ->mapWithKeys(
+                fn($d) => [
+                    $d->id => [
+                        'status' => $d->status,
+                        'phase' => $d->phase,
+                        'started_at' => $d->started_at,
+                        'error' => $d->error,
+                        'log_tail' => $d->log_tail,
+                        'completed_at' => $d->completed_at,
+                    ],
+                ],
+            )
+            ->toArray();
 
         // Reset FAILED deployments to PENDING
         // Preserve ownership signal (phase + started_at) for deployments that actually
@@ -328,7 +350,19 @@ new #[Title('Migrate')] class extends Component {
                 'completed_at' => null,
             ]);
 
-        RunDeploymentJob::dispatch($restore->id);
+        // Dispatch the job, rolling back on broker rejection
+        try {
+            RunDeploymentJob::dispatch($restore->id);
+        } catch (Throwable $e) {
+            // Broker rejected the dispatch (e.g., queue full, connection failed).
+            // Restore FAILED deployments to their original state.
+            foreach ($failedDeployments as $id => $original) {
+                $restore->deployments()->where('id', $id)->update($original);
+            }
+
+            Flux::toast(variant: 'danger', text: 'Deployment retry failed: ' . $e->getMessage());
+            return;
+        }
 
         Flux::toast(variant: 'success', text: 'Deployment retry queued');
     }
