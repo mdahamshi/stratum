@@ -309,16 +309,32 @@ class MigrationDeployer
         if ($shouldRunDownOnRetry) {
             try {
                 $this->launcher->down($target, $project);
-            } catch (Throwable) {
-                // Down failure never stops the retry
+
+                // Clean up database service volumes to ensure empty target on retry
+                // This removes ONLY volumes owned by this deployment (<slug>_<key> for non-explicit, non-external)
+                $this->cleanupDatabaseVolumes($target, $project, $deployment);
+
+                // Refresh deployment to get any non-retryable error set by cleanupDatabaseVolumes
+                $deployment->refresh();
+            } catch (Throwable $e) {
+                // Retry teardown failure (down or cleanupDatabaseVolumes) must not escape deployProject().
+                // Mark this project FAILED with redacted error, preserve phase/started_at/non-retryable marker,
+                // and continue with the next project.
+                $preservedError = (str_contains($deployment->error ?? '', 'not retryable')) ? $deployment->error : null;
+                $freshError = ResticJsonParser::tailErrorOutput($e->getMessage());
+                $error = $preservedError !== null ? $preservedError.'; '.$freshError : $freshError;
+
+                $deployment->update([
+                    'status' => DeploymentStatus::FAILED,
+                    'completed_at' => now(),
+                    'error' => $error,
+                    // Preserve phase and started_at from the retry state
+                    'log_tail' => null,
+                ]);
+
+                // Do not proceed with this project's deployment; continue with next project
+                return;
             }
-
-            // Clean up database service volumes to ensure empty target on retry
-            // This removes ONLY volumes owned by this deployment (<slug>_<key> for non-explicit, non-external)
-            $this->cleanupDatabaseVolumes($target, $project, $deployment);
-
-            // Refresh deployment to get any non-retryable error set by cleanupDatabaseVolumes
-            $deployment->refresh();
         }
 
         // Track whether containers may have been started (so we can clean up on failure)

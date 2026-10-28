@@ -7,6 +7,7 @@ use App\Enums\DeploymentPhase;
 use App\Enums\DeploymentStatus;
 use App\Enums\MountType;
 use App\Enums\RestoreStatus;
+use App\Exceptions\ConnectionException;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupDestination;
@@ -1180,7 +1181,7 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
         $deployer->deploy($restore);
     });
 
-    it('down failure does not stop the retry', function (): void {
+    it('down failure during retry teardown marks project FAILED and continues', function (): void {
         $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
         $slug = 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app';
         Deployment::factory()->create([
@@ -1236,7 +1237,11 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
         $deployer->deploy($restore);
 
         $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
-        expect($deployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+        // With the new behavior, down failure during retry teardown marks the project FAILED
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->phase)->toBe(DeploymentPhase::DUMPS); // phase preserved
+        expect($deployment->started_at)->not->toBeNull(); // started_at preserved
+        expect($deployment->error)->toContain('down failed');
     });
 });
 
@@ -3916,4 +3921,227 @@ test('whole-run sentinel has started_at null and completed_at set', function ():
     expect($deployment->started_at)->toBeNull();
     expect($deployment->completed_at)->not->toBeNull();
     expect($deployment->error)->not->toBeNull();
+});
+
+describe('MigrationDeployer::deploy - retry teardown failures stay inside their project', function (): void {
+    beforeEach(function (): void {
+        Config::set('deploy.base_dir', '/mnt/deploy');
+        Config::set('deploy.up_timeout_seconds', 900);
+        Config::set('deploy.db_poll_interval_ms', 2000);
+        Config::set('deploy.log_tail_lines', 200);
+    });
+
+    it('ConnectionException during retry cleanupDatabaseVolumes marks project FAILED, sibling project reaches SUCCEEDED, no __deployment__ sentinel', function (): void {
+        // Set up manifest with TWO projects - one with database (will hit retry cleanup), one without
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml', '/opt/web/.env'],
+                        'status' => 'ok',
+                    ],
+                    [
+                        'project' => 'api-service',
+                        'working_dir' => '/opt/api',
+                        'files' => ['/opt/api/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [
+                    [
+                        'compose_project' => 'web-app',
+                        'service' => 'db',
+                        'container_name' => 'web-app-db-1',
+                        'engine' => 'postgres',
+                        'database' => 'app',
+                        'user' => 'app',
+                        'password' => 'secret',
+                        'dump_path' => '/var/tmp/stratum/restores/1/1/1/db/app.sql',
+                        'dump_mount' => '/mnt/restore',
+                        'status' => 'ok',
+                    ],
+                ],
+            ],
+        ]);
+
+        // Create Application record for web-app db service
+        Application::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'postgres:15',
+            'slug' => 'web-app-db',
+            'metadata' => [
+                'labels' => [
+                    'com.docker.compose.service' => 'db',
+                    'com.docker.compose.project' => 'web-app',
+                ],
+            ],
+            'runtime_env' => ['POSTGRES_DB=app', 'POSTGRES_USER=app', 'POSTGRES_PASSWORD=secret'],
+        ]);
+
+        // Create Application record for api-service (no database)
+        Application::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'compose_project' => 'api-service',
+            'image' => 'nginx:latest',
+        ]);
+
+        // Compose file for web-app with named volume for db service (no explicit name:)
+        $webComposeYaml = "services:\n  web:\n    image: nginx\n  db:\n    image: postgres:15\n    volumes:\n      - db-data:/var/lib/postgresql/data\nvolumes:\n  db-data:\n";
+        // Compose file for api-service (no database, simple)
+        $apiComposeYaml = "services:\n  api:\n    image: nginx:latest\n";
+
+        // Main executor - throws ConnectionException on the retry cleanupDatabaseVolumes volume rm for web-app
+        // Sequence:
+        // 1. cat web-app compose files (2)
+        // 2. cat api-service compose files (1)
+        // 3. web-app: retry cleanup - down (1)
+        // 4. web-app: retry cleanup - cleanupDatabaseVolumes volume rm (THROWS ConnectionException)
+        // 5. api-service: full deploy (succeeds)
+        $executor = new DeployRecordingExecutor;
+        $executor->responses = [
+            // First project (web-app) compose files
+            new CommandResult(0, $webComposeYaml, ''),
+            new CommandResult(0, "FOO=bar\n", ''),
+            // Second project (api-service) compose files
+            new CommandResult(0, $apiComposeYaml, ''),
+            // web-app: retry cleanup - down
+            new CommandResult(0, '', ''),
+            // web-app: retry cleanup - cleanupDatabaseVolumes docker volume rm - THROWS ConnectionException
+            // We'll make execute throw for this specific command
+        ];
+
+        // We need to make the main executor throw ConnectionException on 'volume rm' for web-app
+        // Wrap the DeployRecordingExecutor to intercept and throw
+        $mainExecutor = Mockery::mock(ServerExecutor::class);
+        $responseIndex = 0;
+        $mainExecutor->shouldReceive('execute')->andReturnUsing(function ($server, $cmd) use ($executor, &$responseIndex) {
+            // If it's a volume rm command for web-app's database volume, throw ConnectionException
+            if (str_contains($cmd, 'volume rm') && str_contains($cmd, 'web-app')) {
+                throw new ConnectionException('SSH connection lost during volume rm');
+            }
+            // Otherwise delegate to the recording executor
+            $response = $executor->responses[$responseIndex] ?? new CommandResult(0, '', '');
+            $responseIndex++;
+            $executor->executed[] = [
+                'server' => $server,
+                'command' => $cmd,
+                'timeout' => null,
+                'result' => $response,
+            ];
+
+            return $response;
+        });
+        $mainExecutor->shouldReceive('disconnect')->andReturn(null);
+
+        // Launcher executor - for web-app down, then api-service full deploy
+        $launcherExecutor = new DeployRecordingExecutor;
+        $launcherExecutor->responses = [
+            // web-app: retry cleanup - down
+            new CommandResult(0, '', ''),
+            // api-service: assertNotRunning ps -q
+            new CommandResult(0, '', ''),
+            // api-service: down (not needed but included)
+            new CommandResult(0, '', ''),
+            // api-service: ps -q after up
+            new CommandResult(0, '', ''),
+            // api-service: docker logs --tail (success)
+            new CommandResult(0, '', ''),
+        ];
+
+        $planner = new DeploymentPlanner;
+
+        $bundleExecutor = Mockery::mock(ServerExecutor::class);
+        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $bundle = new DeployBundleBuilder($bundleExecutor);
+
+        $importerExecutor = Mockery::mock(ServerExecutor::class);
+        $importerExecutor->shouldReceive('execute')->andReturnUsing(function ($server, $cmd) {
+            if (str_contains($cmd, 'up -d')) {
+                return new CommandResult(0, '', '');
+            }
+            if (str_contains($cmd, 'pg_isready')) {
+                return new CommandResult(0, '', '');
+            }
+            if (str_contains($cmd, 'count(*)')) {
+                return new CommandResult(0, '0', '');
+            }
+            if (str_contains($cmd, 'pg_restore')) {
+                return new CommandResult(0, '', '');
+            }
+
+            return new CommandResult(0, '', '');
+        });
+        $compose = new ComposeCommandBuilder;
+        $importer = new DatabaseImporter($importerExecutor, $compose);
+
+        $probe = Mockery::mock(RemoteContainerProbe::class);
+        $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        ));
+        $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+        $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+        $deployer = new MigrationDeployer(
+            $mainExecutor,
+            $planner,
+            $bundle,
+            $importer,
+            $launcher
+        );
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+
+        // Create deployment for web-app in RETRY state: started_at set, phase DUMPS
+        $webSlug = 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app';
+        Deployment::factory()->create([
+            'restore_id' => $restore->id,
+            'project' => 'web-app',
+            'status' => DeploymentStatus::FAILED,
+            'phase' => DeploymentPhase::DUMPS,
+            'deploy_path' => '/mnt/deploy/'.$webSlug,
+            'started_at' => now()->subHour(),
+            'completed_at' => now()->subHour(),
+            'error' => 'import failed: connection refused',
+        ]);
+
+        // Create deployment for api-service in PENDING state (fresh)
+        $apiSlug = 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-api-service';
+        Deployment::factory()->create([
+            'restore_id' => $restore->id,
+            'project' => 'api-service',
+            'status' => DeploymentStatus::PENDING,
+            'phase' => null,
+            'deploy_path' => '/mnt/deploy/'.$apiSlug,
+        ]);
+
+        // Run deploy - should not throw, should handle web-app failure gracefully
+        $deployer->deploy($restore);
+
+        // ASSERTIONS:
+
+        // 1. web-app project should be FAILED (not PENDING)
+        $webDeployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+        expect($webDeployment)->not->toBeNull();
+        expect($webDeployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($webDeployment->phase)->toBe(DeploymentPhase::DUMPS); // phase preserved
+        expect($webDeployment->started_at)->not->toBeNull(); // started_at preserved
+        // Error should contain the redacted ConnectionException message
+        expect($webDeployment->error)->not->toBeNull();
+        expect($webDeployment->error)->toContain('SSH connection lost during volume rm');
+
+        // 2. api-service project should reach SUCCEEDED
+        $apiDeployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'api-service')->first();
+        expect($apiDeployment)->not->toBeNull();
+        expect($apiDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+        expect($apiDeployment->phase)->toBe(DeploymentPhase::START);
+
+        // 3. NO __deployment__ sentinel row should be written (because api-service succeeded)
+        $sentinel = Deployment::where('restore_id', $restore->getKey())->where('project', '__deployment__')->first();
+        expect($sentinel)->toBeNull();
+    });
 });
