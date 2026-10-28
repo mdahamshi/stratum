@@ -86,25 +86,27 @@ class DeployComposeRewriter
      *
      * Returns the rewritten destination path, or false if no match (for named volumes and unmatched absolute paths).
      *
-     * @throws RuntimeException If a path-like relative source (starting with . or ..) does not match any bind map key.
+     * @throws RuntimeException If a path-like relative source (starting with . or .. or containing /) does not match any bind map key.
      */
     private function resolveSource(string $source): string|false
     {
-        $isPathLikeRelative = str_starts_with($source, '.') || str_starts_with($source, '..');
-        $isNamedVolume = ! $isPathLikeRelative && ! str_starts_with($source, '/');
+        // Classify source before any path work
+        $isAbsolutePath = str_starts_with($source, '/');
+        $isNamedVolume = ! $isAbsolutePath && ! str_contains($source, '/') && ! str_starts_with($source, '.') && ! str_starts_with($source, '..');
+        $isPathLikeRelative = ! $isAbsolutePath && ! $isNamedVolume;
+
+        // Named volume - return false immediately (byte-identical, never normalized, never matched, never thrown for)
+        if ($isNamedVolume) {
+            return false;
+        }
 
         $normalizedSource = $source;
 
-        // Resolve relative source against working_dir
-        if (! str_starts_with($source, '/')) {
+        // Resolve relative source against working_dir (for path-like relative sources)
+        if (! $isAbsolutePath) {
             if ($this->workingDir === '') {
                 // No working dir to resolve against - path-like relative can't be resolved
-                if ($isPathLikeRelative) {
-                    throw new RuntimeException("unmatched relative bind source \"{$source}\" for project: working_dir is empty");
-                }
-
-                // Named volume - leave byte-identical
-                return false;
+                throw new RuntimeException("unmatched relative bind source \"{$source}\" for project: working_dir is empty");
             }
 
             // Normalize the relative path: handle '.' and '..' segments
@@ -132,7 +134,7 @@ class DeployComposeRewriter
             throw new RuntimeException("unmatched relative bind source \"{$source}\" for project");
         }
 
-        // Named volume or unmatched absolute path - leave byte-identical
+        // Unmatched absolute path - leave byte-identical
         return false;
     }
 

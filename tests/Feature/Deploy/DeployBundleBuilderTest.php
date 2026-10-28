@@ -720,4 +720,24 @@ describe('DeployComposeRewriter::rewrite', function (): void {
         $parsed = Yaml::parse($result);
         expect($parsed['services']['web']['volumes'][0])->toBe('/mnt/deploy/data/data/app:/app/data');
     });
+
+    it('leaves named volume byte-identical when bind map key encloses working_dir', function (): void {
+        // Task requirement: db_data with a bind key that encloses working_dir (e.g. '/srv/app' => '/mnt/deploy/x/srv/app')
+        // should be left byte-identical (no rewrite, no throw)
+        $rewriter = new DeployComposeRewriter('/srv/app', ['/srv/app' => '/mnt/deploy/x/srv/app']);
+        $yaml = "services:\n  db:\n    volumes:\n      - db_data:/var/lib/postgresql/data\n";
+        $result = $rewriter->rewrite($yaml, '/path/to/docker-compose.yml');
+        $parsed = Yaml::parse($result);
+        // Named volume source should be left byte-identical
+        expect($parsed['services']['db']['volumes'][0])->toBe('db_data:/var/lib/postgresql/data');
+    });
+
+    it('throws RuntimeException on slash-relative source conf/nginx.conf with no bind map match', function (): void {
+        // Task requirement: conf/nginx.conf with no matching key should throw RuntimeException
+        // It is not returned byte-identical
+        $rewriter = new DeployComposeRewriter('/srv/app', ['/srv/app/data' => '/mnt/deploy/data/data/app']);
+        $yaml = "services:\n  web:\n    volumes:\n      - conf/nginx.conf:/etc/nginx/nginx.conf\n";
+        expect(fn () => $rewriter->rewrite($yaml, '/path/to/docker-compose.yml'))
+            ->toThrow(RuntimeException::class, 'unmatched relative bind source "conf/nginx.conf" for project');
+    });
 });
