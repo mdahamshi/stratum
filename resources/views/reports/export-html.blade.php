@@ -373,6 +373,190 @@
             color: #18181b;
         }
 
+        /* Savings card (paper mode) */
+        .savings-card {
+            background: #fff;
+            border: 1px solid #e4e4e7;
+            border-radius: 0.75rem;
+            padding: 1.25rem 1.5rem;
+        }
+
+        .savings-card-header {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .savings-card-icon-tile {
+            width: 2rem;
+            height: 2rem;
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 0.5rem;
+            background: #10796b1a;
+            /* #10796b at 10% opacity */
+        }
+
+        .savings-card-icon-tile svg {
+            width: 1.25rem;
+            height: 1.25rem;
+            color: #10796b;
+        }
+
+        .savings-card-title {
+            font-size: 1.125rem;
+            font-weight: 600;
+            color: #18181b;
+            line-height: 1.3;
+        }
+
+        .savings-card-subtitle {
+            font-size: 0.875rem;
+            color: #71717a;
+            margin-top: 0.125rem;
+        }
+
+        .savings-card-reduction {
+            margin-top: 1.5rem;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: flex-end;
+            gap: 1rem 1.5rem;
+        }
+
+        .savings-card-pct {
+            font-size: 3rem;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            line-height: 1;
+            color: #10796b;
+        }
+
+        .savings-card-pct.zero {
+            color: #a1a1aa;
+        }
+
+        .savings-card-reduction-text {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+        }
+
+        .savings-card-reduction-heading {
+            font-size: 1.125rem;
+            font-weight: 600;
+            color: #18181b;
+        }
+
+        .savings-card-reduction-subline {
+            font-size: 0.875rem;
+            color: #71717a;
+        }
+
+        .savings-card-not-available {
+            margin-top: 1.5rem;
+            font-size: 0.875rem;
+            color: #71717a;
+        }
+
+        .savings-card-metrics {
+            margin-top: 1.5rem;
+        }
+
+        .savings-card-metric-row {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 1rem;
+        }
+
+        .savings-card-metric-label {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: #71717a;
+        }
+
+        .savings-card-metric-value {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 1rem;
+            font-weight: 600;
+            color: #18181b;
+        }
+
+        .savings-bar-track {
+            height: 0.5rem;
+            background: #e4e4e7;
+            border-radius: 9999px;
+            overflow: hidden;
+            margin-top: 0.5rem;
+        }
+
+        .savings-bar {
+            height: 100%;
+            background: #10796b;
+            border-radius: 9999px;
+        }
+
+        .savings-card-grid {
+            margin-top: 1.5rem;
+            padding-top: 1.25rem;
+            border-top: 1px solid #e4e4e7;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+        }
+
+        .savings-card-grid-item {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+        }
+
+        .savings-card-grid-label {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: #71717a;
+        }
+
+        .savings-card-grid-value {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 0.875rem;
+            font-weight: 600;
+            color: #18181b;
+        }
+
+        .savings-card-grid-caption {
+            font-size: 0.75rem;
+            color: #71717a;
+        }
+
+        .savings-card-disclaimer {
+            margin-top: 1.25rem;
+            display: flex;
+            align-items: flex-start;
+            gap: 0.5rem;
+            font-size: 0.75rem;
+            color: #71717a;
+        }
+
+        .savings-card-disclaimer svg {
+            width: 1rem;
+            height: 1rem;
+            flex-shrink: 0;
+            margin-top: 0.0625rem;
+            color: #71717a;
+        }
+
+        .savings-card-nothing {
+            margin-top: 1.5rem;
+            font-size: 0.875rem;
+            color: #71717a;
+        }
+
         .limitations-list {
             list-style: none;
         }
@@ -770,49 +954,88 @@
                             $storedBytes = $savings['stored_bytes'] ?? null;
                             $reductionPct = $savings['reduction_pct'] ?? null;
                             $coveragePct = $savings['coverage_pct'] ?? null;
-                            $funnelIsEmpty = $baselineBytes === null && $scannedBytes === null && $excludedBytes === null && $storedBytes === null;
+                            $nothingMeasured = $baselineBytes === null && $storedBytes === null;
+                            $barPercent = is_int($baselineBytes) && $baselineBytes > 0 && is_int($storedBytes) ? round(min(100, max(0, ($storedBytes / $baselineBytes) * 100)), 1) : null;
+                            $baselineHuman = \App\Support\ByteSize::from($baselineBytes)->toNullableHuman();
+                            $storedHuman = \App\Support\ByteSize::from($storedBytes)->toNullableHuman();
+                            $scannedHuman = \App\Support\ByteSize::from($scannedBytes)->toNullableHuman();
+                            $excludedHuman = \App\Support\ByteSize::from($excludedBytes)->toNullableHuman();
                         @endphp
-                        @if (!$funnelIsEmpty)
-                            <p class="mb-1 text-sm font-medium">
-                                {{ __('Full-disk backup would be :baseline; Storvanta stored :stored', [
-                                    'baseline' => \App\Support\ByteSize::from($baselineBytes)->toNullableHuman(),
-                                    'stored' => \App\Support\ByteSize::from($storedBytes)->toNullableHuman(),
-                                ]) }}
-                                @if ($reductionPct !== null)
-                                    <span class="font-mono"> — {{ $reductionPct }}% smaller</span>
-                                @endif
-                            </p>
-                        @endif
-                        <div class="storage-grid">
-                            @if ($funnelIsEmpty)
-                                <div class="storage-item">
-                                    <div class="storage-label">{{ __('Savings funnel') }}</div>
-                                    <div class="storage-value evidence-missing">{{ __('Not measured') }}</div>
+                        <div class="savings-card">
+                            <div class="savings-card-header">
+                                <div class="savings-card-icon-tile" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M3 3v18h18"></path>
+                                        <path d="m19 9-5 5-4-4-3 3"></path>
+                                    </svg>
                                 </div>
+                                <div>
+                                    <h3 class="savings-card-title">{{ __('Backup savings') }}</h3>
+                                    <p class="savings-card-subtitle">{{ __('Storage optimization') }}</p>
+                                </div>
+                            </div>
+
+                            @if ($nothingMeasured)
+                                <p class="savings-card-nothing">{{ __('Not measured yet') }}</p>
                             @else
-                                @php
-                                    $funnelRows = [
-                                        'Full-disk baseline (df)' => $baselineBytes,
-                                        'Scanned (data paths)' => $scannedBytes,
-                                        'Excluded by classification (estimate)' => $excludedBytes,
-                                        'Stored (snapshot)' => $storedBytes,
-                                    ];
-                                @endphp
-                                @foreach ($funnelRows as $label => $bytes)
-                                    <div class="storage-item">
-                                        <div class="storage-label">
-                                            {{ $label }}
-                                            @if ($label === 'Scanned (data paths)' && $coveragePct !== null)
-                                                <span class="storage-subtitle">
-                                                    {{ __('We only scan :pct% of the disk', ['pct' => $coveragePct]) }}
-                                                </span>
-                                            @endif
-                                        </div>
-                                        <div class="storage-value">
-                                            {{ $bytes !== null ? \App\Support\ByteSize::from($bytes)->toNullableHuman() : '—' }}
+                                @if (is_int($reductionPct) && $reductionPct >= 0)
+                                    <div class="savings-card-reduction">
+                                        <div class="savings-card-pct {{ $reductionPct > 0 ? '' : 'zero' }}">{{ $reductionPct }}%</div>
+                                        <div class="savings-card-reduction-text">
+                                            <h4 class="savings-card-reduction-heading">
+                                                {{ $reductionPct > 0 ? __('Less data backed up') : __('Same size as a full-disk backup') }}
+                                            </h4>
+                                            <p class="savings-card-reduction-subline">{{ __('Compared with a full-disk backup') }}</p>
                                         </div>
                                     </div>
-                                @endforeach
+                                @elseif (!is_int($reductionPct) || $reductionPct < 0)
+                                    <p class="savings-card-not-available">
+                                        @if ($reductionPct === null)
+                                            {{ __('Size reduction is not available yet.') }}
+                                        @else
+                                            {{ __('Backup size is larger than the full-disk baseline.') }}
+                                        @endif
+                                    </p>
+                                @endif
+
+                                <div class="savings-card-metrics">
+                                    <div class="savings-card-metric-row">
+                                        <span class="savings-card-metric-label">{{ __('Actual backup') }}</span>
+                                        <span class="savings-card-metric-value">{{ $storedHuman }}</span>
+                                    </div>
+                                    @if ($barPercent !== null)
+                                        <div class="savings-bar-track">
+                                            <div class="savings-bar" role="img" aria-label="{{ __('Actual backup is :stored of a :baseline full-disk baseline', ['stored' => $storedHuman, 'baseline' => $baselineHuman]) }}" style="width: {{ $barPercent }}%"></div>
+                                        </div>
+                                    @endif
+                                    <div class="savings-card-metric-row">
+                                        <span class="savings-card-metric-label">{{ __('Full-disk baseline') }}</span>
+                                        <span class="savings-card-metric-value">{{ $baselineHuman }}</span>
+                                    </div>
+                                </div>
+
+                                <div class="savings-card-grid">
+                                    <div class="savings-card-grid-item">
+                                        <span class="savings-card-grid-label">{{ __('Scanned') }}</span>
+                                        <span class="savings-card-grid-value">{{ $scannedHuman }}</span>
+                                        @if ($coveragePct !== null)
+                                            <span class="savings-card-grid-caption">{{ __('We only scan :pct% of the disk', ['pct' => $coveragePct]) }}</span>
+                                        @endif
+                                    </div>
+                                    <div class="savings-card-grid-item">
+                                        <span class="savings-card-grid-label">{{ __('Estimated excluded') }}</span>
+                                        <span class="savings-card-grid-value">{{ $excludedHuman }}</span>
+                                    </div>
+                                </div>
+
+                                <div class="savings-card-disclaimer">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <circle cx="12" cy="12" r="10"></circle>
+                                        <path d="M12 16v-4"></path>
+                                        <path d="M12 8h.01"></path>
+                                    </svg>
+                                    <span>{{ __('A smaller backup doesn\'t prove it can be restored — verify restores to confirm.') }}</span>
+                                </div>
                             @endif
                         </div>
                     @elseif ($hasLegacy)

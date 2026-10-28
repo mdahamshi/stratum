@@ -55,11 +55,16 @@ describe('ReportExporter', function (): void {
 
         // Required content
         expect($html)->toContain($this->server->name);
-        expect($html)->toContain('1 KB'); // stored_bytes humanized (measured footprint)
-        expect($html)->toContain('2 KB'); // scanned_bytes humanized
-        expect($html)->toContain('Stored (snapshot)');
-        expect($html)->toContain('Scanned (data paths)');
-        expect($html)->toContain('Full-disk backup would be');
+        expect($html)->toContain('1 KB'); // stored_bytes humanized (Actual backup)
+        expect($html)->toContain('2 KB'); // scanned_bytes humanized (Scanned)
+        expect($html)->toContain('Backup savings'); // savings card header
+        expect($html)->toContain('Storage optimization'); // savings card subtitle
+        expect($html)->toContain('Size reduction is not available yet.'); // null reduction_pct
+        expect($html)->toContain('Actual backup');
+        expect($html)->toContain('Full-disk baseline');
+        expect($html)->toContain('Scanned');
+        expect($html)->toContain('Estimated excluded');
+        expect($html)->toContain('A smaller backup doesn&#039;t prove it can be restored');
         expect($html)->toContain('100'); // total score
         expect($html)->toContain('Generated'); // timestamp
         expect($html)->toContain('Restore verified'); // recovery status
@@ -69,6 +74,12 @@ describe('ReportExporter', function (): void {
         expect($html)->toContain('regenerable data'); // derived rationale
         expect($html)->not->toContain('Added by latest backup');
         expect($html)->not->toContain('Transferred');
+        // Legacy funnel labels should be gone
+        expect($html)->not->toContain('Stored (snapshot)');
+        expect($html)->not->toContain('Scanned (data paths)');
+        expect($html)->not->toContain('Full-disk backup would be');
+        expect($html)->not->toContain('Full-disk baseline (df)');
+        expect($html)->not->toContain('Excluded by classification (estimate)');
     });
 
     it('html(): renders no external references when attribution_url is empty', function (): void {
@@ -274,23 +285,45 @@ describe('ReportExporter', function (): void {
             $markdown = $this->exporter->markdown($report);
             $json = json_decode($this->exporter->json($report), true);
 
-            // HTML export: headline + funnel rows, legacy labels removed
-            expect($html)->toContain('Full-disk backup would be');
-            expect($html)->toContain('9.54 MB');
-            expect($html)->toContain('Storvanta stored');
-            expect($html)->toContain('1.91 MB');
-            expect($html)->toContain('80% smaller');
-            expect($html)->toContain('Full-disk baseline (df)');
-            expect($html)->toContain('Scanned (data paths)');
-            expect($html)->toContain('Excluded by classification (estimate)');
-            expect($html)->toContain('Stored (snapshot)');
-            expect($html)->toContain('3.81 MB');
-            expect($html)->toContain('—');
-            expect($html)->toContain('We only scan 40% of the disk');
-            expect($html)->not->toContain('Added by latest backup');
-            expect($html)->not->toContain('Transferred');
+            // HTML export: savings card via DOM queries
+            $dom = new DOMDocument;
+            libxml_use_internal_errors(true);
+            $dom->loadHTML($html);
+            libxml_clear_errors();
+            $xpath = new DOMXPath($dom);
 
-            // Markdown export: one headline sentence + list block
+            // Find the savings-card element
+            $savingsCard = $xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " savings-card ")]')->item(0);
+            expect($savingsCard)->not->toBeNull();
+
+            $cardText = $savingsCard->textContent;
+
+            // Assert key text content within the savings card
+            expect($cardText)->toContain('80%');
+            expect($cardText)->toContain('Less data backed up');
+            expect($cardText)->toContain('Actual backup');
+            expect($cardText)->toContain('Full-disk baseline');
+            expect($cardText)->toContain('Scanned');
+            expect($cardText)->toContain('Estimated excluded');
+            expect($cardText)->toContain('A smaller backup doesn\'t prove it can be restored — verify restores to confirm.');
+
+            // Assert savings-bar element has correct attributes
+            $savingsBar = $xpath->query('.//*[contains(concat(" ", normalize-space(@class), " "), " savings-bar ")]', $savingsCard)->item(0);
+            expect($savingsBar)->not->toBeNull();
+            expect($savingsBar->getAttribute('role'))->toBe('img');
+            expect($savingsBar->getAttribute('style'))->toBe('width: 20%');
+
+            // Assert coverage caption still present in document
+            expect($html)->toContain('We only scan 40% of the disk');
+
+            // Assert legacy funnel labels are gone
+            expect($html)->not->toContain('Full-disk backup would be');
+            expect($html)->not->toContain('Full-disk baseline (df)');
+            expect($html)->not->toContain('Scanned (data paths)');
+            expect($html)->not->toContain('Excluded by classification (estimate)');
+            expect($html)->not->toContain('Stored (snapshot)');
+
+            // Markdown export: one headline sentence + list block (unchanged)
             expect($markdown)->toContain('## Storage');
             expect($markdown)->toContain('Full-disk backup would be 9.54 MB; Storvanta stored 1.91 MB — 80% smaller.');
             expect($markdown)->toContain('- Full-disk baseline (df): 9.54 MB');
@@ -299,7 +332,7 @@ describe('ReportExporter', function (): void {
             expect($markdown)->not->toContain('Added by latest backup');
             expect($markdown)->not->toContain('Transferred');
 
-            // JSON export: savings object inside the frozen payload
+            // JSON export: savings object inside the frozen payload (unchanged)
             expect($json['payload']['storage']['savings'])->toEqual([
                 'baseline_bytes' => 10_000_000,
                 'scanned_bytes' => 4_000_000,
