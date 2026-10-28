@@ -884,16 +884,16 @@ new #[Title('Migrate')] class extends Component {
                                                 $isInProgress = in_array($deployment->status, [DeploymentStatus::PENDING, DeploymentStatus::RUNNING], true);
                                             @endphp
                                             <div class="mt-2" data-test="deployment-row">
-                                                <flux:text size="sm" class="font-medium">
-                                                    {{ $deployment->project }}
+                                                <div class="flex items-center gap-2">
                                                     @if ($isInProgress)
-                                                        <x-ops.in-flight variant="row" :label="$statusLabel" :badgeLabel="$statusLabel" badgeColor="{{ $statusBadgeColor }}" class="ml-2" data-test="deployment-status-{{ $deployment->status->value }}" role="status" aria-live="polite" />
+                                                        <x-ops.in-flight variant="row" :label="$deployment->project" :badgeLabel="$statusLabel" :badgeColor="$statusBadgeColor" class="ml-2" data-test="deployment-status-{{ $deployment->status->value }}" />
                                                     @else
+                                                        <span class="font-medium text-sm">{{ $deployment->project }}</span>
                                                         <flux:badge :color="$statusBadgeColor" class="ml-2" data-test="deployment-status-{{ $deployment->status->value }}">
                                                             {{ $statusLabel }}
                                                         </flux:badge>
                                                     @endif
-                                                </flux:text>
+                                                </div>
                                                 @if ($deployment->deploy_path)
                                                     <flux:text size="sm" class="font-mono text-emerald-600 dark:text-emerald-400" data-test="deploy-path">
                                                         {{ $deployment->deploy_path }}

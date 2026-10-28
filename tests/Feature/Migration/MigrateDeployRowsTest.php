@@ -1243,3 +1243,170 @@ test('all-failed deployments render each row deploy_path and hide target_path', 
     $component->assertSee('data-test="deployment-status-failed"', escape: false);
     $component->assertSee('web');
 });
+
+/**
+ * Test: In-progress deployment row root is a block element (not <p>)
+ * This ensures we don't have invalid block-in-paragraph nesting.
+ */
+test('in-progress deployment row root is a block element not p', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::RUNNING,
+        'phase' => DeploymentPhase::IMAGES,
+        'started_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // The deployment-row should be a <div> (block), not a <p>
+    // The current broken markup wraps everything in flux:text (<p>) which contains
+    // x-ops.in-flight (<div>), creating invalid HTML
+    $component->assertSee('<div class="mt-2" data-test="deployment-row">', escape: false);
+    // Should NOT have a <p> as the direct child of deployment-row containing the in-flight component
+    $component->assertDontSee('<div class="mt-2" data-test="deployment-row"><p', escape: false);
+});
+
+/**
+ * Test: In-progress deployment row shows status only once (not twice)
+ * The current broken markup renders both the label and badgeLabel in x-ops.in-flight,
+ * plus the project name inside flux:text, causing duplicate status text.
+ */
+test('in-progress deployment row shows status only once', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::RUNNING,
+        'phase' => DeploymentPhase::IMAGES,
+        'started_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // Count occurrences of "Running" in the deployment row
+    // Should appear exactly once (as the badge), not twice (label + badge)
+    $html = $component->html();
+    // Find the deployment-row div and count "Running" occurrences inside it
+    preg_match('/<div class="mt-2" data-test="deployment-row">(.*?)<\/div>/s', $html, $matches);
+    $rowHtml = $matches[0] ?? '';
+    $runningCount = substr_count($rowHtml, 'Running');
+    // The status should appear once (as badge), not twice (label + badge)
+    expect($runningCount)->toBe(1);
+});
+
+/**
+ * Test: In-progress deployment row's live region contains the project name
+ * The aria-live region (role="status" aria-live="polite") should announce
+ * the project name + status, not just "Running".
+ */
+test('in-progress deployment row live region contains project name', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::RUNNING,
+        'phase' => DeploymentPhase::IMAGES,
+        'started_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // The live region (role="status" aria-live="polite") should contain "web Running"
+    // or similar - the project name plus status
+    $html = $component->html();
+    // Find the element with role="status" aria-live="polite"
+    preg_match('/role="status" aria-live="polite"[^>]*>(.*?)<\/div>/s', $html, $matches);
+    $liveRegionHtml = $matches[0] ?? '';
+    // The live region should contain the project name "web"
+    expect($liveRegionHtml)->toContain('web');
+    // And should contain the status "Running"
+    expect($liveRegionHtml)->toContain('Running');
+});
+
+/**
+ * Test: PENDING deployment row (also in-progress) follows same rules
+ */
+test('pending deployment row root is block element and live region contains project name', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'api',
+        'status' => DeploymentStatus::PENDING,
+        'phase' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // Row root should be a <div>
+    $component->assertSee('<div class="mt-2" data-test="deployment-row">', escape: false);
+    $component->assertDontSee('<div class="mt-2" data-test="deployment-row"><p', escape: false);
+
+    // Live region should contain project name "api"
+    $html = $component->html();
+    preg_match('/role="status" aria-live="polite"[^>]*>(.*?)<\/div>/s', $html, $matches);
+    $liveRegionHtml = $matches[0] ?? '';
+    expect($liveRegionHtml)->toContain('api');
+    expect($liveRegionHtml)->toContain('Pending');
+});

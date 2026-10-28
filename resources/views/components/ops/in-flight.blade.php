@@ -14,7 +14,7 @@
  *                                renders the same content inline without the card shell;
  *                                'sticky' renders a full-width banner that sticks to the
  *                                top of the scroll area with an opaque brand background.
- *  @prop string      $label      Heading/label text for the operation.
+ *  @prop string|null $label      Optional heading/label text for the operation.
  *  @prop string|null $badgeLabel Optional badge text; the badge renders only when set.
  *  @prop string|null $badgeColor Optional badge color token (defaults to 'zinc').
  *  @prop string|null $dismiss    Optional Livewire action name; when set, renders an X
@@ -29,6 +29,7 @@
  */
 
 $variant = $variant ?? 'card';
+$label = $label ?? null;
 $badgeLabel = $badgeLabel ?? null;
 $badgeColor = $badgeColor ?? null;
 $dismiss = $dismiss ?? null;
@@ -46,7 +47,9 @@ $isSticky = $variant === 'sticky';
     ]) }} role="status" aria-live="polite">
         <div class="flex items-center justify-between gap-4 px-4 py-3">
             <div class="flex-1 min-w-0">
-                <flux:heading level="3" class="mb-1 text-sm font-medium text-zinc-900 dark:text-zinc-100">{{ $label }}</flux:heading>
+                @if ($label)
+                    <flux:heading level="3" class="mb-1 text-sm font-medium text-zinc-900 dark:text-zinc-100">{{ $label }}</flux:heading>
+                @endif
                 <flux:text class="text-zinc-500 dark:text-zinc-400 text-sm">
                     {{ $slot ?? '' }}
                 </flux:text>
@@ -68,9 +71,20 @@ $isSticky = $variant === 'sticky';
     @if ($isCard)
         <flux:card {{ $attributes->merge(['class' => 'p-4']) }}>
     @endif
-    <div @if ($isCard) class="flex items-center justify-between gap-4" @else {{ $attributes->merge(['class' => 'flex items-center justify-between gap-4']) }} @endif>
+    <div {{ $attributes->merge([
+        'class' => $isCard ? 'flex items-center justify-between gap-4' : 'flex items-center justify-between gap-4',
+        'role' => 'status',
+        'aria-live' => 'polite',
+    ]) }}>
         <div>
-            <flux:heading level="3" class="mb-1">{{ $label }}</flux:heading>
+            @if ($label)
+                @if ($isCard)
+                    <flux:heading level="3" class="mb-1">{{ $label }}</flux:heading>
+                @else
+                    {{-- Row variant: render label as compact span --}}
+                    <span class="font-medium text-sm">{{ $label }}</span>
+                @endif
+            @endif
             <flux:text class="text-zinc-500">
                 {{ $slot ?? '' }}
             </flux:text>
