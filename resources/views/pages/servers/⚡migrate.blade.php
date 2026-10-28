@@ -785,18 +785,18 @@ new #[Title('Migrate')] class extends Component {
                                 </flux:badge>
                             </flux:text>
                             @php
-                                $hasSucceededDeployment = $restore->deployments->where('status', DeploymentStatus::SUCCEEDED)->isNotEmpty();
                                 $hasAnyDeployment = $restore->deployments->isNotEmpty();
-                                $showDeployPath = $hasSucceededDeployment;
+                                // Any project deployment with a deploy_path (exclude __deployment__ sentinel)
+                                $hasDeployPath = $restore->deployments->where('project', '!=', '__deployment__')->where('deploy_path', '!=', null)->isNotEmpty();
                                 $showRelaunchCommand = $restore->status === RestoreStatus::COMPLETED && !$hasAnyDeployment && !$restore->deploy_after_restore;
                             @endphp
-                            @if ($showDeployPath)
-                                @foreach ($restore->deployments->where('status', DeploymentStatus::SUCCEEDED) as $deployment)
+                            @if ($hasDeployPath)
+                                @foreach ($restore->deployments->where('project', '!=', '__deployment__')->where('deploy_path', '!=', null) as $deployment)
                                     <flux:text size="sm" class="block truncate font-mono text-emerald-600 dark:text-emerald-400" data-test="deploy-path">
-                                        {{ $deployment->deploy_path ?? '—' }}
+                                        {{ $deployment->deploy_path }}
                                     </flux:text>
                                 @endforeach
-                            @else
+                            @elseif (!$hasAnyDeployment)
                                 <flux:text size="sm" class="block truncate font-mono text-zinc-500">
                                     {{ $restore->target_path ?? '—' }}
                                 </flux:text>
@@ -894,7 +894,7 @@ new #[Title('Migrate')] class extends Component {
                                                         </flux:badge>
                                                     @endif
                                                 </flux:text>
-                                                @if ($deployment->status === DeploymentStatus::SUCCEEDED && $deployment->deploy_path)
+                                                @if ($deployment->deploy_path)
                                                     <flux:text size="sm" class="font-mono text-emerald-600 dark:text-emerald-400" data-test="deploy-path">
                                                         {{ $deployment->deploy_path }}
                                                     </flux:text>

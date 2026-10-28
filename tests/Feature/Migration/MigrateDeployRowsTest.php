@@ -1180,3 +1180,48 @@ test('only __deployment__ failure renders failure block with retry button', func
     $component->assertSee('data-test="retry-deployment"', escape: false);
     $component->assertSee('Retry deployment');
 });
+
+/**
+ * Test: All-failed deployments (no SUCCEEDED) render each row's deploy_path and hide target_path
+ */
+test('all-failed deployments render each row deploy_path and hide target_path', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    // Single FAILED deployment with deploy_path and error
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::FAILED,
+        'phase' => DeploymentPhase::VOLUMES,
+        'deploy_path' => '/home/stratum/apps/web',
+        'error' => 'Volume mount failed: permission denied',
+        'completed_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // Verify deploy_path is rendered with data-test="deploy-path"
+    $component->assertSee('data-test="deploy-path"', escape: false);
+    $component->assertSee('/home/stratum/apps/web');
+    // Verify target_path is NOT rendered
+    $component->assertDontSee('/var/tmp/stratum/restores/1/1');
+    // Verify error is shown
+    $component->assertSee('Volume mount failed: permission denied');
+    // Verify deployment row renders with failed status
+    $component->assertSee('data-test="deployment-status-failed"', escape: false);
+    $component->assertSee('web');
+});
