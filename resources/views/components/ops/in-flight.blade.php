@@ -1,3 +1,11 @@
+@props([
+    'variant' => 'card',
+    'label' => null,
+    'badgeLabel' => null,
+    'badgeColor' => null,
+    'dismiss' => null,
+])
+
 <?php
 
 /**
@@ -28,12 +36,6 @@
  * component renders neither. Extra attributes are forwarded to the root element.
  */
 
-$variant = $variant ?? 'card';
-$label = $label ?? null;
-$badgeLabel = $badgeLabel ?? null;
-$badgeColor = $badgeColor ?? null;
-$dismiss = $dismiss ?? null;
-
 $attributes = $attributes ?? new \Illuminate\View\ComponentAttributeBag();
 $isCard = $variant === 'card';
 $isSticky = $variant === 'sticky';
@@ -44,15 +46,17 @@ $isSticky = $variant === 'sticky';
     {{-- Sticky variant: full-width banner that sticks to top --}}
     <div {{ $attributes->merge([
         'class' => 'sticky top-0 z-[90] bg-cloud-gray/95 dark:bg-midnight-navy/95 border-b border-zinc-200 dark:border-zinc-700 shadow-sm backdrop-blur-sm supports-[backdrop-filter]:bg-cloud-gray/80 dark:supports-[backdrop-filter]:bg-midnight-navy/80',
-    ]) }} role="status" aria-live="polite">
+        'role' => 'status',
+        'aria-live' => 'polite',
+    ]) }}>
         <div class="flex items-center justify-between gap-4 px-4 py-3">
             <div class="flex-1 min-w-0">
                 @if ($label)
                     <flux:heading level="3" class="mb-1 text-sm font-medium text-zinc-900 dark:text-zinc-100">{{ $label }}</flux:heading>
                 @endif
-                <flux:text class="text-zinc-500 dark:text-zinc-400 text-sm">
+                <div class="text-zinc-500 dark:text-zinc-400 text-sm">
                     {{ $slot ?? '' }}
-                </flux:text>
+                </div>
             </div>
             <div class="flex items-center gap-3 shrink-0">
                 <flux:icon.arrow-path variant="mini" class="animate-spin text-zinc-400" />
@@ -71,11 +75,23 @@ $isSticky = $variant === 'sticky';
     @if ($isCard)
         <flux:card {{ $attributes->merge(['class' => 'p-4']) }}>
     @endif
-    <div {{ $attributes->merge([
-        'class' => $isCard ? 'flex items-center justify-between gap-4' : 'flex items-center justify-between gap-4',
-        'role' => 'status',
-        'aria-live' => 'polite',
-    ]) }}>
+    @php
+        // The row variant forwards the caller's attributes exactly once, merged with the
+        // shared layout classes. The card shell already owns $attributes, so its inner
+        // row must not forward them again.
+        $rowAttributes = $isCard
+            ? new \Illuminate\View\ComponentAttributeBag([
+                'class' => 'flex items-center justify-between gap-4',
+                'role' => 'status',
+                'aria-live' => 'polite',
+            ])
+            : $attributes->merge([
+                'class' => 'flex items-center justify-between gap-4',
+                'role' => 'status',
+                'aria-live' => 'polite',
+            ]);
+    @endphp
+    <div {{ $rowAttributes }}>
         <div>
             @if ($label)
                 @if ($isCard)
@@ -85,9 +101,14 @@ $isSticky = $variant === 'sticky';
                     <span class="font-medium text-sm">{{ $label }}</span>
                 @endif
             @endif
-            <flux:text class="text-zinc-500">
-                {{ $slot ?? '' }}
-            </flux:text>
+            {{-- Row variant: render slot in a block container (div) instead of flux:text (p) --}}
+            @if (!$isCard)
+                <div class="text-zinc-500">{{ $slot ?? '' }}</div>
+            @else
+                <flux:text class="text-zinc-500">
+                    {{ $slot ?? '' }}
+                </flux:text>
+            @endif
         </div>
         <div class="flex items-center gap-3">
             <flux:icon.arrow-path variant="mini" class="animate-spin text-zinc-400" />

@@ -654,20 +654,20 @@ new #[Title('Restore')] class extends Component {
                         @if (in_array($restore->status, [RestoreStatus::QUEUED, RestoreStatus::RUNNING]))
                             <div wire:key="restore-{{ $restore->id }}">
                                 <x-ops.in-flight variant="row" :label="'#' . $restore->id . ' · backup #' . $restore->backup_id" :badgeLabel="strtoupper($restore->status->value)" :badgeColor="$this->getStatusColor($restore->status)" data-test="restore-history-row">
-                                    <flux:text size="sm" class="block truncate font-mono text-zinc-500">
+                                    <div class="block truncate font-mono text-sm text-zinc-500">
                                         {{ $restore->target_path ?? '—' }}
-                                    </flux:text>
+                                    </div>
                                 </x-ops.in-flight>
                             </div>
                         @else
                             <div wire:key="restore-{{ $restore->id }}" class="flex items-center justify-between gap-4 border-b border-zinc-100 py-2 last:border-0 dark:border-zinc-800">
                                 <div class="min-w-0">
-                                    <flux:text class="font-medium">
-                                        #{{ $restore->id }} · backup #{{ $restore->backup_id }}
+                                    <div class="flex items-center gap-2">
+                                        <span class="font-medium">#{{ $restore->id }} · backup #{{ $restore->backup_id }}</span>
                                         <flux:badge :color="$this->getStatusColor($restore->status)" class="ml-2">
                                             {{ strtoupper($restore->status->value) }}
                                         </flux:badge>
-                                    </flux:text>
+                                    </div>
                                     @php
                                         // For migration restores (target_server_id set), check if any project deployment has started
                                         $isMigrationRestore = $restore->target_server_id !== null;

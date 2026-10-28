@@ -22,6 +22,30 @@ use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
 
+/**
+ * Parse rendered Livewire HTML into an XPath handle for DOM-level assertions.
+ */
+function migrateDeployRowsXPath(string $html): DOMXPath
+{
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+    libxml_clear_errors();
+
+    return new DOMXPath($dom);
+}
+
+/**
+ * Serialize an element's opening tag only.
+ */
+function migrateDeployRowsOpeningTag(DOMElement $element): string
+{
+    $html = $element->ownerDocument->saveHTML($element);
+    $end = strpos($html, '>');
+
+    return $end === false ? $html : substr($html, 0, $end + 1);
+}
+
 beforeEach(function (): void {
     $this->user = User::factory()->create();
 
@@ -1341,12 +1365,31 @@ test('in-progress deployment row root is a block element not p', function (): vo
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    // The deployment-row should be a <div> (block), not a <p>
-    // The current broken markup wraps everything in flux:text (<p>) which contains
-    // x-ops.in-flight (<div>), creating invalid HTML
-    $component->assertSee('<div class="mt-2" data-test="deployment-row">', escape: false);
-    // Should NOT have a <p> as the direct child of deployment-row containing the in-flight component
-    $component->assertDontSee('<div class="mt-2" data-test="deployment-row"><p', escape: false);
+    $xpath = migrateDeployRowsXPath($component->html());
+
+    $row = $xpath->query('//*[@data-test="deployment-row"]')->item(0);
+    expect($row)->not->toBeNull('deployment row not found');
+
+    // The row root is a block element, never a paragraph.
+    expect(strtolower($row->nodeName))->not->toBe('p');
+
+    // No paragraph in the migration history may contain a block element (the old
+    // flux:text wrapper nested the in-flight div inside a <p>).
+    $history = $xpath->query('//*[@data-test="migration-history"]')->item(0);
+    expect($history)->not->toBeNull('migration history not found');
+    foreach ($xpath->query('.//p', $history) as $paragraph) {
+        expect($xpath->query('.//div', $paragraph)->length)->toBe(0);
+    }
+
+    // The in-flight row root merges the caller's class once with the layout classes.
+    $region = $xpath->query('.//*[@role="status" and @aria-live="polite"]', $row)->item(0);
+    expect($region)->not->toBeNull('in-flight live region not found');
+    expect($region->getAttribute('class'))
+        ->toContain('ml-2')
+        ->toContain('flex items-center justify-between gap-4');
+
+    $openingTag = migrateDeployRowsOpeningTag($region);
+    expect(substr_count($openingTag, 'class='))->toBe(1);
 });
 
 /**
@@ -1381,15 +1424,15 @@ test('in-progress deployment row shows status only once', function (): void {
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    // Count occurrences of "Running" in the deployment row
-    // Should appear exactly once (as the badge), not twice (label + badge)
-    $html = $component->html();
-    // Find the deployment-row div and count "Running" occurrences inside it
-    preg_match('/<div class="mt-2" data-test="deployment-row">(.*?)<\/div>/s', $html, $matches);
-    $rowHtml = $matches[0] ?? '';
-    $runningCount = substr_count($rowHtml, 'Running');
-    // The status should appear once (as badge), not twice (label + badge)
-    expect($runningCount)->toBe(1);
+    $xpath = migrateDeployRowsXPath($component->html());
+    $row = $xpath->query('//*[@data-test="deployment-row"]')->item(0);
+    expect($row)->not->toBeNull('deployment row not found');
+
+    // The rendered text contains the project once and the translated status once.
+    // Removing or duplicating the visible badge makes one of these counts fail.
+    $text = preg_replace('/\s+/', ' ', $row->textContent);
+    expect(substr_count($text, 'web'))->toBe(1)
+        ->and(substr_count($text, 'Running'))->toBe(1);
 });
 
 /**
@@ -1424,16 +1467,17 @@ test('in-progress deployment row live region contains project name', function ()
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    // The live region (role="status" aria-live="polite") should contain "web Running"
-    // or similar - the project name plus status
-    $html = $component->html();
-    // Find the element with role="status" aria-live="polite"
-    preg_match('/role="status" aria-live="polite"[^>]*>(.*?)<\/div>/s', $html, $matches);
-    $liveRegionHtml = $matches[0] ?? '';
-    // The live region should contain the project name "web"
-    expect($liveRegionHtml)->toContain('web');
-    // And should contain the status "Running"
-    expect($liveRegionHtml)->toContain('Running');
+    $xpath = migrateDeployRowsXPath($component->html());
+    $row = $xpath->query('//*[@data-test="deployment-row"]')->item(0);
+    expect($row)->not->toBeNull('deployment row not found');
+
+    // The live region's rendered text must announce both project and status; the
+    // opening tag alone cannot satisfy this assertion.
+    $region = $xpath->query('.//*[@role="status" and @aria-live="polite"]', $row)->item(0);
+    expect($region)->not->toBeNull('in-flight live region not found');
+
+    $text = preg_replace('/\s+/', ' ', $region->textContent);
+    expect($text)->toContain('web')->toContain('Running');
 });
 
 /**
@@ -1465,16 +1509,104 @@ test('pending deployment row root is block element and live region contains proj
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    // Row root should be a <div>
-    $component->assertSee('<div class="mt-2" data-test="deployment-row">', escape: false);
-    $component->assertDontSee('<div class="mt-2" data-test="deployment-row"><p', escape: false);
+    $xpath = migrateDeployRowsXPath($component->html());
+    $row = $xpath->query('//*[@data-test="deployment-row"]')->item(0);
+    expect($row)->not->toBeNull('deployment row not found');
 
-    // Live region should contain project name "api"
-    $html = $component->html();
-    preg_match('/role="status" aria-live="polite"[^>]*>(.*?)<\/div>/s', $html, $matches);
-    $liveRegionHtml = $matches[0] ?? '';
-    expect($liveRegionHtml)->toContain('api');
-    expect($liveRegionHtml)->toContain('Pending');
+    // Pending rows follow the same block-root rule as running rows.
+    expect(strtolower($row->nodeName))->not->toBe('p');
+
+    $region = $xpath->query('.//*[@role="status" and @aria-live="polite"]', $row)->item(0);
+    expect($region)->not->toBeNull('in-flight live region not found');
+
+    $text = preg_replace('/\s+/', ' ', $region->textContent);
+    expect($text)->toContain('api')->toContain('Pending');
+});
+
+/**
+ * Test: in-flight row root carries no label= or badgeLabel= attribute
+ * The props should not leak into the root element's attributes.
+ */
+test('in-flight row root has no label or badgeLabel attribute', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::RUNNING,
+        'phase' => DeploymentPhase::IMAGES,
+        'started_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $xpath = migrateDeployRowsXPath($component->html());
+    $row = $xpath->query('//*[@data-test="deployment-row"]')->item(0);
+    expect($row)->not->toBeNull('deployment row not found');
+
+    $region = $xpath->query('.//*[@role="status" and @aria-live="polite"]', $row)->item(0);
+    expect($region)->not->toBeNull('in-flight live region not found');
+
+    // Props must not leak into forwarded attributes on the row root.
+    $openingTag = migrateDeployRowsOpeningTag($region);
+    expect($openingTag)->not->toMatch('/(?:^|\s)label=/i')
+        ->and($openingTag)->not->toMatch('/(?:^|\s)badgeLabel=/i');
+
+    $attributeNames = [];
+    foreach ($region->attributes as $attribute) {
+        $attributeNames[] = strtolower($attribute->nodeName);
+    }
+
+    expect($attributeNames)
+        ->not->toContain('label')
+        ->not->toContain('badgelabel');
+});
+
+/**
+ * Test: migration history header keeps its status-specific badge colour
+ * The header badge must be rendered from getRestoreStatusColor(), not a hardcoded span.
+ */
+test('migration history header badge keeps restore status colour', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $xpath = migrateDeployRowsXPath($component->html());
+    $badge = $xpath->query(
+        '//*[@data-test="migration-history"]//*[@data-flux-badge and contains(normalize-space(.), "COMPLETED")]'
+    )->item(0);
+
+    expect($badge)->not->toBeNull('migration history status badge not found');
+    expect($badge->getAttribute('class'))
+        ->toContain('text-green-800')
+        ->toContain('bg-green-400/20');
 });
 
 /**

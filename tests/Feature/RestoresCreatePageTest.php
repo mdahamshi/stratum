@@ -26,6 +26,30 @@ use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
 
+/**
+ * Parse rendered Livewire HTML into an XPath handle for DOM-level assertions.
+ */
+function restoreCreatePageXPath(string $html): DOMXPath
+{
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+    libxml_clear_errors();
+
+    return new DOMXPath($dom);
+}
+
+/**
+ * Serialize an element's opening tag only.
+ */
+function restoreCreatePageOpeningTag(DOMElement $element): string
+{
+    $html = $element->ownerDocument->saveHTML($element);
+    $end = strpos($html, '>');
+
+    return $end === false ? $html : substr($html, 0, $end + 1);
+}
+
 beforeEach(function (): void {
     $this->user = User::factory()->create();
     $this->server = Server::factory()->create([
@@ -1737,4 +1761,75 @@ test('COMPLETED same-host restore keeps current rendering target_path relaunch m
 
     // Should show the "manual compose" wording
     $component->assertSee('Named docker volumes are left as-is and need manual handling.');
+});
+
+/**
+ * Test: restore page history header and in-flight row markup is legal HTML
+ * - No flux:badge inside flux:text (div/p inside p)
+ * - In-flight row variant renders slot in block container (div), not flux:text (p)
+ * - Row root has no label= or badgeLabel= attributes
+ */
+test('restore page history header and in-flight row markup is legal', function (): void {
+    // Create a QUEUED restore (in-flight row variant)
+    $queuedRestore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::QUEUED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+    ]);
+
+    // Create a COMPLETED restore (history header with badge)
+    $completedRestore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/2',
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $xpath = restoreCreatePageXPath($component->html());
+
+    $history = $xpath->query('//*[@data-test="restore-history"]')->item(0);
+    expect($history)->not->toBeNull('restore history not found');
+
+    // No paragraph anywhere in the history may contain a block element. The old
+    // markup nested the flux:badge div inside a flux:text paragraph.
+    foreach ($xpath->query('.//p', $history) as $paragraph) {
+        expect($xpath->query('.//div', $paragraph)->length)->toBe(0);
+    }
+
+    // The completed history header renders its label and coloured badge as siblings.
+    $headerLabel = $xpath->query(
+        './/span[contains(normalize-space(.), "#'.$completedRestore->id.' · backup #'.$this->backup->id.'")]',
+        $history
+    )->item(0);
+    expect($headerLabel)->not->toBeNull('completed history header label missing');
+
+    $headerBadge = $xpath->query(
+        './/*[@data-flux-badge and contains(normalize-space(.), "COMPLETED")]',
+        $history
+    )->item(0);
+    expect($headerBadge)->not->toBeNull('completed history status badge missing');
+    expect($headerBadge->getAttribute('class'))->toContain('text-green-800');
+
+    // The in-flight row root itself is the live region (data-test is forwarded to it).
+    $inFlightRoot = $xpath->query('//*[@data-test="restore-history-row"]')->item(0);
+    expect($inFlightRoot)->not->toBeNull('in-flight row not found');
+    expect($inFlightRoot->getAttribute('role'))->toBe('status')
+        ->and($inFlightRoot->getAttribute('aria-live'))->toBe('polite');
+
+    $openingTag = restoreCreatePageOpeningTag($inFlightRoot);
+    expect($openingTag)->not->toMatch('/(?:^|\s)label=/i')
+        ->and($openingTag)->not->toMatch('/(?:^|\s)badgeLabel=/i');
+    expect(substr_count($openingTag, 'class='))->toBe(1);
+
+    // The slot content (target path) is rendered as text inside a block container.
+    expect(preg_replace('/\s+/', ' ', $inFlightRoot->textContent))
+        ->toContain('/var/tmp/stratum/restores/1/1/1');
+    expect($xpath->query(
+        './/div[contains(normalize-space(.), "/var/tmp/stratum/restores/1/1/1")]',
+        $inFlightRoot
+    )->length)->toBeGreaterThan(0);
 });
