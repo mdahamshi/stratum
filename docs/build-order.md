@@ -401,3 +401,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-28 task-354 Round-2 fix R5: legal history-row markup and rendered-content tests
 - 2026-10-28 task-355 Round-2 fix R8: one live deploy run per restore
 - 2026-10-28 task-356 Round-2 fix R9: pin the retry phase gate
+- 2026-10-28 task-360 Test-speed baseline: serial wall-clock, counts, profile, migration cost
