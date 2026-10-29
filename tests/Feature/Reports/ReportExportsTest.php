@@ -215,6 +215,30 @@ describe('ReportExporter', function (): void {
         expect($markdown)->toContain('Not measured');
     });
 
+    it('markdown(): renders Storage directly after Recovery Status', function (): void {
+        createFullFixture($this->server);
+        $report = $this->builder->build($this->server);
+
+        $markdown = $this->exporter->markdown($report);
+
+        preg_match_all('/^## (.+)$/m', $markdown, $matches);
+        $headings = $matches[1];
+
+        $expected = [
+            'Recovery Status',
+            'Storage',
+            'Evidence Summary',
+            'What is protected',
+            'Verification Evidence',
+        ];
+
+        if (in_array('Limitations', $headings, true)) {
+            $expected[] = 'Limitations';
+        }
+
+        expect($headings)->toBe($expected);
+    });
+
     it('markdown(): renders "No score yet" when payload has no score', function (): void {
         createMinimalFixture($this->server);
         $report = $this->builder->build($this->server);
