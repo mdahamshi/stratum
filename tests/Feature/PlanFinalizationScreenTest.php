@@ -73,12 +73,11 @@ test('pending plan with no ASK items finalizes through the UI', function (): voi
     // Page renders with finalize button visible
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('data-test="finalize-plan-'.$plan->id.'"', false);
 
     // Livewire action finalizes the plan
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('finalize', $plan->id)
         ->assertDispatched('toast', text: 'Plan finalized', variant: 'success');
 
@@ -117,14 +116,13 @@ test('blocked plan shows WHY and cannot finalize', function (): void {
     // Page shows blocking callout with the mount path
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('data-test="blocking-items"', false)
         ->assertSee('/data/custom')
         ->assertDontSee('data-test="finalize-plan-'.$plan->id.'"', false);
 
     // Livewire action does not finalize (catches PlanBlockedException)
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('finalize', $plan->id)
         ->assertDispatched('toast', variant: 'error');
 
@@ -174,12 +172,11 @@ test('REVIEW items do NOT block finalization (rule guard)', function (): void {
     // Plan has only REVIEW item (REGENERATABLE) - no ASK items
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('data-test="finalize-plan-'.$plan->id.'"', false);
 
     // Finalizes successfully
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('finalize', $plan->id)
         ->assertDispatched('toast', text: 'Plan finalized', variant: 'success');
 
@@ -225,7 +222,8 @@ test('another user\'s plan cannot be finalized', function (): void {
     // Calling finalize on another user's plan throws AuthorizationException
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
+    // Mount with current user's server, then try to finalize other user's plan
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('finalize', $otherPlan->id)
         ->assertForbidden();
 
@@ -256,13 +254,12 @@ test('already-finalized plan shows no action and cannot double-finalize', functi
     // Page shows Finalized chip, no finalize trigger
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('Finalized')
         ->assertDontSee('data-test="finalize-plan-'.$plan->id.'"', false);
 
     // Calling finalize leaves finalized_at unchanged (LogicException caught)
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('finalize', $plan->id)
         ->assertDispatched('toast', text: 'Plan was already finalized', variant: 'warning');
 
@@ -319,8 +316,7 @@ test('confirm modal renders for finalizable plan', function (): void {
     // Modal content renders in the page
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('Finalize this plan?')
         ->assertSee($this->server->name)
         ->assertSee('lock the manifest in');
@@ -362,7 +358,7 @@ test('run backup now: finalized plan + owned destination dispatches RunBackupPla
 
     // The queue answers PING (beforeEach), so the probe passes and the dispatch
     // happens — the counterpart to the offline refusal below.
-    $component = Livewire::test('pages::plans.index')
+    $component = Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('openRunBackupModal', $plan)
         ->set('selectedDestinationId', $destination->id)
         ->call('runBackupNow');
@@ -404,7 +400,7 @@ test('run backup now: creates the row QUEUED before any worker runs, and hands i
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('openRunBackupModal', $plan)
         ->set('selectedDestinationId', $destination->id)
         ->call('runBackupNow')
@@ -476,7 +472,7 @@ test('run backup now: the one-in-flight unique index rejects a racing dispatch w
     // The racing loser: the check-then-act guard is gone (it was the race
     // window itself); the partial unique index + catch is the only protection.
     // It must surface the friendly toast — never a 500.
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('openRunBackupModal', $plan)
         ->set('selectedDestinationId', $destination->id)
         ->call('runBackupNow')
@@ -531,7 +527,7 @@ test('run backup now: a queue that cannot be reached refuses before the QUEUED r
 
     $this->actingAs($this->user);
 
-    $component = Livewire::test('pages::plans.index')
+    $component = Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('openRunBackupModal', $plan)
         ->set('selectedDestinationId', $destination->id)
         ->call('runBackupNow');
@@ -681,7 +677,7 @@ test('run backup now: a stale QUEUED row is reaped before the guard so the dispa
 
     $this->actingAs($this->user);
 
-    $component = Livewire::test('pages::plans.index')
+    $component = Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('openRunBackupModal', $plan)
         ->set('selectedDestinationId', $destination->id)
         ->call('runBackupNow');
@@ -833,7 +829,7 @@ test('run backup now: non-finalized plan shows error toast and does not dispatch
 
     $this->actingAs($this->user);
 
-    $component = Livewire::test('pages::plans.index')
+    $component = Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('openRunBackupModal', $plan);
 
     // Modal should not open (showRunBackupModal stays false)
@@ -883,7 +879,7 @@ test('run backup now: destination owned by another user shows error toast and do
 
     $this->actingAs($this->user);
 
-    $component = Livewire::test('pages::plans.index');
+    $component = Livewire::test('pages::servers.plan', ['server' => $this->server]);
     $component->call('openRunBackupModal', $plan);
     $component->set('selectedDestinationId', $otherDestination->id);
     $component->call('runBackupNow');
@@ -997,7 +993,7 @@ test('run backup now: no destinations configured shows error toast and modal sta
 
     $this->actingAs($this->user);
 
-    $component = Livewire::test('pages::plans.index')
+    $component = Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('openRunBackupModal', $plan);
 
     // Modal should not open (showRunBackupModal stays false)
@@ -1034,8 +1030,7 @@ it('shows warning banner in finalize modal when server has no resolvable preferr
     $this->server->update(['preferred_backup_destination_id' => null]);
 
     // Open the finalization modal and check for warning banner
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee(__('Finalize this plan?'))
         ->assertSee(__('Cannot guarantee backup destination — finalize anyway?'))
         ->assertSee(__('Edit server settings'))
@@ -1043,7 +1038,7 @@ it('shows warning banner in finalize modal when server has no resolvable preferr
         ->assertSee(__('This will lock the manifest in for the server'));
 
     // Finalize the plan - should succeed even without preferred destination
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('finalize', $plan->id)
         ->assertDispatched('toast', variant: 'success');
 
@@ -1051,7 +1046,7 @@ it('shows warning banner in finalize modal when server has no resolvable preferr
     expect($plan->refresh()->blocked_reason)->toBeNull();
 });
 
-// ===== In-Flight Backup Indicator Tests =====
+// ===== In-Flight Backup Indicator Tests (these 6 stay on pages::plans.index) =====
 
 test('in-flight indicator renders when a QUEUED backup exists for the user', function (): void {
     $jellyfin = Application::factory()->create([
@@ -1328,7 +1323,7 @@ test('dismiss lifecycle: dismiss hides bar, new in-flight backup re-shows it', f
 
     // Simulate a poll cycle: re-render when collection is empty
     // This triggers inFlightBackups computed which resets inFlightBarDismissed to false
-    $component->call('toggleServer', $this->server->id)
+    $component->call('$refresh')
         ->assertDontSee('data-test="in-flight-backup"', false);
 
     // Create a NEW QUEUED backup
@@ -1341,8 +1336,8 @@ test('dismiss lifecycle: dismiss hides bar, new in-flight backup re-shows it', f
         'completed_at' => null,
     ]);
 
-    // Re-render by toggling server again - bar should reappear
-    $component->call('toggleServer', $this->server->id)
+    // Re-render by refreshing - bar should reappear
+    $component->call('$refresh')
         ->assertSee('data-test="in-flight-backup"', false)
         ->assertSee('1 backup running for '.$this->server->name.' → '.$destination->name)
         ->assertSee('Queued');

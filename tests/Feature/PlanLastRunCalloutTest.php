@@ -41,8 +41,7 @@ it('shows a danger callout with the manifest error tail when the latest run fail
         'manifest' => ['error' => $errorTail],
     ]);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('data-test="last-run-failed"', false)
         ->assertSee('data-test="last-run-failed-at"', false)
         ->assertSee('data-test="last-run-failed-error"', false)
@@ -64,8 +63,7 @@ it('links the failed callout at a history-tab deep link that renders the history
         'manifest' => ['error' => 'restic: fatal: repository master key and config file are required'],
     ]);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee(route('backups.destinations', ['tab' => 'history']), false);
 
     // The deep link itself has to land on Run History, not on Destinations —
@@ -87,8 +85,7 @@ it('falls back to a placeholder when the failed run recorded no error', function
         'manifest' => null,
     ]);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('data-test="last-run-failed"', false)
         ->assertSee('No error details were recorded for this run.');
 });
@@ -102,8 +99,7 @@ it('does not show the failed callout when the latest run completed', function ()
         'manifest' => ['error' => 'a stale error left over from an earlier run'],
     ]);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertDontSee('data-test="last-run-failed"', false)
         ->assertDontSee('latest backup run FAILED');
 });
@@ -111,7 +107,6 @@ it('does not show the failed callout when the latest run completed', function ()
 it('does not show the failed callout when the plan has no runs', function (): void {
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertDontSee('data-test="last-run-failed"', false);
 });

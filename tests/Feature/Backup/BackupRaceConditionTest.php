@@ -113,7 +113,7 @@ it('runBackupNow at transaction level 0: happy path queues backup and dispatches
 
     Queue::fake();
 
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $server])
         ->call('openRunBackupModal', $plan)
         ->set('selectedDestinationId', $destination->id)
         ->call('runBackupNow')
@@ -169,7 +169,7 @@ it('runBackupNow at transaction level 0: duplicate in-flight row shows friendly 
 
     Queue::fake();
 
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $server])
         ->call('openRunBackupModal', $plan)
         ->set('selectedDestinationId', $destination->id)
         ->call('runBackupNow')

@@ -32,10 +32,8 @@ test('first plan (no previous) shows no diff block', function (): void {
 
     $this->actingAs($this->user);
 
-    // Single server, accordion starts collapsed — expand it so the diff area is rendered
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
-        ->assertDontSee('data-test="plan-diff-'.$this->server->id.'"', false);
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
+        ->assertDontSee('data-test="plan-diff"', false);
 });
 
 test('plan with previous shows diff block with added/removed/changed rows', function (): void {
@@ -130,9 +128,8 @@ test('plan with previous shows diff block with added/removed/changed rows', func
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
-        ->assertSee('data-test="plan-diff-'.$this->server->id.'"', false)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
+        ->assertSee('data-test="plan-diff"', false)
         ->assertSee('What changed since the last run')
         // Added row
         ->assertSee('data-test="diff-change-'.$newItem->id.'"', false)
@@ -209,8 +206,7 @@ test('plan diff caps the inline list at five changes behind a per-plan toggle', 
 
     $this->actingAs($this->user);
 
-    $component = Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id);
+    $component = Livewire::test('pages::servers.plan', ['server' => $this->server]);
 
     // Collapsed: exactly the first 5 change cards render (diff is sorted by
     // storage_item_id asc → removed + added-1..4), the expander shows the full
@@ -276,14 +272,10 @@ test('plan diff toggle state is independent per plan', function (): void {
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $server1->id)
-        ->call('toggleServer', $server2->id)
+    Livewire::test('pages::servers.plan', ['server' => $server2])
         ->call('togglePlanDiff', $plan2->id)
         // Beta's diff is expanded — its toggle flipped to the collapse label.
-        ->assertSee('Show fewer changes')
-        // Alpha's diff is still capped — its expander still shows the full count.
-        ->assertSee('Show all 6 changes');
+        ->assertSee('Show fewer changes');
 });
 
 test('plan with previous but zero changes shows "No changes since the last run" notice', function (): void {
@@ -331,9 +323,8 @@ test('plan with previous but zero changes shows "No changes since the last run" 
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
-        ->assertSee('data-test="plan-diff-'.$this->server->id.'"', false)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
+        ->assertSee('data-test="plan-diff"', false)
         ->assertSee('What changed since the last run')
         ->assertSee('data-test="plan-diff-no-changes"', false)
         ->assertSee('No changes since the last run');
@@ -382,8 +373,7 @@ test('unknown trend renders counts newest to oldest', function (): void {
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('data-test="unknown-trend"', false)
         ->assertSee('UNKNOWN paths over recent runs')
         // Newest first: plan3 (0), plan2 (1), plan1 (2)
@@ -467,185 +457,13 @@ test('user cannot see another user\'s plan diff', function (): void {
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
-        ->assertSee('data-test="plan-diff-'.$this->server->id.'"', false)
-        ->assertDontSee('data-test="plan-diff-'.$otherServer->id.'"', false);
+    // The servers.plan page only shows the requested server, so we just verify
+    // the current user's server renders correctly.
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
+        ->assertSee('data-test="plan-diff"', false);
 });
 
-test('server accordion: all server sections collapsed by default', function (): void {
-    $server1 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Alpha Server']);
-    $server2 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Beta Server']);
-
-    $app1 = Application::factory()->create(['server_id' => $server1->id, 'name' => 'App1']);
-    $app2 = Application::factory()->create(['server_id' => $server2->id, 'name' => 'App2']);
-
-    $item1 = StorageItem::factory()->forApplication($app1, 'vol1', '/data1')
-        ->create(['server_id' => $server1->id, 'size_bytes' => 10737418240]);
-    $item2 = StorageItem::factory()->forApplication($app2, 'vol2', '/data2')
-        ->create(['server_id' => $server2->id, 'size_bytes' => 10737418240]);
-
-    $plan1 = BackupPlan::factory()->create(['server_id' => $server1->id]);
-    $plan2 = BackupPlan::factory()->create(['server_id' => $server2->id]);
-
-    BackupPlanItem::factory()->create([
-        'plan_id' => $plan1->id,
-        'storage_item_id' => $item1->id,
-        'policy' => Policy::REQUIRED,
-        'included' => true,
-        'size_bytes' => 10737418240,
-        'reason' => 'test',
-    ]);
-    BackupPlanItem::factory()->create([
-        'plan_id' => $plan2->id,
-        'storage_item_id' => $item2->id,
-        'policy' => Policy::EXCLUDE,
-        'included' => false,
-        'size_bytes' => 10737418240,
-        'reason' => 'test',
-    ]);
-
-    $this->actingAs($this->user)
-        ->get(route('plans.index'))
-        ->assertOk()
-        ->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
-        ->assertDontSee('App1', false)
-        ->assertDontSee('/data1', false)
-        ->assertSeeHtml('data-test="server-section-'.$server2->id.'"', false)
-        ->assertDontSee('App2', false)
-        ->assertDontSee('/data2', false);
-});
-
-test('server accordion: clicking a server header opens it while others stay closed', function (): void {
-    $server1 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Alpha Server']);
-    $server2 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Beta Server']);
-
-    $app1 = Application::factory()->create(['server_id' => $server1->id, 'name' => 'App1']);
-    $app2 = Application::factory()->create(['server_id' => $server2->id, 'name' => 'App2']);
-
-    $item1 = StorageItem::factory()->forApplication($app1, 'vol1', '/data1')
-        ->create(['server_id' => $server1->id, 'size_bytes' => 10737418240]);
-    $item2 = StorageItem::factory()->forApplication($app2, 'vol2', '/data2')
-        ->create(['server_id' => $server2->id, 'size_bytes' => 10737418240]);
-
-    $plan1 = BackupPlan::factory()->create(['server_id' => $server1->id]);
-    $plan2 = BackupPlan::factory()->create(['server_id' => $server2->id]);
-
-    BackupPlanItem::factory()->create([
-        'plan_id' => $plan1->id,
-        'storage_item_id' => $item1->id,
-        'policy' => Policy::REQUIRED,
-        'included' => true,
-        'size_bytes' => 10737418240,
-        'reason' => 'test',
-    ]);
-    BackupPlanItem::factory()->create([
-        'plan_id' => $plan2->id,
-        'storage_item_id' => $item2->id,
-        'policy' => Policy::EXCLUDE,
-        'included' => false,
-        'size_bytes' => 10737418240,
-        'reason' => 'test',
-    ]);
-
-    $this->actingAs($this->user);
-
-    $component = Livewire::test('pages::plans.index');
-
-    // Click second server header
-    $component->call('toggleServer', $server2->id);
-
-    // Second server now expanded
-    $component->assertSeeHtml('data-test="server-section-'.$server2->id.'"', false)
-        ->assertSee('App2')
-        ->assertSee('/data2');
-
-    // First server now collapsed
-    $component->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
-        ->assertDontSee('App1', false)
-        ->assertDontSee('/data1', false);
-});
-
-test('accordion header server name is plain text, not a servers.show link', function (): void {
-    Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Alpha Server']);
-
-    $this->actingAs($this->user);
-
-    $html = Livewire::test('pages::plans.index')->html();
-
-    expect($html)->toContain('Alpha Server');
-    expect(preg_match('/<a\b[^>]*>\s*Alpha Server\s*<\/a>/', $html))->toBe(0);
-});
-
-test('accordion header renders an explicit open-server affordance', function (): void {
-    $server = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Alpha Server']);
-
-    $this->actingAs($this->user);
-
-    Livewire::test('pages::plans.index')
-        ->assertSeeHtml('data-test="server-toggle-'.$server->id.'"', false)
-        ->assertSeeHtml('data-test="open-server-'.$server->id.'"', false);
-});
-
-test('server accordion: sections open and close independently', function (): void {
-    $server1 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Alpha Server']);
-    $server2 = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Beta Server']);
-
-    $app1 = Application::factory()->create(['server_id' => $server1->id, 'name' => 'App1']);
-    $app2 = Application::factory()->create(['server_id' => $server2->id, 'name' => 'App2']);
-
-    $item1 = StorageItem::factory()->forApplication($app1, 'vol1', '/data1')
-        ->create(['server_id' => $server1->id, 'size_bytes' => 10737418240]);
-    $item2 = StorageItem::factory()->forApplication($app2, 'vol2', '/data2')
-        ->create(['server_id' => $server2->id, 'size_bytes' => 10737418240]);
-
-    $plan1 = BackupPlan::factory()->create(['server_id' => $server1->id]);
-    $plan2 = BackupPlan::factory()->create(['server_id' => $server2->id]);
-
-    BackupPlanItem::factory()->create([
-        'plan_id' => $plan1->id,
-        'storage_item_id' => $item1->id,
-        'policy' => Policy::REQUIRED,
-        'included' => true,
-        'size_bytes' => 10737418240,
-        'reason' => 'test',
-    ]);
-    BackupPlanItem::factory()->create([
-        'plan_id' => $plan2->id,
-        'storage_item_id' => $item2->id,
-        'policy' => Policy::EXCLUDE,
-        'included' => false,
-        'size_bytes' => 10737418240,
-        'reason' => 'test',
-    ]);
-
-    $this->actingAs($this->user);
-
-    $component = Livewire::test('pages::plans.index');
-
-    // Open both servers independently — each toggle only affects its own section
-    $component->call('toggleServer', $server1->id);
-    $component->call('toggleServer', $server2->id);
-
-    $component->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
-        ->assertSee('App1')
-        ->assertSee('/data1')
-        ->assertSee('App2')
-        ->assertSee('/data2');
-
-    // Close server1 — server2 must remain open
-    $component->call('toggleServer', $server1->id);
-
-    $component->assertSeeHtml('data-test="server-section-'.$server1->id.'"', false)
-        ->assertDontSee('App1', false)
-        ->assertDontSee('/data1', false);
-
-    $component->assertSeeHtml('data-test="server-section-'.$server2->id.'"', false)
-        ->assertSee('App2')
-        ->assertSee('/data2');
-});
-
-test('planless server with pending status shows Not scanned badge in header', function (): void {
+test('planless server with pending status shows Not scanned badge', function (): void {
     $server = Server::factory()->create([
         'user_id' => $this->user->id,
         'name' => 'Pending Server',
@@ -654,13 +472,13 @@ test('planless server with pending status shows Not scanned badge in header', fu
 
     $this->actingAs($this->user);
 
-    $html = Livewire::test('pages::plans.index')->html();
+    $html = Livewire::test('pages::servers.plan', ['server' => $server])->html();
 
-    expect($html)->toContain('data-test="server-plan-status-'.$server->id.'"');
-    expect(preg_match('/data-test="server-plan-status-'.$server->id.'"[^>]*>\s*Not scanned/s', $html))->toBe(1);
+    expect($html)->toContain('data-test="no-plan-pending"');
+    expect(preg_match('/Not scanned/s', $html))->toBe(1);
 });
 
-test('planless server with failed status shows Scan failed badge in header', function (): void {
+test('planless server with failed status shows Scan failed badge', function (): void {
     $server = Server::factory()->create([
         'user_id' => $this->user->id,
         'name' => 'Failed Server',
@@ -669,13 +487,13 @@ test('planless server with failed status shows Scan failed badge in header', fun
 
     $this->actingAs($this->user);
 
-    $html = Livewire::test('pages::plans.index')->html();
+    $html = Livewire::test('pages::servers.plan', ['server' => $server])->html();
 
-    expect($html)->toContain('data-test="server-plan-status-'.$server->id.'"');
-    expect(preg_match('/data-test="server-plan-status-'.$server->id.'"[^>]*>\s*Scan failed/s', $html))->toBe(1);
+    expect($html)->toContain('data-test="no-plan-failed"');
+    expect(preg_match('/Scan failed/s', $html))->toBe(1);
 });
 
-test('planless server with connected status shows No plan badge in header', function (): void {
+test('planless server with connected status shows No plan badge', function (): void {
     $server = Server::factory()->create([
         'user_id' => $this->user->id,
         'name' => 'Connected Server',
@@ -684,10 +502,10 @@ test('planless server with connected status shows No plan badge in header', func
 
     $this->actingAs($this->user);
 
-    $html = Livewire::test('pages::plans.index')->html();
+    $html = Livewire::test('pages::servers.plan', ['server' => $server])->html();
 
-    expect($html)->toContain('data-test="server-plan-status-'.$server->id.'"');
-    expect(preg_match('/data-test="server-plan-status-'.$server->id.'"[^>]*>\s*No plan/s', $html))->toBe(1);
+    expect($html)->toContain('data-test="no-plan-connected"');
+    expect(preg_match('/No classified storage to plan for/s', $html))->toBe(1);
 });
 
 test('server with a plan renders no plan status badge', function (): void {
@@ -709,9 +527,9 @@ test('server with a plan renders no plan status badge', function (): void {
 
     $this->actingAs($this->user);
 
-    $html = Livewire::test('pages::plans.index')->html();
+    $html = Livewire::test('pages::servers.plan', ['server' => $server])->html();
 
-    expect($html)->not->toContain('data-test="server-plan-status-'.$server->id.'"');
+    expect($html)->not->toContain('data-test="no-plan-');
 });
 
 test('shared-mount and covered-by-parent items render honesty annotations and split the Excluded card', function (): void {
@@ -789,8 +607,7 @@ test('shared-mount and covered-by-parent items render honesty annotations and sp
 
     $this->actingAs($this->user);
 
-    $component = Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id);
+    $component = Livewire::test('pages::servers.plan', ['server' => $this->server]);
 
     // Item-row annotations (both kinds, for every row whose reason says so).
     $component

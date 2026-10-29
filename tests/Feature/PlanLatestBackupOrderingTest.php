@@ -49,8 +49,7 @@ it('generates SQL with nulls last ordering for latestBackup', function (): void 
     DB::enableQueryLog();
 
     // Render the component, which calls latestBackup for the plan
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertOk();
 
     // Get the executed queries
@@ -108,8 +107,7 @@ it('picks the COMPLETED run (with skipped dumps) over a QUEUED run', function ()
     // The latestBackup should return the COMPLETED backup (with skipped dumps),
     // not the QUEUED one, because of the nulls-last ordering.
     // This is observable: the skippedDbDumps callout should appear.
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('This plan\'s latest backup skipped')
         ->assertSee('db1')
         ->assertSee('no creds');
@@ -146,8 +144,7 @@ it('picks the higher-ID QUEUED run when all runs are QUEUED (tiebreaker)', funct
     expect($higherId->id)->toBeGreaterThan($lowerId->id);
 
     // The higher-ID run must win, observable as its skipped dump on the page.
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('higher-id-queued')
         ->assertDontSee('lower-id-queued');
 });
@@ -189,8 +186,7 @@ it('picks the most recent COMPLETED run (with skipped dumps) over older COMPLETE
 
     // The latestBackup should return the newer COMPLETED backup (with skipped dumps),
     // observable via the skippedDbDumps callout showing 'new_db'.
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('This plan\'s latest backup skipped')
         ->assertSee('new_db')
         ->assertSee('timeout');
@@ -219,8 +215,7 @@ it('picks the FAILED run over a QUEUED run (lastRunFailure callout appears)', fu
 
     // The latestBackup should return the FAILED backup,
     // observable via the lastRunFailure callout appearing.
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('data-test="last-run-failed"', false)
         ->assertSee('connection refused');
 });

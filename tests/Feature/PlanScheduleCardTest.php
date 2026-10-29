@@ -2,12 +2,10 @@
 
 use App\Enums\BackupStatus;
 use App\Models\Backup;
-use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\Server;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -31,8 +29,7 @@ beforeEach(function (): void {
 it('renders the schedule card with defaults', function (): void {
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('Schedule')
         ->assertSee('0 2 * * *')
         ->assertSee('Scheduled backups are active');
@@ -41,7 +38,7 @@ it('renders the schedule card with defaults', function (): void {
 it('persists a schedule_enabled toggle via updatePlanSchedule', function (): void {
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('updatePlanSchedule', $this->plan->id, 'schedule_enabled', false)
         ->assertOk();
 
@@ -51,7 +48,7 @@ it('persists a schedule_enabled toggle via updatePlanSchedule', function (): voi
 it('persists a schedule_cron change via updatePlanSchedule', function (): void {
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('updatePlanSchedule', $this->plan->id, 'schedule_cron', '0 3 * * *')
         ->assertOk();
 
@@ -61,7 +58,7 @@ it('persists a schedule_cron change via updatePlanSchedule', function (): void {
 it('rejects an invalid cron expression with an error and no persistence', function (): void {
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('updatePlanSchedule', $this->plan->id, 'schedule_cron', 'not-valid')
         ->assertHasErrors('plan.schedule_cron');
 
@@ -71,7 +68,7 @@ it('rejects an invalid cron expression with an error and no persistence', functi
 it('allows clearing the cron only when disabled', function (): void {
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('updatePlanSchedule', $this->plan->id, 'schedule_enabled', false)
         ->call('updatePlanSchedule', $this->plan->id, 'schedule_cron', '')
         ->assertHasNoErrors('plan.schedule_cron');
@@ -82,7 +79,7 @@ it('allows clearing the cron only when disabled', function (): void {
 it('persists a timezone change via updatePlanSchedule', function (): void {
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('updatePlanSchedule', $this->plan->id, 'schedule_timezone', 'Europe/Berlin')
         ->assertOk();
 
@@ -94,7 +91,7 @@ it('rejects non-schedule fields — they are not writable via updatePlanSchedule
 
     $before = $this->plan->only(['finalized_at', 'blocked_reason', 'server_id', 'schedule_enabled', 'schedule_cron', 'schedule_timezone']);
 
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('updatePlanSchedule', $this->plan->id, $field, $value)
         ->assertOk();
 
@@ -109,7 +106,7 @@ it('rejects non-schedule fields — they are not writable via updatePlanSchedule
 it('rejects an invalid timezone with an error and no persistence', function (): void {
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('updatePlanSchedule', $this->plan->id, 'schedule_timezone', 'il')
         ->assertHasErrors('plan.schedule_timezone');
 
@@ -121,7 +118,7 @@ it('allows clearing the timezone to inherit the app timezone', function (): void
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('updatePlanSchedule', $this->plan->id, 'schedule_timezone', '')
         ->assertHasNoErrors('plan.schedule_timezone');
 
@@ -133,8 +130,7 @@ it('shows an invalid-timezone warning with a reset action when a stored timezone
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('Schedule timezone "il" is not recognized')
         ->assertSee('Use app timezone (UTC)');
 });
@@ -146,7 +142,10 @@ it('does not allow updating another user\'s plan schedule', function (): void {
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
+    // Mounted on the user's own server, then attempting to update another
+    // user's plan must be rejected by the plan policy (403), not silently
+    // persisted.
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('updatePlanSchedule', $otherPlan->id, 'schedule_enabled', false)
         ->assertForbidden();
 
@@ -164,8 +163,7 @@ it('does not show skipped db dumps warning when latest backup has no manifest', 
         'manifest' => null,
     ]);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertDontSee('This plan\'s latest backup skipped');
 });
 
@@ -179,8 +177,7 @@ it('does not show skipped db dumps warning when latest backup has empty db_dumps
         'manifest' => ['db_dumps' => []],
     ]);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertDontSee('This plan\'s latest backup skipped');
 });
 
@@ -209,8 +206,7 @@ it('does not show skipped db dumps warning when latest backup has successful db_
         ],
     ]);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertDontSee('This plan\'s latest backup skipped');
 });
 
@@ -245,8 +241,7 @@ it('shows skipped db dumps warning when latest backup has skipped db_dumps', fun
         ],
     ]);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('This plan\'s latest backup skipped')
         ->assertSee('2 database dump(s)')
         ->assertSee('postgres-db')
@@ -260,8 +255,7 @@ it('does not show skipped db dumps warning when plan has no runs', function (): 
 
     // No backups created for this plan
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertDontSee('This plan\'s latest backup skipped');
 });
 
@@ -282,8 +276,7 @@ it('shows overflow warning with correct wording when latest backup has more than
         'manifest' => ['db_dumps' => $dbDumps],
     ]);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('This plan\'s latest backup skipped')
         ->assertSee('6 database dump(s)')
         ->assertSee('… +1 more')
@@ -303,7 +296,7 @@ it('does not enable schedule when server has no resolvable preferred destination
     // Force schedule_enabled to false first so the gate can be tested
     $this->plan->update(['schedule_enabled' => false]);
 
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('updatePlanSchedule', $this->plan->id, 'schedule_enabled', true)
         ->assertHasNoErrors()
         ->assertDispatched('toast', variant: 'error')
@@ -324,8 +317,7 @@ it('shows blocked schedule banner for finalized plan with schedule enabled but n
         'schedule_enabled' => true,
     ]);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee(__('schedule armed but runs will skip — no preferred destination'))
         ->assertSee(__('Edit server settings'))
         ->assertSee(route('servers.show', $this->server));
@@ -346,70 +338,10 @@ it('still finalizes a plan when server has no resolvable destination', function 
     ]);
 
     // Finalization should still succeed despite no resolvable destination
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('finalize', $this->plan->id)
         ->assertOk();
 
     // After finalization, the plan should be finalized (finalized_at set)
     expect($this->plan->fresh()->finalized_at)->not()->toBeNull();
-});
-
-it('does not lazily re-query backup_destinations per plan when rendering the plans page', function (): void {
-    // AUD-11-05: the servers() loader must eager-load preferredBackupDestination
-    // so that resolvablePreferredDestination() on each plan's server reuses
-    // the loaded relation instead of issuing a fresh query per plan.
-    $this->actingAs($this->user);
-
-    // Create multiple servers and plans to expose N+1
-    $servers = Server::factory()->count(3)->create(['user_id' => $this->user->id]);
-    $plans = [];
-    foreach ($servers as $server) {
-        $plans[] = BackupPlan::factory()->create([
-            'server_id' => $server->id,
-            'finalized_at' => now()->subDay(),
-            'blocked_reason' => null,
-            'schedule_enabled' => true,
-            'schedule_cron' => '0 2 * * *',
-            'schedule_timezone' => null,
-        ]);
-    }
-
-    // Create a backup destination and set it as preferred for all servers
-    $destination = BackupDestination::factory()->create([
-        'user_id' => $this->user->id,
-        'name' => 'Test Destination',
-        'driver' => 'local',
-    ]);
-    foreach ($servers as $server) {
-        $server->update(['preferred_backup_destination_id' => $destination->id]);
-    }
-
-    DB::enableQueryLog();
-
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $servers[0]->id)
-        ->assertSee('Schedule')
-        ->assertSee('Scheduled backups are active');
-
-    $queries = DB::getQueryLog();
-    DB::disableQueryLog();
-
-    // Filter for queries against backup_destinations that look up by id (singleton pattern)
-    $singletonDestinationQueries = array_values(array_filter(
-        $queries,
-        fn (array $query): bool => str_contains($query['query'], 'from "backup_destinations"')
-            && str_contains($query['query'], '"backup_destinations"."id" = '),
-    ));
-
-    // Filter for batched IN queries
-    $batchedDestinationQueries = array_values(array_filter(
-        $queries,
-        fn (array $query): bool => str_contains($query['query'], 'from "backup_destinations"')
-            && str_contains($query['query'], '"backup_destinations"."id" in '),
-    ));
-
-    // The eager load should issue batched IN queries, NOT singleton queries
-    // Singleton queries indicate N+1 lazy loading
-    expect(count($singletonDestinationQueries))->toBe(0)
-        ->and(count($batchedDestinationQueries))->toBeGreaterThan(0);
 });

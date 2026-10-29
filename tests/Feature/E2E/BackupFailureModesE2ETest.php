@@ -420,14 +420,14 @@ it('S13 ignores a crafted finalize attempt from a Livewire request', function ()
 
     // The client names the field itself, so it can name one that is NOT on the
     // whitelist. updatePlanSchedule must return without touching the plan.
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $fixture->server])
         ->call('updatePlanSchedule', $fixture->plan->id, 'finalized_at', now()->toDateTimeString())
         ->assertOk();
 
     expect($fixture->plan->fresh()->finalized_at)->toBeNull();
 
     // Same for the other two fields a crafted call would reach for.
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $fixture->server])
         ->call('updatePlanSchedule', $fixture->plan->id, 'blocked_reason', null)
         ->assertOk();
 
@@ -442,7 +442,7 @@ it('S13 finalizes through the UI only when the schedule itself is legal', functi
 
     // An invalid cron is rejected before it is written — otherwise the plan ends
     // up schedule_enabled with a cron nothing can parse.
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $fixture->server])
         ->call('updatePlanSchedule', $fixture->plan->id, 'schedule_cron', 'not a cron')
         ->assertHasErrors('plan.schedule_cron');
 
@@ -592,6 +592,7 @@ it('B2E-8 resolves a docker-secret style *_FILE credential indirection', functio
     expect($backup->status)->toBe(BackupStatus::COMPLETED)
         ->and($fixture->wire->countMatching('/mysqldump/'))->toBe(1);
 })->todo('B2E-8: the detector reads only POSTGRES_PASSWORD / MYSQL_ROOT_PASSWORD and has no *_FILE indirection, so a Swarm/Compose-secrets deployment is undetectable as a backup target. Masked today by B2E-7 (the unguarded read on the same env array throws first) — fix B2E-7 first or this scenario will still be red');
+
 it('B2E-10 does not let snapshotPaths() fall back to the whole repository on an empty snapshot id', function (): void {
     $fixture = E2EFixture::make();
 

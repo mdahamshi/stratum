@@ -95,11 +95,9 @@ test('a user sees their own server latest plan with totals and per-item reasons'
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
-        ->assertSee('Backup Plans')
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
+        ->assertSee('Backup plan')
         ->assertSee($this->server->name)
-        ->assertSee($this->server->hostname)
         ->assertSee('Jellyfin')
         ->assertSee('/config')
         ->assertSee('/cache')
@@ -165,12 +163,11 @@ test('only the latest plan per server is rendered in the main table', function (
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('NEWER PLAN — unique reason string for new plan')
         // Main table should only show the latest plan's reason.
         // The old plan's reason may appear in the "What changed" diff view, which is expected.
-        ->assertSee('data-test="plan-diff-', false);
+        ->assertSee('data-test="plan-diff"', false);
 });
 
 test('a user cannot see another user plan', function (): void {
@@ -212,8 +209,7 @@ test('server without a plan and PENDING status shows not scanned yet callout', f
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $serverNoPlan->id)
+    Livewire::test('pages::servers.plan', ['server' => $serverNoPlan])
         ->assertSee('Pending Server')
         ->assertSee('Not scanned yet.')
         ->assertSee('Run a discovery scan');
@@ -228,8 +224,7 @@ test('server without a plan and CONNECTING status shows scan in progress callout
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $serverNoPlan->id)
+    Livewire::test('pages::servers.plan', ['server' => $serverNoPlan])
         ->assertSee('Connecting Server')
         ->assertSee('Scan in progress — a backup plan appears when it completes.');
 });
@@ -243,8 +238,7 @@ test('server without a plan and DISCOVERING status shows scan in progress callou
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $serverNoPlan->id)
+    Livewire::test('pages::servers.plan', ['server' => $serverNoPlan])
         ->assertSee('Discovering Server')
         ->assertSee('Scan in progress — a backup plan appears when it completes.');
 });
@@ -259,8 +253,7 @@ test('server without a plan and FAILED status shows scan failed callout with err
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $serverNoPlan->id)
+    Livewire::test('pages::servers.plan', ['server' => $serverNoPlan])
         ->assertSee('Failed Server')
         ->assertSee('Scan failed')
         ->assertSee('SSH connection timeout after 30s')
@@ -276,8 +269,7 @@ test('server without a plan and CONNECTED status shows no classified storage cal
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $serverNoPlan->id)
+    Livewire::test('pages::servers.plan', ['server' => $serverNoPlan])
         ->assertSee('Connected Server')
         ->assertSee('No classified storage to plan for — nothing to back up yet.');
 });
@@ -341,8 +333,7 @@ test('review pending chip renders when finalized_at is null, finalized when set'
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('Review pending')
         ->assertDontSee('Finalized');
 
@@ -351,8 +342,7 @@ test('review pending chip renders when finalized_at is null, finalized when set'
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('Finalized')
         ->assertDontSee('Review pending');
 });
@@ -397,11 +387,10 @@ test('staleness banner appears when classifications are newer than the latest pl
 
     $this->actingAs($user);
 
-    $component = Livewire::test('pages::plans.index')
-        ->call('toggleServer', $server->id)
-        ->assertSeeHtml('data-test="stale-plan-banner-'.$server->id.'"', false)
+    $component = Livewire::test('pages::servers.plan', ['server' => $server])
+        ->assertSeeHtml('data-test="stale-plan-banner"', false)
         ->assertSee('Classifications changed since this plan was built')
-        ->assertSeeHtml('data-test="rebuild-plan-'.$server->id.'"', false)
+        ->assertSeeHtml('data-test="rebuild-plan"', false)
         ->assertSee('Rebuild plan');
 });
 
@@ -445,12 +434,11 @@ test('rebuild plan button regenerates the plan and clears the staleness banner',
 
     $this->actingAs($user);
 
-    $component = Livewire::test('pages::plans.index')
-        ->call('toggleServer', $server->id)
-        ->assertSeeHtml('data-test="stale-plan-banner-'.$server->id.'"', false)
-        ->call('rebuildPlan', $server->id)
+    $component = Livewire::test('pages::servers.plan', ['server' => $server])
+        ->assertSeeHtml('data-test="stale-plan-banner"', false)
+        ->call('rebuildPlan')
         ->assertDispatched('toast', variant: 'success', text: 'Backup plan rebuilt')
-        ->assertDontSeeHtml('data-test="stale-plan-banner-'.$server->id.'"', false);
+        ->assertDontSeeHtml('data-test="stale-plan-banner"', false);
 
     // Verify a new plan was created with the latest classification
     expect(BackupPlan::where('server_id', $server->id)->count())->toBe(2);
@@ -499,9 +487,8 @@ test('no staleness banner when plan is newer than classifications', function ():
 
     $this->actingAs($user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $server->id)
-        ->assertDontSeeHtml('data-test="stale-plan-banner-'.$server->id.'"', false);
+    Livewire::test('pages::servers.plan', ['server' => $server])
+        ->assertDontSeeHtml('data-test="stale-plan-banner"', false);
 });
 
 test('required card shows unmeasured paths count when included items have unresolved size', function (): void {
@@ -550,8 +537,7 @@ test('required card shows unmeasured paths count when included items have unreso
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSeeHtml('data-test="required-unmeasured"', false)
         ->assertSee('+ 1 unmeasured path')
         ->assertDontSee('+ 1 unmeasured paths')
@@ -608,8 +594,7 @@ test('required card shows plural unmeasured paths when multiple included items a
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSeeHtml('data-test="required-unmeasured"', false)
         ->assertSee('+ 2 unmeasured paths');
 });
@@ -654,8 +639,7 @@ test('required card does not show unmeasured paths when all included items are m
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertDontSeeHtml('data-test="required-unmeasured"', false)
         ->assertSee(ByteSize::from(16106127360)->toNullableHuman());
 });
@@ -706,8 +690,7 @@ test('per-item table size cell renders em dash for unmeasured items', function (
 
     $this->actingAs($this->user);
 
-    $html = Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    $html = Livewire::test('pages::servers.plan', ['server' => $this->server])
         // The size cell for the unmeasured item should render em dash
         ->assertSee('—', false)
         ->html();
@@ -754,8 +737,7 @@ test('per-item table size cell renders human size for measured items', function 
 
     $size = preg_quote(ByteSize::from(10737418240)->toNullableHuman(), '/');
 
-    $html = Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    $html = Livewire::test('pages::servers.plan', ['server' => $this->server])
         // Both the Required badge and the table cell should show the human size
         ->assertSee(ByteSize::from(10737418240)->toNullableHuman())
         ->html();

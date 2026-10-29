@@ -859,7 +859,7 @@ new #[Title('Backup plan')] class extends Component {
                     @php
                         $nextRun = null;
                         if ($plan->schedule_enabled && $plan->schedule_cron) {
-                            $tz = $plan->schedule_timezone ?? config('app.timezone', 'UTC');
+                            $tz = $plan->schedule_timezone ?: config('app.timezone', 'UTC');
                             $nextRun = \App\Support\CronSchedule::nextRun($plan->schedule_cron, $tz);
                         }
                     @endphp

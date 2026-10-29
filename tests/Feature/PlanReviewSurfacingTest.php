@@ -39,8 +39,7 @@ test('REVIEW items surface in an amber callout distinct from blocking', function
     // Page shows review-items callout with the mount path
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('data-test="review-items"', false)
         ->assertSee('/media')
         ->assertDontSee('data-test="blocking-items"', false)
@@ -77,8 +76,7 @@ test('REVIEW and ASK coexist - both callouts render, finalize blocked', function
     // Page shows BOTH review-items AND blocking-items callouts
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('data-test="review-items"', false)
         ->assertSee('/media')
         ->assertSee('data-test="blocking-items"', false)
@@ -86,7 +84,7 @@ test('REVIEW and ASK coexist - both callouts render, finalize blocked', function
         ->assertDontSee('data-test="finalize-plan-'.$plan->id.'"', false);
 
     // Livewire action does not finalize (catches PlanBlockedException)
-    Livewire::test('pages::plans.index')
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('finalize', $plan->id)
         ->assertDispatched('toast', variant: 'error');
 
@@ -122,8 +120,7 @@ test('REVIEW callout caps at 5 with +N more', function (): void {
     // Callout lists the first 5 paths joined and shows +2 more
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('data-test="review-items"', false)
         ->assertSee('/review/path1, /review/path2, /review/path3, /review/path4, /review/path5')
         ->assertSee('+2 more');
@@ -162,8 +159,7 @@ test('Table rows: REVIEW marker present, ASK row distinct', function (): void {
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('data-test="review-row-'.$reviewItem->id.'"', false)
         ->assertDontSee('data-test="review-row-'.$askItem->id.'"', false);
 });
@@ -213,8 +209,7 @@ test('plan items surface the source classification that produced their policy', 
 
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('data-test="item-classification-'.$item->id.'"', false)
         // path_signature + data_nature + tier — the provenance behind the policy.
         ->assertSee('jellyfin:/media')
@@ -242,8 +237,7 @@ test('classification provenance is eager-loaded rather than queried per item', f
 
     DB::enableQueryLog();
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id);
+    Livewire::test('pages::servers.plan', ['server' => $this->server]);
 
     $queries = DB::getQueryLog();
     DB::disableQueryLog();
@@ -290,8 +284,7 @@ test('Review callout persists on finalized plans', function (): void {
     // Finalized plan still renders review-items callout
     $this->actingAs($this->user);
 
-    Livewire::test('pages::plans.index')
-        ->call('toggleServer', $this->server->id)
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('data-test="review-items"', false)
         ->assertSee('/media')
         ->assertSee('Finalized');

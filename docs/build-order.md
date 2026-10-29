@@ -412,3 +412,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-29 task-359 Report HTML export: give Evidence Summary rows the 1rem gap the report page has
 - 2026-10-29 task-367 Plans detail: new servers/{server}/plan page renders one server's latest plan
 - 2026-10-29 task-368 Classifications detail: new servers/{server}/classifications page renders one server's results
+- 2026-10-29 task-369 Plans list: the plans index becomes a server table linking to the plan detail page
