@@ -697,6 +697,10 @@ new #[Title('Server')] class extends Component {
                 {{ __('Verification') }}
             </flux:button>
 
+            <flux:button :href="route('servers.classifications', $server)" variant="outline" wire:navigate data-test="view-classifications">
+                {{ __('View classifications') }}
+            </flux:button>
+
             <flux:button :href="route('servers.edit', $server)" variant="outline" wire:navigate data-test="edit-server">
                 {{ __('Edit') }}
             </flux:button>

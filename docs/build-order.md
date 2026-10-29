@@ -411,3 +411,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-29 task-358 Report Markdown export: move the Storage section directly below Recovery Status
 - 2026-10-29 task-359 Report HTML export: give Evidence Summary rows the 1rem gap the report page has
 - 2026-10-29 task-367 Plans detail: new servers/{server}/plan page renders one server's latest plan
+- 2026-10-29 task-368 Classifications detail: new servers/{server}/classifications page renders one server's results
