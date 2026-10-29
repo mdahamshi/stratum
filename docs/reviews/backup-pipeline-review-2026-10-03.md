@@ -597,6 +597,8 @@ before production; P2 important; P3 improvement; P4 optional.
 
 ### B2E-18 [P1] — A plain-HTTP S3 endpoint is unreachable, and the failure costs up to two hours before anything is reported
 
+**Status:** fixed (task-371) — `app/Services/Backup/ResticRepository.php` now preserves an explicit `http://`/`https://` endpoint scheme in `buildS3RepositoryUrl()`; tests in `tests/Unit/Backup/ResticRepositoryTest.php`.
+
 **Location**: `app/Services/Backup/ResticRepository.php:78-80` (scheme stripped);
 `app/Services/Backup/ResticWrapper.php:49-102` + `:392` (`max_run_seconds` 7200).
 

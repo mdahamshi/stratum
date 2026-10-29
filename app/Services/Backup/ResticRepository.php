@@ -74,8 +74,9 @@ class ResticRepository
             return "s3:{$bucket}".($path !== '' ? "/{$path}" : '');
         }
 
-        // Strip protocol from endpoint if present (restic expects host[:port])
-        $cleanEndpoint = preg_replace('/^https?:\/\//', '', $endpoint);
+        // Preserve an explicit lowercase http:// or https:// scheme (restic accepts
+        // s3:http://host/...); a schemeless endpoint keeps the legacy s3:host/... form.
+        $cleanEndpoint = $endpoint;
 
         return "s3:{$cleanEndpoint}/{$bucket}".($path !== '' ? "/{$path}" : '');
     }

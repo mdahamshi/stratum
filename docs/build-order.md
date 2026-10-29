@@ -414,3 +414,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-29 task-368 Classifications detail: new servers/{server}/classifications page renders one server's results
 - 2026-10-29 task-369 Plans list: the plans index becomes a server table linking to the plan detail page
 - 2026-10-29 task-370 Classifications list: the classifications index becomes a server table linking to the detail page
+- 2026-10-29 task-371 Backup destinations: preserve an explicit http or https endpoint scheme for restic

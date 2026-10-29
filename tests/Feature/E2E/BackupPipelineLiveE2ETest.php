@@ -19,6 +19,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
 use App\Services\Backup\BackupRunner;
+use App\Services\Backup\ResticRepository;
 use App\Services\Restore\RestoreRunner;
 use App\Services\Verification\RecoveryScoreCalculator;
 use App\Support\CommandRedactor;
@@ -382,7 +383,7 @@ function localResticSnapshots(int $destinationId): array
 {
     $destination = BackupDestination::findOrFail($destinationId);
 
-    $repository = 's3:'.preg_replace('#^https?://#', '', (string) $destination->endpoint).'/'.$destination->bucket;
+    $repository = (new ResticRepository)->build($destination)['repository'];
     $env = [
         'RESTIC_REPOSITORY' => $repository,
         'RESTIC_PASSWORD' => (string) $destination->repository_password,

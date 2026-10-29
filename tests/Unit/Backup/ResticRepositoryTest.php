@@ -56,7 +56,7 @@ it('builds s3 URL for R2 without path', function (): void {
         'bucket' => 'my-bucket',
     ]);
     $result = $this->repository->build($destination);
-    expect($result['repository'])->toBe('s3:accountid.r2.cloudflarestorage.com/my-bucket');
+    expect($result['repository'])->toBe('s3:https://accountid.r2.cloudflarestorage.com/my-bucket');
 });
 
 it('builds s3 URL for R2 with path', function (): void {
@@ -68,7 +68,7 @@ it('builds s3 URL for R2 with path', function (): void {
         'bucket' => 'my-bucket',
     ]);
     $result = $this->repository->build($destination);
-    expect($result['repository'])->toBe('s3:accountid.r2.cloudflarestorage.com/my-bucket/backups/server1');
+    expect($result['repository'])->toBe('s3:https://accountid.r2.cloudflarestorage.com/my-bucket/backups/server1');
 });
 
 it('builds s3 URL for Wasabi', function (): void {
@@ -80,7 +80,7 @@ it('builds s3 URL for Wasabi', function (): void {
         'bucket' => 'my-bucket',
     ]);
     $result = $this->repository->build($destination);
-    expect($result['repository'])->toBe('s3:s3.wasabisys.com/my-bucket/backups');
+    expect($result['repository'])->toBe('s3:https://s3.wasabisys.com/my-bucket/backups');
 });
 
 it('builds s3 URL for MinIO', function (): void {
@@ -92,7 +92,7 @@ it('builds s3 URL for MinIO', function (): void {
         'bucket' => 'my-bucket',
     ]);
     $result = $this->repository->build($destination);
-    expect($result['repository'])->toBe('s3:minio.example.com/my-bucket');
+    expect($result['repository'])->toBe('s3:https://minio.example.com/my-bucket');
 });
 
 it('builds s3 URL for Hetzner', function (): void {
@@ -104,7 +104,55 @@ it('builds s3 URL for Hetzner', function (): void {
         'bucket' => 'my-bucket',
     ]);
     $result = $this->repository->build($destination);
-    expect($result['repository'])->toBe('s3:fsn1.your-objectstorage.com/my-bucket');
+    expect($result['repository'])->toBe('s3:https://fsn1.your-objectstorage.com/my-bucket');
+});
+
+it('builds s3 URL for S3 with http endpoint (scheme preserved)', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::S3->value,
+        'endpoint' => 'http://mmd.l:9000',
+        'repository' => '',
+        'bucket' => 'stratum',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['repository'])->toBe('s3:http://mmd.l:9000/stratum');
+});
+
+it('builds s3 URL for MinIO with http endpoint (scheme preserved)', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::MINIO->value,
+        'endpoint' => 'http://minio.example.com:9000',
+        'repository' => '',
+        'bucket' => 'my-bucket',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['repository'])->toBe('s3:http://minio.example.com:9000/my-bucket');
+});
+
+it('builds s3 URL for https endpoint (scheme preserved)', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::S3->value,
+        'endpoint' => 'https://s3.example.com',
+        'repository' => '',
+        'bucket' => 'b',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['repository'])->toBe('s3:https://s3.example.com/b');
+});
+
+it('builds s3 URL for schemeless endpoint (legacy form)', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::S3->value,
+        'endpoint' => 's3.example.com',
+        'repository' => '',
+        'bucket' => 'b',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['repository'])->toBe('s3:s3.example.com/b');
 });
 
 it('builds b2 URL without path', function (): void {

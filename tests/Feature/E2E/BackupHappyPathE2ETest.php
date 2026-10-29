@@ -136,7 +136,7 @@ it('S1 asserts the exact command sequence for a run with one database', function
 
     expect($restic)->toBe(
         "docker run -d --name stratum-restic-{$serverId}-{$backupId}"
-        ." -e RESTIC_REPOSITORY='s3:s3.eu-central-1.amazonaws.com/stratum-backups'"
+        ." -e RESTIC_REPOSITORY='s3:https://s3.eu-central-1.amazonaws.com/stratum-backups'"
         ." -e RESTIC_PASSWORD='restic-repo-password'"
         ." -e AWS_ACCESS_KEY_ID='AKIAIOSFODNN7EXAMPLE'"
         ." -e AWS_SECRET_ACCESS_KEY='wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'"
