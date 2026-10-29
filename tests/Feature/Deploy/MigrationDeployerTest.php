@@ -538,6 +538,9 @@ function createDeployerWithFailingDown(DeployRecordingExecutor $executor): Migra
  */
 function createDeployerWithFailingReadiness(DeployRecordingExecutor $executor): MigrationDeployer
 {
+    Config::set('deploy.db_ready_timeout_seconds', 1);
+    Config::set('deploy.db_poll_interval_ms', 1);
+
     $planner = new DeploymentPlanner;
 
     $bundleExecutor = Mockery::mock(ServerExecutor::class);
