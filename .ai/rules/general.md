@@ -76,3 +76,12 @@ Precedent tests demonstrating the Postgres-observable pattern:
 
 ## Foreman worktrees freeze at first-run base — merge main into the task worktree before retry
 Foreman worker worktrees are created at the FIRST run's commit and reused by every retry. Commits made on main after that (config fixes, dependency updates) do not reach a retrying worker. To deliver them: `git merge main --no-edit` inside the task worktree before `foreman retry`. Also: a `.env` read attempt kills worker sessions on opencode's built-in ask-rejection unless opencode.json carries `experimental.continue_loop_on_deny: true` plus explicit `permission.read` deny rules for `.env` (landed 2026-10-10 in the foreman/opencode config). Gate names referenced in task specs must exist in `.foreman/gates.json` before dispatch — pre-seed or fold a dispatch note into the task objective.
+
+## Fast test runs
+
+- herd-lite PHP binary: `/home/mohammad/.config/herd-lite/bin/php` (8.5.0 musl) — the only binary with pdo_sqlite + pdo_pgsql + mbstring.
+- Runner: `bin/ci/test-postgres.sh` (exports the 5433 gate DB vars; boots a throwaway postgres:16-alpine container).
+- Serial: `bin/ci/test-postgres.sh --compact`. Parallel (measured 257.941 s serial → 140.5 s parallel/8, ~1.84x): `bin/ci/test-postgres.sh --parallel --processes=8 --compact`.
+- phpunit.xml pins: 1 ms poll intervals, BCRYPT_ROUNDS=4 (made effective by config/hashing.php), array cache/session/mail, sync queue.
+- Guard test: `tests/Unit/Environment/TestingEnvironmentGuardTest.php`.
+- Rejected (recorded non-change): Postgres schema dump. Measured 1.192 s without vs 1.220 s with; pg_dump reverses FK creation order and breaks two ProfileUpdateTest account-deletion tests.
