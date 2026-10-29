@@ -44,8 +44,7 @@ test('editing a confirmed LIKELY row opens the picker and updating changes the c
     $this->actingAs($user);
 
     // Initial state: shows the effective EXPLICIT classification (from correction)
-    $component = Livewire::test('pages::classifications.index')
-        ->call('toggleServer', $server->id)
+    $component = Livewire::test('pages::servers.classifications', ['server' => $server])
         ->assertSee('Derived')
         ->assertSee('Explicit')
         ->assertSee('100%')
@@ -104,8 +103,7 @@ test('canceling edit on a confirmed LIKELY row leaves correction unchanged', fun
 
     $this->actingAs($user);
 
-    $component = Livewire::test('pages::classifications.index')
-        ->call('toggleServer', $server->id)
+    $component = Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('toggleEdit', $signature)
         ->assertSeeHtml('data-test="edit-likely-actions"', false);
 
@@ -143,8 +141,7 @@ test('editing a resolved UNKNOWN row opens the picker and updating changes the c
 
     $this->actingAs($user);
 
-    $component = Livewire::test('pages::classifications.index')
-        ->call('toggleServer', $server->id)
+    $component = Livewire::test('pages::servers.classifications', ['server' => $server])
         ->assertSee('Persistent')
         ->assertSee('Explicit')
         ->assertSee('100%')
@@ -200,8 +197,7 @@ test('canceling edit on a resolved UNKNOWN row leaves correction unchanged', fun
 
     $this->actingAs($user);
 
-    $component = Livewire::test('pages::classifications.index')
-        ->call('toggleServer', $server->id)
+    $component = Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('toggleEdit', $signature)
         ->assertSeeHtml('data-test="edit-unknown-actions"', false);
 
@@ -241,8 +237,7 @@ test('editing a resolved CONFIDENT row opens the picker and updating changes the
 
     $this->actingAs($user);
 
-    $component = Livewire::test('pages::classifications.index')
-        ->call('toggleServer', $server->id)
+    $component = Livewire::test('pages::servers.classifications', ['server' => $server])
         ->assertSee('Derived')
         ->assertSee('Explicit')
         ->assertSee('100%')
@@ -301,8 +296,7 @@ test('canceling edit on a resolved CONFIDENT row leaves correction unchanged', f
 
     $this->actingAs($user);
 
-    $component = Livewire::test('pages::classifications.index')
-        ->call('toggleServer', $server->id)
+    $component = Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('toggleEdit', $signature)
         ->assertSeeHtml('data-test="edit-confident-actions"', false);
 
@@ -339,8 +333,7 @@ test('clicking Edit on a resolved row toggles inline; clicking again cancels', f
 
     $this->actingAs($user);
 
-    $component = Livewire::test('pages::classifications.index')
-        ->call('toggleServer', $server->id)
+    $component = Livewire::test('pages::servers.classifications', ['server' => $server])
         ->assertSee('Derived')
         ->assertSee('Explicit')
         ->assertSee('100%')

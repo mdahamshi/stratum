@@ -38,8 +38,7 @@ test('overriding a CONFIDENT classification writes a correction and flips the ro
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
-        ->call('toggleServer', $server->id)
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->assertSee('Disagree')
         ->call('overrideConfident', $classification->id, 'regeneratable')
         ->assertDispatched('toast-show')
@@ -69,8 +68,8 @@ test('a user cannot override a CONFIDENT classification on a server another user
 
     $this->actingAs($other);
 
-    Livewire::test('pages::classifications.index')
-        ->call('overrideConfident', $classification->id, 'persistent')
+    // The mount() method authorizes 'view' on the server, which should fail for another user's server
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->assertForbidden();
 
     expect(UserClassificationCorrection::count())->toBe(0);
@@ -86,10 +85,10 @@ test('overriding an already-overridden path updates the correction in place', fu
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('overrideConfident', $classification->id, 'persistent');
 
-    Livewire::test('pages::classifications.index')
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('overrideConfident', $classification->id, 'derived')
         ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'Updated your override'));
 
@@ -121,8 +120,7 @@ test('overriding a CONFIDENT path with a pre-existing correction overwrites it d
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
-        ->call('toggleServer', $server->id)
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->assertSee('Resolved')
         ->call('overrideConfident', $classification->id, 'derived');
 
@@ -151,7 +149,7 @@ test('only CONFIDENT classifications can be overridden — EXPLICIT app-declared
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->assertDontSee('Disagree')
         ->call('overrideConfident', $classification->id, 'derived')
         ->assertHasErrors(['tier']);
@@ -167,7 +165,7 @@ test('only CONFIDENT classifications can be overridden — UNKNOWN is rejected',
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('overrideConfident', $classification->id, 'derived')
         ->assertHasErrors(['tier']);
 
@@ -201,7 +199,7 @@ test('a CONFIDENT override is re-matched by the frozen engine as EXPLICIT on the
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('overrideConfident', $classification->id, 'regeneratable');
 
     $freshItem = StorageItem::with(['server', 'application'])->findOrFail($item->id);

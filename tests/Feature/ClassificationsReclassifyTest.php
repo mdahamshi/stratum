@@ -18,11 +18,11 @@ use App\Models\User;
  */
 test('the re-classify button renders in each server heading', function (): void {
     $user = User::factory()->create();
-    Server::factory()->create(['user_id' => $user->id, 'name' => 'Web Host']);
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Web Host']);
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->assertSee('Web Host')
         ->assertSee('Re-classify')
         ->assertSeeHtml('data-test="reclassify"');
@@ -42,9 +42,8 @@ test('clicking re-classify persists a real classification row and the page rende
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
-        ->call('toggleServer', $server->id)
-        ->call('reclassify', $server->id)
+    Livewire::test('pages::servers.classifications', ['server' => $server])
+        ->call('reclassify')
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
             && str_contains($params['slots']['text'] ?? '', 'and generated a new backup plan.'))
         ->assertSee('Jellyfin')
@@ -93,8 +92,7 @@ test('resolving an UNKNOWN via the UI immediately re-classifies and renders the 
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
-        ->call('toggleServer', $server->id)
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('resolveUnknown', $classification->id, 'regeneratable')
         ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'backup plan regenerated.'))
         ->assertSee('EXPLICIT via personal correction: regeneratable, originally unknown')
@@ -131,10 +129,9 @@ test('resolving an UNKNOWN then manually re-classifying appends a second explici
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
-        ->call('toggleServer', $server->id)
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('resolveUnknown', $classification->id, 'regeneratable')
-        ->call('reclassify', $server->id)
+        ->call('reclassify')
         ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'and generated a new backup plan.'))
         ->assertSee('EXPLICIT via personal correction: regeneratable, originally unknown');
 
@@ -163,8 +160,8 @@ test('reclassifying a server with only stale items toasts an info state and pers
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
-        ->call('reclassify', $server->id)
+    Livewire::test('pages::servers.classifications', ['server' => $server])
+        ->call('reclassify')
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'info'
             && str_contains($params['slots']['text'] ?? '', 'No storage items to classify.'));
 
@@ -181,8 +178,8 @@ test('a user cannot re-classify a server another user owns', function (): void {
 
     $this->actingAs($other);
 
-    Livewire::test('pages::classifications.index')
-        ->call('reclassify', $server->id)
+    // The mount() method authorizes 'view' on the server, which should fail for another user's server
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->assertForbidden();
 
     expect(Classification::count())->toBe(0);
@@ -198,8 +195,8 @@ test('reclassifying a CONNECTING server toasts info and writes nothing', functio
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
-        ->call('reclassify', $server->id)
+    Livewire::test('pages::servers.classifications', ['server' => $server])
+        ->call('reclassify')
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'info'
             && str_contains($params['slots']['text'] ?? '', 'A scan is in progress — try again when it completes.'));
 
@@ -217,8 +214,8 @@ test('reclassifying a DISCOVERING server toasts info and writes nothing', functi
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
-        ->call('reclassify', $server->id)
+    Livewire::test('pages::servers.classifications', ['server' => $server])
+        ->call('reclassify')
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'info'
             && str_contains($params['slots']['text'] ?? '', 'A scan is in progress — try again when it completes.'));
 
@@ -246,8 +243,8 @@ test('reclassifying a stale DISCOVERING server proceeds', function (): void {
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
-        ->call('reclassify', $server->id)
+    Livewire::test('pages::servers.classifications', ['server' => $server])
+        ->call('reclassify')
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
             && str_contains($params['slots']['text'] ?? '', 'and generated a new backup plan.'));
 
@@ -273,8 +270,8 @@ test('reclassifying a FAILED server proceeds', function (): void {
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
-        ->call('reclassify', $server->id)
+    Livewire::test('pages::servers.classifications', ['server' => $server])
+        ->call('reclassify')
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
             && str_contains($params['slots']['text'] ?? '', 'and generated a new backup plan.'));
 
@@ -297,16 +294,16 @@ test('a second reclassify appends a new plan with previous_plan_id', function ()
     $this->actingAs($user);
 
     // First reclassify creates the initial plan
-    Livewire::test('pages::classifications.index')
-        ->call('reclassify', $server->id)
+    Livewire::test('pages::servers.classifications', ['server' => $server])
+        ->call('reclassify')
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success');
 
     expect(BackupPlan::count())->toBe(1);
     $firstPlan = BackupPlan::first();
 
     // Second reclassify appends a new plan linking to the first
-    Livewire::test('pages::classifications.index')
-        ->call('reclassify', $server->id)
+    Livewire::test('pages::servers.classifications', ['server' => $server])
+        ->call('reclassify')
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success');
 
     expect(BackupPlan::count())->toBe(2);

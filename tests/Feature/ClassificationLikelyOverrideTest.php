@@ -35,8 +35,7 @@ test('overriding a LIKELY classification via Disagree writes a correction and fl
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
-        ->call('toggleServer', $server->id)
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->assertSee('Disagree')
         ->call('overrideLikely', $classification->id, 'regeneratable')
         ->assertDispatched('toast-show')
@@ -66,8 +65,8 @@ test('a user cannot override a LIKELY classification on a server another user ow
 
     $this->actingAs($other);
 
-    Livewire::test('pages::classifications.index')
-        ->call('overrideLikely', $classification->id, 'persistent')
+    // The mount() method authorizes 'view' on the server, which should fail for another user's server
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->assertForbidden();
 
     expect(UserClassificationCorrection::count())->toBe(0);
@@ -83,10 +82,10 @@ test('overriding an already-overridden LIKELY path updates the correction in pla
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('overrideLikely', $classification->id, 'persistent');
 
-    Livewire::test('pages::classifications.index')
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('overrideLikely', $classification->id, 'derived')
         ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'Updated your override'));
 
@@ -118,8 +117,7 @@ test('overriding a LIKELY path with a pre-existing correction overwrites it deli
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
-        ->call('toggleServer', $server->id)
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->assertSee('Resolved')
         ->call('overrideLikely', $classification->id, 'derived');
 
@@ -145,7 +143,7 @@ test('only LIKELY classifications can be overridden — CONFIDENT is rejected', 
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('overrideLikely', $classification->id, 'derived')
         ->assertHasErrors(['tier']);
 
@@ -160,7 +158,7 @@ test('only LIKELY classifications can be overridden — UNKNOWN is rejected', fu
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('overrideLikely', $classification->id, 'derived')
         ->assertHasErrors(['tier']);
 
@@ -183,7 +181,7 @@ test('only LIKELY classifications can be overridden — EXPLICIT is rejected', f
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->assertDontSee('Disagree')
         ->call('overrideLikely', $classification->id, 'derived')
         ->assertHasErrors(['tier']);
@@ -201,7 +199,7 @@ test('UNRESOLVED data_nature is rejected as an override target', function (): vo
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('overrideLikely', $classification->id, 'unresolved')
         ->assertHasErrors(['tier']);
 
@@ -231,7 +229,7 @@ test('a LIKELY override is re-matched by the frozen engine as EXPLICIT on the ne
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('overrideLikely', $classification->id, 'regeneratable');
 
     $freshItem = StorageItem::with(['server', 'application'])->findOrFail($item->id);
@@ -253,8 +251,7 @@ test('Disagree menu items are present for LIKELY rows and assert via data-test',
 
     $this->actingAs($user);
 
-    $component = Livewire::test('pages::classifications.index')
-        ->call('toggleServer', $server->id);
+    $component = Livewire::test('pages::servers.classifications', ['server' => $server]);
 
     // Assert the dropdown container exists
     $component->assertSeeHtml('data-test="likely-disagree"', false);

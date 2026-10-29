@@ -33,8 +33,7 @@ test('confirming a LIKELY classification writes a correction and immediately re-
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
-        ->call('toggleServer', $server->id)
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->assertSee('Confirm as Derived')
         ->call('confirmLikely', $classification->id)
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
@@ -75,7 +74,7 @@ test('an item without a detected application stores a bare mount_path signature 
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('confirmLikely', $classification->id);
 
     $correction = UserClassificationCorrection::where('user_id', $user->id)->first();
@@ -102,8 +101,9 @@ test('a user cannot confirm a LIKELY classification on a server another user own
 
     $this->actingAs($other);
 
-    Livewire::test('pages::classifications.index')
-        ->call('confirmLikely', $classification->id)
+    // The mount() method authorizes 'view' on the server, which should fail for another user's server
+    // This returns a 403 response from the mount
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->assertForbidden();
 
     expect(UserClassificationCorrection::count())->toBe(0);
@@ -119,10 +119,10 @@ test('confirming an already-confirmed LIKELY path updates the correction in plac
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('confirmLikely', $classification->id);
 
-    Livewire::test('pages::classifications.index')
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('confirmLikely', $classification->id)
         ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'Updated your correction'));
 
@@ -163,8 +163,7 @@ test('confirming a LIKELY path with a pre-existing correction overwrites it deli
     $this->actingAs($user);
 
     // Initial state: shows the effective EXPLICIT classification from pre-existing correction
-    Livewire::test('pages::classifications.index')
-        ->call('toggleServer', $server->id)
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->assertSee('Persistent')
         ->assertSee('Explicit')
         ->assertSee('100%')
@@ -206,7 +205,7 @@ test('only LIKELY classifications can be confirmed', function (): void {
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('confirmLikely', $classification->id)
         ->assertHasErrors(['tier']);
 
@@ -227,7 +226,7 @@ test('a confirmation written by the action is re-matched by the engine as EXPLIC
 
     $this->actingAs($user);
 
-    Livewire::test('pages::classifications.index')
+    Livewire::test('pages::servers.classifications', ['server' => $server])
         ->call('confirmLikely', $classification->id);
 
     $freshItem = StorageItem::with(['server', 'application'])->findOrFail($item->id);
