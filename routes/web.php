@@ -12,6 +12,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('servers/{server}', 'pages::servers.show')->name('servers.show');
     Route::livewire('servers/{server}/edit', 'pages::servers.edit')->name('servers.edit');
     Route::livewire('servers/{server}/verification', 'pages::servers.verification')->name('servers.verification');
+    Route::livewire('servers/{server}/plan', 'pages::servers.plan')->name('servers.plan');
     Route::livewire('servers/{server}/reports/{report}', 'pages::servers.report')->name('servers.report');
     Route::livewire('servers/{server}/migrate', 'pages::servers.migrate')->name('servers.migrate');
 

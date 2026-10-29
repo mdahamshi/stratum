@@ -688,6 +688,10 @@ new #[Title('Server')] class extends Component {
                 {{ __('Migrate to a new host') }}
             </flux:button>
 
+            <flux:button :href="route('servers.plan', $server)" variant="outline" wire:navigate data-test="view-plan">
+                {{ __('View plan') }}
+            </flux:button>
+
             <flux:button :href="route('servers.verification', $server)" variant="outline" wire:navigate data-test="view-verification">
                 <flux:icon.shield-check variant="mini" />
                 {{ __('Verification') }}
