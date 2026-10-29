@@ -423,3 +423,35 @@ it('blocks a live create when a credential field is blank', function (string $dr
     'hetzner' => [BackupDriver::HETZNER->value],
     'backblaze b2' => [BackupDriver::B2->value],
 ]);
+
+it('shows the correct destination fields per driver in the create modal', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('driver', BackupDriver::S3->value)
+        ->assertSee('destination-bucket-field')
+        ->assertSee('destination-region-field')
+        ->assertDontSee('destination-endpoint-field');
+
+    foreach ([
+        BackupDriver::R2,
+        BackupDriver::WASABI,
+        BackupDriver::MINIO,
+        BackupDriver::HETZNER,
+    ] as $driver) {
+        Livewire::test('pages::backups.destinations')
+            ->call('create')
+            ->set('driver', $driver->value)
+            ->assertSee('destination-endpoint-field')
+            ->assertSee('destination-bucket-field');
+    }
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('driver', BackupDriver::B2->value)
+        ->assertSee('destination-bucket-field')
+        ->assertDontSee('destination-endpoint-field')
+        ->assertDontSee('destination-region-field');
+});

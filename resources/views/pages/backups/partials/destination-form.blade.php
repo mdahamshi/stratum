@@ -9,46 +9,47 @@
         <flux:label>{{ __('Driver') }}</flux:label>
         <flux:select wire:model="driver" searchable>
             @foreach ($drivers as $driver)
-                <flux:select.option :value="$driver->value">{{ $driver->label() }}</flux:select.option>
+                <flux:select.option :value="$driver->value">{{ \App\Services\Backup\Drivers\DriverRegistry::for($driver)->label() }}</flux:select.option>
             @endforeach
         </flux:select>
         <flux:error name="driver" />
     </flux:field>
 
     @php
-        $driverValue = $driver instanceof \App\Enums\BackupDriver ? $driver->value : $driver;
+        $driverValue = $this->driver instanceof \App\Enums\BackupDriver ? $this->driver->value : $this->driver;
         $driverEnum = \App\Enums\BackupDriver::tryFrom($driverValue);
-        $requiresEndpoint = $driverEnum ? $driverEnum->requiresEndpoint() : true;
+        $definition = $driverEnum ? \App\Services\Backup\Drivers\DriverRegistry::for($driverEnum) : null;
+        $requiresEndpoint = $definition ? $definition->requiresEndpoint() : true;
         $isS3 = $driverEnum === \App\Enums\BackupDriver::S3;
     @endphp
 
     @if ($requiresEndpoint)
-        <flux:field>
-            <flux:label>{{ __('Endpoint') }}</flux:label>
-            <flux:input wire:model="endpoint" placeholder="https://s3.example.com" />
-            <flux:error name="endpoint" />
-        </flux:field>
+        <div data-test="destination-endpoint-field">
+            <flux:field>
+                <flux:label>{{ __('Endpoint') }}</flux:label>
+                <flux:input wire:model="endpoint" placeholder="https://s3.example.com" />
+                <flux:error name="endpoint" />
+            </flux:field>
+        </div>
     @endif
 
     @if ($isS3)
-        <flux:field>
-            <flux:label>{{ __('Region') }}</flux:label>
-            <flux:input wire:model="region" placeholder="us-east-1" />
-            <flux:error name="region" />
-        </flux:field>
-
-        <flux:field>
-            <flux:label>{{ __('Bucket') }}</flux:label>
-            <flux:input wire:model="bucket" placeholder="my-backup-bucket" />
-            <flux:error name="bucket" />
-        </flux:field>
-    @elseif ($requiresEndpoint)
-        <flux:field>
-            <flux:label>{{ __('Bucket') }}</flux:label>
-            <flux:input wire:model="bucket" placeholder="my-backup-bucket" />
-            <flux:error name="bucket" />
-        </flux:field>
+        <div data-test="destination-region-field">
+            <flux:field>
+                <flux:label>{{ __('Region') }}</flux:label>
+                <flux:input wire:model="region" placeholder="us-east-1" />
+                <flux:error name="region" />
+            </flux:field>
+        </div>
     @endif
+
+    <div data-test="destination-bucket-field">
+        <flux:field>
+            <flux:label>{{ __('Bucket') }}</flux:label>
+            <flux:input wire:model="bucket" placeholder="my-backup-bucket" />
+            <flux:error name="bucket" />
+        </flux:field>
+    </div>
 
     <flux:field>
         <flux:label>{{ __('Repository') }}</flux:label>

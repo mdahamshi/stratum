@@ -1,6 +1,6 @@
 ## 5 — Backup engine
 Read `docs/ui-foundations.md` first if this is a fresh session.
-- [x] restic wrapper — manifest → destination (S3/B2/R2/Wasabi/MinIO/Hetzner) — **Completed 2026-09-10**: `app/Services/Backup/ResticWrapper.php`, `app/Services/Backup/ResticRepository.php`, `app/Services/Backup/ResticJsonParser.php`, `app/Enums/BackupDriver.php`, `config/backup.php`, migration `2026_09_10_083104_add_repository_password_to_backup_destinations_table.php`
+- [x] restic wrapper — manifest → destination (S3/B2/R2/Wasabi/MinIO/Hetzner) — **Completed 2026-09-10**: `app/Services/Backup/ResticWrapper.php`, `app/Services/Backup/ResticRepository.php`, `app/Services/Backup/ResticJsonParser.php`, `app/Enums/BackupDriver.php`, `app/Services/Backup/Drivers/BackupDriverDefinition.php`, `app/Services/Backup/Drivers/DriverRegistry.php`, `config/backup.php`, migration `2026_09_10_083104_add_repository_password_to_backup_destinations_table.php`
 - [x] `pg_dump`/`mysqldump` before volume snapshot for detected DBs — **Completed 2026-09-10**: `app/Services/Backup/DatabaseDumpEngine.php`, `app/Services/Backup/DatabaseContainerDetector.php`, `app/Services/Backup/BackupRunner.php`, `app/Jobs/RunBackupPlanJob.php`
 - [x] Backup destination configuration form — S3/B2/R2/Wasabi/MinIO/Hetzner
       credentials (per `backup-model.md` §2's supported destination list).

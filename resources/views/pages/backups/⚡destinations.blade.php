@@ -797,8 +797,11 @@ new #[Title('Backup Destinations')] class extends Component {
                             <flux:table.row :key="$destination->id">
                                 <flux:table.cell>{{ $destination->name }}</flux:table.cell>
                                 <flux:table.cell>
-                                    <flux:badge :color="$destination->getDriverEnum()->badgeColor() ?? 'slate'">
-                                        {{ $destination->getDriverEnum()->label() }}
+                                    @php
+                                        $destinationDriverDefinition = \App\Services\Backup\Drivers\DriverRegistry::for($destination->getDriverEnum());
+                                    @endphp
+                                    <flux:badge :color="$destinationDriverDefinition->badgeColor() ?? 'slate'">
+                                        {{ $destinationDriverDefinition->label() }}
                                     </flux:badge>
                                 </flux:table.cell>
                                 <flux:table.cell>

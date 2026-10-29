@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Enums\BackupDriver;
+use App\Services\Backup\Drivers\DriverRegistry;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Fluent;
 use Illuminate\Validation\Rule;
@@ -83,9 +84,11 @@ class StoreBackupDestinationRequest extends FormRequest
     {
         $case = BackupDriver::tryFrom($driver ?? '');
 
-        return $case !== null
-            && $case !== BackupDriver::S3
-            && $case->resticBackend() === 's3';
+        if ($case === null) {
+            return false;
+        }
+
+        return DriverRegistry::for($case)->requiresEndpoint();
     }
 
     /**

@@ -1,0 +1,143 @@
+<?php
+
+use App\Enums\BackupDriver;
+use App\Models\BackupDestination;
+use App\Models\User;
+use App\Services\Backup\Drivers\DriverRegistry;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+uses(TestCase::class);
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    $this->user = User::factory()->create();
+});
+
+it('defines each backup driver consistently', function (
+    string $driverValue,
+    string $backend,
+    bool $requiresEndpoint,
+    bool $isS3Backend,
+    ?string $defaultRegion,
+    string $label,
+    string $badgeColor,
+    string $repositoryUrl,
+    array $env,
+): void {
+    $driver = BackupDriver::from($driverValue);
+    $definition = DriverRegistry::for($driver);
+
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => $driverValue,
+        'endpoint' => match ($driverValue) {
+            BackupDriver::S3->value => null,
+            BackupDriver::B2->value => 'https://ignored.example.com',
+            default => match ($driverValue) {
+                BackupDriver::R2->value => 'https://accountid.r2.cloudflarestorage.com',
+                BackupDriver::WASABI->value => 'https://s3.wasabisys.com',
+                BackupDriver::MINIO->value => 'https://minio.example.com',
+                BackupDriver::HETZNER->value => 'https://fsn1.your-objectstorage.com',
+            },
+        },
+        'bucket' => match ($driverValue) {
+            BackupDriver::B2->value => 'my-b2-bucket',
+            default => 'my-bucket',
+        },
+        'repository' => match ($driverValue) {
+            BackupDriver::WASABI->value => 'backups',
+            default => '',
+        },
+        'access_key' => 'AKIA123',
+        'secret_key' => 'secret123',
+        'repository_password' => 'password123',
+    ]);
+
+    expect($definition->driver())->toBe($driver);
+    expect($definition->backend())->toBe($backend);
+    expect($definition->requiresEndpoint())->toBe($requiresEndpoint);
+    expect($definition->isS3Backend())->toBe($isS3Backend);
+    expect($definition->defaultRegion())->toBe($defaultRegion);
+    expect($definition->label())->toBe($label);
+    expect($definition->badgeColor())->toBe($badgeColor);
+    expect($definition->repositoryUrl($destination))->toBe($repositoryUrl);
+    expect($definition->environment($destination))->toBe($env);
+})->with([
+    's3' => [
+        BackupDriver::S3->value, 's3', false, true, 'us-east-1', 'Amazon S3', 'orange',
+        's3:my-bucket',
+        [
+            'RESTIC_REPOSITORY' => 's3:my-bucket',
+            'RESTIC_PASSWORD' => 'password123',
+            'AWS_ACCESS_KEY_ID' => 'AKIA123',
+            'AWS_SECRET_ACCESS_KEY' => 'secret123',
+        ],
+    ],
+    'r2' => [
+        BackupDriver::R2->value, 's3', true, true, 'auto', 'Cloudflare R2', 'blue',
+        's3:https://accountid.r2.cloudflarestorage.com/my-bucket',
+        [
+            'RESTIC_REPOSITORY' => 's3:https://accountid.r2.cloudflarestorage.com/my-bucket',
+            'RESTIC_PASSWORD' => 'password123',
+            'AWS_ACCESS_KEY_ID' => 'AKIA123',
+            'AWS_SECRET_ACCESS_KEY' => 'secret123',
+        ],
+    ],
+    'wasabi' => [
+        BackupDriver::WASABI->value, 's3', true, true, null, 'Wasabi', 'green',
+        's3:https://s3.wasabisys.com/my-bucket/backups',
+        [
+            'RESTIC_REPOSITORY' => 's3:https://s3.wasabisys.com/my-bucket/backups',
+            'RESTIC_PASSWORD' => 'password123',
+            'AWS_ACCESS_KEY_ID' => 'AKIA123',
+            'AWS_SECRET_ACCESS_KEY' => 'secret123',
+        ],
+    ],
+    'minio' => [
+        BackupDriver::MINIO->value, 's3', true, true, null, 'MinIO', 'purple',
+        's3:https://minio.example.com/my-bucket',
+        [
+            'RESTIC_REPOSITORY' => 's3:https://minio.example.com/my-bucket',
+            'RESTIC_PASSWORD' => 'password123',
+            'AWS_ACCESS_KEY_ID' => 'AKIA123',
+            'AWS_SECRET_ACCESS_KEY' => 'secret123',
+        ],
+    ],
+    'hetzner' => [
+        BackupDriver::HETZNER->value, 's3', true, true, null, 'Hetzner', 'gray',
+        's3:https://fsn1.your-objectstorage.com/my-bucket',
+        [
+            'RESTIC_REPOSITORY' => 's3:https://fsn1.your-objectstorage.com/my-bucket',
+            'RESTIC_PASSWORD' => 'password123',
+            'AWS_ACCESS_KEY_ID' => 'AKIA123',
+            'AWS_SECRET_ACCESS_KEY' => 'secret123',
+        ],
+    ],
+    'b2' => [
+        BackupDriver::B2->value, 'b2', false, false, null, 'Backblaze B2', 'red',
+        'b2:my-b2-bucket:',
+        [
+            'RESTIC_REPOSITORY' => 'b2:my-b2-bucket:',
+            'RESTIC_PASSWORD' => 'password123',
+            'B2_ACCOUNT_ID' => 'AKIA123',
+            'B2_ACCOUNT_KEY' => 'secret123',
+        ],
+    ],
+]);
+
+it('ignores the endpoint for the B2 definition', function (): void {
+    $user = User::factory()->create();
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $user->id,
+        'driver' => BackupDriver::B2->value,
+        'endpoint' => 'https://ignored.example.com',
+        'bucket' => 'my-b2-bucket',
+        'repository' => '',
+    ]);
+
+    $definition = DriverRegistry::for(BackupDriver::B2);
+
+    expect($definition->requiresEndpoint())->toBeFalse();
+    expect($definition->repositoryUrl($destination))->toBe('b2:my-b2-bucket:');
+});
