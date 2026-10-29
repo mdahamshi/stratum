@@ -20,7 +20,6 @@
         $driverEnum = \App\Enums\BackupDriver::tryFrom($driverValue);
         $definition = $driverEnum ? \App\Services\Backup\Drivers\DriverRegistry::for($driverEnum) : null;
         $requiresEndpoint = $definition ? $definition->requiresEndpoint() : true;
-        $isS3 = $driverEnum === \App\Enums\BackupDriver::S3;
     @endphp
 
     @if ($requiresEndpoint)
@@ -33,7 +32,7 @@
         </div>
     @endif
 
-    @if ($isS3)
+    @if ($definition !== null && $definition->isS3Backend() === true)
         <div data-test="destination-region-field">
             <flux:field>
                 <flux:label>{{ __('Region') }}</flux:label>

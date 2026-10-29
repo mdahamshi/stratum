@@ -51,6 +51,7 @@ it('defines each backup driver consistently', function (
         },
         'access_key' => 'AKIA123',
         'secret_key' => 'secret123',
+        'region' => null,
         'repository_password' => 'password123',
     ]);
 
@@ -72,6 +73,7 @@ it('defines each backup driver consistently', function (
             'RESTIC_PASSWORD' => 'password123',
             'AWS_ACCESS_KEY_ID' => 'AKIA123',
             'AWS_SECRET_ACCESS_KEY' => 'secret123',
+            'AWS_DEFAULT_REGION' => 'us-east-1',
         ],
     ],
     'r2' => [
@@ -82,6 +84,7 @@ it('defines each backup driver consistently', function (
             'RESTIC_PASSWORD' => 'password123',
             'AWS_ACCESS_KEY_ID' => 'AKIA123',
             'AWS_SECRET_ACCESS_KEY' => 'secret123',
+            'AWS_DEFAULT_REGION' => 'auto',
         ],
     ],
     'wasabi' => [

@@ -455,3 +455,42 @@ it('shows the correct destination fields per driver in the create modal', functi
         ->assertDontSee('destination-endpoint-field')
         ->assertDontSee('destination-region-field');
 });
+
+it('shows destination-region-field for S3, R2, Wasabi, MinIO, and Hetzner but not B2', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    foreach ([
+        BackupDriver::S3,
+        BackupDriver::R2,
+        BackupDriver::WASABI,
+        BackupDriver::MINIO,
+        BackupDriver::HETZNER,
+    ] as $driver) {
+        Livewire::test('pages::backups.destinations')
+            ->call('create')
+            ->set('driver', $driver->value)
+            ->assertSee('destination-region-field');
+    }
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('driver', BackupDriver::B2->value)
+        ->assertDontSee('destination-region-field');
+});
+
+it('a blank region validates for every driver', function (string $driver): void {
+    $payload = backupDestinationPayload($driver);
+    $payload['region'] = '';
+
+    $validator = Validator::make($payload, (new StoreBackupDestinationRequest)->rules());
+
+    expect($validator->errors()->has('region'))->toBeFalse();
+})->with([
+    'aws s3' => [BackupDriver::S3->value],
+    'cloudflare r2' => [BackupDriver::R2->value],
+    'wasabi' => [BackupDriver::WASABI->value],
+    'minio' => [BackupDriver::MINIO->value],
+    'hetzner' => [BackupDriver::HETZNER->value],
+    'backblaze b2' => [BackupDriver::B2->value],
+]);

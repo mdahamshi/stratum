@@ -260,3 +260,68 @@ it('excludes RESTIC_PASSWORD when not set', function (): void {
     $result = $this->repository->build($destination);
     expect($result['env'])->not->toHaveKey('RESTIC_PASSWORD');
 });
+
+// --- AWS_DEFAULT_REGION env tests (task-374) ---
+
+it('S3 with region eu-central-1 includes AWS_DEFAULT_REGION=eu-central-1', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::S3->value,
+        'region' => 'eu-central-1',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'eu-central-1');
+});
+
+it('S3 with blank region includes AWS_DEFAULT_REGION=us-east-1', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::S3->value,
+        'region' => '',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'us-east-1');
+});
+
+it('R2 with blank region includes AWS_DEFAULT_REGION=auto', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::R2->value,
+        'endpoint' => 'https://accountid.r2.cloudflarestorage.com',
+        'region' => '',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'auto');
+});
+
+it('Wasabi with blank region omits AWS_DEFAULT_REGION', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::WASABI->value,
+        'endpoint' => 'https://s3.wasabisys.com',
+        'region' => '',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['env'])->not->toHaveKey('AWS_DEFAULT_REGION');
+});
+
+it('Wasabi with region eu-central-1 includes AWS_DEFAULT_REGION', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::WASABI->value,
+        'endpoint' => 'https://s3.wasabisys.com',
+        'region' => 'eu-central-1',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'eu-central-1');
+});
+
+it('B2 omits AWS_DEFAULT_REGION', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::B2->value,
+        'region' => '',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['env'])->not->toHaveKey('AWS_DEFAULT_REGION');
+});

@@ -71,6 +71,15 @@ final class S3CompatibleDriverDefinition implements BackupDriverDefinition
             $env['AWS_SECRET_ACCESS_KEY'] = $destination->secret_key;
         }
 
+        $region = $destination->region;
+        if ($region === null || $region === '') {
+            $region = $this->defaultRegion();
+        }
+
+        if ($region !== null && $region !== '') {
+            $env['AWS_DEFAULT_REGION'] = $region;
+        }
+
         return $env;
     }
 

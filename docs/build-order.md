@@ -417,3 +417,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-29 task-371 Backup destinations: preserve an explicit http or https endpoint scheme for restic
 - 2026-10-29 task-372 Test connection: name the failing phase, measure elapsed time, and log a redacted failure
 - 2026-10-29 task-373 Backup drivers: introduce a per-driver definition seam and remove duplicated driver rules
+- 2026-10-29 task-374 Backup destinations: send the region to restic and show Region for every S3-backend driver

@@ -55,6 +55,7 @@ final class E2EFixture
             'secret_key' => 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
             'repository' => '',
             'repository_password' => 'restic-repo-password',
+            'region' => null,
         ]);
         $this->server->update(['preferred_backup_destination_id' => $this->destination->id]);
 

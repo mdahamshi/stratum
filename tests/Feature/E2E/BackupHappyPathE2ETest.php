@@ -140,6 +140,7 @@ it('S1 asserts the exact command sequence for a run with one database', function
         ." -e RESTIC_PASSWORD='restic-repo-password'"
         ." -e AWS_ACCESS_KEY_ID='AKIAIOSFODNN7EXAMPLE'"
         ." -e AWS_SECRET_ACCESS_KEY='wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'"
+        ." -e AWS_DEFAULT_REGION='us-east-1'"
         ." -v '/srv/jellyfin':'/srv/jellyfin':ro"
         ." -v '/var/lib/postgresql/data':'/var/lib/postgresql/data':ro"
         ." -v '{$staging}':'{$staging}':ro"
