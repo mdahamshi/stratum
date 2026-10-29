@@ -420,3 +420,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-29 task-374 Backup destinations: send the region to restic and show Region for every S3-backend driver
 - 2026-10-29 task-375 Backup destinations: add the RustFS driver as an S3-compatible preset
 - 2026-10-29 task-380 RestoreRunnerTest: scope the timeout budget to the restore poll only
+- 2026-10-29 task-376 Docs: name RustFS in the D3 region defaults
