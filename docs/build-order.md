@@ -423,3 +423,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-29 task-376 Docs: name RustFS in the D3 region defaults
 - 2026-10-29 task-377 Live E2E: use the full restic env from ResticRepository::build()
 - 2026-10-29 task-378 Docs: mark the 2026-10-03 review's E3 scheme decision as resolved
+- 2026-10-29 task-379 Server inline destination modal: enforce the shared destination rules

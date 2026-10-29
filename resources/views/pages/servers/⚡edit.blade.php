@@ -3,6 +3,7 @@
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupDriver;
+use App\Http\Requests\StoreBackupDestinationRequest;
 use App\Http\Requests\UpdateServerRequest;
 use App\Livewire\Concerns\InteractsWithPublicKeyModal;
 use App\Models\BackupDestination;
@@ -14,20 +15,28 @@ use App\Services\HostConnectionTester;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Edit Server')] class extends Component {
     use InteractsWithPublicKeyModal;
+
     public Server $server;
 
     public string $name = '';
+
     public string $hostname = '';
+
     public int $ssh_port = 22;
+
     public string $ssh_user = '';
+
     public string $ssh_key_id = '';
+
     public string $preferred_backup_destination_id = '';
+
     public bool $showAddDestinationModal = false;
 
     // Add-new-destination modal state. The modal reuses
@@ -37,17 +46,29 @@ new #[Title('Edit Server')] class extends Component {
     // `name`, and it is restored on store/close so the server form never
     // loses what the user typed.
     public string $stashedServerName = '';
+
     public string $driver = 's3';
+
     public string $endpoint = '';
+
     public string $bucket = '';
+
     public string $region = '';
+
     public string $accessKey = '';
+
     public string $secretKey = '';
+
     public string $repository = '';
+
     public string $repositoryPassword = '';
+
     public int $keep_daily = 7;
+
     public int $keep_weekly = 4;
+
     public int $keep_monthly = 12;
+
     public $editingDestination = null;
 
     public function mount(Server $server): void
@@ -120,20 +141,7 @@ new #[Title('Edit Server')] class extends Component {
         $this->authorize('create', BackupDestination::class);
 
         try {
-            $validated = $this->validate([
-                'name' => 'required|string|max:255',
-                'driver' => 'required|string|in:' . implode(',', array_column(BackupDriver::cases(), 'value')),
-                'endpoint' => 'nullable|string|max:255',
-                'bucket' => 'nullable|string|max:255',
-                'region' => 'nullable|string|max:255',
-                'accessKey' => 'nullable|string',
-                'secretKey' => 'nullable|string',
-                'repository' => 'nullable|string|max:255',
-                'repositoryPassword' => 'nullable|string',
-                'keep_daily' => 'nullable|integer|min:0|max:366',
-                'keep_weekly' => 'nullable|integer|min:0|max:52',
-                'keep_monthly' => 'nullable|integer|min:0|max:12',
-            ]);
+            $validated = $this->validate(StoreBackupDestinationRequest::livewireRules($this->driver));
 
             $destination = BackupDestination::create([
                 'user_id' => Auth::id(),
@@ -156,7 +164,7 @@ new #[Title('Edit Server')] class extends Component {
             // Auto-select what was just created — never make the user re-pick it.
             $this->preferred_backup_destination_id = (string) $destination->id;
             $this->name = $this->stashedServerName;
-        } catch (\Illuminate\Validation\ValidationException $e) {
+        } catch (ValidationException $e) {
             $this->name = $this->stashedServerName;
             throw $e;
         }

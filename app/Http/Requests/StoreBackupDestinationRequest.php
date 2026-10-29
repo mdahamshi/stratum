@@ -73,6 +73,38 @@ class StoreBackupDestinationRequest extends FormRequest
     }
 
     /**
+     * CamelCase rule set shared by the destinations page and the server
+     * create/edit inline destination modals.
+     *
+     * Mirrors destinationRules() but keyed by the Livewire component's
+     * camelCase property names, and toggles the credential fields between
+     * required (create) and nullable (edit, blank = keep current).
+     *
+     * @return array<string, mixed>
+     */
+    public static function livewireRules(?string $driver, bool $isCreating = true): array
+    {
+        $credentials = $isCreating ? ['required', 'string'] : ['nullable', 'string'];
+
+        return [
+            'name' => ['required', 'string', 'max:255'],
+            'driver' => ['required', 'string', Rule::in(BackupDriver::cases())],
+            'endpoint' => self::requiresEndpoint($driver)
+                ? ['required', 'string', 'max:255']
+                : ['nullable', 'string', 'max:255'],
+            'bucket' => ['required', 'string', 'max:255'],
+            'region' => ['nullable', 'string', 'max:255'],
+            'accessKey' => $credentials,
+            'secretKey' => $credentials,
+            'repository' => ['nullable', 'string', 'max:255'],
+            'repositoryPassword' => $credentials,
+            'keep_daily' => ['nullable', 'integer', 'min:0', 'max:366'],
+            'keep_weekly' => ['nullable', 'integer', 'min:0', 'max:52'],
+            'keep_monthly' => ['nullable', 'integer', 'min:0', 'max:12'],
+        ];
+    }
+
+    /**
      * Whether a driver needs an explicit endpoint to build a working repository.
      *
      * buildS3RepositoryUrl() falls back to the AWS endpoint when the field is

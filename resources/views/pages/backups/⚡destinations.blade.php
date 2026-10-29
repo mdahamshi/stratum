@@ -19,7 +19,6 @@ use Flux\Flux;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -152,24 +151,7 @@ new #[Title('Backup Destinations')] class extends Component {
      */
     private function formRules(): array
     {
-        $isCreating = $this->editingDestination === null;
-
-        $credentials = $isCreating ? ['required', 'string'] : ['nullable', 'string'];
-
-        return [
-            'name' => ['required', 'string', 'max:255'],
-            'driver' => ['required', 'string', Rule::in(array_column(BackupDriver::cases(), 'value'))],
-            'endpoint' => StoreBackupDestinationRequest::requiresEndpoint($this->driver) ? ['required', 'string', 'max:255'] : ['nullable', 'string', 'max:255'],
-            'bucket' => ['required', 'string', 'max:255'],
-            'region' => ['nullable', 'string', 'max:255'],
-            'accessKey' => $credentials,
-            'secretKey' => $credentials,
-            'repository' => ['nullable', 'string', 'max:255'],
-            'repositoryPassword' => $credentials,
-            'keep_daily' => ['nullable', 'integer', 'min:0', 'max:366'],
-            'keep_weekly' => ['nullable', 'integer', 'min:0', 'max:52'],
-            'keep_monthly' => ['nullable', 'integer', 'min:0', 'max:12'],
-        ];
+        return StoreBackupDestinationRequest::livewireRules($this->driver, $this->editingDestination === null);
     }
 
     #[Computed]

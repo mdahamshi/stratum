@@ -75,6 +75,10 @@ it('creates a destination from the create page and auto-selects it as the prefer
         // `name` now owns the destination name; the server name is stashed.
         ->set('name', 'Primary S3')
         ->set('driver', 's3')
+        ->set('bucket', 'my-bucket')
+        ->set('accessKey', 'AKIA123')
+        ->set('secretKey', 'secret123')
+        ->set('repositoryPassword', 'password123')
         ->set('repository', 'rest:https://s3.example.com/bucket/path')
         ->call('store')
         ->assertHasNoErrors();
@@ -131,6 +135,10 @@ it('creates a destination from the edit page and auto-selects it as the preferre
         ->assertSet('showAddDestinationModal', true)
         ->set('name', 'Edit Flow S3')
         ->set('driver', 's3')
+        ->set('bucket', 'my-bucket')
+        ->set('accessKey', 'AKIA123')
+        ->set('secretKey', 'secret123')
+        ->set('repositoryPassword', 'password123')
         ->set('repository', 'rest:https://s3.example.com/bucket/path')
         ->call('store')
         ->assertHasNoErrors();
@@ -192,4 +200,60 @@ it('restores stashed server name on validation failure from the edit page', func
     $component->assertSet('name', 'Existing Host');
 
     $component->call('closeAddDestinationModal')->assertSet('showAddDestinationModal', false);
+});
+
+it('rejects a RustFS destination with a blank endpoint from the server create modal', function (): void {
+    $user = User::factory()->create();
+    $key = UserSshKey::factory()->create(['user_id' => $user->id]);
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.create')
+        ->set('name', 'Web Host')
+        ->set('hostname', 'web.example.com')
+        ->set('ssh_port', 22)
+        ->set('ssh_user', 'deploy')
+        ->set('ssh_key_id', $key->id)
+        ->call('openAddDestinationModal')
+        ->assertSet('showAddDestinationModal', true)
+        ->set('name', 'RustFS Blank Endpoint')
+        ->set('driver', 'rustfs')
+        ->set('endpoint', '')
+        ->set('bucket', 'stratum')
+        ->set('accessKey', 'AKIA123')
+        ->set('secretKey', 'secret123')
+        ->set('repositoryPassword', 'password123')
+        ->call('store');
+
+    $component->assertHasErrors(['endpoint']);
+
+    expect(BackupDestination::where('name', 'RustFS Blank Endpoint')->exists())->toBeFalse();
+});
+
+it('accepts a complete RustFS destination from the server create modal', function (): void {
+    $user = User::factory()->create();
+    $key = UserSshKey::factory()->create(['user_id' => $user->id]);
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.create')
+        ->set('name', 'Web Host')
+        ->set('hostname', 'web.example.com')
+        ->set('ssh_port', 22)
+        ->set('ssh_user', 'deploy')
+        ->set('ssh_key_id', $key->id)
+        ->call('openAddDestinationModal')
+        ->assertSet('showAddDestinationModal', true)
+        ->set('name', 'RustFS Complete')
+        ->set('driver', 'rustfs')
+        ->set('endpoint', 'http://mmd.l:9000')
+        ->set('bucket', 'stratum')
+        ->set('accessKey', 'AKIA123')
+        ->set('secretKey', 'secret123')
+        ->set('repositoryPassword', 'password123')
+        ->call('store')
+        ->assertHasNoErrors();
+
+    $destination = BackupDestination::where('name', 'RustFS Complete')->firstOrFail();
+
+    expect($destination->endpoint)->toBe('http://mmd.l:9000');
+    expect(BackupDestination::where('name', 'RustFS Complete')->exists())->toBeTrue();
 });
