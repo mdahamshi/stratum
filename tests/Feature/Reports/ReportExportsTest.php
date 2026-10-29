@@ -179,6 +179,23 @@ describe('ReportExporter', function (): void {
         expect($styleBlock)->toMatch('/\.coverage-grid\s*\{[^}]*gap:\s*1rem/');
     });
 
+    it('html(): evidence-summary rule declares gap: 1rem on the list element', function (): void {
+        createFullFixture($this->server);
+        $report = $this->builder->build($this->server);
+
+        Config::set('stratum.attribution_url', '');
+        $html = $this->exporter->html($report);
+
+        // Extract the <style> block from the rendered HTML
+        preg_match('/<style>(.*?)<\/style>/s', $html, $matches);
+        $styleBlock = $matches[1] ?? '';
+
+        // Assert the .evidence-summary rule body contains display: grid and gap: 1rem
+        expect($styleBlock)->toMatch('/\.evidence-summary\s*\{[^}]*display:\s*grid/');
+        expect($styleBlock)->toMatch('/\.evidence-summary\s*\{[^}]*gap:\s*1rem/');
+        expect($styleBlock)->not->toMatch('/\.evidence-summary\s+dl\s*\{/');
+    });
+
     it('markdown(): mirrors headings, status lines, exact markers, limitation bullets, No score yet state', function (): void {
         createFullFixture($this->server);
         Config::set('stratum.version', '1.2.3');

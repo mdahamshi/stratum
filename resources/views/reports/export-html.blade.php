@@ -185,7 +185,7 @@
             color: #52525b;
         }
 
-        .evidence-summary dl {
+        .evidence-summary {
             display: grid;
             gap: 1rem;
         }
