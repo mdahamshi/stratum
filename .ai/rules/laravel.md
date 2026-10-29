@@ -107,4 +107,4 @@ explicit `authorize()` call for the corresponding policy. The eleven models:
 Do not delete policies; do not add gates to nonexistent routes.
 
 ## Run pest through bin/ci/test-postgres.sh, never direct
-Run pest only through bin/ci/test-postgres.sh — it boots the throwaway postgres container and exports DB_PASSWORD/DB_PORT itself; direct pest runs hit the host's postgres on 127.0.0.1:5432. phpunit.xml's empty DB_PASSWORD default is deliberate (fail-fast against the host DB), never "fix" it.
+Run pest only through bin/ci/test-postgres.sh — it keeps a warm postgres container across runs, `POSTGRES_GATE_EPHEMERAL=1` opt-in for a throwaway, and exports DB_PASSWORD/DB_PORT itself; direct pest runs hit the host's postgres on 127.0.0.1:5432. phpunit.xml's empty DB_PASSWORD default is deliberate (fail-fast against the host DB), never "fix" it.

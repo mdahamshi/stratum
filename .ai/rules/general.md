@@ -80,8 +80,9 @@ Foreman worker worktrees are created at the FIRST run's commit and reused by eve
 ## Fast test runs
 
 - herd-lite PHP binary: `/home/mohammad/.config/herd-lite/bin/php` (8.5.0 musl) — the only binary with pdo_sqlite + pdo_pgsql + mbstring.
-- Runner: `bin/ci/test-postgres.sh` (exports the 5433 gate DB vars; boots a throwaway postgres:16-alpine container).
-- Serial: `bin/ci/test-postgres.sh --compact`. Parallel (measured 257.941 s serial → 140.5 s parallel/8, ~1.84x): `bin/ci/test-postgres.sh --parallel --processes=8 --compact`.
+- Runner: `bin/ci/test-postgres.sh` (exports the 5433 gate DB vars; keep-warm container reused across runs, `POSTGRES_GATE_EPHEMERAL=1` opt-in for a throwaway).
+- Serial: `bin/ci/test-postgres.sh --compact` 257.9 s (task-364 proof). Parallel/8: `bin/ci/test-postgres.sh --parallel --processes=8 --compact` 140.5 s (task-364). Parallel/8 after DUMPS outlier fix: `bin/ci/test-postgres.sh --parallel --processes=8 --compact` 36.9 s (task-365 accept).
 - phpunit.xml pins: 1 ms poll intervals, BCRYPT_ROUNDS=4 (made effective by config/hashing.php), array cache/session/mail, sync queue.
 - Guard test: `tests/Unit/Environment/TestingEnvironmentGuardTest.php`.
 - Rejected (recorded non-change): Postgres schema dump. Measured 1.192 s without vs 1.220 s with; pg_dump reverses FK creation order and breaks two ProfileUpdateTest account-deletion tests.
+- DUMPS outlier: `tests/Feature/Deploy/MigrationDeployerTest.php`'s readiness-timeout test was cut from 120 s to about 1 s by pinning `deploy.db_ready_timeout_seconds` and `deploy.db_poll_interval_ms` to 1 in the test helper.
