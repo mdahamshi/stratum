@@ -10,4 +10,5 @@ enum BackupDriver: string
     case WASABI = 'wasabi';
     case MINIO = 'minio';
     case HETZNER = 'hetzner';
+    case RUSTFS = 'rustfs';
 }

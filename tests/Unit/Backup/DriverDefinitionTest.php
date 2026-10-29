@@ -39,6 +39,7 @@ it('defines each backup driver consistently', function (
                 BackupDriver::WASABI->value => 'https://s3.wasabisys.com',
                 BackupDriver::MINIO->value => 'https://minio.example.com',
                 BackupDriver::HETZNER->value => 'https://fsn1.your-objectstorage.com',
+                BackupDriver::RUSTFS->value => 'https://rustfs.example.com',
             },
         },
         'bucket' => match ($driverValue) {
@@ -115,6 +116,17 @@ it('defines each backup driver consistently', function (
             'RESTIC_PASSWORD' => 'password123',
             'AWS_ACCESS_KEY_ID' => 'AKIA123',
             'AWS_SECRET_ACCESS_KEY' => 'secret123',
+        ],
+    ],
+    'rustfs' => [
+        BackupDriver::RUSTFS->value, 's3', true, true, 'us-east-1', 'RustFS', 'teal',
+        's3:https://rustfs.example.com/my-bucket',
+        [
+            'RESTIC_REPOSITORY' => 's3:https://rustfs.example.com/my-bucket',
+            'RESTIC_PASSWORD' => 'password123',
+            'AWS_ACCESS_KEY_ID' => 'AKIA123',
+            'AWS_SECRET_ACCESS_KEY' => 'secret123',
+            'AWS_DEFAULT_REGION' => 'us-east-1',
         ],
     ],
     'b2' => [

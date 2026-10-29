@@ -180,7 +180,7 @@ Unknown:    23 GB
 
 ## Phase 6 — Backup engine (Weeks 5–7)
 
-Wrap restic, don't reinvent it — it already does dedup, encryption, and speaks S3/B2/R2/Wasabi/MinIO/Hetzner:
+Wrap restic, don't reinvent it — it already does dedup, encryption, and speaks S3/B2/R2/Wasabi/MinIO/Hetzner/RustFS:
 ```
 Classification → Backup manifest → restic → S3-compatible destination
 ```

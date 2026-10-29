@@ -86,7 +86,7 @@ Wrap restic; don't reinvent dedup/encryption/destination handling:
 Classification → Backup manifest → restic → S3-compatible destination
 ```
 
-Supported destinations: S3, B2, R2, Wasabi, MinIO, Hetzner (whatever restic already speaks).
+Supported destinations: S3, B2, R2, Wasabi, MinIO, Hetzner, RustFS (whatever restic already speaks).
 
 Database handling: `pg_dump`/`mysqldump` run for any detected database **before** the volume snapshot, so the dump is consistent and small, rather than relying on a raw data-directory snapshot. This dump is what `verification-model.md`'s "DB dump integrity" score component checks.
 
@@ -122,7 +122,7 @@ The on-demand destination "Test connection" probe (GF-26) runs the same `restic 
   (b) A `CANCELED` run does **not** block the once-per-day scheduler guard — same treatment as `FAILED`.
   (c) The stale-row reaper's scope stays `QUEUED`+`RUNNING` and never touches `CANCELED` rows.
 
-- **D7: Scope** — `BackupRunner::run(Server, BackupDestination, BackupPlan)` requires finalized plan (`finalized_at` set, `blocked_reason` null). Included paths = `$plan->items()->where('included', true)->storageItem.host_path`. The runner throws a `LogicException` when two included paths are path-boundary nested or identical (`A === B` or `B` starts with `A.'/'` — the identical-path case included), naming both paths (sibling-guard register). `RunBackupPlanJob` (ShouldQueue) resolves server via plan, delegates to `BackupRunner`. New `BackupDriver` enum (`s3`/`b2`/`r2`/`wasabi`/`minio`/`hetzner`) is a pure value type; restic behavior lives behind the `BackupDriverDefinition` interface and `DriverRegistry` (`app/Services/Backup/Drivers/`). New `config/backup.php` (`restic_image`, `pg_image`, `mysql_image`, `staging_dir`, `poll_interval_ms`, `max_run_seconds`, `reap_threshold_seconds`).
+- **D7: Scope** — `BackupRunner::run(Server, BackupDestination, BackupPlan)` requires finalized plan (`finalized_at` set, `blocked_reason` null). Included paths = `$plan->items()->where('included', true)->storageItem.host_path`. The runner throws a `LogicException` when two included paths are path-boundary nested or identical (`A === B` or `B` starts with `A.'/'` — the identical-path case included), naming both paths (sibling-guard register). `RunBackupPlanJob` (ShouldQueue) resolves server via plan, delegates to `BackupRunner`. New `BackupDriver` enum (`s3`/`b2`/`r2`/`wasabi`/`minio`/`hetzner`/`rustfs`) is a pure value type; restic behavior lives behind the `BackupDriverDefinition` interface and `DriverRegistry` (`app/Services/Backup/Drivers/`). New `config/backup.php` (`restic_image`, `pg_image`, `mysql_image`, `staging_dir`, `poll_interval_ms`, `max_run_seconds`, `reap_threshold_seconds`).
 
 **Tracked gap:** `repository_password` is stored plaintext at rest, and credentials reach the transient container through `-e` on the command string rather than an env file. Both gaps are explicitly deferred to Phase 12 (Security & hardening). Additionally, `SshConnection`'s failure exception messages embed the full command string — including `-e` credential assignments — which can flow into `manifest.error` (persisted) and the app log, violating the never-logged clause in D3. Standing rule (`docs/adr/0001`): exception messages that may embed commands are redacted at the source (`-e KEY=value` → `-e KEY=***`); no secondary scrubber at manifest-write time.
 

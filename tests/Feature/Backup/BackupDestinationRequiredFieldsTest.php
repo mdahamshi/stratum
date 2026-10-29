@@ -48,6 +48,7 @@ function backupDestinationPayload(string $driver): array
         BackupDriver::WASABI->value => 'https://s3.eu-central-1.wasabisys.com',
         BackupDriver::MINIO->value => 'https://minio.example.test:9000',
         BackupDriver::HETZNER->value => 'https://fsn1.your-objectstorage.com',
+        BackupDriver::RUSTFS->value => 'https://rustfs.example.com',
     ];
 
     return [
@@ -81,6 +82,7 @@ it('accepts a minimal valid payload for every driver', function (string $driver)
     'wasabi' => [BackupDriver::WASABI->value],
     'minio' => [BackupDriver::MINIO->value],
     'hetzner' => [BackupDriver::HETZNER->value],
+    'rustfs' => [BackupDriver::RUSTFS->value],
     'backblaze b2' => [BackupDriver::B2->value],
 ]);
 
@@ -102,6 +104,7 @@ it('rejects a payload missing a field the driver needs', function (string $drive
     'wasabi' => [BackupDriver::WASABI->value],
     'minio' => [BackupDriver::MINIO->value],
     'hetzner' => [BackupDriver::HETZNER->value],
+    'rustfs' => [BackupDriver::RUSTFS->value],
     'backblaze b2' => [BackupDriver::B2->value],
 ]);
 
@@ -118,6 +121,7 @@ it('requires an endpoint only for the S3-compatible drivers that have no default
     'wasabi' => [BackupDriver::WASABI->value, true],
     'minio' => [BackupDriver::MINIO->value, true],
     'hetzner' => [BackupDriver::HETZNER->value, true],
+    'rustfs' => [BackupDriver::RUSTFS->value, true],
     'backblaze b2 has no endpoint in its url' => [BackupDriver::B2->value, false],
 ]);
 
@@ -157,6 +161,7 @@ it('creates a destination for every driver through the live form', function (str
     'wasabi' => [BackupDriver::WASABI->value],
     'minio' => [BackupDriver::MINIO->value],
     'hetzner' => [BackupDriver::HETZNER->value],
+    'rustfs' => [BackupDriver::RUSTFS->value],
     'backblaze b2' => [BackupDriver::B2->value],
 ]);
 
@@ -189,6 +194,7 @@ it('blocks a live create when a field the driver needs is blank', function (stri
     'wasabi' => [BackupDriver::WASABI->value],
     'minio' => [BackupDriver::MINIO->value],
     'hetzner' => [BackupDriver::HETZNER->value],
+    'rustfs' => [BackupDriver::RUSTFS->value],
     'backblaze b2' => [BackupDriver::B2->value],
 ]);
 
@@ -217,6 +223,7 @@ it('blocks a live create without an endpoint for the drivers that need one', fun
     'wasabi' => [BackupDriver::WASABI->value],
     'minio' => [BackupDriver::MINIO->value],
     'hetzner' => [BackupDriver::HETZNER->value],
+    'rustfs' => [BackupDriver::RUSTFS->value],
 ]);
 
 it('blocks a live create without an endpoint for s3 and b2 only when the driver needs one', function (string $driver): void {
@@ -267,6 +274,7 @@ it('blocks a live edit without an endpoint for the drivers that need one', funct
     'wasabi' => [BackupDriver::WASABI->value],
     'minio' => [BackupDriver::MINIO->value],
     'hetzner' => [BackupDriver::HETZNER->value],
+    'rustfs' => [BackupDriver::RUSTFS->value],
 ]);
 
 it('blocks a live edit without a bucket', function (): void {
@@ -389,6 +397,7 @@ it('requires all three credentials on create (still required)', function (string
     'wasabi' => [BackupDriver::WASABI->value],
     'minio' => [BackupDriver::MINIO->value],
     'hetzner' => [BackupDriver::HETZNER->value],
+    'rustfs' => [BackupDriver::RUSTFS->value],
     'backblaze b2' => [BackupDriver::B2->value],
 ]);
 
@@ -421,6 +430,7 @@ it('blocks a live create when a credential field is blank', function (string $dr
     'wasabi' => [BackupDriver::WASABI->value],
     'minio' => [BackupDriver::MINIO->value],
     'hetzner' => [BackupDriver::HETZNER->value],
+    'rustfs' => [BackupDriver::RUSTFS->value],
     'backblaze b2' => [BackupDriver::B2->value],
 ]);
 
@@ -440,6 +450,7 @@ it('shows the correct destination fields per driver in the create modal', functi
         BackupDriver::WASABI,
         BackupDriver::MINIO,
         BackupDriver::HETZNER,
+        BackupDriver::RUSTFS,
     ] as $driver) {
         Livewire::test('pages::backups.destinations')
             ->call('create')
@@ -466,6 +477,7 @@ it('shows destination-region-field for S3, R2, Wasabi, MinIO, and Hetzner but no
         BackupDriver::WASABI,
         BackupDriver::MINIO,
         BackupDriver::HETZNER,
+        BackupDriver::RUSTFS,
     ] as $driver) {
         Livewire::test('pages::backups.destinations')
             ->call('create')
@@ -492,5 +504,19 @@ it('a blank region validates for every driver', function (string $driver): void 
     'wasabi' => [BackupDriver::WASABI->value],
     'minio' => [BackupDriver::MINIO->value],
     'hetzner' => [BackupDriver::HETZNER->value],
+    'rustfs' => [BackupDriver::RUSTFS->value],
     'backblaze b2' => [BackupDriver::B2->value],
 ]);
+
+it('shows the RustFS option and its endpoint, region, and bucket fields in the create modal', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('driver', BackupDriver::RUSTFS->value)
+        ->assertSee('RustFS')
+        ->assertSee('destination-endpoint-field')
+        ->assertSee('destination-region-field')
+        ->assertSee('destination-bucket-field');
+});

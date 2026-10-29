@@ -21,7 +21,7 @@ class BackupDestinationFactory extends Factory
         return [
             'user_id' => User::factory(),
             'name' => fake()->unique()->company(),
-            'driver' => fake()->randomElement(['s3', 'b2', 'r2', 'wasabi', 'minio', 'hetzner']),
+            'driver' => fake()->randomElement(['s3', 'b2', 'r2', 'wasabi', 'minio', 'hetzner', 'rustfs']),
             'endpoint' => fake()->url(),
             'bucket' => fake()->word(),
             'region' => fake()->optional()->randomElement(['us-east-1', 'eu-central-1']),

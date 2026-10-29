@@ -20,4 +20,5 @@ Read `docs/ui-foundations.md` first if this is a fresh session.
       testing a newly finalized plan without waiting for 02:00). **Completed
       2026-09-11**: finalized-plan gate + D6 running-guard + destination selection
       modal in `pages::plans.index`, dispatches `RunBackupPlanJob` via Horizon.
+- [x] RustFS S3-compatible backup driver (task-375) — added `BackupDriver::RUSTFS` case and `S3CompatibleDriverDefinition` registration (requiresEndpoint true, defaultRegion us-east-1, label RustFS, badgeColor teal); no new restic options or path-style plumbing.
 

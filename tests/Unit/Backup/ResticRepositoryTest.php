@@ -325,3 +325,79 @@ it('B2 omits AWS_DEFAULT_REGION', function (): void {
     $result = $this->repository->build($destination);
     expect($result['env'])->not->toHaveKey('AWS_DEFAULT_REGION');
 });
+
+// --- RustFS (task-375) ---
+
+it('builds s3 URL for RustFS with http endpoint', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::RUSTFS->value,
+        'endpoint' => 'http://mmd.l:9000',
+        'repository' => '',
+        'bucket' => 'stratum',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['repository'])->toBe('s3:http://mmd.l:9000/stratum');
+});
+
+it('builds s3 URL for RustFS with https endpoint', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::RUSTFS->value,
+        'endpoint' => 'https://rustfs.example.com',
+        'repository' => '',
+        'bucket' => 'stratum',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['repository'])->toBe('s3:https://rustfs.example.com/stratum');
+});
+
+it('builds s3 URL for RustFS appending repository path', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::RUSTFS->value,
+        'endpoint' => 'https://rustfs.example.com',
+        'repository' => 'backups/hosts',
+        'bucket' => 'stratum',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['repository'])->toBe('s3:https://rustfs.example.com/stratum/backups/hosts');
+});
+
+it('builds RustFS env vars with access key and secret', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::RUSTFS->value,
+        'endpoint' => 'https://rustfs.example.com',
+        'region' => '',
+        'repository_password' => 'password123',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['env'])->toHaveKey('AWS_ACCESS_KEY_ID')
+        ->and($result['env'])->toHaveKey('AWS_SECRET_ACCESS_KEY')
+        ->and($result['env'])->toHaveKey('RESTIC_REPOSITORY')
+        ->and($result['env'])->toHaveKey('RESTIC_PASSWORD', 'password123')
+        ->and($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'us-east-1');
+});
+
+it('RustFS with blank region includes AWS_DEFAULT_REGION=us-east-1', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::RUSTFS->value,
+        'endpoint' => 'https://rustfs.example.com',
+        'region' => '',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'us-east-1');
+});
+
+it('RustFS with region eu-central-1 includes AWS_DEFAULT_REGION=eu-central-1', function (): void {
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::RUSTFS->value,
+        'endpoint' => 'https://rustfs.example.com',
+        'region' => 'eu-central-1',
+    ]);
+    $result = $this->repository->build($destination);
+    expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'eu-central-1');
+});
