@@ -10,7 +10,6 @@ use phpseclib4\Exception\ConnectionClosedException;
 use phpseclib4\Exception\ServiceUnavailableException;
 use phpseclib4\Exception\TimeoutException as SshTimeoutException;
 use phpseclib4\Net\SSH2;
-use RuntimeException;
 
 beforeEach(function (): void {
     $this->connection = new SshConnection;

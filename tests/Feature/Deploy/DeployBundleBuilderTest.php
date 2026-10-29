@@ -7,8 +7,7 @@ use App\Services\Deploy\DeployBundleBuilder;
 use App\Services\Deploy\DeployComposeRewriter;
 use App\Support\ShellQuote;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Mockery;
-use RuntimeException;
+use Mockery\MockInterface;
 use Symfony\Component\Yaml\Yaml;
 
 uses(RefreshDatabase::class);
@@ -68,7 +67,7 @@ function buildProject(array $overrides = []): array
 /**
  * Setup common mock expectations for a project
  */
-function setupCommonMocks(Mockery\MockInterface $executor, Server $server, array $project, ?string $firstFileYaml = null): void
+function setupCommonMocks(MockInterface $executor, Server $server, array $project, ?string $firstFileYaml = null): void
 {
     $mkdirCmd = 'mkdir -p '.ShellQuote::quote($project['compose_dir']).' '.ShellQuote::quote($project['deploy_path'].'/volumes');
     $executor

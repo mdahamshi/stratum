@@ -6,7 +6,6 @@ use App\Models\Server;
 use App\Services\Backup\ResticRepositoryBusyException;
 use App\Services\Backup\ResticWrapper;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use InvalidArgumentException;
 
 uses(RefreshDatabase::class);
 

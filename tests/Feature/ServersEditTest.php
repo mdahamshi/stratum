@@ -11,6 +11,14 @@ use App\Models\UserSshKey;
 use App\Services\SshServerExecutor;
 use Livewire\Livewire;
 
+function createUserWithKeyForEdit(): array
+{
+    $user = User::factory()->create();
+    $key = UserSshKey::factory()->create(['user_id' => $user->id]);
+
+    return [$user, $key];
+}
+
 test('an owner can edit a server and the changes persist', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create([
@@ -307,7 +315,7 @@ test('edit page ownership: forged foreign key id renders no key material', funct
         'user_id' => $user->id,
         'ssh_key_id' => $key->id,
     ]);
-    [$_, $otherUsersKey] = createUserWithKey();
+    [$_, $otherUsersKey] = createUserWithKeyForEdit();
     $this->actingAs($user);
 
     $component = Livewire::test('pages::servers.edit', ['server' => $server])

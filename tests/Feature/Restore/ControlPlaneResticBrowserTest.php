@@ -7,24 +7,28 @@ use App\Services\Restore\ResticProcessResult;
 use App\Services\Restore\ResticProcessRunner;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\File;
-use Mockery;
-use RuntimeException;
 
 uses()->group('restore');
 
-const CONTROL_PLANE_LS_FIXTURE = <<<'JSON'
+function controlPlaneResticBrowserLsFixture(): string
+{
+    return <<<'JSON'
 {"time":"2026-10-14T13:03:15.566626164Z","tree":"c4fd2b61e41001101b8a044214f5a9302d5a7c49aaafba77737744acfea01655","paths":["/data"],"hostname":"c996a526677f","username":"root","program_version":"restic 0.19.1","summary":{"backup_start":"2026-10-14T13:03:15.566626164Z","backup_end":"2026-10-14T13:03:16.300845223Z","files_new":4,"files_changed":0,"files_unmodified":0,"dirs_new":4,"dirs_changed":0,"dirs_unmodified":0,"data_blobs":4,"tree_blobs":5,"data_added":2651,"data_added_packed":2010,"total_files_processed":4,"total_bytes_processed":52},"id":"a08a0e4a5e461c66acc4f60682bd1ea5da7b26f45caa70464a96558f13560760","short_id":"a08a0e4a","message_type":"snapshot","struct_type":"snapshot"}
 {"name":"data","type":"dir","path":"/data","uid":1000,"gid":1000,"mode":2147484157,"permissions":"drwxrwxr-x","mtime":"2026-10-14T13:03:08.934543969Z","atime":"2026-10-14T13:03:08.934543969Z","ctime":"2026-10-14T13:03:08.934543969Z","inode":15414507,"message_type":"node","struct_type":"node"}
 {"name":"file.txt","type":"file","path":"/data/file.txt","uid":1000,"gid":1000,"size":10,"mode":436,"permissions":"-rw-rw-r--","mtime":"2026-10-07T22:54:29.074790526Z","atime":"2026-10-07T22:54:29.074790526Z","ctime":"2026-10-07T22:54:29.074790526Z","inode":15414508,"message_type":"node","struct_type":"node"}
 {"name":"dir1","type":"dir","path":"/data/dir1","uid":1000,"gid":1000,"mode":2147484157,"permissions":"drwxrwxr-x","mtime":"2026-10-14T13:03:08.934543969Z","atime":"2026-10-14T13:03:08.934543969Z","ctime":"2026-10-14T13:03:08.934543969Z","inode":21611505,"message_type":"node","struct_type":"node"}
 {"name":"dir2","type":"dir","path":"/data/dir2","uid":1000,"gid":1000,"mode":2147484157,"permissions":"drwxrwxr-x","mtime":"2026-10-14T13:03:08.93501472Z","atime":"2026-10-14T13:03:08.93501472Z","ctime":"2026-10-14T13:03:08.93501472Z","inode":21611507,"message_type":"node","struct_type":"node"}
 JSON;
+}
 
-const CONTROL_PLANE_SNAPSHOT_FIXTURE = <<<'JSON'
+function controlPlaneResticBrowserSnapshotFixture(): string
+{
+    return <<<'JSON'
 [{"time":"2026-10-14T13:03:15.566626164Z","paths":["/srv/jellyfin","/var/tmp/stratum/1/2/dumps"],"hostname":"c996a526677f","username":"root","program_version":"restic 0.19.1","id":"a08a0e4a5e461c66acc4f60682bd1ea5da7b26f45caa70464a96558f13560760","short_id":"a08a0e4a","message_type":"snapshot","struct_type":"snapshot"}]
 JSON;
+}
 
-function controlPlaneEnv(): array
+function controlPlaneResticBrowserEnv(): array
 {
     return [
         'RESTIC_REPOSITORY' => 's3:test-bucket/repo',
@@ -35,7 +39,7 @@ function controlPlaneEnv(): array
     ];
 }
 
-function controlPlaneFixtureSecrets(): array
+function controlPlaneResticBrowserFixtureSecrets(): array
 {
     return ['fixture-restic-password', 'fixture-aws-secret', 'fixture-b2-key'];
 }
@@ -57,8 +61,8 @@ function configureControlPlane(int $timeoutSeconds = 30, int $maxEntries = 1000)
 function cannedProcessRunner(array &$executedCalls, array $overrides = []): ResticProcessRunner
 {
     $config = array_merge([
-        'ls_result' => new ResticProcessResult(0, CONTROL_PLANE_LS_FIXTURE, ''),
-        'snapshots_result' => new ResticProcessResult(0, CONTROL_PLANE_SNAPSHOT_FIXTURE, ''),
+        'ls_result' => new ResticProcessResult(0, controlPlaneResticBrowserLsFixture(), ''),
+        'snapshots_result' => new ResticProcessResult(0, controlPlaneResticBrowserSnapshotFixture(), ''),
     ], $overrides);
 
     return Mockery::mock(ResticProcessRunner::class, function ($mock) use ($config, &$executedCalls) {
@@ -81,8 +85,8 @@ function cannedProcessRunner(array &$executedCalls, array $overrides = []): Rest
 function makeCannedRunner(array $overrides = []): ResticProcessRunner
 {
     $config = array_merge([
-        'ls_result' => new ResticProcessResult(0, CONTROL_PLANE_LS_FIXTURE, ''),
-        'snapshots_result' => new ResticProcessResult(0, CONTROL_PLANE_SNAPSHOT_FIXTURE, ''),
+        'ls_result' => new ResticProcessResult(0, controlPlaneResticBrowserLsFixture(), ''),
+        'snapshots_result' => new ResticProcessResult(0, controlPlaneResticBrowserSnapshotFixture(), ''),
     ], $overrides);
 
     return Mockery::mock(ResticProcessRunner::class, function ($mock) use ($config) {
@@ -110,7 +114,7 @@ it('listDirectory runs restic with --no-lock, -r, snapshot, dir, --json and retu
     $runner = cannedProcessRunner($executedCalls);
     $browser = new ControlPlaneResticBrowser($runner);
 
-    $result = $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneEnv());
+    $result = $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneResticBrowserEnv());
 
     expect($result['truncated'])->toBeFalse()
         ->and(array_column($result['entries'], 'path'))->toBe(['/data/file.txt', '/data/dir1', '/data/dir2'])
@@ -132,7 +136,7 @@ it('listDirectory runs restic with --no-lock, -r, snapshot, dir, --json and retu
 
     // Credentials never appear in args passed to the runner seam (env-only)
     foreach ($lsCall['args'] as $arg) {
-        foreach (controlPlaneFixtureSecrets() as $secret) {
+        foreach (controlPlaneResticBrowserFixtureSecrets() as $secret) {
             expect($arg)->not->toContain($secret);
         }
     }
@@ -143,7 +147,7 @@ it('snapshotRoots runs restic with --no-lock, -r, snapshot, --json and returns p
     $runner = cannedProcessRunner($executedCalls);
     $browser = new ControlPlaneResticBrowser($runner);
 
-    $roots = $browser->snapshotRoots($this->server, 'a08a0e4a', controlPlaneEnv());
+    $roots = $browser->snapshotRoots($this->server, 'a08a0e4a', controlPlaneResticBrowserEnv());
 
     expect($roots)->toBe(['/srv/jellyfin', '/var/tmp/stratum/1/2/dumps']);
 
@@ -157,7 +161,7 @@ it('snapshotRoots runs restic with --no-lock, -r, snapshot, --json and returns p
 
     // Credentials never appear in args passed to the runner seam (env-only)
     foreach ($snapCall['args'] as $arg) {
-        foreach (controlPlaneFixtureSecrets() as $secret) {
+        foreach (controlPlaneResticBrowserFixtureSecrets() as $secret) {
             expect($arg)->not->toContain($secret);
         }
     }
@@ -173,7 +177,7 @@ it('maps repository lock contention stderr to ResticRepositoryBusyException', fu
 
     $thrown = null;
     try {
-        $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneEnv());
+        $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneResticBrowserEnv());
     } catch (ResticRepositoryBusyException $e) {
         $thrown = $e;
     }
@@ -181,7 +185,7 @@ it('maps repository lock contention stderr to ResticRepositoryBusyException', fu
     expect($thrown)->toBeInstanceOf(ResticRepositoryBusyException::class);
 
     $message = (string) $thrown?->getMessage();
-    foreach (controlPlaneFixtureSecrets() as $secret) {
+    foreach (controlPlaneResticBrowserFixtureSecrets() as $secret) {
         expect($message)->not->toContain($secret);
     }
 })->with([
@@ -199,13 +203,13 @@ it('maps timeout to RuntimeException containing "timed out"', function (): void 
     $browser = new ControlPlaneResticBrowser($runner);
 
     try {
-        $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneEnv());
+        $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneResticBrowserEnv());
         $this->fail('Expected RuntimeException');
     } catch (RuntimeException $e) {
         expect($e->getMessage())->toContain('timed out')
             ->and($e->getMessage())->toBe('restic ls timed out after 1s');
 
-        foreach (controlPlaneFixtureSecrets() as $secret) {
+        foreach (controlPlaneResticBrowserFixtureSecrets() as $secret) {
             expect($e->getMessage())->not->toContain($secret);
         }
     }
@@ -220,13 +224,13 @@ it('reports a generic ls failure with a redacted tail and never the credential v
     $browser = new ControlPlaneResticBrowser($runner);
 
     try {
-        $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneEnv());
+        $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneResticBrowserEnv());
         $this->fail('Expected RuntimeException');
     } catch (RuntimeException $e) {
         expect($e)->not->toBeInstanceOf(ResticRepositoryBusyException::class)
             ->and($e->getMessage())->toContain('restic ls failed with exit code 1');
 
-        foreach (controlPlaneFixtureSecrets() as $secret) {
+        foreach (controlPlaneResticBrowserFixtureSecrets() as $secret) {
             expect($e->getMessage())->not->toContain($secret);
         }
     }
@@ -249,7 +253,7 @@ it('caps entries at browse_max_entries and reports truncated via ResticLsParser'
     $runner = cannedProcessRunner($executedCalls);
     $browser = new ControlPlaneResticBrowser($runner);
 
-    $result = $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneEnv());
+    $result = $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneResticBrowserEnv());
 
     expect($result['truncated'])->toBeTrue()
         ->and($result['entries'])->toHaveCount(2)
@@ -270,7 +274,7 @@ describe('RESTIC_CACHE_DIR handling', function (): void {
         $runner = cannedProcessRunner($executedCalls);
         $browser = new ControlPlaneResticBrowser($runner);
 
-        $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneEnv());
+        $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneResticBrowserEnv());
 
         $lsCall = collect($executedCalls)->first(fn (array $c) => in_array('ls', $c['args']));
         expect($lsCall['env'])->toHaveKey('RESTIC_CACHE_DIR')
@@ -285,7 +289,7 @@ describe('RESTIC_CACHE_DIR handling', function (): void {
         $runner = cannedProcessRunner($executedCalls);
         $browser = new ControlPlaneResticBrowser($runner);
 
-        $browser->snapshotRoots($this->server, 'a08a0e4a', controlPlaneEnv());
+        $browser->snapshotRoots($this->server, 'a08a0e4a', controlPlaneResticBrowserEnv());
 
         $snapCall = collect($executedCalls)->first(fn (array $c) => in_array('snapshots', $c['args']));
         expect($snapCall['env'])->toHaveKey('RESTIC_CACHE_DIR')
@@ -306,7 +310,7 @@ describe('RESTIC_CACHE_DIR handling', function (): void {
         $runner = cannedProcessRunner($executedCalls);
         $browser = new ControlPlaneResticBrowser($runner);
 
-        $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneEnv());
+        $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneResticBrowserEnv());
 
         // Directory should now exist and be writable
         expect(File::exists($cacheDir))->toBeTrue()
@@ -333,7 +337,7 @@ describe('RESTIC_CACHE_DIR handling', function (): void {
         $browser = new ControlPlaneResticBrowser($runner);
 
         try {
-            $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneEnv());
+            $browser->listDirectory($this->server, 'a08a0e4a', '/data', controlPlaneResticBrowserEnv());
             $this->fail('Expected RuntimeException');
         } catch (RuntimeException $e) {
             expect($e->getMessage())->toContain('Control-plane restic cache directory could not be prepared')

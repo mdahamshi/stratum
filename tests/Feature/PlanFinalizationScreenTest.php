@@ -23,7 +23,6 @@ use Illuminate\Redis\Connections\Connection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
-use RedisException;
 
 beforeEach(function (): void {
     $this->user = User::factory()->create();

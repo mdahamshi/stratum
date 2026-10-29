@@ -14,7 +14,6 @@ use App\Services\Verification\VerificationCadence;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
-use Mockery;
 
 beforeEach(function (): void {
     $this->user = User::factory()->create();

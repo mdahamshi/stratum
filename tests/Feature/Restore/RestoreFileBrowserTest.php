@@ -23,21 +23,27 @@ uses()->group('restore');
  * tests/Feature/Restore/ResticWrapperListDirectoryTest.php): snapshot header +
  * requested dir node + three direct children (one file, two dirs).
  */
-const FILE_BROWSER_LS_FIXTURE = <<<'JSON'
+function fileBrowserFileBrowserLsFixture(): string
+{
+    return <<<'JSON'
 {"time":"2026-10-14T13:03:15.566626164Z","tree":"c4fd2b61e41001101b8a044214f5a9302d5a7c49aaafba77737744acfea01655","paths":["/data"],"hostname":"c996a526677f","username":"root","program_version":"restic 0.19.1","summary":{"backup_start":"2026-10-14T13:03:15.566626164Z","backup_end":"2026-10-14T13:03:16.300845223Z","files_new":4,"files_changed":0,"files_unmodified":0,"dirs_new":4,"dirs_changed":0,"dirs_unmodified":0,"data_blobs":4,"tree_blobs":5,"data_added":2651,"data_added_packed":2010,"total_files_processed":4,"total_bytes_processed":52},"id":"a08a0e4a5e461c66acc4f60682bd1ea5da7b26f45caa70464a96558f13560760","short_id":"a08a0e4a","message_type":"snapshot","struct_type":"snapshot"}
 {"name":"data","type":"dir","path":"/data","uid":1000,"gid":1000,"mode":2147484157,"permissions":"drwxrwxr-x","mtime":"2026-10-14T13:03:08.934543969Z","atime":"2026-10-14T13:03:08.934543969Z","ctime":"2026-10-14T13:03:08.934543969Z","inode":15414507,"message_type":"node","struct_type":"node"}
 {"name":"file.txt","type":"file","path":"/data/file.txt","uid":1000,"gid":1000,"size":10,"mode":436,"permissions":"-rw-rw-r--","mtime":"2026-10-07T22:54:29.074790526Z","atime":"2026-10-07T22:54:29.074790526Z","ctime":"2026-10-07T22:54:29.074790526Z","inode":15414508,"message_type":"node","struct_type":"node"}
 {"name":"dir1","type":"dir","path":"/data/dir1","uid":1000,"gid":1000,"mode":2147484157,"permissions":"drwxrwxr-x","mtime":"2026-10-14T13:03:08.934543969Z","atime":"2026-10-14T13:03:08.934543969Z","ctime":"2026-10-14T13:03:08.934543969Z","inode":21611505,"message_type":"node","struct_type":"node"}
 {"name":"dir2","type":"dir","path":"/data/dir2","uid":1000,"gid":1000,"mode":2147484157,"permissions":"drwxrwxr-x","mtime":"2026-10-14T13:03:08.93501472Z","atime":"2026-10-14T13:03:08.93501472Z","ctime":"2026-10-14T13:03:08.93501472Z","inode":21611507,"message_type":"node","struct_type":"node"}
 JSON;
+}
 
 /**
  * Empty directory: snapshot header + the requested dir node, no children.
  */
-const FILE_BROWSER_EMPTY_FIXTURE = <<<'JSON'
+function fileBrowserFileBrowserEmptyFixture(): string
+{
+    return <<<'JSON'
 {"time":"2026-10-14T13:03:15.566626164Z","paths":["/data"],"message_type":"snapshot","struct_type":"snapshot"}
 {"name":"data","type":"dir","path":"/data","uid":1000,"gid":1000,"mode":2147484157,"permissions":"drwxrwxr-x","mtime":"2026-10-14T13:03:08.934543969Z","message_type":"node","struct_type":"node"}
 JSON;
+}
 
 /**
  * Canned ServerExecutor covering the browse command surface: `restic snapshots`
@@ -192,7 +198,7 @@ it('forbids a non-owner with a 403 before any host command', function (): void {
 it('fails closed on a forged directory with no listDirectory execution', function (string $forged): void {
     $executed = [];
     $component = browseComponent($this->server, $this->backup, $executed, [
-        'ls_logs' => FILE_BROWSER_LS_FIXTURE,
+        'ls_logs' => fileBrowserFileBrowserLsFixture(),
     ]);
 
     $component->call('browseDirectory', $forged);
@@ -211,7 +217,7 @@ it('refuses an over-cap per-path selection server-side and shows a message', fun
 
     $executed = [];
     $component = browseComponent($this->server, $this->backup, $executed, [
-        'ls_logs' => FILE_BROWSER_LS_FIXTURE,
+        'ls_logs' => fileBrowserFileBrowserLsFixture(),
     ]);
 
     $component->call('browseDirectory', '/data');
@@ -227,7 +233,7 @@ it('refuses a select-all that would breach the cap instead of trimming it', func
 
     $executed = [];
     $component = browseComponent($this->server, $this->backup, $executed, [
-        'ls_logs' => FILE_BROWSER_LS_FIXTURE,
+        'ls_logs' => fileBrowserFileBrowserLsFixture(),
     ]);
 
     $component->call('browseDirectory', '/data');
@@ -240,7 +246,7 @@ it('refuses a select-all that would breach the cap instead of trimming it', func
 it('keeps selections across directories, summaries them, and clears on demand', function (): void {
     $executed = [];
     $component = browseComponent($this->server, $this->backup, $executed, [
-        'ls_logs' => FILE_BROWSER_LS_FIXTURE,
+        'ls_logs' => fileBrowserFileBrowserLsFixture(),
     ]);
 
     $component->call('browseDirectory', '/data');
@@ -261,7 +267,7 @@ it('renders the truncated notice when the listing is cut at the cap', function (
 
     $executed = [];
     $component = browseComponent($this->server, $this->backup, $executed, [
-        'ls_logs' => FILE_BROWSER_LS_FIXTURE,
+        'ls_logs' => fileBrowserFileBrowserLsFixture(),
     ]);
 
     $component->call('browseDirectory', '/data');
@@ -275,7 +281,7 @@ it('renders the truncated notice when the listing is cut at the cap', function (
 it('renders the empty state for an empty directory (distinct from an error)', function (): void {
     $executed = [];
     $component = browseComponent($this->server, $this->backup, $executed, [
-        'ls_logs' => FILE_BROWSER_EMPTY_FIXTURE,
+        'ls_logs' => fileBrowserFileBrowserEmptyFixture(),
     ]);
 
     $component->call('browseDirectory', '/data');
@@ -290,7 +296,7 @@ it('renders the empty state for an empty directory (distinct from an error)', fu
 it('renders directories with the null sigma and files with their size', function (): void {
     $executed = [];
     $component = browseComponent($this->server, $this->backup, $executed, [
-        'ls_logs' => FILE_BROWSER_LS_FIXTURE,
+        'ls_logs' => fileBrowserFileBrowserLsFixture(),
     ]);
 
     $component->call('browseDirectory', '/data');
@@ -340,19 +346,28 @@ it('shows a friendly timeout toast when the listing exceeds the browse budget', 
 // ServerExecutor::execute invocations.
 // ---------------------------------------------------------------------------
 
-const CONTROL_PLANE_LS_FIXTURE = <<<'JSON'
+function fileBrowserControlPlaneLsFixture(): string
+{
+    return <<<'JSON'
 {"time":"2026-10-14T13:03:15.566626164Z","tree":"c4fd2b61e41001101b8a044214f5a9302d5a7c49aaafba77737744acfea01655","paths":["/data"],"hostname":"c996a526677f","username":"root","program_version":"restic 0.19.1","summary":{"backup_start":"2026-10-14T13:03:15.566626164Z","backup_end":"2026-10-14T13:03:16.300845223Z","files_new":4,"files_changed":0,"files_unmodified":0,"dirs_new":4,"dirs_changed":0,"dirs_unmodified":0,"data_blobs":4,"tree_blobs":5,"data_added":2651,"data_added_packed":2010,"total_files_processed":4,"total_bytes_processed":52},"id":"a08a0e4a5e461c66acc4f60682bd1ea5da7b26f45caa70464a96558f13560760","short_id":"a08a0e4a","message_type":"snapshot","struct_type":"snapshot"}
 {"name":"data","type":"dir","path":"/data","uid":1000,"gid":1000,"mode":2147484157,"permissions":"drwxrwxr-x","mtime":"2026-10-14T13:03:08.934543969Z","atime":"2026-10-14T13:03:08.934543969Z","ctime":"2026-10-14T13:03:08.934543969Z","inode":15414507,"message_type":"node","struct_type":"node"}
 {"name":"file.txt","type":"file","path":"/data/file.txt","uid":1000,"gid":1000,"size":10,"mode":436,"permissions":"-rw-rw-r--","mtime":"2026-10-07T22:54:29.074790526Z","atime":"2026-10-07T22:54:29.074790526Z","ctime":"2026-10-07T22:54:29.074790526Z","inode":15414508,"message_type":"node","struct_type":"node"}
 {"name":"dir1","type":"dir","path":"/data/dir1","uid":1000,"gid":1000,"mode":2147484157,"permissions":"drwxrwxr-x","mtime":"2026-10-14T13:03:08.934543969Z","atime":"2026-10-14T13:03:08.934543969Z","ctime":"2026-10-14T13:03:08.934543969Z","inode":21611505,"message_type":"node","struct_type":"node"}
 {"name":"dir2","type":"dir","path":"/data/dir2","uid":1000,"gid":1000,"mode":2147484157,"permissions":"drwxrwxr-x","mtime":"2026-10-14T13:03:08.93501472Z","atime":"2026-10-14T13:03:08.93501472Z","ctime":"2026-10-14T13:03:08.93501472Z","inode":21611507,"message_type":"node","struct_type":"node"}
 JSON;
+}
 
-const CONTROL_PLANE_SNAPSHOT_FIXTURE = <<<'JSON'
+function fileBrowserControlPlaneSnapshotFixture(): string
+{
+    return <<<'JSON'
 [{"time":"2026-10-14T13:03:15.566626164Z","paths":["/data"],"hostname":"c996a526677f","username":"root","program_version":"restic 0.19.1","id":"a08a0e4a5e461c66acc4f60682bd1ea5da7b26f45caa70464a96558f13560760","short_id":"a08a0e4a","message_type":"snapshot","struct_type":"snapshot"}]
 JSON;
+}
 
-const CONTROL_PLANE_BUSY_FIXTURE = '{"message_type":"exit_error","code":11,"message":"unable to create lock in backend: repository is already locked exclusively by PID 1 on deadbeef by root (UID 0, GID 0)"}';
+function fileBrowserControlPlaneBusyFixture(): string
+{
+    return '{"message_type":"exit_error","code":11,"message":"unable to create lock in backend: repository is already locked exclusively by PID 1 on deadbeef by root (UID 0, GID 0)"}';
+}
 
 /**
  * Canned SnapshotBrowser for control_plane mode tests.
@@ -363,7 +378,7 @@ const CONTROL_PLANE_BUSY_FIXTURE = '{"message_type":"exit_error","code":11,"mess
 function cannedControlPlaneBrowser(array &$browserCalls, array $overrides = []): SnapshotBrowser
 {
     $config = array_merge([
-        'list_result' => ResticLsParser::parseListing(CONTROL_PLANE_LS_FIXTURE, '/data', 1000),
+        'list_result' => ResticLsParser::parseListing(fileBrowserControlPlaneLsFixture(), '/data', 1000),
         'roots_result' => ['/data'],
         'list_exception' => null,
         'roots_exception' => null,

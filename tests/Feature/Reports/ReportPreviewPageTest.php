@@ -27,7 +27,6 @@ use App\Services\Verification\VerificationCadence;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
-use Mockery;
 
 beforeEach(function (): void {
     $this->user = User::factory()->create();
