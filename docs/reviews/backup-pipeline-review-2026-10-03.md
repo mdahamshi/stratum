@@ -1139,6 +1139,7 @@ Names and dependencies only. **No tasks created, no build-order edited.**
     are independently landable once decided: the bounded-probe-budget half (fold into
     A1's spirit, fail fast instead of after 7200s) and the scheme/validation half (a
     `ResticRepositoryTest` case plus one form rule).
+**Resolved (task-371):** an explicit `http://` or `https://` endpoint scheme is preserved in the restic repository URL; see `docs/backup-model.md` D3.
 19. **E4 · Tier B as a CI gate.** *Blocked on the same decision as E3, or on a fixture* —
     a TLS-capable S3 server plus a restic image carrying its CA. Until one of those
     exists, `e2e-live` stays a deliberately-invoked group rather than a gate, which
