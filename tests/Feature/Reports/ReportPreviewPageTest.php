@@ -812,4 +812,38 @@ describe('Report Preview Page', function (): void {
                 ->assertDontSee('could not be confirmed');
         });
     });
+
+    describe('Section order', function (): void {
+        it('renders Storage directly after Recovery Status', function (): void {
+            createFullFixture($this->server);
+            $report = $this->builder->build($this->server);
+
+            $html = Livewire::actingAs($this->user)
+                ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
+                ->html();
+
+            $dom = new DOMDocument;
+            libxml_use_internal_errors(true);
+            $dom->loadHTML($html);
+            libxml_clear_errors();
+
+            $xpath = new DOMXPath($dom);
+            $ids = [];
+            foreach ($xpath->query('//section[@aria-labelledby]/@aria-labelledby') as $attribute) {
+                $ids[] = $attribute->nodeValue;
+            }
+
+            expect(array_slice($ids, 0, 5))->toBe([
+                'recovery-status-heading',
+                'storage-heading',
+                'evidence-summary-heading',
+                'coverage-heading',
+                'verification-evidence-heading',
+            ]);
+
+            if (in_array('limitations-heading', $ids, true)) {
+                expect(end($ids))->toBe('limitations-heading');
+            }
+        });
+    });
 });

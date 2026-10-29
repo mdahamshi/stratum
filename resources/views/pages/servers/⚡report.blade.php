@@ -297,6 +297,54 @@ new #[Title('Report')] class extends Component {
             </div>
         </section>
 
+        {{-- Storage (savings funnel or legacy) --}}
+        @if (isset($this->payload['storage']) && is_array($this->payload['storage']))
+            <section class="mb-8" aria-labelledby="storage-heading">
+                <h2 id="storage-heading" class="text-lg font-semibold text-zinc-900 dark:text-zinc-900 mb-4">
+                    {{ __('Storage') }}</h2>
+                @php
+                    $storage = $this->payload['storage'];
+                    $savings = $storage['savings'] ?? null;
+                    $hasSavings = is_array($savings);
+                    $backupBytes = $storage['backup_bytes'] ?? null;
+                    $transferBytes = $storage['transfer_bytes'] ?? null;
+                @endphp
+
+                @if ($hasSavings)
+                    @php
+                        $baselineBytes = $savings['baseline_bytes'] ?? null;
+                        $scannedBytes = $savings['scanned_bytes'] ?? null;
+                        $excludedBytes = $savings['excluded_bytes'] ?? null;
+                        $storedBytes = $savings['stored_bytes'] ?? null;
+                        $funnelIsEmpty = $baselineBytes === null && $scannedBytes === null && $excludedBytes === null && $storedBytes === null;
+                    @endphp
+
+                    @if (!$funnelIsEmpty)
+                        <x-backup-savings-card :savings="$savings" :paper="true" />
+                    @else
+                        <dl class="space-y-3 text-sm">
+                            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-50 dark:bg-zinc-50 print:bg-zinc-50">
+                                <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Savings funnel') }}</dt>
+                                <dd class="text-zinc-500 dark:text-zinc-500">{{ __('Not measured') }}</dd>
+                            </div>
+                        </dl>
+                    @endif
+                @else
+                    {{-- Legacy fallback: backup_bytes / transfer_bytes (pre-task-254 reports) --}}
+                    <dl class="space-y-3 text-sm">
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-50 dark:bg-zinc-50 print:bg-zinc-50">
+                            <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Added by latest backup') }}</dt>
+                            <dd class="font-mono tabular-nums text-zinc-700 dark:text-zinc-700">{{ $backupBytes !== null ? ByteSize::from($backupBytes)->toNullableHuman() : __('Not measured') }}</dd>
+                        </div>
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-50 dark:bg-zinc-50 print:bg-zinc-50">
+                            <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Transferred') }}</dt>
+                            <dd class="font-mono tabular-nums text-zinc-700 dark:text-zinc-700">{{ $transferBytes !== null ? ByteSize::from($transferBytes)->toNullableHuman() : __('Not measured') }}</dd>
+                        </div>
+                    </dl>
+                @endif
+            </section>
+        @endif
+
         {{-- Evidence Summary --}}
         <section class="mb-8 print:break-inside-avoid" aria-labelledby="evidence-summary-heading">
             <h2 id="evidence-summary-heading" class="text-lg font-semibold text-zinc-900 dark:text-zinc-900 mb-4">
@@ -453,54 +501,6 @@ new #[Title('Report')] class extends Component {
                 @endif
             </div>
         </section>
-
-        {{-- Storage (savings funnel or legacy) --}}
-        @if (isset($this->payload['storage']) && is_array($this->payload['storage']))
-            <section class="mb-8" aria-labelledby="storage-heading">
-                <h2 id="storage-heading" class="text-lg font-semibold text-zinc-900 dark:text-zinc-900 mb-4">
-                    {{ __('Storage') }}</h2>
-                @php
-                    $storage = $this->payload['storage'];
-                    $savings = $storage['savings'] ?? null;
-                    $hasSavings = is_array($savings);
-                    $backupBytes = $storage['backup_bytes'] ?? null;
-                    $transferBytes = $storage['transfer_bytes'] ?? null;
-                @endphp
-
-                @if ($hasSavings)
-                    @php
-                        $baselineBytes = $savings['baseline_bytes'] ?? null;
-                        $scannedBytes = $savings['scanned_bytes'] ?? null;
-                        $excludedBytes = $savings['excluded_bytes'] ?? null;
-                        $storedBytes = $savings['stored_bytes'] ?? null;
-                        $funnelIsEmpty = $baselineBytes === null && $scannedBytes === null && $excludedBytes === null && $storedBytes === null;
-                    @endphp
-
-                    @if (!$funnelIsEmpty)
-                        <x-backup-savings-card :savings="$savings" :paper="true" />
-                    @else
-                        <dl class="space-y-3 text-sm">
-                            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-50 dark:bg-zinc-50 print:bg-zinc-50">
-                                <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Savings funnel') }}</dt>
-                                <dd class="text-zinc-500 dark:text-zinc-500">{{ __('Not measured') }}</dd>
-                            </div>
-                        </dl>
-                    @endif
-                @else
-                    {{-- Legacy fallback: backup_bytes / transfer_bytes (pre-task-254 reports) --}}
-                    <dl class="space-y-3 text-sm">
-                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-50 dark:bg-zinc-50 print:bg-zinc-50">
-                            <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Added by latest backup') }}</dt>
-                            <dd class="font-mono tabular-nums text-zinc-700 dark:text-zinc-700">{{ $backupBytes !== null ? ByteSize::from($backupBytes)->toNullableHuman() : __('Not measured') }}</dd>
-                        </div>
-                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-4 rounded-lg bg-zinc-50 dark:bg-zinc-50 print:bg-zinc-50">
-                            <dt class="font-medium text-zinc-900 dark:text-zinc-900">{{ __('Transferred') }}</dt>
-                            <dd class="font-mono tabular-nums text-zinc-700 dark:text-zinc-700">{{ $transferBytes !== null ? ByteSize::from($transferBytes)->toNullableHuman() : __('Not measured') }}</dd>
-                        </div>
-                    </dl>
-                @endif
-            </section>
-        @endif
 
         {{-- Limitations --}}
         @php

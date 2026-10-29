@@ -759,4 +759,36 @@ describe('Report Export Actions (Volt page)', function (): void {
             expect(AuditLog::where('action', AuditAction::REPORT_EXPORTED)->count())->toBe(3);
         });
     });
+
+    describe('Section order', function (): void {
+        it('html(): renders Storage directly after Recovery Status', function (): void {
+            createFullFixture($this->server);
+            $report = $this->builder->build($this->server);
+
+            $html = $this->exporter->html($report);
+
+            $dom = new DOMDocument;
+            libxml_use_internal_errors(true);
+            $dom->loadHTML($html);
+            libxml_clear_errors();
+
+            $xpath = new DOMXPath($dom);
+            $ids = [];
+            foreach ($xpath->query('//section[@aria-labelledby]/@aria-labelledby') as $attribute) {
+                $ids[] = $attribute->nodeValue;
+            }
+
+            expect(array_slice($ids, 0, 5))->toBe([
+                'recovery-status-heading',
+                'storage-heading',
+                'evidence-summary-heading',
+                'coverage-heading',
+                'verification-evidence-heading',
+            ]);
+
+            if (in_array('limitations-heading', $ids, true)) {
+                expect(end($ids))->toBe('limitations-heading');
+            }
+        });
+    });
 });

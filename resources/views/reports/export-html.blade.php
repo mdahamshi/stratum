@@ -767,6 +767,138 @@
                 </div>
             </section>
 
+            {{-- Storage --}}
+            @if (isset($payload['storage']) && is_array($payload['storage']))
+                <section aria-labelledby="storage-heading">
+                    <h2 id="storage-heading" class="section-title">Storage</h2>
+                    @php
+                        $storage = $payload['storage'];
+                        $savings = $storage['savings'] ?? null;
+                        $hasSavings = is_array($savings);
+                        $hasLegacy = isset($storage['backup_bytes']) || isset($storage['transfer_bytes']);
+                        $backupBytes = $storage['backup_bytes'] ?? null;
+                        $transferBytes = $storage['transfer_bytes'] ?? null;
+                    @endphp
+
+                    @if ($hasSavings)
+                        @php
+                            $baselineBytes = $savings['baseline_bytes'] ?? null;
+                            $scannedBytes = $savings['scanned_bytes'] ?? null;
+                            $excludedBytes = $savings['excluded_bytes'] ?? null;
+                            $storedBytes = $savings['stored_bytes'] ?? null;
+                            $reductionPct = $savings['reduction_pct'] ?? null;
+                            $coveragePct = $savings['coverage_pct'] ?? null;
+                            $nothingMeasured = $baselineBytes === null && $storedBytes === null;
+                            $barPercent = is_int($baselineBytes) && $baselineBytes > 0 && is_int($storedBytes) ? round(min(100, max(0, ($storedBytes / $baselineBytes) * 100)), 1) : null;
+                            $baselineHuman = \App\Support\ByteSize::from($baselineBytes)->toNullableHuman();
+                            $storedHuman = \App\Support\ByteSize::from($storedBytes)->toNullableHuman();
+                            $scannedHuman = \App\Support\ByteSize::from($scannedBytes)->toNullableHuman();
+                            $excludedHuman = \App\Support\ByteSize::from($excludedBytes)->toNullableHuman();
+                        @endphp
+                        <div class="savings-card">
+                            <div class="savings-card-header">
+                                <div class="savings-card-icon-tile" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M3 3v18h18"></path>
+                                        <path d="m19 9-5 5-4-4-3 3"></path>
+                                    </svg>
+                                </div>
+                                <div>
+                                    <h3 class="savings-card-title">{{ __('Backup savings') }}</h3>
+                                    <p class="savings-card-subtitle">{{ __('Storage optimization') }}</p>
+                                </div>
+                            </div>
+
+                            @if ($nothingMeasured)
+                                <p class="savings-card-nothing">{{ __('Not measured yet') }}</p>
+                            @else
+                                @if (is_int($reductionPct) && $reductionPct >= 0)
+                                    <div class="savings-card-reduction">
+                                        <div class="savings-card-pct {{ $reductionPct > 0 ? '' : 'zero' }}">{{ $reductionPct }}%</div>
+                                        <div class="savings-card-reduction-text">
+                                            <h4 class="savings-card-reduction-heading">
+                                                {{ $reductionPct > 0 ? __('Less data backed up') : __('Same size as a full-disk backup') }}
+                                            </h4>
+                                            <p class="savings-card-reduction-subline">{{ __('Compared with a full-disk backup') }}</p>
+                                        </div>
+                                    </div>
+                                @elseif (!is_int($reductionPct) || $reductionPct < 0)
+                                    <p class="savings-card-not-available">
+                                        @if ($reductionPct === null)
+                                            {{ __('Size reduction is not available yet.') }}
+                                        @else
+                                            {{ __('Backup size is larger than the full-disk baseline.') }}
+                                        @endif
+                                    </p>
+                                @endif
+
+                                <div class="savings-card-metrics">
+                                    <div class="savings-card-metric-row">
+                                        <span class="savings-card-metric-label">{{ __('Actual backup') }}</span>
+                                        <span class="savings-card-metric-value">{{ $storedHuman }}</span>
+                                    </div>
+                                    @if ($barPercent !== null)
+                                        <div class="savings-bar-track">
+                                            <div class="savings-bar" role="img" aria-label="{{ __('Actual backup is :stored of a :baseline full-disk baseline', ['stored' => $storedHuman, 'baseline' => $baselineHuman]) }}" style="width: {{ $barPercent }}%"></div>
+                                        </div>
+                                    @endif
+                                    <div class="savings-card-metric-row">
+                                        <span class="savings-card-metric-label">{{ __('Full-disk baseline') }}</span>
+                                        <span class="savings-card-metric-value">{{ $baselineHuman }}</span>
+                                    </div>
+                                </div>
+
+                                <div class="savings-card-grid">
+                                    <div class="savings-card-grid-item">
+                                        <span class="savings-card-grid-label">{{ __('Scanned') }}</span>
+                                        <span class="savings-card-grid-value">{{ $scannedHuman }}</span>
+                                        @if ($coveragePct !== null)
+                                            <span class="savings-card-grid-caption">{{ __('We only scan :pct% of the disk', ['pct' => $coveragePct]) }}</span>
+                                        @endif
+                                    </div>
+                                    <div class="savings-card-grid-item">
+                                        <span class="savings-card-grid-label">{{ __('Estimated excluded') }}</span>
+                                        <span class="savings-card-grid-value">{{ $excludedHuman }}</span>
+                                    </div>
+                                </div>
+
+                                <div class="savings-card-disclaimer">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <circle cx="12" cy="12" r="10"></circle>
+                                        <path d="M12 16v-4"></path>
+                                        <path d="M12 8h.01"></path>
+                                    </svg>
+                                    <span>{{ __('A smaller backup doesn\'t prove it can be restored — verify restores to confirm.') }}</span>
+                                </div>
+                            @endif
+                        </div>
+                    @elseif ($hasLegacy)
+                        {{-- Legacy fallback: backup_bytes / transfer_bytes (pre-task-254 reports) --}}
+                        <div class="storage-grid">
+                            @if (isset($backupBytes))
+                                <div class="storage-item">
+                                    <div class="storage-label">{{ __('Added by latest backup') }}</div>
+                                    <div class="storage-value">{{ \App\Support\ByteSize::from($backupBytes)->toNullableHuman() }}</div>
+                                </div>
+                            @endif
+                            @if (isset($transferBytes))
+                                <div class="storage-item">
+                                    <div class="storage-label">{{ __('Transferred') }}</div>
+                                    <div class="storage-value">{{ \App\Support\ByteSize::from($transferBytes)->toNullableHuman() }}</div>
+                                </div>
+                            @endif
+                        </div>
+                    @else
+                        <div class="storage-grid">
+                            <div class="storage-item">
+                                <div class="storage-label">{{ __('Storage') }}</div>
+                                <div class="storage-value evidence-missing">{{ __('Not measured') }}</div>
+                            </div>
+                        </div>
+                    @endif
+                </section>
+            @endif
+
             {{-- Evidence Summary --}}
             <section aria-labelledby="evidence-summary-heading">
                 <h2 id="evidence-summary-heading" class="section-title">Evidence Summary</h2>
@@ -932,138 +1064,6 @@
                     @endif
                 </div>
             </section>
-
-            {{-- Storage --}}
-            @if (isset($payload['storage']) && is_array($payload['storage']))
-                <section aria-labelledby="storage-heading">
-                    <h2 id="storage-heading" class="section-title">Storage</h2>
-                    @php
-                        $storage = $payload['storage'];
-                        $savings = $storage['savings'] ?? null;
-                        $hasSavings = is_array($savings);
-                        $hasLegacy = isset($storage['backup_bytes']) || isset($storage['transfer_bytes']);
-                        $backupBytes = $storage['backup_bytes'] ?? null;
-                        $transferBytes = $storage['transfer_bytes'] ?? null;
-                    @endphp
-
-                    @if ($hasSavings)
-                        @php
-                            $baselineBytes = $savings['baseline_bytes'] ?? null;
-                            $scannedBytes = $savings['scanned_bytes'] ?? null;
-                            $excludedBytes = $savings['excluded_bytes'] ?? null;
-                            $storedBytes = $savings['stored_bytes'] ?? null;
-                            $reductionPct = $savings['reduction_pct'] ?? null;
-                            $coveragePct = $savings['coverage_pct'] ?? null;
-                            $nothingMeasured = $baselineBytes === null && $storedBytes === null;
-                            $barPercent = is_int($baselineBytes) && $baselineBytes > 0 && is_int($storedBytes) ? round(min(100, max(0, ($storedBytes / $baselineBytes) * 100)), 1) : null;
-                            $baselineHuman = \App\Support\ByteSize::from($baselineBytes)->toNullableHuman();
-                            $storedHuman = \App\Support\ByteSize::from($storedBytes)->toNullableHuman();
-                            $scannedHuman = \App\Support\ByteSize::from($scannedBytes)->toNullableHuman();
-                            $excludedHuman = \App\Support\ByteSize::from($excludedBytes)->toNullableHuman();
-                        @endphp
-                        <div class="savings-card">
-                            <div class="savings-card-header">
-                                <div class="savings-card-icon-tile" aria-hidden="true">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                        <path d="M3 3v18h18"></path>
-                                        <path d="m19 9-5 5-4-4-3 3"></path>
-                                    </svg>
-                                </div>
-                                <div>
-                                    <h3 class="savings-card-title">{{ __('Backup savings') }}</h3>
-                                    <p class="savings-card-subtitle">{{ __('Storage optimization') }}</p>
-                                </div>
-                            </div>
-
-                            @if ($nothingMeasured)
-                                <p class="savings-card-nothing">{{ __('Not measured yet') }}</p>
-                            @else
-                                @if (is_int($reductionPct) && $reductionPct >= 0)
-                                    <div class="savings-card-reduction">
-                                        <div class="savings-card-pct {{ $reductionPct > 0 ? '' : 'zero' }}">{{ $reductionPct }}%</div>
-                                        <div class="savings-card-reduction-text">
-                                            <h4 class="savings-card-reduction-heading">
-                                                {{ $reductionPct > 0 ? __('Less data backed up') : __('Same size as a full-disk backup') }}
-                                            </h4>
-                                            <p class="savings-card-reduction-subline">{{ __('Compared with a full-disk backup') }}</p>
-                                        </div>
-                                    </div>
-                                @elseif (!is_int($reductionPct) || $reductionPct < 0)
-                                    <p class="savings-card-not-available">
-                                        @if ($reductionPct === null)
-                                            {{ __('Size reduction is not available yet.') }}
-                                        @else
-                                            {{ __('Backup size is larger than the full-disk baseline.') }}
-                                        @endif
-                                    </p>
-                                @endif
-
-                                <div class="savings-card-metrics">
-                                    <div class="savings-card-metric-row">
-                                        <span class="savings-card-metric-label">{{ __('Actual backup') }}</span>
-                                        <span class="savings-card-metric-value">{{ $storedHuman }}</span>
-                                    </div>
-                                    @if ($barPercent !== null)
-                                        <div class="savings-bar-track">
-                                            <div class="savings-bar" role="img" aria-label="{{ __('Actual backup is :stored of a :baseline full-disk baseline', ['stored' => $storedHuman, 'baseline' => $baselineHuman]) }}" style="width: {{ $barPercent }}%"></div>
-                                        </div>
-                                    @endif
-                                    <div class="savings-card-metric-row">
-                                        <span class="savings-card-metric-label">{{ __('Full-disk baseline') }}</span>
-                                        <span class="savings-card-metric-value">{{ $baselineHuman }}</span>
-                                    </div>
-                                </div>
-
-                                <div class="savings-card-grid">
-                                    <div class="savings-card-grid-item">
-                                        <span class="savings-card-grid-label">{{ __('Scanned') }}</span>
-                                        <span class="savings-card-grid-value">{{ $scannedHuman }}</span>
-                                        @if ($coveragePct !== null)
-                                            <span class="savings-card-grid-caption">{{ __('We only scan :pct% of the disk', ['pct' => $coveragePct]) }}</span>
-                                        @endif
-                                    </div>
-                                    <div class="savings-card-grid-item">
-                                        <span class="savings-card-grid-label">{{ __('Estimated excluded') }}</span>
-                                        <span class="savings-card-grid-value">{{ $excludedHuman }}</span>
-                                    </div>
-                                </div>
-
-                                <div class="savings-card-disclaimer">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                        <circle cx="12" cy="12" r="10"></circle>
-                                        <path d="M12 16v-4"></path>
-                                        <path d="M12 8h.01"></path>
-                                    </svg>
-                                    <span>{{ __('A smaller backup doesn\'t prove it can be restored — verify restores to confirm.') }}</span>
-                                </div>
-                            @endif
-                        </div>
-                    @elseif ($hasLegacy)
-                        {{-- Legacy fallback: backup_bytes / transfer_bytes (pre-task-254 reports) --}}
-                        <div class="storage-grid">
-                            @if (isset($backupBytes))
-                                <div class="storage-item">
-                                    <div class="storage-label">{{ __('Added by latest backup') }}</div>
-                                    <div class="storage-value">{{ \App\Support\ByteSize::from($backupBytes)->toNullableHuman() }}</div>
-                                </div>
-                            @endif
-                            @if (isset($transferBytes))
-                                <div class="storage-item">
-                                    <div class="storage-label">{{ __('Transferred') }}</div>
-                                    <div class="storage-value">{{ \App\Support\ByteSize::from($transferBytes)->toNullableHuman() }}</div>
-                                </div>
-                            @endif
-                        </div>
-                    @else
-                        <div class="storage-grid">
-                            <div class="storage-item">
-                                <div class="storage-label">{{ __('Storage') }}</div>
-                                <div class="storage-value evidence-missing">{{ __('Not measured') }}</div>
-                            </div>
-                        </div>
-                    @endif
-                </section>
-            @endif
 
             {{-- Limitations --}}
             @php

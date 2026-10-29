@@ -407,3 +407,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-29 task-364 Test-speed proof: final serial/parallel numbers, fresh profile, rules section, and the conditional gate flip
 - 2026-10-29 task-365 Deploy test speed: cut the DUMPS readiness-timeout test from 120 s to ~1 s
 - 2026-10-29 task-366 Rules: align the Fast test runs section with the final numbers and the keep-warm runner
+- 2026-10-29 task-357 Report HTML: move the Storage section directly below Recovery Status (preview + export)
