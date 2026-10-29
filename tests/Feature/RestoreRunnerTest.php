@@ -584,7 +584,7 @@ it('restic restore non-zero exit: marks FAILED with error tail', function (): vo
 
 it('restore timeout: kills container and marks FAILED', function (): void {
     // Polling reads backup.* config (shared ResticWrapper poll loop)
-    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 1]);
+    config(['backup.poll_interval_ms' => 10]);
     [$server, $destination, $backup, $restore] = createRestorableFixtures();
 
     $executed = [];
@@ -593,6 +593,10 @@ it('restore timeout: kills container and marks FAILED', function (): void {
         'restore_state_running' => '{"Running":true,"ExitCode":0}',
         'restore_state_stopped' => '{"Running":true,"ExitCode":0}',
     ], function ($command): ?CommandResult {
+        if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+            config(['backup.max_run_seconds' => 1]);
+        }
+
         if (str_contains($command, 'docker kill')) {
             return new CommandResult(0, '');
         }
