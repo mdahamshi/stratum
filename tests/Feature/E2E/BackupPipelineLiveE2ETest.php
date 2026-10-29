@@ -383,13 +383,7 @@ function localResticSnapshots(int $destinationId): array
 {
     $destination = BackupDestination::findOrFail($destinationId);
 
-    $repository = (new ResticRepository)->build($destination)['repository'];
-    $env = [
-        'RESTIC_REPOSITORY' => $repository,
-        'RESTIC_PASSWORD' => (string) $destination->repository_password,
-        'AWS_ACCESS_KEY_ID' => (string) $destination->access_key,
-        'AWS_SECRET_ACCESS_KEY' => (string) $destination->secret_key,
-    ];
+    $env = (new ResticRepository)->build($destination)['env'];
 
     $envString = implode(' ', array_map(
         fn (string $key, string $value): string => '-e '.$key.'='.escapeshellarg($value),
