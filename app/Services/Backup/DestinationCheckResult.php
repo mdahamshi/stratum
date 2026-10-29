@@ -3,6 +3,7 @@
 namespace App\Services\Backup;
 
 use App\Enums\DestinationCheckStatus;
+use App\Enums\DestinationProbePhase;
 
 /**
  * Outcome of probing a backup destination for an existing restic repository.
@@ -17,6 +18,8 @@ final class DestinationCheckResult
     private function __construct(
         public readonly DestinationCheckStatus $status,
         public readonly ?string $errorMessage = null,
+        public readonly ?DestinationProbePhase $phase = null,
+        public readonly ?int $elapsedMs = null,
     ) {}
 
     public static function initialized(): self
@@ -32,6 +35,11 @@ final class DestinationCheckResult
     public static function failed(string $errorMessage): self
     {
         return new self(DestinationCheckStatus::FAILED, $errorMessage);
+    }
+
+    public static function failedAt(DestinationProbePhase $phase, int $elapsedMs, string $errorMessage): self
+    {
+        return new self(DestinationCheckStatus::FAILED, $errorMessage, $phase, $elapsedMs);
     }
 
     /**

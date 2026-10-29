@@ -3,12 +3,14 @@
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Enums\DestinationCheckStatus;
+use App\Enums\DestinationProbePhase;
 use App\Exceptions\ConnectionException;
 use App\Exceptions\TimeoutException;
 use App\Models\BackupDestination;
 use App\Models\Server;
 use App\Services\Backup\DestinationConnectionTester;
 use App\Services\Backup\ResticRepository;
+use Illuminate\Support\Facades\Log;
 use Mockery\MockInterface;
 
 /**
@@ -229,7 +231,11 @@ it('runs the probe with a 60 second executor window', function (): void {
 
     (new DestinationConnectionTester($executor, new ResticRepository))->test(probeTesterServer(), probeTesterDestination());
 
-    expect(probeTesterProbeCall($executed)['timeout'])->toBe(60);
+    $preflight = collect($executed)->first(fn (array $call) => str_contains($call['command'], 'docker version'));
+    $restic = probeTesterProbeCall($executed);
+
+    expect($preflight['timeout'])->toBe(10)
+        ->and($restic['timeout'])->toBe(50);
 });
 
 it('takes the repository URL and credentials from ResticRepository', function (): void {
@@ -498,4 +504,142 @@ it('probes only — it never initialises the repository and never persists anyth
         ->and($destination->exists)->toBeFalse()
         ->and(BackupDestination::count())->toBe(0)
         ->and(Server::count())->toBe(0);
+});
+
+it('returns phase DOCKER when the docker preflight exits non-zero', function (): void {
+    $executed = [];
+    $disconnected = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function (Server $server, string $command, ?int $timeoutSeconds = null) use (&$executed): CommandResult {
+            $executed[] = ['command' => $command, 'timeout' => $timeoutSeconds];
+
+            if (str_contains($command, 'docker version')) {
+                return new CommandResult(1, '', 'docker: command not found');
+            }
+
+            return new CommandResult(0, '');
+        });
+    $executor->shouldReceive('disconnect')
+        ->andReturnUsing(function (Server $server) use (&$disconnected): void {
+            $disconnected[] = $server;
+        });
+    $executor->shouldReceive('disconnectAll');
+
+    $result = (new DestinationConnectionTester($executor, new ResticRepository))
+        ->test(probeTesterServer(), probeTesterDestination());
+
+    expect($result->status)->toBe(DestinationCheckStatus::FAILED)
+        ->and($result->phase)->toBe(DestinationProbePhase::DOCKER)
+        ->and($result->message())->toContain('docker: command not found');
+});
+
+it('returns phase SSH with elapsedMs greater than zero when the preflight times out', function (): void {
+    $executed = [];
+    $disconnected = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function (Server $server, string $command, ?int $timeoutSeconds = null) use (&$executed): CommandResult {
+            $executed[] = ['command' => $command, 'timeout' => $timeoutSeconds];
+
+            if (str_contains($command, 'docker version')) {
+                throw new TimeoutException('timed out');
+            }
+
+            return new CommandResult(0, '');
+        });
+    $executor->shouldReceive('disconnect')
+        ->andReturnUsing(function (Server $server) use (&$disconnected): void {
+            $disconnected[] = $server;
+        });
+    $executor->shouldReceive('disconnectAll');
+
+    $result = (new DestinationConnectionTester($executor, new ResticRepository))
+        ->test(probeTesterServer(), probeTesterDestination());
+
+    expect($result->status)->toBe(DestinationCheckStatus::FAILED)
+        ->and($result->phase)->toBe(DestinationProbePhase::SSH)
+        ->and($result->elapsedMs)->toBeGreaterThan(0);
+});
+
+it('returns phase RESTIC with elapsedMs greater than zero when the restic probe times out', function (): void {
+    $executed = [];
+    $disconnected = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function (Server $server, string $command, ?int $timeoutSeconds = null) use (&$executed): CommandResult {
+            $executed[] = ['command' => $command, 'timeout' => $timeoutSeconds];
+
+            if (str_contains($command, 'docker version')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'cat config')) {
+                throw new TimeoutException('timed out');
+            }
+
+            return new CommandResult(0, '');
+        });
+    $executor->shouldReceive('disconnect')
+        ->andReturnUsing(function (Server $server) use (&$disconnected): void {
+            $disconnected[] = $server;
+        });
+    $executor->shouldReceive('disconnectAll');
+
+    $result = (new DestinationConnectionTester($executor, new ResticRepository))
+        ->test(probeTesterServer(), probeTesterDestination());
+
+    expect($result->status)->toBe(DestinationCheckStatus::FAILED)
+        ->and($result->phase)->toBe(DestinationProbePhase::RESTIC)
+        ->and($result->elapsedMs)->toBeGreaterThan(0);
+});
+
+it('calls Log::warning with backup_destination.probe_failed and redacted context', function (): void {
+    Log::spy();
+
+    $passphrase = 'corr3ct-h0rse-battery-staple';
+    $secretKey = 'wJalrXUtnFEMI/K7MDENG+bPxRfiCYzample';
+    $destination = probeTesterDestination([
+        'repository_password' => $passphrase,
+        'secret_key' => $secretKey,
+    ]);
+
+    $executed = [];
+    $disconnected = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function (Server $server, string $command, ?int $timeoutSeconds = null) use (&$executed): CommandResult {
+            $executed[] = ['command' => $command, 'timeout' => $timeoutSeconds];
+
+            throw new RuntimeException('boom');
+        });
+    $executor->shouldReceive('disconnect')
+        ->andReturnUsing(function (Server $server) use (&$disconnected): void {
+            $disconnected[] = $server;
+        });
+    $executor->shouldReceive('disconnectAll');
+
+    $result = (new DestinationConnectionTester($executor, new ResticRepository))
+        ->test(probeTesterServer(), $destination);
+
+    $contexts = [];
+    Log::shouldHaveReceived('warning')->withArgs(function (string $message, array $context) use (&$contexts): bool {
+        if ($message === 'backup_destination.probe_failed') {
+            $contexts[] = $context;
+        }
+
+        return true;
+    });
+
+    expect($contexts)->not->toBeEmpty();
+
+    $context = $contexts[0];
+    expect($context)->toHaveKeys(['driver', 'endpoint', 'bucket', 'region', 'phase', 'elapsed_ms', 'error']);
+
+    $json = json_encode($context);
+    expect($json)->not->toContain($passphrase)
+        ->and($json)->not->toContain($secretKey)
+        ->and($json)->not->toContain('AKIAEXAMPLE')
+        ->and($json)->not->toContain('docker run')
+        ->and($json)->not->toContain('cat config');
 });

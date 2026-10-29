@@ -109,6 +109,10 @@ new #[Title('Backup Destinations')] class extends Component {
 
     public $testMessage = null;
 
+    public $testPhase = null;
+
+    public $testElapsedMs = null;
+
     protected function rules(): array
     {
         return new StoreBackupDestinationRequest()->rules();
@@ -558,6 +562,8 @@ new #[Title('Backup Destinations')] class extends Component {
 
         $this->testStatus = $result->status->value;
         $this->testMessage = $result->status === DestinationCheckStatus::FAILED ? $result->message() : null;
+        $this->testPhase = $result->phase?->name;
+        $this->testElapsedMs = $result->elapsedMs;
     }
 
     /**
@@ -568,6 +574,8 @@ new #[Title('Backup Destinations')] class extends Component {
     {
         $this->testStatus = null;
         $this->testMessage = null;
+        $this->testPhase = null;
+        $this->testElapsedMs = null;
     }
 
     /**
@@ -580,7 +588,7 @@ new #[Title('Backup Destinations')] class extends Component {
         return match ($this->testStatus) {
             DestinationCheckStatus::INITIALIZED->value => __('Connected — repository initialized'),
             DestinationCheckStatus::UNINITIALIZED->value => __('Connected — repository will be initialized on first backup'),
-            DestinationCheckStatus::FAILED->value => __('Failed: :reason', ['reason' => $this->testMessage]),
+            DestinationCheckStatus::FAILED->value => $this->testPhase !== null && $this->testElapsedMs !== null ? __('Failed at :phase after :seconds s: :reason', ['phase' => $this->testPhase, 'seconds' => max(1, intdiv((int) $this->testElapsedMs, 1000)), 'reason' => $this->testMessage]) : __('Failed: :reason', ['reason' => $this->testMessage]),
             default => null,
         };
     }
@@ -675,6 +683,8 @@ new #[Title('Backup Destinations')] class extends Component {
         $this->testServerId = '';
         $this->testStatus = null;
         $this->testMessage = null;
+        $this->testPhase = null;
+        $this->testElapsedMs = null;
     }
 
     public function getManifestSize(Backup $backup): string

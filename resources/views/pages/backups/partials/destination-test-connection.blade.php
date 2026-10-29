@@ -40,6 +40,7 @@
     </span>
 </div>
 
+{{-- Phase/elapsed diagnostics (GF-26) are folded into testResultMessage. --}}
 @if ($this->testResultMessage !== null)
     <flux:callout class="mt-3" data-test="test-connection-result" :variant="$this->testStatus === 'failed' ? 'danger' : 'success'" :icon="$this->testStatus === 'failed' ? 'exclamation-triangle' : 'check-circle'">
         {{ $this->testResultMessage }}

@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\BackupDriver;
+use App\Enums\DestinationProbePhase;
 use App\Enums\ServerConnectionStatus;
 use App\Models\BackupDestination;
 use App\Models\Server;
@@ -319,4 +320,36 @@ it('wires the probe for a live round trip in both modals', function (): void {
             ->toContain('wire:target="testConnection"')
             ->toContain('wire:loading.attr="data-flux-loading"');
     }
+});
+
+it('renders the phase name and elapsed seconds in the failure callout', function (): void {
+    Queue::fake();
+
+    $user = User::factory()->create();
+    $server = Server::factory()->for($user)->create(['name' => 'Web Host']);
+    $this->actingAs($user);
+
+    $calls = [];
+    bindProbeTester(
+        DestinationCheckResult::failedAt(DestinationProbePhase::RESTIC, 5000, 'restic: timeout'),
+        $calls,
+    );
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('name', 'Offsite')
+        ->set('driver', BackupDriver::S3->value)
+        ->set('endpoint', 'acct.example.com')
+        ->set('bucket', 'stratum-backups')
+        ->set('region', 'us-east-1')
+        ->set('accessKey', 'AKIATYPED')
+        ->set('secretKey', 'typed-secret')
+        ->set('repository', 'rest:https://acct.example.com/stratum-backups')
+        ->set('repositoryPassword', 'typed-passphrase')
+        ->set('testServerId', (string) $server->id)
+        ->call('testConnection')
+        ->assertOk()
+        ->assertSee('RESTIC')
+        ->assertSee('5')
+        ->assertSeeHtml('data-test="test-connection-result"');
 });

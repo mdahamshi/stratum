@@ -432,10 +432,19 @@ ephemeral form feedback — nothing persisted on the destination row.
 - [x] **GF-26a — `DestinationConnectionTester` service.** Transient
       `BackupDestination` + `Server` in → three-way result value out;
       repository URL + env **delegate to `ResticRepository::build()`** (never
-      re-implement the per-driver mapping); `restic cat config` in a throwaway
-      container via `ServerExecutor::execute(..., timeoutSeconds)`; container
-      naming + `docker rm -f` cleanup mirror `ResticWrapper`; `disconnect()` in
-      `finally` (HostConnectionTester shape).
+      re-implement the per-driver mapping); two-phase probe via
+      `ServerExecutor::execute(..., timeoutSeconds)`: (1) DOCKER preflight
+      `docker version --format '{{.Server.Version}}'` capped at 10s; (2) RESTIC
+      `docker run --rm ... restic cat config` capped at 50s; total worst case
+      60s. A preflight timeout is reported as phase SSH (measured elapsed),
+      a preflight non-zero exit as phase DOCKER (stderr tail), a restic
+      timeout as phase RESTIC (measured elapsed; message names endpoint
+      scheme, DNS from the target host, and bucket access). Container naming +
+      `docker rm -f` cleanup mirror `ResticWrapper`; `disconnect()` in `finally`.
+      Every FAILED result calls `Log::warning('backup_destination.probe_failed', ...)`
+      with driver, endpoint, bucket, region, phase, elapsed_ms, and a redacted
+      error (no access_key/secret_key/repository_password, no raw command);
+      `discardProbeContainer()` failures are logged at debug.
 - [x] **GF-26b — Destinations-form wiring.** In `⚡destinations.blade.php`
       create/edit modal: CONNECTED-servers dropdown + Test button (`wire:loading`)
       + inline three-way result; transient model from typed form data, edit-mode

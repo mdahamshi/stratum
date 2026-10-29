@@ -4,6 +4,7 @@ namespace App\Services\Backup;
 
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
+use App\Enums\DestinationProbePhase;
 use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
 use App\Exceptions\HostKeyMismatchException;
@@ -12,6 +13,7 @@ use App\Models\BackupDestination;
 use App\Models\Server;
 use App\Support\ShellQuote;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
@@ -33,10 +35,14 @@ use Throwable;
 class DestinationConnectionTester
 {
     /**
-     * A single fast restic call, but a cold S3/B2 handshake plus image pull can
-     * outrun the executor's 30s default window, so the probe gets its own.
+     * Docker availability preflight cap.
      */
-    private const PROBE_TIMEOUT_SECONDS = 60;
+    private const DOCKER_PREFLIGHT_TIMEOUT_SECONDS = 10;
+
+    /**
+     * restic probe cap. Total worst case stays 60s (10 + 50).
+     */
+    private const RESTIC_PROBE_TIMEOUT_SECONDS = 50;
 
     /**
      * Cleanup is best-effort, so it must never be the slow thing.
@@ -135,46 +141,142 @@ class DestinationConnectionTester
         try {
             $repository = $this->resticRepository->build($destination);
         } catch (RuntimeException|InvalidArgumentException $e) {
-            return DestinationCheckResult::failed($e->getMessage());
+            $result = DestinationCheckResult::failed($e->getMessage());
+            $this->logProbeFailure($destination, null, 0, $e::class);
+
+            return $result;
         }
 
+        // Phase 1: docker preflight. A missing docker (or a dead SSH session)
+        // is reported before we ever try to run restic.
+        $preflightStart = microtime(true);
+        try {
+            $preflight = $this->executor->execute(
+                $server,
+                "docker version --format '{{.Server.Version}}'",
+                self::DOCKER_PREFLIGHT_TIMEOUT_SECONDS,
+            );
+        } catch (TimeoutException $e) {
+            $elapsed = max(1, (int) round((microtime(true) - $preflightStart) * 1000));
+            $result = DestinationCheckResult::failedAt(
+                DestinationProbePhase::SSH,
+                $elapsed,
+                __('Checking the backup destination timed out after :seconds seconds. The host may be slow, unreachable, or Docker may be unavailable.', [
+                    'seconds' => self::DOCKER_PREFLIGHT_TIMEOUT_SECONDS,
+                ]),
+            );
+            $this->logProbeFailure($destination, DestinationProbePhase::SSH, $elapsed, $e::class);
+
+            return $result;
+        } catch (ConnectionException) {
+            $elapsed = max(1, (int) round((microtime(true) - $preflightStart) * 1000));
+            $result = DestinationCheckResult::failed(
+                __('Could not reach the host to check the backup destination. Check the hostname and SSH port.')
+            );
+            $this->logProbeFailure($destination, DestinationProbePhase::SSH, $elapsed, ConnectionException::class);
+
+            return $result;
+        } catch (AuthenticationException) {
+            $elapsed = max(1, (int) round((microtime(true) - $preflightStart) * 1000));
+            $result = DestinationCheckResult::failed(
+                __('SSH authentication failed while checking the backup destination. Check the SSH user and private key.')
+            );
+            $this->logProbeFailure($destination, DestinationProbePhase::SSH, $elapsed, AuthenticationException::class);
+
+            return $result;
+        } catch (HostKeyMismatchException) {
+            $elapsed = max(1, (int) round((microtime(true) - $preflightStart) * 1000));
+            $result = DestinationCheckResult::failed(
+                __('The host key has changed since the last connection, so the backup destination was not checked. This may indicate a MITM attack or a legitimate server reinstall.')
+            );
+            $this->logProbeFailure($destination, DestinationProbePhase::SSH, $elapsed, HostKeyMismatchException::class);
+
+            return $result;
+        } catch (Throwable $e) {
+            $elapsed = max(1, (int) round((microtime(true) - $preflightStart) * 1000));
+            $result = DestinationCheckResult::failed(
+                __('Could not check the backup destination.')
+            );
+            $this->logProbeFailure($destination, DestinationProbePhase::DOCKER, $elapsed, $e::class);
+
+            return $result;
+        }
+
+        if (! $preflight->successful()) {
+            $elapsed = max(1, (int) round((microtime(true) - $preflightStart) * 1000));
+            $reason = ResticJsonParser::tailErrorOutput(trim($preflight->stderr)) ?: trim($preflight->stdout);
+            $tail = $reason !== '' ? $reason : ResticJsonParser::tailErrorOutput(trim($preflight->stderr));
+            $result = DestinationCheckResult::failedAt(
+                DestinationProbePhase::DOCKER,
+                $elapsed,
+                $reason !== '' ? $reason : __('Could not check the backup destination.'),
+            );
+            $this->logProbeFailure($destination, DestinationProbePhase::DOCKER, $elapsed, $tail);
+
+            return $result;
+        }
+
+        // Phase 2: restic probe.
+        $resticStart = microtime(true);
         try {
             $probe = $this->executor->execute(
                 $server,
                 $this->probeCommand($container, $repository['env']),
-                self::PROBE_TIMEOUT_SECONDS,
+                self::RESTIC_PROBE_TIMEOUT_SECONDS,
             );
-        } catch (TimeoutException) {
-            return DestinationCheckResult::failed(
-                __('Checking the backup destination timed out after :seconds seconds. The host may be slow, unreachable, or the repository backend may be down.', [
-                    'seconds' => self::PROBE_TIMEOUT_SECONDS,
-                ])
+        } catch (TimeoutException $e) {
+            $elapsed = max(1, (int) round((microtime(true) - $resticStart) * 1000));
+            $result = DestinationCheckResult::failedAt(
+                DestinationProbePhase::RESTIC,
+                $elapsed,
+                __('Checking the backup destination timed out. Check the endpoint scheme (http versus https), DNS resolution from the target host, and bucket access.', [
+                    'seconds' => self::RESTIC_PROBE_TIMEOUT_SECONDS,
+                ]),
             );
+            $this->logProbeFailure($destination, DestinationProbePhase::RESTIC, $elapsed, $e::class);
+
+            return $result;
         } catch (ConnectionException) {
-            return DestinationCheckResult::failed(
+            $elapsed = max(1, (int) round((microtime(true) - $resticStart) * 1000));
+            $result = DestinationCheckResult::failed(
                 __('Could not reach the host to check the backup destination. Check the hostname and SSH port.')
             );
+            $this->logProbeFailure($destination, DestinationProbePhase::SSH, $elapsed, ConnectionException::class);
+
+            return $result;
         } catch (AuthenticationException) {
-            return DestinationCheckResult::failed(
+            $elapsed = max(1, (int) round((microtime(true) - $resticStart) * 1000));
+            $result = DestinationCheckResult::failed(
                 __('SSH authentication failed while checking the backup destination. Check the SSH user and private key.')
             );
+            $this->logProbeFailure($destination, DestinationProbePhase::SSH, $elapsed, AuthenticationException::class);
+
+            return $result;
         } catch (HostKeyMismatchException) {
-            return DestinationCheckResult::failed(
+            $elapsed = max(1, (int) round((microtime(true) - $resticStart) * 1000));
+            $result = DestinationCheckResult::failed(
                 __('The host key has changed since the last connection, so the backup destination was not checked. This may indicate a MITM attack or a legitimate server reinstall.')
             );
-        } catch (Throwable) {
-            return DestinationCheckResult::failed(
+            $this->logProbeFailure($destination, DestinationProbePhase::SSH, $elapsed, HostKeyMismatchException::class);
+
+            return $result;
+        } catch (Throwable $e) {
+            $elapsed = max(1, (int) round((microtime(true) - $resticStart) * 1000));
+            $result = DestinationCheckResult::failed(
                 __('Could not check the backup destination.')
             );
+            $this->logProbeFailure($destination, DestinationProbePhase::RESTIC, $elapsed, $e::class);
+
+            return $result;
         }
 
-        return $this->interpret($probe, $repository['repository']);
+        return $this->interpret($probe, $repository['repository'], $destination, max(1, (int) round((microtime(true) - $resticStart) * 1000)));
     }
 
     /**
      * Map the probe's exit code + stderr onto the three-way result.
      */
-    private function interpret(CommandResult $probe, string $repository): DestinationCheckResult
+    private function interpret(CommandResult $probe, string $repository, BackupDestination $destination, int $elapsedMs = 0): DestinationCheckResult
     {
         if ($probe->successful()) {
             return DestinationCheckResult::initialized();
@@ -185,8 +287,16 @@ class DestinationConnectionTester
         }
 
         $reason = ResticJsonParser::tailErrorOutput(trim($probe->stderr)) ?: trim($probe->stdout);
+        $error = $reason !== '' ? $reason : __('Could not check the backup destination.');
 
-        return DestinationCheckResult::failed($reason);
+        $result = DestinationCheckResult::failedAt(
+            DestinationProbePhase::INTERPRET,
+            max(1, $elapsedMs),
+            $error,
+        );
+        $this->logProbeFailure($destination, DestinationProbePhase::INTERPRET, max(1, $elapsedMs), $reason !== '' ? $reason : 'interpret_failed');
+
+        return $result;
     }
 
     /**
@@ -296,8 +406,26 @@ class DestinationConnectionTester
                 "docker rm -f {$container} 2>/dev/null || true",
                 self::CLEANUP_TIMEOUT_SECONDS,
             );
-        } catch (Throwable) {
-            // Best effort only — see above.
+        } catch (Throwable $e) {
+            Log::debug('backup_destination.probe_cleanup_failed', [
+                'container' => $container,
+                'container_name' => $container,
+                'exception' => $e::class,
+                'exception_class' => $e::class,
+            ]);
         }
+    }
+
+    private function logProbeFailure(BackupDestination $destination, ?DestinationProbePhase $phase, int $elapsedMs, string $error): void
+    {
+        Log::warning('backup_destination.probe_failed', [
+            'driver' => $destination->driver,
+            'endpoint' => $destination->endpoint,
+            'bucket' => $destination->bucket,
+            'region' => $destination->region,
+            'phase' => $phase,
+            'elapsed_ms' => $elapsedMs,
+            'error' => $error,
+        ]);
     }
 }
