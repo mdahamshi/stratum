@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\BackupPhase;
 use App\Enums\BackupStatus;
 use App\Enums\BackupTrigger;
 use Database\Factories\BackupFactory;
@@ -30,6 +31,12 @@ use Illuminate\Support\Carbon;
     'plan_id',
     'destination_id',
     'status',
+    'phase',
+    'progress_percent',
+    'progress_bytes_done',
+    'progress_total_bytes',
+    'progress_files_done',
+    'progress_total_files',
     'snapshot_id',
     'started_at',
     'completed_at',
@@ -82,6 +89,12 @@ class Backup extends Model
         return [
             'status' => BackupStatus::class,
             'trigger' => BackupTrigger::class,
+            'phase' => BackupPhase::class,
+            'progress_percent' => 'float',
+            'progress_bytes_done' => 'integer',
+            'progress_total_bytes' => 'integer',
+            'progress_files_done' => 'integer',
+            'progress_total_files' => 'integer',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
             'manifest' => 'array',

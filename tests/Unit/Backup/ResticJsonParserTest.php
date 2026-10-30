@@ -45,6 +45,48 @@ JSON;
         $this->assertEquals(2, $summary['files_new']);
     }
 
+    public function test_parse_latest_status_returns_last_backup_status(): void
+    {
+        $rawOutput = <<<'JSON'
+{"message_type":"status","percent_done":0.1,"total_files":10,"total_bytes":1024,"files_done":1,"bytes_done":100}
+{"message_type":"status","percent_done":0.42,"total_files":10,"total_bytes":1024,"files_done":5,"bytes_done":512}
+{"message_type":"summary","snapshot_id":"abc","files_new":5}
+JSON;
+
+        $status = ResticJsonParser::parseLatestStatus($rawOutput);
+
+        $this->assertNotNull($status);
+        $this->assertSame(0.42, $status['percent_done']);
+        $this->assertSame(512, $status['bytes_done']);
+        $this->assertSame(1024, $status['total_bytes']);
+        $this->assertSame(5, $status['files_done']);
+        $this->assertSame(10, $status['total_files']);
+    }
+
+    public function test_parse_latest_status_accepts_restore_keys(): void
+    {
+        $rawOutput = <<<'JSON'
+{"message_type":"status","percent_done":0.7,"total_files":20,"total_bytes":2048,"files_restored":7,"bytes_restored":1024}
+JSON;
+
+        $status = ResticJsonParser::parseLatestStatus($rawOutput);
+
+        $this->assertNotNull($status);
+        $this->assertSame(1024, $status['bytes_done']);
+        $this->assertSame(7, $status['files_done']);
+    }
+
+    public function test_parse_latest_status_returns_null_when_none(): void
+    {
+        $rawOutput = <<<'JSON'
+{"message_type":"summary","snapshot_id":"abc"}
+not json
+JSON;
+
+        $this->assertNull(ResticJsonParser::parseLatestStatus($rawOutput));
+        $this->assertNull(ResticJsonParser::parseLatestStatus(''));
+    }
+
     public function test_parse_restic_summary_returns_null_for_empty(): void
     {
         $summary = ResticJsonParser::parseResticSummary('');

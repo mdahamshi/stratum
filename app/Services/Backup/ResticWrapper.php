@@ -139,10 +139,39 @@ class ResticWrapper
 
         $cmd = $this->buildResticCommand($containerName, $env, $resticCmd, $resticImage, $volumeString);
 
+        // Build an onPoll closure that captures restic progress (best-effort, never fails the run).
+        $recorder = new ResticProgressRecorder($this->executor);
+        $onPoll = function () use ($server, $containerName, $backupId, $recorder): void {
+            if ($backupId === null) {
+                return;
+            }
+
+            try {
+                $recorder->capture($server, $containerName, function (array $status) use ($backupId): void {
+                    $backup = Backup::find($backupId);
+                    if ($backup === null) {
+                        return;
+                    }
+
+                    $percentDone = (float) ($status['percent_done'] ?? 0);
+
+                    $backup->update([
+                        'progress_percent' => max((float) ($backup->progress_percent ?? 0), round($percentDone * 100, 2)),
+                        'progress_bytes_done' => (int) ($status['bytes_done'] ?? 0),
+                        'progress_total_bytes' => (int) ($status['total_bytes'] ?? 0),
+                        'progress_files_done' => (int) ($status['files_done'] ?? 0),
+                        'progress_total_files' => (int) ($status['total_files'] ?? 0),
+                    ]);
+                });
+            } catch (\Throwable) {
+                // Progress capture must never fail the run.
+            }
+        };
+
         // Run and poll via the shared probe (handles pre-cleanup, launch, poll)
         // Post-cleanup in finally after reading logs
         try {
-            $pollResult = $this->probe->runAndPoll($server, $containerName, $cmd, PollOptions::forBackup($backupId ?? 0));
+            $pollResult = $this->probe->runAndPoll($server, $containerName, $cmd, PollOptions::forBackup($backupId ?? 0, $onPoll));
 
             if ($pollResult->health_status === 'launch_failed') {
                 throw new \RuntimeException("Failed to launch restic container: {$pollResult->launch_error}");

@@ -6,6 +6,7 @@ use App\Contracts\ServerExecutor;
 use App\Enums\AlertType;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
+use App\Enums\BackupPhase;
 use App\Enums\BackupStatus;
 use App\Models\Application;
 use App\Models\Backup;
@@ -133,6 +134,7 @@ class BackupRunner
             $databases = $this->detectDatabases($server);
 
             // Run database dumps
+            $backup->update(['phase' => BackupPhase::DUMPING_DATABASES]);
             $dbDumpResults = $this->dumpEngine->runDumps($server, $backup->getKey(), $stagingDir, $databases);
 
             // Check if all DB dumps failed/skipped
@@ -144,10 +146,12 @@ class BackupRunner
             }
 
             // Stage compose project files
+            $backup->update(['phase' => BackupPhase::STAGING_COMPOSE]);
             $composeFileResults = $this->composeStagingEngine->runStaging($server, $backup->getKey(), $composeStagingDir);
 
             // Initialize restic repository
             $repoConfig = $this->resticRepository->build($destination);
+            $backup->update(['phase' => BackupPhase::BACKING_UP]);
             $this->resticWrapper->initIfNeeded($server, $repoConfig['env'], $backup->getKey());
 
             // Prepare paths for restic: included host paths + staging dump dir + compose staging dir
@@ -156,6 +160,7 @@ class BackupRunner
             // Run restic backup
             $containerName = "stratum-restic-{$server->getKey()}-{$backup->getKey()}";
             $resticResult = $this->resticWrapper->backup($server, $containerName, $repoConfig['env'], $resticPaths, $backup->getKey());
+            $backup->update(['phase' => BackupPhase::FINALIZING]);
 
             // Get snapshot paths for verification
             $snapshotPaths = $this->resticWrapper->snapshotPaths($server, $resticResult['snapshot_id'], $repoConfig['env'], $backup->getKey());

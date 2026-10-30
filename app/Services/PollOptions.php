@@ -27,25 +27,30 @@ class PollOptions
 
         /** Whether to kill the container on timeout. Default: true */
         public bool $killOnTimeout = true,
+
+        /** Optional closure invoked once per poll iteration after the running check. */
+        public ?Closure $onPoll = null,
     ) {}
 
     /** Default options for backup/restic operations (heartbeats backup row). */
-    public static function forBackup(int $backupId): self
+    public static function forBackup(int $backupId, ?Closure $onPoll = null): self
     {
         return new self(
             maxRunSeconds: Config::get('backup.max_run_seconds'),
             pollIntervalMs: Config::get('backup.poll_interval_ms'),
             heartbeat: fn () => Backup::whereKey($backupId)->update(['updated_at' => now()]),
+            onPoll: $onPoll,
         );
     }
 
     /** Default options for restore operations (heartbeats restore row). */
-    public static function forRestore(int $restoreId): self
+    public static function forRestore(int $restoreId, ?Closure $onPoll = null): self
     {
         return new self(
             maxRunSeconds: Config::get('backup.max_run_seconds'),
             pollIntervalMs: Config::get('backup.poll_interval_ms'),
             heartbeat: fn () => Restore::whereKey($restoreId)->update(['updated_at' => now()]),
+            onPoll: $onPoll,
         );
     }
 

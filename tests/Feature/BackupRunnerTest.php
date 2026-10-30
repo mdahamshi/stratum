@@ -4,6 +4,7 @@ use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
+use App\Enums\BackupPhase;
 use App\Enums\BackupStatus;
 use App\Enums\MountType;
 use App\Enums\Policy;
@@ -705,8 +706,8 @@ JSON,
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker inspect --format') && str_contains($c, 'stratum-restic-snap-'))->count())->toBe(2);
     // Stats container polling
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker inspect --format') && str_contains($c, 'stratum-restic-stats-'))->count())->toBe(2);
-    // docker logs (1 for init container, 1 for backup container, 1 for snapshots container, 1 for stats container)
-    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker logs') && str_contains($c, 'stratum-restic-'))->count())->toBe(4);
+    // docker logs (1 for init container, 1 for backup container, 1 for snapshots container, 1 for stats container, 1 for progress tail)
+    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker logs') && str_contains($c, 'stratum-restic-'))->count())->toBe(5);
     // cleanup (probe rm, init rm, backup start rm, backup end rm, snapshots start rm, snapshots end rm, stats start rm, stats end rm)
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f stratum-restic-'))->count())->toBe(10);
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'rm -rf') && str_contains($c, '/dumps'))->count())->toBe(1);
@@ -4960,4 +4961,145 @@ JSON,
     expect($snapCmds)->toHaveCount(2);
     expect($snapCmds[0])->toContain('--summary');
     expect($snapCmds[1])->not->toContain('--summary');
+});
+
+it('persists restic progress 42.00 with bytes and files and ends at FINALIZING', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10, 'backup.stats_timeout_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $config = [
+        'docker_ps' => '',
+        'docker_inspect' => '',
+        'docker_logs' => <<<'JSON'
+{"message_type":"status","percent_done":0.42,"total_files":10,"total_bytes":1024,"files_done":5,"bytes_done":512}
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
+JSON,
+        'docker_snapshots_logs' => '[]',
+        'docker_restic_stats_logs' => '{"total_size":525}',
+    ];
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config);
+
+    $runner = makeBackupRunner($executor);
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    $fresh = Backup::find($backup->id);
+
+    expect($fresh->progress_percent)->toBe(42.0)
+        ->and($fresh->progress_bytes_done)->toBe(512)
+        ->and($fresh->progress_total_bytes)->toBe(1024)
+        ->and($fresh->progress_files_done)->toBe(5)
+        ->and($fresh->progress_total_files)->toBe(10)
+        ->and($fresh->phase)->toBe(BackupPhase::FINALIZING);
+});
+
+
+it('sets phase to DUMPING_DATABASES while dumpEngine runs dumps', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10, 'backup.stats_timeout_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, [
+        'docker_logs' => <<<'JSON'
+{"message_type":"status","total_files":10,"total_bytes":1024,"files_done":5,"bytes_done":512}
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
+JSON,
+        'docker_snapshots_logs' => '[]',
+        'docker_restic_stats_logs' => '{"total_size":525}',
+    ]);
+
+    $seenPhase = null;
+    $dumpEngine = Mockery::mock(DatabaseDumpEngine::class);
+    $dumpEngine->shouldReceive('runDumps')->andReturnUsing(function ($srv, $backupId, $stagingDir, $databases) use (&$seenPhase) {
+        $seenPhase = Backup::find($backupId)?->phase;
+        return [['status' => 'ok', 'container' => 'postgres', 'file' => '/tmp/dump.sql.gz', 'database' => 'test', 'integrity_ok' => true]];
+    });
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        $dumpEngine,
+        new ComposeStagingEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    $runner->run($server, $destination, $plan);
+
+    expect($seenPhase)->toBe(BackupPhase::DUMPING_DATABASES);
+});
+
+it('sets phase to STAGING_COMPOSE while composeStagingEngine runs staging', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10, 'backup.stats_timeout_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, [
+        'docker_logs' => <<<'JSON'
+{"message_type":"status","total_files":10,"total_bytes":1024,"files_done":5,"bytes_done":512}
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
+JSON,
+        'docker_snapshots_logs' => '[]',
+        'docker_restic_stats_logs' => '{"total_size":525}',
+    ]);
+
+    $seenPhase = null;
+    $composeStagingEngine = Mockery::mock(ComposeStagingEngine::class);
+    $composeStagingEngine->shouldReceive('runStaging')->andReturnUsing(function ($srv, $backupId, $composeStagingDir) use (&$seenPhase) {
+        $seenPhase = Backup::find($backupId)?->phase;
+        return [];
+    });
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        $composeStagingEngine,
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    $runner->run($server, $destination, $plan);
+
+    expect($seenPhase)->toBe(BackupPhase::STAGING_COMPOSE);
+});
+
+it('sets phase to BACKING_UP before restic backup/initIfNeeded runs', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10, 'backup.stats_timeout_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, [
+        'docker_logs' => <<<'JSON'
+{"message_type":"status","total_files":10,"total_bytes":1024,"files_done":5,"bytes_done":512}
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
+JSON,
+        'docker_snapshots_logs' => '[]',
+        'docker_restic_stats_logs' => '{"total_size":525}',
+    ]);
+
+    $seenPhase = null;
+    $resticWrapper = Mockery::mock(ResticWrapper::class);
+    $resticWrapper->shouldReceive('initIfNeeded')->andReturnUsing(function ($srv, $env, $backupId) use (&$seenPhase) {
+        $seenPhase = Backup::find($backupId)?->phase;
+        return null;
+    });
+    $resticWrapper->shouldReceive('backup')->andReturn(['snapshot_id' => 'abc123', 'files_new' => 5, 'bytes_added' => 1024, 'total_files' => 15, 'total_bytes' => 2048]);
+    $resticWrapper->shouldReceive('snapshotPaths')->andReturn(['/mnt/data/test-app']);
+    $resticWrapper->shouldReceive('snapshotFootprint')->andReturn(525);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ComposeStagingEngine($executor),
+        $resticWrapper,
+        app(AuditLogger::class),
+    );
+
+    $runner->run($server, $destination, $plan);
+
+    expect($seenPhase)->toBe(BackupPhase::BACKING_UP);
 });

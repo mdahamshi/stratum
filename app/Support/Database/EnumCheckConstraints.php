@@ -2,6 +2,7 @@
 
 namespace App\Support\Database;
 
+use App\Enums\BackupPhase;
 use App\Enums\BackupStatus;
 use App\Enums\BackupTrigger;
 use App\Enums\DataNature;
@@ -73,6 +74,7 @@ final class EnumCheckConstraints
             'backups' => [
                 ['column' => 'status', 'enum' => BackupStatus::class],
                 ['column' => 'trigger', 'enum' => BackupTrigger::class],
+                ['column' => 'phase', 'enum' => BackupPhase::class],
             ],
             'restores' => [
                 ['column' => 'status', 'enum' => RestoreStatus::class],

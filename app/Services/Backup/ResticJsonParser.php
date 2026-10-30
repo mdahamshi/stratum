@@ -176,6 +176,52 @@ class ResticJsonParser
     }
 
     /**
+     * Parse the latest restic --json status line.
+     *
+     * restic --json emits one JSON object per line. Status lines carry progress
+     * fields (percent_done, bytes_done/bytes_restored, total_bytes,
+     * files_done/files_restored, total_files). Only the LAST status line is
+     * retained; verbose_status, summary, and malformed lines are ignored.
+     *
+     * @param  string  $rawOutput  Raw stdout from `docker logs` (newline-delimited JSON)
+     * @return array{percent_done: float, bytes_done: int, total_bytes: int, files_done: int, total_files: int}|null
+     */
+    public static function parseLatestStatus(string $rawOutput): ?array
+    {
+        $latest = null;
+
+        foreach (preg_split('/\r?\n/', trim($rawOutput)) ?: [] as $line) {
+            $line = trim($line);
+            if ($line === '') {
+                continue;
+            }
+
+            $data = json_decode($line, true);
+
+            if (! is_array($data)) {
+                continue;
+            }
+
+            if (($data['message_type'] ?? '') !== 'status') {
+                continue;
+            }
+
+            $bytesDone = $data['bytes_done'] ?? $data['bytes_restored'] ?? 0;
+            $filesDone = $data['files_done'] ?? $data['files_restored'] ?? 0;
+
+            $latest = [
+                'percent_done' => (float) ($data['percent_done'] ?? 0),
+                'bytes_done' => (int) $bytesDone,
+                'total_bytes' => (int) ($data['total_bytes'] ?? 0),
+                'files_done' => (int) $filesDone,
+                'total_files' => (int) ($data['total_files'] ?? 0),
+            ];
+        }
+
+        return $latest;
+    }
+
+    /**
      * Parse `restic stats --mode raw-data --json` output and return total_size.
      *
      * restic stats --mode raw-data --json prints a SINGLE JSON object with:

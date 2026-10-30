@@ -141,6 +141,15 @@ class RemoteContainerProbe
                 return ContainerPollResult::exited($state);
             }
 
+            // onPoll: progress capture hook, invoked once per iteration while running
+            if ($options->onPoll !== null) {
+                try {
+                    ($options->onPoll)();
+                } catch (\Throwable) {
+                    // Progress capture must never fail the run
+                }
+            }
+
             // Health check logic: if container has a health check, evaluate it
             if ($options->checkHealth && $state['health'] !== null) {
                 $healthStatus = $state['health']['status'];

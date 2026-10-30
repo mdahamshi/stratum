@@ -68,7 +68,7 @@ test('the helper constrains the domain tables and columns the shipped migration 
         'classifications' => ['data_nature', 'tier'],
         'backup_plan_items' => ['policy'],
         'user_classification_corrections' => ['data_nature', 'original_tier'],
-        'backups' => ['status', 'trigger'],
+        'backups' => ['status', 'trigger', 'phase'],
         'restores' => ['status'],
         'verification_runs' => ['status'],
         'disk_layout_advisories' => ['status'],
@@ -83,7 +83,7 @@ test('the helper constrains the domain tables and columns the shipped migration 
 
     expect($actual)->toBe($expected)
         ->and(EnumCheckConstraints::constrained())->toHaveCount(10)
-        ->and(array_sum(array_map('count', $expected)))->toBe(15);
+        ->and(array_sum(array_map('count', $expected)))->toBe(16);
 });
 
 test('every constrained column gets one named check constraint', function (): void {
