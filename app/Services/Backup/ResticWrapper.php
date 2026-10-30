@@ -153,15 +153,7 @@ class ResticWrapper
                         return;
                     }
 
-                    $percentDone = (float) ($status['percent_done'] ?? 0);
-
-                    $backup->update([
-                        'progress_percent' => max((float) ($backup->progress_percent ?? 0), round($percentDone * 100, 2)),
-                        'progress_bytes_done' => (int) ($status['bytes_done'] ?? 0),
-                        'progress_total_bytes' => (int) ($status['total_bytes'] ?? 0),
-                        'progress_files_done' => (int) ($status['files_done'] ?? 0),
-                        'progress_total_files' => (int) ($status['total_files'] ?? 0),
-                    ]);
+                    $backup->update(ResticProgressPersister::attributes($backup, $status));
                 });
             } catch (\Throwable) {
                 // Progress capture must never fail the run.
@@ -588,15 +580,7 @@ class ResticWrapper
                         return;
                     }
 
-                    $percentDone = (float) ($status['percent_done'] ?? 0);
-
-                    $restore->update([
-                        'progress_percent' => max((float) ($restore->progress_percent ?? 0), round($percentDone * 100, 2)),
-                        'progress_bytes_done' => (int) ($status['bytes_done'] ?? 0),
-                        'progress_total_bytes' => (int) ($status['total_bytes'] ?? 0),
-                        'progress_files_done' => (int) ($status['files_done'] ?? 0),
-                        'progress_total_files' => (int) ($status['total_files'] ?? 0),
-                    ]);
+                    $restore->update(ResticProgressPersister::attributes($restore, $status));
                 });
             } catch (\Throwable) {
                 // Progress capture must never fail the run.
