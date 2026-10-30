@@ -734,6 +734,19 @@ new #[Title('Backup plan')] class extends Component {
                         @endif
                     </div>
                 @endif
+                @php
+                    $autoExcludes = $plan->items->where('included', true)->flatMap(fn($item) => $item->excludes ?? []);
+                @endphp
+                @if ($autoExcludes->isNotEmpty())
+                    <div class="mt-1 text-zinc-500 dark:text-zinc-400 text-xs" data-test="auto-excludes">
+                        @foreach ($autoExcludes as $autoExclude)
+                            <div>{{ $autoExclude['path'] }}@if (filled($autoExclude['reason'] ?? null))
+                                    — {{ $autoExclude['reason'] }}
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
             </div>
 
             <div class="rounded-lg bg-zinc-50 p-4 dark:bg-zinc-800/50">

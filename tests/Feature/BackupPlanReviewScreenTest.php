@@ -745,3 +745,70 @@ test('per-item table size cell renders human size for measured items', function 
     expect(preg_match('/data-flux-badge[^>]*>\s*'.$size.'/', $html))->toBe(1)
         ->and(preg_match('/<span class="font-mono text-sm">\s*'.$size.'/', $html))->toBe(1);
 });
+
+test('plan page renders auto-excluded subpaths with their reason', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'testapp',
+        'name' => 'TestApp',
+    ]);
+
+    $item = StorageItem::factory()->forApplication($app, 'photos', '/mnt/photos')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'total_size_bytes' => 10737418240,
+        'required_size_bytes' => 10737418240,
+        'finalized_at' => now(),
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $item->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 10737418240,
+        'reason' => 'TestApp /mnt/photos — PERSISTENT / CONFIDENT — test',
+        'excludes' => [['path' => '/mnt/photos/thumbs', 'reason' => 'Generated thumbnails — costly to rebuild on a large library']],
+    ]);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
+        ->assertSeeHtml('data-test="auto-excludes"', false)
+        ->assertSee('/mnt/photos/thumbs')
+        ->assertSee('Generated thumbnails — costly to rebuild on a large library');
+});
+
+test('plan page does not render auto-excludes container when no item has excludes', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'testapp',
+        'name' => 'TestApp',
+    ]);
+
+    $item = StorageItem::factory()->forApplication($app, 'photos', '/mnt/photos')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'total_size_bytes' => 10737418240,
+        'required_size_bytes' => 10737418240,
+        'finalized_at' => now(),
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $item->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 10737418240,
+        'reason' => 'TestApp /mnt/photos — PERSISTENT / CONFIDENT — test',
+    ]);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
+        ->assertDontSeeHtml('data-test="auto-excludes"', false);
+});
