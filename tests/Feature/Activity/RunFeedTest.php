@@ -90,10 +90,20 @@ it('filters by type and state', function (): void {
     Backup::factory()->create(['server_id' => $server->id, 'destination_id' => $destination->id, 'status' => BackupStatus::COMPLETED]);
     Backup::factory()->create(['server_id' => $server->id, 'destination_id' => $destination->id, 'status' => BackupStatus::FAILED]);
 
+    Restore::factory()->create([
+        'server_id' => $server->id,
+        'target_server_id' => $server->id,
+        'status' => RestoreStatus::FAILED,
+    ]);
+
     $feed = app(RunFeed::class)->page($user, RunType::BACKUP, RunState::FAILED, 25);
     expect($feed->total())->toBe(1);
     expect(collect($feed->items())->first()->state)->toBe(RunState::FAILED);
     expect(collect($feed->items())->first()->type)->toBe(RunType::BACKUP);
+
+    $backupOnly = app(RunFeed::class)->page($user, RunType::BACKUP, null, 25);
+    expect($backupOnly->total())->toBe(2);
+    expect(collect($backupOnly->items())->pluck('type')->unique()->values()->all())->toBe([RunType::BACKUP]);
 });
 
 it('paginates and counts in-flight', function (): void {

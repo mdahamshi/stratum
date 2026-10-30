@@ -108,6 +108,12 @@ test('type and state url filters narrow the activity table', function (): void {
         'status' => BackupStatus::FAILED,
     ]);
 
+    $failedRestore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'target_server_id' => $server->id,
+        'status' => RestoreStatus::FAILED,
+    ]);
+
     $this->actingAs($user);
 
     $response = $this->get(route('activity.index', ['type' => 'backup', 'state' => 'failed']))
@@ -115,6 +121,7 @@ test('type and state url filters narrow the activity table', function (): void {
 
     $response->assertSee(route('backups.destinations', ['tab' => 'history', 'backup' => $failedBackup->id]));
     $response->assertDontSee(route('backups.destinations', ['tab' => 'history', 'backup' => $completedBackup->id]));
+    $response->assertDontSee(route('restores.create', ['restore' => $failedRestore->id]));
 });
 
 test('empty state copy appears when there are no runs', function (): void {
