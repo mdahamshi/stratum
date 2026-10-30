@@ -2044,11 +2044,18 @@ test('deployment deep link includes restore even when 10 newer migrations exist 
         'completed_at' => now(),
     ]);
 
-    $this->get(route('servers.migrate', ['server' => $this->source, 'deployment' => $deployment->id]))
-        ->assertOk()
+    $response = $this->get(route('servers.migrate', ['server' => $this->source, 'deployment' => $deployment->id]));
+    $response->assertOk()
         ->assertSeeHtml('data-test="deployment-highlight-'.$deployment->id.'"')
-        ->assertSee('ring-access-blue', escape: false)
         ->assertSee('web');
+
+    $xpath = migrateDeployRowsXPath($response->getContent());
+    $highlight = $xpath->query('//*[@data-test="deployment-highlight-'.$deployment->id.'"]')->item(0);
+    expect($highlight)->not->toBeNull();
+    $openingTag = migrateDeployRowsOpeningTag($highlight);
+    expect($openingTag)->toContain('ring-2')
+        ->and($openingTag)->toContain('ring-access-blue')
+        ->and($openingTag)->toContain('scrollIntoView');
 });
 
 /**

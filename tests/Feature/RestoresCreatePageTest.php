@@ -1902,10 +1902,38 @@ test('deep link via restore query selects server and renders highlighted row', f
         'status' => RestoreStatus::COMPLETED,
     ]);
 
-    $this->get(route('restores.create', ['restore' => $restore->id]))
-        ->assertOk()
-        ->assertSeeHtml('data-test="restore-highlight-'.$restore->id.'"')
-        ->assertSee('ring-access-blue', escape: false);
+    $response = $this->get(route('restores.create', ['restore' => $restore->id]));
+    $response->assertOk()
+        ->assertSeeHtml('data-test="restore-highlight-'.$restore->id.'"');
+
+    $xpath = restoreCreatePageXPath($response->getContent());
+    $highlight = $xpath->query('//*[@data-test="restore-highlight-'.$restore->id.'"]')->item(0);
+    expect($highlight)->not->toBeNull();
+    $openingTag = restoreCreatePageOpeningTag($highlight);
+    expect($openingTag)->toContain('ring-2')
+        ->and($openingTag)->toContain('ring-access-blue')
+        ->and($openingTag)->toContain('scrollIntoView');
+});
+
+test('deep link via restore query renders highlighted in-flight row for a running restore', function (): void {
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::RUNNING,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+    ]);
+
+    $response = $this->get(route('restores.create', ['restore' => $restore->id]));
+    $response->assertOk()
+        ->assertSeeHtml('data-test="restore-highlight-'.$restore->id.'"');
+
+    $xpath = restoreCreatePageXPath($response->getContent());
+    $highlight = $xpath->query('//*[@data-test="restore-highlight-'.$restore->id.'"]')->item(0);
+    expect($highlight)->not->toBeNull();
+    $openingTag = restoreCreatePageOpeningTag($highlight);
+    expect($openingTag)->toContain('ring-2')
+        ->and($openingTag)->toContain('ring-access-blue')
+        ->and($openingTag)->toContain('scrollIntoView');
 });
 
 test('deep-linked restore older than latest 10 is still included', function (): void {

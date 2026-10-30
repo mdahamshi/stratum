@@ -19,6 +19,30 @@ use Livewire\Livewire;
 
 uses()->group('verification');
 
+/**
+ * Parse rendered Livewire HTML into an XPath handle for DOM-level assertions.
+ */
+function serverVerificationPageXPath(string $html): DOMXPath
+{
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+    libxml_clear_errors();
+
+    return new DOMXPath($dom);
+}
+
+/**
+ * Serialize an element's opening tag only.
+ */
+function serverVerificationPageOpeningTag(DOMElement $element): string
+{
+    $html = $element->ownerDocument->saveHTML($element);
+    $end = strpos($html, '>');
+
+    return $end === false ? $html : substr($html, 0, $end + 1);
+}
+
 function makeVerificationPageServer(array $overrides = []): array
 {
     $user = User::factory()->create();
@@ -418,11 +442,18 @@ it('deep link via run query renders highlighted row', function (): void {
         'completed_at' => now()->subMinutes(5),
     ]);
 
-    $this->actingAs($f['user'])
-        ->get(route('servers.verification', ['server' => $f['server'], 'run' => $run->id]))
-        ->assertOk()
-        ->assertSeeHtml('data-test="run-highlight-'.$run->id.'"')
-        ->assertSee('ring-access-blue', escape: false);
+    $response = $this->actingAs($f['user'])
+        ->get(route('servers.verification', ['server' => $f['server'], 'run' => $run->id]));
+    $response->assertOk()
+        ->assertSeeHtml('data-test="run-highlight-'.$run->id.'"');
+
+    $xpath = serverVerificationPageXPath($response->getContent());
+    $highlight = $xpath->query('//*[@data-test="run-highlight-'.$run->id.'"]')->item(0);
+    expect($highlight)->not->toBeNull();
+    $openingTag = serverVerificationPageOpeningTag($highlight);
+    expect($openingTag)->toContain('ring-2')
+        ->and($openingTag)->toContain('ring-access-blue')
+        ->and($openingTag)->toContain('scrollIntoView');
 });
 
 it('deep link via query string sets runId for an owned run and renders the highlight marker', function (): void {
