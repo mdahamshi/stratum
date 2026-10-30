@@ -1941,8 +1941,49 @@ test('foreign or unknown restore id changes neither serverId nor highlight', fun
     ]);
 
     foreach ([$foreignRestore->id, 999999] as $id) {
-        $response = $this->get(route('restores.create', ['restore' => $id]));
-        $response->assertOk()
+        // HTTP GET assertion (kept)
+        $this->get(route('restores.create', ['restore' => $id]))
+            ->assertOk()
+            ->assertDontSeeHtml('restore-highlight-');
+
+        // Deep-link through the query string must not populate state
+        Livewire::withQueryParams(['restore' => $id])
+            ->test('pages::restores.create')
+            ->assertSet('serverId', null)
+            ->assertSet('backupId', null)
             ->assertDontSeeHtml('restore-highlight-');
     }
+});
+
+test('policy-denied deep link leaves serverId and backupId null', function (): void {
+    $otherUser = User::factory()->create();
+    $foreignServer = Server::factory()->create(['user_id' => $otherUser->id, 'name' => 'ForeignTarget']);
+
+    // A restore whose server + backup destination belong to the acting user,
+    // but whose target_server_id belongs to another user: passes the resolver's
+    // ownership query, fails RestorePolicy::view.
+    $backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'abc123',
+    ]);
+    $deniedRestore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $foreignServer->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    // HTTP GET assertion
+    $this->get(route('restores.create', ['restore' => $deniedRestore->id]))
+        ->assertOk()
+        ->assertDontSeeHtml('restore-highlight-');
+
+    // Deep-link through the query string must not populate state
+    Livewire::withQueryParams(['restore' => $deniedRestore->id])
+        ->test('pages::restores.create')
+        ->assertSet('serverId', null)
+        ->assertSet('backupId', null)
+        ->assertDontSeeHtml('restore-highlight-');
 });

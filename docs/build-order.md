@@ -447,3 +447,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-30 task-401 RunFeed contract tests: ordering tie-breaks and per-type mapping
 - 2026-10-30 task-402 Verification deep-link tests: drive the query string and assert the reset
 - 2026-10-30 task-403 Deployment deep-link tests: drive the query string and assert the guard
+- 2026-10-30 task-404 Restore deep-link negative test: state and policy
