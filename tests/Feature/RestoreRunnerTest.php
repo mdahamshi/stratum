@@ -134,7 +134,7 @@ function cannedRestoreExecutor(
             }
 
             // restic restore launch
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'restore abc123')) {
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'restore --json abc123')) {
                 return $config['restore_launch'];
             }
 
@@ -257,7 +257,7 @@ function cannedCrossHostRestoreExecutor(
             }
 
             // restic restore launch
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'restore abc123')) {
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'restore --json abc123')) {
                 return $config['restore_launch'];
             }
 
@@ -417,16 +417,16 @@ it('happy path: restores into fresh target and marks COMPLETED', function (): vo
     expect(collect($executed)->filter(fn ($c) => str_contains($c, "snapshots --summary 'abc123' --json"))->count())->toBe(1);
 
     // Restore launched with --target + host bind mount; never in-place
-    $restoreCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values();
+    $restoreCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->values();
     expect($restoreCmds)->toHaveCount(1);
     $cmd = $restoreCmds->first();
-    expect($cmd)->toContain('restore abc123')
+    expect($cmd)->toContain('restore --json abc123')
         ->and($cmd)->toContain('--target')
         ->and($cmd)->toContain('--target '.var_export($expectedTarget, true))
         ->and($cmd)->toContain("-v '{$expectedTarget}':'{$expectedTarget}'");
 
     // Logs (1x) + cleanup rm (2x: pre-cleanup + post cleanup) ran
-    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker logs') && str_contains($c, 'stratum-restic-restore-'))->count())->toBe(1);
+    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker logs') && str_contains($c, 'stratum-restic-restore-'))->count())->toBe(2);
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f stratum-restic-restore-'))->count())->toBe(2);
 });
 
@@ -445,7 +445,7 @@ it('include filters follow component selection', function (): void {
     $restore->refresh();
     expect($restore->status)->toBe(RestoreStatus::COMPLETED);
 
-    $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+    $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->values()->first();
     expect($restoreCmd)->toContain("--include '/srv/jellyfin'")
         ->and($restoreCmd)->toContain("--include '/srv/nzbget'")
         ->and($restoreCmd)->not->toContain('/dumps');
@@ -463,7 +463,7 @@ it('include filters follow component selection', function (): void {
     [$runner2, $executor2] = makeRestoreRunner($server, $executed2, $snapshotPaths);
     $runner2->run($restore2);
 
-    $restoreCmd2 = collect($executed2)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+    $restoreCmd2 = collect($executed2)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->values()->first();
     expect($restoreCmd2)->toContain("--include '/var/tmp/stratum/{$server->id}/{$backup->id}/dumps'")
         ->and($restoreCmd2)->not->toContain("--include '/srv/jellyfin'");
 });
@@ -674,16 +674,16 @@ describe('Cross-host restore (target_server_id set)', function (): void {
         expect(collect($sourceExecuted)->filter(fn ($c) => str_contains($c, "snapshots --summary 'abc123' --json"))->count())->toBe(0);
 
         // Restore launched on TARGET server
-        $restoreCmds = collect($targetExecuted)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values();
+        $restoreCmds = collect($targetExecuted)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->values();
         expect($restoreCmds)->toHaveCount(1);
         $cmd = $restoreCmds->first();
-        expect($cmd)->toContain('restore abc123')
+        expect($cmd)->toContain('restore --json abc123')
             ->and($cmd)->toContain('--target')
             ->and($cmd)->toContain('--target '.var_export($expectedTarget, true))
             ->and($cmd)->toContain("-v '{$expectedTarget}':'{$expectedTarget}'");
 
         // No restore commands on source server
-        expect(collect($sourceExecuted)->filter(fn ($c) => str_contains($c, 'restore abc123'))->count())->toBe(0);
+        expect(collect($sourceExecuted)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->count())->toBe(0);
     });
 
     it('db-only cross-host restore uses dump dir from SOURCE server id', function (): void {
@@ -725,7 +725,7 @@ describe('Cross-host restore (target_server_id set)', function (): void {
         expect($restore->status)->toBe(RestoreStatus::COMPLETED);
 
         // Restore command on target server should include the dump dir from SOURCE server
-        $restoreCmd = collect($targetExecuted)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        $restoreCmd = collect($targetExecuted)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->values()->first();
         $expectedDumpDir = "/var/tmp/stratum/{$sourceServer->id}/{$backup->id}/dumps";
         expect($restoreCmd)->toContain("--include '{$expectedDumpDir}'")
             ->and($restoreCmd)->not->toContain('/srv/jellyfin');
@@ -994,7 +994,7 @@ describe('Explicit include_paths mode', function (): void {
         $restore->refresh();
         expect($restore->status)->toBe(RestoreStatus::COMPLETED);
 
-        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->values()->first();
         expect($restoreCmd)->toContain("--include '/srv/jellyfin'")
             ->and($restoreCmd)->not->toContain('/dumps');
     });
@@ -1015,7 +1015,7 @@ describe('Explicit include_paths mode', function (): void {
 
         $restore->refresh();
         expect($restore->status)->toBe(RestoreStatus::FAILED);
-        expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->count())->toBe(0);
+        expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->count())->toBe(0);
     });
 
     it('relative path rejected', function (): void {
@@ -1032,7 +1032,7 @@ describe('Explicit include_paths mode', function (): void {
             expect($e->getMessage())->toContain('do not exist in the snapshot');
         }
 
-        expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->count())->toBe(0);
+        expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->count())->toBe(0);
     });
 
     it('path with .. segments rejected', function (): void {
@@ -1049,7 +1049,7 @@ describe('Explicit include_paths mode', function (): void {
             expect($e->getMessage())->toContain('do not exist in the snapshot');
         }
 
-        expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->count())->toBe(0);
+        expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->count())->toBe(0);
     });
 
     it('path not in snapshot rejected', function (): void {
@@ -1066,7 +1066,7 @@ describe('Explicit include_paths mode', function (): void {
             expect($e->getMessage())->toContain('do not exist in the snapshot');
         }
 
-        expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->count())->toBe(0);
+        expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->count())->toBe(0);
     });
 
     it('single file restore from snapshot (validated via its parent listing)', function (): void {
@@ -1089,7 +1089,7 @@ describe('Explicit include_paths mode', function (): void {
         $lsCmd = collect($executed)->first(fn ($c) => str_contains($c, 'restic/restic') && str_contains($c, ' ls '));
         expect($lsCmd)->toBeString()->toContain("ls 'abc123' '/srv/jellyfin' --json");
 
-        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->values()->first();
         expect($restoreCmd)->toContain("--include '/srv/jellyfin/config.yaml'")
             ->and($restoreCmd)->not->toContain('/srv/jellyfin/data.db');
     });
@@ -1113,7 +1113,7 @@ describe('Explicit include_paths mode', function (): void {
 
         $restore->refresh();
         expect($restore->status)->toBe(RestoreStatus::FAILED)
-            ->and(collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->count())->toBe(0);
+            ->and(collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->count())->toBe(0);
     });
 
     it('fails loudly when the existence proof cannot run (repo lock/busy) — never best-effort', function (): void {
@@ -1137,7 +1137,7 @@ describe('Explicit include_paths mode', function (): void {
         expect($restore->status)->toBe(RestoreStatus::FAILED);
 
         // The path was never accepted and no restore container launched.
-        expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->count())->toBe(0);
+        expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->count())->toBe(0);
     });
 
     it("rejects '../' traversal and relative paths in one pass, and never launches a restore", function (): void {
@@ -1158,7 +1158,7 @@ describe('Explicit include_paths mode', function (): void {
 
         $restore->refresh();
         expect($restore->status)->toBe(RestoreStatus::FAILED);
-        expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->count())->toBe(0);
+        expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->count())->toBe(0);
     });
 
     it('single folder restore from snapshot', function (): void {
@@ -1173,7 +1173,7 @@ describe('Explicit include_paths mode', function (): void {
         $restore->refresh();
         expect($restore->status)->toBe(RestoreStatus::COMPLETED);
 
-        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->values()->first();
         expect($restoreCmd)->toContain("--include '/srv/jellyfin'")
             ->and($restoreCmd)->not->toContain('/srv/nzbget');
     });
@@ -1190,7 +1190,7 @@ describe('Explicit include_paths mode', function (): void {
         $restore->refresh();
         expect($restore->status)->toBe(RestoreStatus::COMPLETED);
 
-        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->values()->first();
         expect($restoreCmd)->toContain("--include '/srv/jellyfin'")
             ->and($restoreCmd)->toContain("--include '/srv/radarr'")
             ->and($restoreCmd)->not->toContain('/srv/nzbget');
@@ -1208,7 +1208,7 @@ describe('Explicit include_paths mode', function (): void {
         $restore->refresh();
         expect($restore->status)->toBe(RestoreStatus::COMPLETED);
 
-        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->values()->first();
         $jellyfinCount = substr_count($restoreCmd, '/srv/jellyfin');
         expect($jellyfinCount)->toBe(1);
     });
@@ -1225,7 +1225,7 @@ describe('Explicit include_paths mode', function (): void {
         $restore->refresh();
         expect($restore->status)->toBe(RestoreStatus::COMPLETED);
 
-        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->values()->first();
         // The path should be backslash-escaped for literal matching
         expect($restoreCmd)->toContain("--include '/data/test\\*glob'")
             ->and($restoreCmd)->not->toContain("--include '/data/test?glob'")
@@ -1244,7 +1244,7 @@ describe('Explicit include_paths mode', function (): void {
         $restore->refresh();
         expect($restore->status)->toBe(RestoreStatus::COMPLETED);
 
-        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->values()->first();
         expect($restoreCmd)->toContain("--include '/data/test\\?glob'")
             ->and($restoreCmd)->not->toContain("--include '/data/test*glob'")
             ->and($restoreCmd)->not->toContain("--include '/data/test[bracket]glob'");
@@ -1262,7 +1262,7 @@ describe('Explicit include_paths mode', function (): void {
         $restore->refresh();
         expect($restore->status)->toBe(RestoreStatus::COMPLETED);
 
-        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->values()->first();
         expect($restoreCmd)->toContain("--include '/data/test\\[bracket\\]glob'")
             ->and($restoreCmd)->not->toContain("--include '/data/test*glob'")
             ->and($restoreCmd)->not->toContain("--include '/data/test?glob'");
@@ -1282,7 +1282,7 @@ describe('Explicit include_paths mode', function (): void {
         $expectedTarget = "/var/tmp/test-restores/{$server->id}/{$backup->id}/{$restore->id}";
         expect($restore->target_path)->toBe($expectedTarget);
 
-        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore abc123'))->values()->first();
+        $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->values()->first();
         expect($restoreCmd)->toContain("--target '{$expectedTarget}'")
             ->and($restoreCmd)->not->toContain('/custom/target/should/be/ignored');
     });
@@ -1336,4 +1336,46 @@ describe('Explicit include_paths mode', function (): void {
         expect($log->result)->toBe(AuditResult::FAILURE)
             ->and($log->context['include_paths_count'])->toBe(0);
     });
+});
+
+it('persists restic progress on the restore row from a restore --json status stream', function (): void {
+    config(['restore.base_dir' => '/var/tmp/test-restores', 'backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $backup, $restore] = createRestorableFixtures();
+
+    $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+    $executed = [];
+    [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths, [
+        'restore_logs' => <<<'JSON'
+{"message_type":"status","percent_done":0.42,"total_files":10,"total_bytes":1024,"files_done":5,"bytes_restored":512}
+JSON,
+    ]);
+
+    $runner->run($restore);
+
+    $restore->refresh();
+    expect($restore->status)->toBe(RestoreStatus::COMPLETED)
+        ->and($restore->progress_percent)->toBe(42.0)
+        ->and($restore->progress_bytes_done)->toBe(512)
+        ->and($restore->progress_total_bytes)->toBe(1024)
+        ->and($restore->progress_files_done)->toBe(5)
+        ->and($restore->progress_total_files)->toBe(10);
+});
+
+it('launched restore command contains --json and still contains --target and --include flags', function (): void {
+    config(['restore.base_dir' => '/var/tmp/test-restores']);
+    [$server, $destination, $backup, $restore] = createRestorableFixtures();
+    $restore->restore_databases = false;
+    $restore->restore_persistent = true;
+
+    $snapshotPaths = ['/srv/jellyfin', '/srv/nzbget', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+    $executed = [];
+    [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+
+    $runner->run($restore);
+
+    $restoreCmd = collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->values()->first();
+    expect($restoreCmd)->toContain('restore --json abc123')
+        ->and($restoreCmd)->toContain('--target')
+        ->and($restoreCmd)->toContain("--include '/srv/jellyfin'")
+        ->and($restoreCmd)->toContain("--include '/srv/nzbget'");
 });

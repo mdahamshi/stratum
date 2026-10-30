@@ -168,7 +168,7 @@ function advRestoreExecutor(array &$executed, array $snapshotPaths, array $overr
                 }
             }
 
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'restore '.ADV_SNAPSHOT)) {
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'restore') && str_contains($command, ADV_SNAPSHOT)) {
                 return new CommandResult(0, 'restore-container-id');
             }
 
@@ -280,7 +280,7 @@ it('(1) carries every hostile selected path as a single-quoted literal and glob-
     $restore->refresh();
     expect($restore->status)->toBe(RestoreStatus::COMPLETED);
 
-    $restoreCmd = collect($executed)->first(fn (string $c): bool => str_contains($c, 'restore '.ADV_SNAPSHOT));
+    $restoreCmd = collect($executed)->first(fn (string $c): bool => str_contains($c, 'restore') && str_contains($c, ADV_SNAPSHOT));
     expect($restoreCmd)->toBeString();
 
     // Space is carried inside single quotes (ShellQuote shape).

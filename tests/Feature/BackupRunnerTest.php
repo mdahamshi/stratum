@@ -4995,7 +4995,6 @@ JSON,
         ->and($fresh->phase)->toBe(BackupPhase::FINALIZING);
 });
 
-
 it('sets phase to DUMPING_DATABASES while dumpEngine runs dumps', function (): void {
     config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10, 'backup.stats_timeout_seconds' => 10]);
     [$server, $destination, $plan] = createBackupTestFixtures();
@@ -5014,6 +5013,7 @@ JSON,
     $dumpEngine = Mockery::mock(DatabaseDumpEngine::class);
     $dumpEngine->shouldReceive('runDumps')->andReturnUsing(function ($srv, $backupId, $stagingDir, $databases) use (&$seenPhase) {
         $seenPhase = Backup::find($backupId)?->phase;
+
         return [['status' => 'ok', 'container' => 'postgres', 'file' => '/tmp/dump.sql.gz', 'database' => 'test', 'integrity_ok' => true]];
     });
 
@@ -5049,6 +5049,7 @@ JSON,
     $composeStagingEngine = Mockery::mock(ComposeStagingEngine::class);
     $composeStagingEngine->shouldReceive('runStaging')->andReturnUsing(function ($srv, $backupId, $composeStagingDir) use (&$seenPhase) {
         $seenPhase = Backup::find($backupId)?->phase;
+
         return [];
     });
 
@@ -5084,6 +5085,7 @@ JSON,
     $resticWrapper = Mockery::mock(ResticWrapper::class);
     $resticWrapper->shouldReceive('initIfNeeded')->andReturnUsing(function ($srv, $env, $backupId) use (&$seenPhase) {
         $seenPhase = Backup::find($backupId)?->phase;
+
         return null;
     });
     $resticWrapper->shouldReceive('backup')->andReturn(['snapshot_id' => 'abc123', 'files_new' => 5, 'bytes_added' => 1024, 'total_files' => 15, 'total_bytes' => 2048]);

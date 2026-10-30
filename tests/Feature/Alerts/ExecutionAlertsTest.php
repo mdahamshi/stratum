@@ -83,7 +83,7 @@ function cannedExecutionAlertExecutor(array $snapshotPaths, array &$executed, ar
                 return new CommandResult(0, json_encode([['id' => 'abc123', 'paths' => array_values($snapshotPaths)]]));
             }
 
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'restore abc123')) {
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'restore') && str_contains($command, 'abc123')) {
                 return new CommandResult(0, 'restore-container-id');
             }
 

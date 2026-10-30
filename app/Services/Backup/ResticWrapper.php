@@ -567,17 +567,46 @@ class ResticWrapper
 
         $targetMount = '-v '.ShellQuote::quote($target).':'.ShellQuote::quote($target);
 
-        $restoreArgs = "restore {$snapshotId} --target ".ShellQuote::quote($target);
+        $restoreArgs = "restore --json {$snapshotId} --target ".ShellQuote::quote($target);
         foreach ($includes as $include) {
             $restoreArgs .= ' --include '.ShellQuote::quote($include);
         }
 
         $cmd = $this->buildResticCommand($containerName, $env, $restoreArgs, $resticImage, $targetMount);
 
+        // Build an onPoll closure that captures restic progress (best-effort, never fails the run).
+        $recorder = new ResticProgressRecorder($this->executor);
+        $onPoll = function () use ($server, $containerName, $restoreId, $recorder): void {
+            if ($restoreId === null) {
+                return;
+            }
+
+            try {
+                $recorder->capture($server, $containerName, function (array $status) use ($restoreId): void {
+                    $restore = Restore::find($restoreId);
+                    if ($restore === null) {
+                        return;
+                    }
+
+                    $percentDone = (float) ($status['percent_done'] ?? 0);
+
+                    $restore->update([
+                        'progress_percent' => max((float) ($restore->progress_percent ?? 0), round($percentDone * 100, 2)),
+                        'progress_bytes_done' => (int) ($status['bytes_done'] ?? 0),
+                        'progress_total_bytes' => (int) ($status['total_bytes'] ?? 0),
+                        'progress_files_done' => (int) ($status['files_done'] ?? 0),
+                        'progress_total_files' => (int) ($status['total_files'] ?? 0),
+                    ]);
+                });
+            } catch (\Throwable) {
+                // Progress capture must never fail the run.
+            }
+        };
+
         // Run and poll via the shared probe (handles pre-cleanup, launch, poll)
         // Post-cleanup in finally after reading logs
         try {
-            $pollResult = $this->probe->runAndPoll($server, $containerName, $cmd, PollOptions::forRestore($restoreId ?? 0));
+            $pollResult = $this->probe->runAndPoll($server, $containerName, $cmd, PollOptions::forRestore($restoreId ?? 0, $onPoll));
 
             if ($pollResult->health_status === 'launch_failed') {
                 throw new \RuntimeException("Failed to launch restic restore container: {$pollResult->launch_error}");
