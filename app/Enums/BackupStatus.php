@@ -13,11 +13,11 @@ enum BackupStatus: string
     public function label(): string
     {
         return match ($this) {
-            self::QUEUED => 'Queued',
-            self::RUNNING => 'Running',
-            self::COMPLETED => 'Completed',
-            self::FAILED => 'Failed',
-            self::CANCELED => 'Canceled',
+            self::QUEUED => __('Queued'),
+            self::RUNNING => __('Running'),
+            self::COMPLETED => __('Completed'),
+            self::FAILED => __('Failed'),
+            self::CANCELED => __('Canceled'),
         };
     }
 

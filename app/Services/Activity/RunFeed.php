@@ -176,14 +176,14 @@ class RunFeed
 
         switch ($type) {
             case RunType::BACKUP:
-                $title = 'Backup #'.$row['id'];
+                $title = __('Backup #:id', ['id' => $row['id']]);
                 $context = (string) $row['destination_name'];
                 $progressPercent = $row['progress_percent'] !== null ? (float) $row['progress_percent'] : null;
                 $progressBytesDone = $row['progress_bytes_done'] !== null ? (int) $row['progress_bytes_done'] : null;
                 $progressTotalBytes = $row['progress_total_bytes'] !== null ? (int) $row['progress_total_bytes'] : null;
                 break;
             case RunType::RESTORE:
-                $title = 'Restore #'.$row['id'];
+                $title = __('Restore #:id', ['id' => $row['id']]);
                 $context = (string) $row['target_path'];
                 $progressPercent = $row['progress_percent'] !== null ? (float) $row['progress_percent'] : null;
                 $progressBytesDone = $row['progress_bytes_done'] !== null ? (int) $row['progress_bytes_done'] : null;
@@ -191,11 +191,11 @@ class RunFeed
                 break;
             case RunType::VERIFICATION:
                 $title = VerificationRunKind::from($row['verification_kind'])->label();
-                $context = 'Run #'.$row['id'];
+                $context = __('Run #:id', ['id' => $row['id']]);
                 break;
             case RunType::DEPLOYMENT:
                 $title = (string) $row['deployment_project'];
-                $context = 'Restore #'.$row['deployment_restore_id'];
+                $context = __('Restore #:id', ['id' => $row['deployment_restore_id']]);
                 break;
         }
 

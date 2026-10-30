@@ -11,9 +11,9 @@ enum VerificationRunKind: string
     public function label(): string
     {
         return match ($this) {
-            self::INTEGRITY => 'Integrity',
-            self::RESTORE_TEST => 'Restore test',
-            self::RESTORE_SAFETY => 'Restore-safety',
+            self::INTEGRITY => __('Integrity'),
+            self::RESTORE_TEST => __('Restore test'),
+            self::RESTORE_SAFETY => __('Restore-safety'),
         };
     }
 }

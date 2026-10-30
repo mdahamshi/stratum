@@ -88,10 +88,9 @@ new #[Title('Activity')] class extends Component {
 
         <flux:select wire:model.live="state" data-test="activity-state-filter">
             <flux:select.option value="">{{ __('All') }}</flux:select.option>
-            <flux:select.option value="in_flight">{{ __('In flight') }}</flux:select.option>
-            <flux:select.option value="succeeded">{{ __('Succeeded') }}</flux:select.option>
-            <flux:select.option value="failed">{{ __('Failed') }}</flux:select.option>
-            <flux:select.option value="canceled">{{ __('Canceled') }}</flux:select.option>
+            @foreach (RunState::cases() as $runState)
+                <flux:select.option value="{{ $runState->value }}">{{ $runState->label() }}</flux:select.option>
+            @endforeach
         </flux:select>
     </div>
 
@@ -163,9 +162,9 @@ new #[Title('Activity')] class extends Component {
                                 @if ($durationSeconds === null)
                                     —
                                 @elseif ($durationSeconds >= 60)
-                                    {{ (int) floor($durationSeconds / 60) }}m {{ $durationSeconds % 60 }}s
+                                    {{ __(':minutesm :secondss', ['minutes' => (int) floor($durationSeconds / 60), 'seconds' => $durationSeconds % 60]) }}
                                 @else
-                                    {{ $durationSeconds }}s
+                                    {{ __(':secondss', ['seconds' => $durationSeconds]) }}
                                 @endif
                             </flux:table.cell>
                         </flux:table.row>

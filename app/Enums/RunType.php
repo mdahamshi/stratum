@@ -12,10 +12,10 @@ enum RunType: string
     public function label(): string
     {
         return match ($this) {
-            self::BACKUP => 'Backup',
-            self::RESTORE => 'Restore',
-            self::VERIFICATION => 'Verification',
-            self::DEPLOYMENT => 'Deployment',
+            self::BACKUP => __('Backup'),
+            self::RESTORE => __('Restore'),
+            self::VERIFICATION => __('Verification'),
+            self::DEPLOYMENT => __('Deployment'),
         };
     }
 }

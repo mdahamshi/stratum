@@ -12,10 +12,10 @@ enum RunState: string
     public function label(): string
     {
         return match ($this) {
-            self::IN_FLIGHT => 'In flight',
-            self::SUCCEEDED => 'Succeeded',
-            self::FAILED => 'Failed',
-            self::CANCELED => 'Canceled',
+            self::IN_FLIGHT => __('In flight'),
+            self::SUCCEEDED => __('Succeeded'),
+            self::FAILED => __('Failed'),
+            self::CANCELED => __('Canceled'),
         };
     }
 }

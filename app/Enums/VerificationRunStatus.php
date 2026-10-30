@@ -12,10 +12,10 @@ enum VerificationRunStatus: string
     public function label(): string
     {
         return match ($this) {
-            self::QUEUED => 'Queued',
-            self::RUNNING => 'Running',
-            self::PASSED => 'Passed',
-            self::FAILED => 'Failed',
+            self::QUEUED => __('Queued'),
+            self::RUNNING => __('Running'),
+            self::PASSED => __('Passed'),
+            self::FAILED => __('Failed'),
         };
     }
 
