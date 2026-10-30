@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\BackupPhase;
 use App\Enums\BackupStatus;
 use App\Enums\DataNature;
 use App\Enums\Policy;
@@ -193,4 +194,41 @@ test('index renders exactly one table for all servers, not one table per server'
 
     $html = $component->html();
     expect(preg_match_all('/<table[^>]*\sdata-flux-table/', $html))->toBe(1);
+});
+
+test('plans-index sticky bar renders progress when running backup exists', function (): void {
+    $server = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Running Server']);
+
+    $app = Application::factory()->create(['server_id' => $server->id, 'name' => 'App1']);
+    $item = StorageItem::factory()->forApplication($app, 'vol1', '/data1')
+        ->create(['server_id' => $server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $item->id]);
+
+    $plan = app(BackupPlanBuilder::class)->build($server);
+    $plan->update(['finalized_at' => now()]);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Test Dest',
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'phase' => BackupPhase::BACKING_UP,
+        'progress_percent' => 50,
+        'progress_bytes_done' => 1024,
+        'progress_total_bytes' => 2048,
+        'started_at' => now()->subMinutes(10),
+    ]);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::plans.index')
+        ->assertSee('data-test="in-flight-backup"', false)
+        ->assertSee('data-flux-progress', false)
+        ->assertSee('refreshing live');
 });

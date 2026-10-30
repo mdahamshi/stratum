@@ -184,6 +184,15 @@ new #[Title('Backup Destinations')] class extends Component {
     }
 
     #[Computed]
+    public function hasInFlightBackupHistory(): bool
+    {
+        return Backup::query()
+            ->whereHas('destination', fn($q) => $q->where('user_id', Auth::id()))
+            ->whereIn('status', [BackupStatus::QUEUED->value, BackupStatus::RUNNING->value])
+            ->exists();
+    }
+
+    #[Computed]
     public function backupHistory()
     {
         $query = Backup::query()
@@ -950,7 +959,7 @@ new #[Title('Backup Destinations')] class extends Component {
                 </flux:text>
             </div>
         @else
-            <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
+            <div @if ($activeTab === 'history' && $this->hasInFlightBackupHistory) wire:poll.3s @endif class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
                 <flux:table>
                     <flux:table.columns>
                         <flux:table.column>{{ __('Status') }}</flux:table.column>
@@ -979,6 +988,19 @@ new #[Title('Backup Destinations')] class extends Component {
                                             </flux:badge>
                                         @endif
                                     </div>
+                                    @if ($backup->status === \App\Enums\BackupStatus::QUEUED || $backup->status === \App\Enums\BackupStatus::RUNNING)
+                                        <div data-test="backup-progress-{{ $backup->id }}" class="mt-2 space-y-1">
+                                            @if ($backup->phase !== null)
+                                                <div class="text-xs text-zinc-500 dark:text-zinc-400">{{ $backup->phase?->label() }}</div>
+                                            @endif
+                                            @if ($backup->progress_percent !== null)
+                                                <flux:progress style="--flux-progress-percentage: {{ max(0, min(100, $backup->progress_percent)) }}%" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ round($backup->progress_percent) }}" data-test="ops-progress" />
+                                                <div class="text-xs text-zinc-500 dark:text-zinc-400">
+                                                    {{ round($backup->progress_percent) }}% · {{ \App\Support\ByteSize::from($backup->progress_bytes_done)->toNullableHuman() }} / {{ \App\Support\ByteSize::from($backup->progress_total_bytes)->toNullableHuman() }}
+                                                </div>
+                                            @endif
+                                        </div>
+                                    @endif
                                 </flux:table.cell>
                                 <flux:table.cell>{{ $backup->server?->name ?? '—' }}</flux:table.cell>
                                 <flux:table.cell>{{ $backup->destination?->name ?? '—' }}</flux:table.cell>

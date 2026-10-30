@@ -4,9 +4,14 @@
     'badgeLabel' => null,
     'badgeColor' => null,
     'dismiss' => null,
+    'percent' => null,
+    'bytesDone' => null,
+    'bytesTotal' => null,
 ])
 
 <?php
+
+use App\Support\ByteSize;
 
 /**
  * In-Flight Operation Indicator.
@@ -57,6 +62,12 @@ $isSticky = $variant === 'sticky';
                 <div class="text-zinc-500 dark:text-zinc-400 text-sm">
                     {{ $slot ?? '' }}
                 </div>
+                @if ($percent !== null)
+                    <flux:progress style="--flux-progress-percentage: {{ max(0, min(100, $percent)) }}%" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ round($percent) }}" data-test="ops-progress" />
+                    <div class="text-zinc-500 dark:text-zinc-400 text-sm">
+                        {{ round($percent) }}% · {{ ByteSize::from($bytesDone)->toNullableHuman() }} / {{ ByteSize::from($bytesTotal)->toNullableHuman() }}
+                    </div>
+                @endif
             </div>
             <div class="flex items-center gap-3 shrink-0">
                 <flux:icon.arrow-path variant="mini" class="animate-spin text-zinc-400" />
@@ -108,6 +119,12 @@ $isSticky = $variant === 'sticky';
                 <flux:text class="text-zinc-500">
                     {{ $slot ?? '' }}
                 </flux:text>
+            @endif
+            @if ($percent !== null)
+                <flux:progress style="--flux-progress-percentage: {{ max(0, min(100, $percent)) }}%" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ round($percent) }}" data-test="ops-progress" />
+                <div class="text-zinc-500 text-sm">
+                    {{ round($percent) }}% · {{ ByteSize::from($bytesDone)->toNullableHuman() }} / {{ ByteSize::from($bytesTotal)->toNullableHuman() }}
+                </div>
             @endif
         </div>
         <div class="flex items-center gap-3">

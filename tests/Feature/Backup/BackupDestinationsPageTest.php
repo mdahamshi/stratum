@@ -2,6 +2,7 @@
 
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
+use App\Enums\BackupPhase;
 use App\Enums\BackupStatus;
 use App\Enums\BackupTrigger;
 use App\Enums\RestoreStatus;
@@ -1526,4 +1527,76 @@ it('deletes destination on happy path and exercises RuntimeException catch backs
         'resource_id' => $destination->id,
         'result' => AuditResult::SUCCESS->value,
     ]);
+});
+
+it('renders a running backup progress in run history', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    $backup = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'phase' => BackupPhase::BACKING_UP,
+        'progress_percent' => 50,
+        'progress_bytes_done' => 1024,
+        'progress_total_bytes' => 2048,
+        'started_at' => now()->subMinutes(1),
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertSee('data-test="backup-progress-'.$backup->id.'"', false)
+        ->assertSee('Backing up')
+        ->assertSee('50%')
+        ->assertSee('1 KB')
+        ->assertSee('2 KB')
+        ->assertSee('wire:poll.3s', false);
+});
+
+it('renders no progress block for a completed backup in run history', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    $backup = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'phase' => BackupPhase::BACKING_UP,
+        'progress_percent' => 50,
+        'progress_bytes_done' => 1024,
+        'progress_total_bytes' => 2048,
+        'started_at' => now()->subHours(1),
+        'completed_at' => now()->subMinutes(30),
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertDontSee('data-test="backup-progress-'.$backup->id.'"', false);
+});
+
+it('renders no progress bar for a running backup with null progress percent', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    $backup = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'phase' => BackupPhase::DUMPING_DATABASES,
+        'progress_percent' => null,
+        'progress_bytes_done' => null,
+        'progress_total_bytes' => null,
+        'started_at' => now()->subMinutes(1),
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertSee('data-test="backup-progress-'.$backup->id.'"', false)
+        ->assertSee('Dumping databases')
+        ->assertDontSee('data-test="ops-progress"', false)
+        ->assertDontSee('data-flux-progress', false);
 });

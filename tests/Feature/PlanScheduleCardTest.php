@@ -1,7 +1,9 @@
 <?php
 
+use App\Enums\BackupPhase;
 use App\Enums\BackupStatus;
 use App\Models\Backup;
+use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\Server;
 use App\Models\User;
@@ -344,4 +346,30 @@ it('still finalizes a plan when server has no resolvable destination', function 
 
     // After finalization, the plan should be finalized (finalized_at set)
     expect($this->plan->fresh()->finalized_at)->not()->toBeNull();
+});
+
+it('renders the server-plan sticky bar progress when a running backup exists', function (): void {
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Test Dest',
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $this->plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::RUNNING,
+        'phase' => BackupPhase::BACKING_UP,
+        'progress_percent' => 50,
+        'progress_bytes_done' => 1024,
+        'progress_total_bytes' => 2048,
+        'started_at' => now()->subMinutes(10),
+    ]);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
+        ->assertSee('data-test="in-flight-backup"', false)
+        ->assertSee('data-flux-progress', false)
+        ->assertSee('refreshing live');
 });

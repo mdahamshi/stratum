@@ -94,3 +94,45 @@ it('renders the spin icon exactly once', function (): void {
     $count = substr_count($html, 'data-flux-icon');
     expect($count)->toBe(1);
 });
+
+it('renders a progress bar when percent is non-null', function (): void {
+    $view = $this->blade(
+        '<x-ops.in-flight variant="card" :label="$label" :badgeLabel="$badgeLabel" :badgeColor="$badgeColor" :percent="$percent" :bytes-done="$bytesDone" :bytes-total="$bytesTotal">Slot content here</x-ops.in-flight>',
+        [
+            'label' => 'Test Operation',
+            'badgeLabel' => null,
+            'badgeColor' => null,
+            'percent' => 50,
+            'bytesDone' => 1024,
+            'bytesTotal' => 2048,
+        ]
+    );
+
+    $view->assertSeeHtml('data-flux-progress');
+    $view->assertSeeHtml('data-test="ops-progress"');
+    $view->assertSeeHtml('--flux-progress-percentage: 50%');
+    $view->assertSeeHtml('role="progressbar"');
+    $view->assertSeeHtml('aria-valuemin="0"');
+    $view->assertSeeHtml('aria-valuemax="100"');
+    $view->assertSeeHtml('aria-valuenow="50"');
+    $view->assertSee('50%');
+    $view->assertSee('1 KB');
+    $view->assertSee('2 KB');
+});
+
+it('renders no progress bar when percent is null', function (): void {
+    $view = $this->blade(
+        '<x-ops.in-flight variant="card" :label="$label" :badgeLabel="$badgeLabel" :badgeColor="$badgeColor" :percent="$percent" :bytes-done="$bytesDone" :bytes-total="$bytesTotal">Slot content here</x-ops.in-flight>',
+        [
+            'label' => 'Test Operation',
+            'badgeLabel' => null,
+            'badgeColor' => null,
+            'percent' => null,
+            'bytesDone' => null,
+            'bytesTotal' => null,
+        ]
+    );
+
+    $view->assertDontSeeHtml('data-flux-progress');
+    $view->assertDontSeeHtml('data-test="ops-progress"');
+});
