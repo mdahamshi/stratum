@@ -19,10 +19,11 @@ use Illuminate\Support\Carbon;
  * @property bool $included
  * @property int|null $size_bytes
  * @property string|null $reason
+ * @property array<int, array{path: string, reason: string|null}>|null $excludes
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['plan_id', 'storage_item_id', 'classification_id', 'policy', 'included', 'size_bytes', 'reason'])]
+#[Fillable(['plan_id', 'storage_item_id', 'classification_id', 'policy', 'included', 'size_bytes', 'reason', 'excludes'])]
 class BackupPlanItem extends Model
 {
     /** @use HasFactory<BackupPlanItemFactory> */
@@ -65,6 +66,7 @@ class BackupPlanItem extends Model
             'policy' => Policy::class,
             'included' => 'boolean',
             'size_bytes' => 'integer',
+            'excludes' => 'array',
         ];
     }
 }

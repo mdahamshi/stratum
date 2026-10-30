@@ -287,6 +287,34 @@ class BackupPlanBuilder
                     $reason .= ' — covered by parent '.$this->identityValue($entry['coveredBy']);
                 }
 
+                $resolvedExcludes = [];
+                $classificationExcludes = is_array($classification->getAttribute('excludes')) ? $classification->getAttribute('excludes') : [];
+                foreach ($classificationExcludes as $exclude) {
+                    if (! is_array($exclude)) {
+                        continue;
+                    }
+
+                    $excludePath = $exclude['path'] ?? null;
+                    if (! is_string($excludePath)) {
+                        continue;
+                    }
+
+                    $hostPath = $item->host_path;
+                    if (! is_string($hostPath)) {
+                        continue;
+                    }
+
+                    $hostExclude = rtrim($hostPath, '/').'/'.ltrim($excludePath, '/');
+
+                    if ($hostExclude !== $hostPath
+                        && str_starts_with($hostExclude, rtrim($hostPath, '/').'/')) {
+                        $resolvedExcludes[] = [
+                            'path' => $hostExclude,
+                            'reason' => $exclude['reason'] ?? null,
+                        ];
+                    }
+                }
+
                 BackupPlanItem::create([
                     'plan_id' => $plan->id,
                     'storage_item_id' => $item->id,
@@ -295,6 +323,7 @@ class BackupPlanBuilder
                     'included' => $included,
                     'size_bytes' => $size,
                     'reason' => $reason,
+                    'excludes' => $resolvedExcludes,
                 ]);
 
                 $totals['total'] += $size;

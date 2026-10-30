@@ -656,3 +656,61 @@ test('a REQUIRED item excluded without an included same-source ancestor blocks t
             'Blocked by 1 REQUIRED path(s) excluded without an included same-source ancestor: /photos'
         );
 });
+
+test('resolves classification subpath excludes to host paths on an included plan item', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'photos-app',
+        'name' => 'Photos App',
+    ]);
+
+    $item = StorageItem::factory()->forApplication($app, 'photos_data', '/data')
+        ->create([
+            'server_id' => $this->server->id,
+            'mount_path' => '/data',
+            'host_path' => '/mnt/photos',
+            'size_bytes' => 10737418240,
+        ]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $item->id,
+        'excludes' => [['path' => 'thumbs', 'reason' => 'Generated thumbnails']],
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $planItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $item->id)
+        ->firstOrFail();
+
+    expect($planItem->excludes)->toBe([['path' => '/mnt/photos/thumbs', 'reason' => 'Generated thumbnails']]);
+});
+
+test('classification excludes with a null host_path leave the plan item excludes empty', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'photos-app',
+        'name' => 'Photos App',
+    ]);
+
+    $item = StorageItem::factory()->forApplication($app, 'photos_data', '/data')
+        ->create([
+            'server_id' => $this->server->id,
+            'mount_path' => '/data',
+            'host_path' => null,
+            'size_bytes' => 10737418240,
+        ]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $item->id,
+        'excludes' => [['path' => 'thumbs', 'reason' => 'Generated thumbnails']],
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $planItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $item->id)
+        ->firstOrFail();
+
+    expect($planItem->excludes === null || $planItem->excludes === [])->toBeTrue();
+});
