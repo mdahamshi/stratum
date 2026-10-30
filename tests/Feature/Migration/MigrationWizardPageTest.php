@@ -415,7 +415,7 @@ test('recent migrations render with status and target name', function (): void {
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
     $component->assertSee("#{$restore->id} · backup #{$existingBackup->id}")
-        ->assertSee('COMPLETED')
+        ->assertSee('Completed')
         ->assertSee('Target Server')
         ->assertSee('/var/tmp/stratum/restores/1/1');
 });

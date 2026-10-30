@@ -432,3 +432,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-30 task-394 Restore test fakes: match the exact --json command
 - 2026-10-30 task-393 Progress UI: one partial for the bar and percent/bytes line
 - 2026-10-30 task-395 Docs: record the progress telemetry contract in the backup model
+- 2026-10-30 task-385 RestoreStatus: one label and badge-color mapping, teal for completed

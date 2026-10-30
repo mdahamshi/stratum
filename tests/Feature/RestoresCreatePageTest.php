@@ -309,7 +309,7 @@ test('confirmRestore: live history row renders spinner + QUEUED badge and pollin
     // The QUEUED row renders the shared in-flight component (row variant)
     $component->assertSee('data-test="restore-history-row"', escape: false)
         ->assertSee('animate-spin', escape: false)
-        ->assertSee('QUEUED', escape: false);
+        ->assertSee('Queued', escape: false);
 });
 
 test('D6: an active restore blocks a second one on the same server', function (): void {
@@ -455,7 +455,7 @@ test('recent restores list renders with status colors', function (): void {
     Livewire::test('pages::restores.create')
         ->set('serverId', $this->server->id)
         ->assertSee("#{$failed->id} · backup #{$this->backup->id}", escape: false)
-        ->assertSee('FAILED', escape: false)
+        ->assertSee('Failed', escape: false)
         ->assertSee('Fatal: permission denied');
 });
 
@@ -1410,7 +1410,7 @@ test('RUNNING restore → page renders sticky in-flight bar with server name', f
 
     $component->assertSee('data-test="restore-in-flight-bar"', escape: false)
         ->assertSee('1 restore running for Home')
-        ->assertSee('RUNNING', escape: false);
+        ->assertSee('Running', escape: false);
 });
 
 test('no in-flight restore → sticky bar anchor is absent', function (): void {
@@ -1459,7 +1459,7 @@ test('dismiss lifecycle: dismissRestoreBar hides bar, and after restore terminal
     // Bar should re-appear for the new restore
     $component->assertSee('data-test="restore-in-flight-bar"', escape: false)
         ->assertSee('1 restore running for Home')
-        ->assertSee('RUNNING', escape: false);
+        ->assertSee('Running', escape: false);
 });
 
 /**
@@ -1808,11 +1808,11 @@ test('restore page history header and in-flight row markup is legal', function (
     expect($headerLabel)->not->toBeNull('completed history header label missing');
 
     $headerBadge = $xpath->query(
-        './/*[@data-flux-badge and contains(normalize-space(.), "COMPLETED")]',
+        './/*[@data-flux-badge and contains(normalize-space(.), "Completed")]',
         $history
     )->item(0);
     expect($headerBadge)->not->toBeNull('completed history status badge missing');
-    expect($headerBadge->getAttribute('class'))->toContain('text-green-800');
+    expect($headerBadge->getAttribute('class'))->toContain('text-teal-800');
 
     // The in-flight row root itself is the live region (data-test is forwarded to it).
     $inFlightRoot = $xpath->query('//*[@data-test="restore-history-row"]')->item(0);

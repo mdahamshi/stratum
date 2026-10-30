@@ -354,16 +354,6 @@ new #[Title('Restore')] class extends Component {
         $this->restoreBarDismissed = true;
     }
 
-    public function getStatusColor(RestoreStatus $status): string
-    {
-        return match ($status) {
-            RestoreStatus::QUEUED => 'gray',
-            RestoreStatus::RUNNING => 'blue',
-            RestoreStatus::COMPLETED => 'green',
-            RestoreStatus::FAILED => 'red',
-        };
-    }
-
     #[Computed]
     public function hasBrowseSelection(): bool
     {
@@ -494,8 +484,8 @@ new #[Title('Restore')] class extends Component {
                     @php
                         $latestRestore = $this->newestInFlightRestore;
                         $label = '1 restore running for ' . $this->selectedServer->name;
-                        $badgeLabel = $latestRestore ? strtoupper($latestRestore->status->value) : '';
-                        $badgeColor = $latestRestore ? $this->getStatusColor($latestRestore->status) : 'zinc';
+                        $badgeLabel = $latestRestore ? $latestRestore->status->label() : '';
+                        $badgeColor = $latestRestore ? $latestRestore->status->badgeColor() : 'zinc';
                     @endphp
                     <x-ops.in-flight variant="sticky" :label="$label" :badgeLabel="$badgeLabel" :badgeColor="$badgeColor" :percent="$latestRestore?->progress_percent" :bytes-done="$latestRestore?->progress_bytes_done" :bytes-total="$latestRestore?->progress_total_bytes" :dismiss="'dismissRestoreBar'" data-test="restore-in-flight-bar">
                     </x-ops.in-flight>
@@ -653,7 +643,7 @@ new #[Title('Restore')] class extends Component {
                     @forelse ($this->recentRestores as $restore)
                         @if (in_array($restore->status, [RestoreStatus::QUEUED, RestoreStatus::RUNNING]))
                             <div wire:key="restore-{{ $restore->id }}">
-                                <x-ops.in-flight variant="row" :label="'#' . $restore->id . ' · backup #' . $restore->backup_id" :badgeLabel="strtoupper($restore->status->value)" :badgeColor="$this->getStatusColor($restore->status)" :percent="$restore->progress_percent" :bytes-done="$restore->progress_bytes_done" :bytes-total="$restore->progress_total_bytes" data-test="restore-history-row">
+                                <x-ops.in-flight variant="row" :label="'#' . $restore->id . ' · backup #' . $restore->backup_id" :badgeLabel="$restore->status->label()" :badgeColor="$restore->status->badgeColor()" :percent="$restore->progress_percent" :bytes-done="$restore->progress_bytes_done" :bytes-total="$restore->progress_total_bytes" data-test="restore-history-row">
                                     <div class="block truncate font-mono text-sm text-zinc-500">
                                         {{ $restore->target_path ?? '—' }}
                                     </div>
@@ -664,8 +654,8 @@ new #[Title('Restore')] class extends Component {
                                 <div class="min-w-0">
                                     <div class="flex items-center gap-2">
                                         <span class="font-medium">#{{ $restore->id }} · backup #{{ $restore->backup_id }}</span>
-                                        <flux:badge :color="$this->getStatusColor($restore->status)" class="ml-2">
-                                            {{ strtoupper($restore->status->value) }}
+                                        <flux:badge :color="$restore->status->badgeColor()" class="ml-2">
+                                            {{ $restore->status->label() }}
                                         </flux:badge>
                                     </div>
                                     @php

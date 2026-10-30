@@ -1578,7 +1578,7 @@ test('in-flight row root has no label or badgeLabel attribute', function (): voi
 
 /**
  * Test: migration history header keeps its status-specific badge colour
- * The header badge must be rendered from getRestoreStatusColor(), not a hardcoded span.
+ * The header badge must be rendered from RestoreStatus::badgeColor(), not a hardcoded span.
  */
 test('migration history header badge keeps restore status colour', function (): void {
     $backup = Backup::factory()->create([
@@ -1600,13 +1600,13 @@ test('migration history header badge keeps restore status colour', function (): 
 
     $xpath = migrateDeployRowsXPath($component->html());
     $badge = $xpath->query(
-        '//*[@data-test="migration-history"]//*[@data-flux-badge and contains(normalize-space(.), "COMPLETED")]'
+        '//*[@data-test="migration-history"]//*[@data-flux-badge and contains(normalize-space(.), "Completed")]'
     )->item(0);
 
     expect($badge)->not->toBeNull('migration history status badge not found');
     expect($badge->getAttribute('class'))
-        ->toContain('text-green-800')
-        ->toContain('bg-green-400/20');
+        ->toContain('text-teal-800')
+        ->toContain('bg-teal-400/20');
 });
 
 /**

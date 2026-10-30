@@ -444,16 +444,6 @@ new #[Title('Migrate')] class extends Component {
         $this->showConfirmModal = false;
     }
 
-    public function getRestoreStatusColor(RestoreStatus $status): string
-    {
-        return match ($status) {
-            RestoreStatus::QUEUED => 'gray',
-            RestoreStatus::RUNNING => 'blue',
-            RestoreStatus::COMPLETED => 'green',
-            RestoreStatus::FAILED => 'red',
-        };
-    }
-
     private function resetWizard(): void
     {
         $this->showConfirmModal = false;
@@ -814,8 +804,8 @@ new #[Title('Migrate')] class extends Component {
                         <div class="min-w-0">
                             <div class="flex items-center gap-2">
                                 <span class="font-medium">#{{ $restore->id }} · backup #{{ $restore->backup_id }}</span>
-                                <flux:badge :color="$this->getRestoreStatusColor($restore->status)" class="ml-2">
-                                    {{ strtoupper($restore->status->value) }}
+                                <flux:badge :color="$restore->status->badgeColor()" class="ml-2">
+                                    {{ $restore->status->label() }}
                                 </flux:badge>
                             </div>
                             @php
