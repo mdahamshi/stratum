@@ -136,7 +136,7 @@ it('exposes progress and deep-link urls', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
         'destination_id' => $destination->id,
-        'status' => BackupStatus::RUNNING,
+        'status' => BackupStatus::COMPLETED,
         'progress_percent' => 42.5,
         'progress_bytes_done' => 100,
         'progress_total_bytes' => 200,
@@ -145,7 +145,7 @@ it('exposes progress and deep-link urls', function (): void {
     $restore = Restore::factory()->create([
         'server_id' => $server->id,
         'target_server_id' => $server->id,
-        'status' => RestoreStatus::RUNNING,
+        'status' => RestoreStatus::FAILED,
         'target_path' => '/mnt/restore',
         'progress_percent' => 10.0,
         'progress_bytes_done' => 10,
@@ -171,13 +171,25 @@ it('exposes progress and deep-link urls', function (): void {
     expect($b->progressBytesDone)->toBe(100);
     expect($b->progressTotalBytes)->toBe(200);
     expect($b->url)->toBe(route('backups.destinations', ['tab' => 'history', 'backup' => $backup->id]));
+    expect($b->statusLabel)->toBe('Completed');
+    expect($b->badgeColor)->toBe('teal');
+    expect($b->title)->toBe(__('Backup #:id', ['id' => $backup->id]));
+    expect($b->context)->toBe($destination->name);
+    expect($b->serverName)->toBe($server->name);
 
     $r = $items->firstWhere('type', RunType::RESTORE);
+    expect($r->progressPercent)->toBe(10.0);
+    expect($r->progressBytesDone)->toBe(10);
+    expect($r->progressTotalBytes)->toBe(100);
     expect($r->url)->toBe(route('restores.create', ['restore' => $restore->id]));
+    expect($r->statusLabel)->toBe('Failed');
+    expect($r->badgeColor)->toBe('red');
 
     $v = $items->firstWhere('type', RunType::VERIFICATION);
     expect($v->progressPercent)->toBeNull();
     expect($v->url)->toBe(route('servers.verification', ['server' => $server->id, 'run' => $verification->id]));
+    expect($v->title)->toBe(VerificationRunKind::RESTORE_TEST->label());
+    expect($v->context)->toBe(__('Run #:id', ['id' => $verification->id]));
 
     $d = $items->firstWhere('type', RunType::DEPLOYMENT);
     expect($d->url)->toBe(route('servers.migrate', ['server' => $server->id, 'deployment' => $deployment->id]));
@@ -267,4 +279,65 @@ it('does not count a pending sentinel or running same-host deployment in inFligh
     ]);
 
     expect(app(RunFeed::class)->inFlightCount($user))->toBe(0);
+});
+
+it('orders equal sort_at rows by type ascending and same-type by id descending', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $targetServer = Server::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    $sortAt = now()->subMinutes(5);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'target_server_id' => $targetServer->id,
+        'status' => RestoreStatus::COMPLETED,
+        'started_at' => $sortAt,
+    ]);
+
+    $deployment = Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'project-tie',
+        'status' => DeploymentStatus::SUCCEEDED,
+        'started_at' => $sortAt,
+    ]);
+
+    $backupLow = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'started_at' => $sortAt,
+    ]);
+
+    $backupHigh = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'started_at' => $sortAt,
+    ]);
+
+    $verification = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::INTEGRITY,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => $sortAt,
+    ]);
+
+    $feed = app(RunFeed::class)->page($user, null, null, 25);
+
+    $types = collect($feed->items())->pluck('type')->all();
+    expect($types)->toBe([
+        RunType::BACKUP,
+        RunType::BACKUP,
+        RunType::DEPLOYMENT,
+        RunType::RESTORE,
+        RunType::VERIFICATION,
+    ]);
+
+    $backupIds = collect($feed->items())
+        ->where('type', RunType::BACKUP)
+        ->pluck('id')
+        ->all();
+    expect($backupIds)->toBe([$backupHigh->id, $backupLow->id]);
 });

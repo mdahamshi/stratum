@@ -61,7 +61,10 @@ test('owner sees all four run types with deep-link urls', function (): void {
     $response->assertSee(route('servers.verification', ['server' => $server->id, 'run' => $verification->id]));
     $response->assertSee(route('servers.migrate', ['server' => $server->id, 'deployment' => $deployment->id]));
 
-    $response->assertSee('Backup');
+    $response->assertSee("Backup #{$backup->id}");
+    $response->assertSee("Restore #{$restore->id}");
+    $response->assertSee(VerificationRunKind::INTEGRITY->label());
+    $response->assertSee('project-x');
     $response->assertSee('Restore');
     $response->assertSee('Verification');
     $response->assertSee('Deployment');
