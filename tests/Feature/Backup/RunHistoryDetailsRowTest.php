@@ -255,3 +255,64 @@ it('renders the details container with dark-mode text color for readability', fu
         ->call('setActiveTab', 'history')
         ->assertSeeHtml('class="space-y-4 dark:text-zinc-300"');
 });
+
+it('renders the history tab with the expanded marker for a deep-linked backup run', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    $backup = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::COMPLETED,
+    ]);
+
+    $this->get(route('backups.destinations', ['tab' => 'history', 'backup' => $backup->id]))
+        ->assertOk()
+        ->assertDontSee('Add Destination')
+        ->assertSeeHtml('data-test="backup-expanded-'.$backup->id.'"');
+});
+
+it('makes a page-2 backup visible when deep-linking', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    // 16 runs: the first created (lowest id) lands on page 2 under
+    // `started_at desc nulls last, id desc` with historyPerPage = 15.
+    $target = null;
+    for ($i = 0; $i < 16; $i++) {
+        $backup = Backup::factory()->create([
+            'destination_id' => $destination->id,
+            'status' => BackupStatus::COMPLETED,
+            'started_at' => now()->subHour(),
+        ]);
+        if ($i === 0) {
+            $target = $backup;
+        }
+    }
+
+    $this->get(route('backups.destinations', ['tab' => 'history', 'backup' => $target->id]))
+        ->assertOk()
+        ->assertSeeHtml('data-test="backup-expanded-'.$target->id.'"');
+});
+
+it('leaves the default destinations tab for a foreign or unknown backup id', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $otherUser = User::factory()->create();
+    $foreignDestination = BackupDestination::factory()->create(['user_id' => $otherUser->id]);
+    $foreignBackup = Backup::factory()->create([
+        'destination_id' => $foreignDestination->id,
+        'status' => BackupStatus::COMPLETED,
+    ]);
+
+    foreach ([$foreignBackup->id, 999999] as $id) {
+        $this->get(route('backups.destinations', ['tab' => 'history', 'backup' => $id]))
+            ->assertOk()
+            ->assertSee('Add Destination')
+            ->assertDontSeeHtml('data-test="backup-expanded-'.$id.'"');
+    }
+});

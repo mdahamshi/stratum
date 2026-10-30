@@ -35,6 +35,9 @@ new #[Title('Backup Destinations')] class extends Component {
     #[Url(as: 'tab', history: true)]
     public $activeTab = 'destinations';
 
+    #[Url(as: 'backup', history: true)]
+    public ?int $backupId = null;
+
     public $search = '';
 
     public $perPage = 10;
@@ -595,6 +598,43 @@ new #[Title('Backup Destinations')] class extends Component {
         $this->expandedBackupId = $this->expandedBackupId === $backupId ? null : $backupId;
     }
 
+    public function mount(): void
+    {
+        if ($this->backupId === null) {
+            return;
+        }
+
+        $backup = Backup::query()->whereHas('destination', fn($q) => $q->where('user_id', Auth::id()))->whereKey($this->backupId)->first();
+
+        if (!$backup instanceof Backup) {
+            // Unknown or foreign id: ignore and leave the default destinations tab.
+            $this->activeTab = 'destinations';
+            $this->backupId = null;
+
+            return;
+        }
+
+        $this->activeTab = 'history';
+        $this->expandedBackupId = $this->backupId;
+
+        // Compute the page that contains this backup under the history query's
+        // ordering (started_at desc nulls last, id desc) and historyPerPage.
+        $orderedIds = Backup::query()->whereHas('destination', fn($q) => $q->where('user_id', Auth::id()))->orderByRaw('started_at desc nulls last, id desc')->pluck('id')->all();
+
+        $index = array_search($this->backupId, $orderedIds, true);
+
+        if ($index === false) {
+            $this->setPage(1);
+
+            return;
+        }
+
+        $perPage = max(1, (int) $this->historyPerPage);
+        $page = (int) floor($index / $perPage) + 1;
+
+        $this->setPage($page);
+    }
+
     public function closeCreateModal(): void
     {
         $this->showCreateModal = false;
@@ -976,7 +1016,7 @@ new #[Title('Backup Destinations')] class extends Component {
 
                     <flux:table.rows>
                         @foreach ($this->backupHistory as $backup)
-                            <flux:table.row :key="$backup->id" class="cursor-pointer" wire:click="toggleDetails({{ $backup->id }})">
+                            <flux:table.row :key="$backup->id" class="cursor-pointer" wire:click="toggleDetails({{ $backup->id }})" {!! $expandedBackupId === $backup->id ? 'data-test="backup-row-' . $backup->id . '"' : '' !!}>
                                 <flux:table.cell>
                                     <div class="flex items-center gap-2">
                                         <flux:badge :color="$backup->status->badgeColor()">
@@ -1049,7 +1089,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                  expression (Livewire 4 evaluates it in the Alpine scope), so it
                                  has to read the reactive property off $wire — a bare
                                  $expandedBackupId is not in scope and throws, hiding the row. --}}
-                            <tr wire:show="$wire.expandedBackupId === {{ $backup->id }}" class="bg-zinc-50 dark:bg-zinc-800/50">
+                            <tr wire:show="$wire.expandedBackupId === {{ $backup->id }}" class="bg-zinc-50 dark:bg-zinc-800/50" {!! $expandedBackupId === $backup->id ? 'data-test="backup-expanded-' . $backup->id . '"' : '' !!}>
                                 <td colspan="10" class="px-4 py-4">
                                     <div class="space-y-4 dark:text-zinc-300">
                                         @php
