@@ -2052,6 +2052,39 @@ test('deployment deep link includes restore even when 10 newer migrations exist 
 });
 
 /**
+ * Test: Deployment deep link via query string sets deploymentId for an owned deployment
+ * and renders the deployment-highlight marker.
+ */
+test('deployment deep link via query string sets deploymentId for an owned deployment and renders highlight marker', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-own',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/own',
+    ]);
+
+    $deployment = Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::SUCCEEDED,
+        'phase' => DeploymentPhase::START,
+        'completed_at' => now(),
+    ]);
+
+    Livewire::withQueryParams(['deployment' => $deployment->id])->test('pages::servers.migrate', ['server' => $this->source])
+        ->assertSet('deploymentId', $deployment->id)
+        ->assertSeeHtml('deployment-highlight-'.$deployment->id);
+});
+
+/**
  * Test: A deployment belonging to another server is ignored and renders no marker.
  */
 test('deployment belonging to another server is ignored and renders no marker', function (): void {
@@ -2088,6 +2121,7 @@ test('deployment belonging to another server is ignored and renders no marker', 
         ->assertOk()
         ->assertDontSeeHtml('deployment-highlight-');
 
-    Livewire::test('pages::servers.migrate', ['server' => $this->source, 'deployment' => $deployment->id])
-        ->assertSet('deploymentId', null);
+    Livewire::withQueryParams(['deployment' => $deployment->id])->test('pages::servers.migrate', ['server' => $this->source])
+        ->assertSet('deploymentId', null)
+        ->assertDontSeeHtml('deployment-highlight-');
 });
