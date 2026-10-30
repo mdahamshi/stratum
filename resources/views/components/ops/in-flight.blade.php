@@ -62,12 +62,7 @@ $isSticky = $variant === 'sticky';
                 <div class="text-zinc-500 dark:text-zinc-400 text-sm">
                     {{ $slot ?? '' }}
                 </div>
-                @if ($percent !== null)
-                    <flux:progress style="--flux-progress-percentage: {{ max(0, min(100, $percent)) }}%" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ round($percent) }}" data-test="ops-progress" />
-                    <div class="text-zinc-500 dark:text-zinc-400 text-sm">
-                        {{ round($percent) }}% · {{ ByteSize::from($bytesDone)->toNullableHuman() }} / {{ ByteSize::from($bytesTotal)->toNullableHuman() }}
-                    </div>
-                @endif
+                <x-ops.progress-line :percent="$percent" :bytes-done="$bytesDone" :bytes-total="$bytesTotal" />
             </div>
             <div class="flex items-center gap-3 shrink-0">
                 <flux:icon.arrow-path variant="mini" class="animate-spin text-zinc-400" />
@@ -120,12 +115,7 @@ $isSticky = $variant === 'sticky';
                     {{ $slot ?? '' }}
                 </flux:text>
             @endif
-            @if ($percent !== null)
-                <flux:progress style="--flux-progress-percentage: {{ max(0, min(100, $percent)) }}%" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ round($percent) }}" data-test="ops-progress" />
-                <div class="text-zinc-500 text-sm">
-                    {{ round($percent) }}% · {{ ByteSize::from($bytesDone)->toNullableHuman() }} / {{ ByteSize::from($bytesTotal)->toNullableHuman() }}
-                </div>
-            @endif
+            <x-ops.progress-line :percent="$percent" :bytes-done="$bytesDone" :bytes-total="$bytesTotal" />
         </div>
         <div class="flex items-center gap-3">
             <flux:icon.arrow-path variant="mini" class="animate-spin text-zinc-400" />

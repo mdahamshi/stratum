@@ -430,3 +430,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-30 task-384 Restore progress UI: progress in the in-flight row and sticky bar
 - 2026-10-30 task-392 Progress persistence: one seam for the monotonic update
 - 2026-10-30 task-394 Restore test fakes: match the exact --json command
+- 2026-10-30 task-393 Progress UI: one partial for the bar and percent/bytes line

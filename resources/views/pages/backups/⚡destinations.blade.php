@@ -994,10 +994,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                                 <div class="text-xs text-zinc-500 dark:text-zinc-400">{{ $backup->phase?->label() }}</div>
                                             @endif
                                             @if ($backup->progress_percent !== null)
-                                                <flux:progress style="--flux-progress-percentage: {{ max(0, min(100, $backup->progress_percent)) }}%" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ round($backup->progress_percent) }}" data-test="ops-progress" />
-                                                <div class="text-xs text-zinc-500 dark:text-zinc-400">
-                                                    {{ round($backup->progress_percent) }}% · {{ \App\Support\ByteSize::from($backup->progress_bytes_done)->toNullableHuman() }} / {{ \App\Support\ByteSize::from($backup->progress_total_bytes)->toNullableHuman() }}
-                                                </div>
+                                                <x-ops.progress-line :percent="$backup->progress_percent" :bytes-done="$backup->progress_bytes_done" :bytes-total="$backup->progress_total_bytes" size="text-xs" />
                                             @endif
                                         </div>
                                     @endif
