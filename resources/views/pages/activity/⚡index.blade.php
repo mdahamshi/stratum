@@ -101,7 +101,7 @@ new #[Title('Activity')] class extends Component {
         </div>
     @endif
 
-    @if ($this->runs->isEmpty() && $this->type === null && $this->state === null)
+    @if ($this->runs->total() === 0 && blank($this->type) && blank($this->state))
         <div class="mt-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700" data-test="activity-empty-state">
             <flux:icon.clock variant="solid" class="size-10 text-zinc-400 dark:text-zinc-500" />
             <flux:heading level="2" class="mt-4">{{ __('No runs yet') }}</flux:heading>

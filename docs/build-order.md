@@ -442,3 +442,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-30 task-396 RunFeed: exclude the deployment sentinel and non-migration deployments
 - 2026-10-30 task-397 Activity progress: render through the shared progress-line partial
 - 2026-10-30 task-398 Activity filter tests: prove the type filter with a cross-type row
+- 2026-10-30 task-399 Activity empty state: blank filters and the feed total

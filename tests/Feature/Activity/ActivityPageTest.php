@@ -13,6 +13,7 @@ use App\Models\Server;
 use App\Models\User;
 use App\Models\VerificationRun;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
 
@@ -207,4 +208,31 @@ test('a running backup or restore shows a progress bar while a terminal run show
     $html2 = $this->actingAs($user2)->get(route('activity.index'))->getContent();
     expect(substr_count($html2, 'data-flux-progress'))->toBe(0);
     expect(substr_count($html2, 'data-test="ops-progress"'))->toBe(0);
+});
+
+test('zero-run user selecting the All type filter sees No runs yet', function (): void {
+    $user = User::factory()->create();
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::activity.index')
+        ->set('type', '')
+        ->set('state', '')
+        ->assertSee('No runs yet');
+});
+
+test('non-empty feed at out-of-range page does not show No runs yet', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    Backup::factory()->count(26)->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('activity.index', ['page' => 99]))
+        ->assertOk()
+        ->assertDontSee('No runs yet');
 });
