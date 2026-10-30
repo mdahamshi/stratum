@@ -17,6 +17,10 @@
                 <flux:sidebar.item icon="home" :href="route('dashboard')" :current="request()->routeIs('dashboard')" wire:navigate>
                     {{ __('Dashboard') }}
                 </flux:sidebar.item>
+
+                <flux:sidebar.item icon="clock" :href="route('activity.index')" :current="request()->routeIs('activity.index')" wire:navigate>
+                    {{ __('Activity') }}
+                </flux:sidebar.item>
             </flux:sidebar.group>
 
             <flux:sidebar.group :heading="__('Manage')" class="grid">
