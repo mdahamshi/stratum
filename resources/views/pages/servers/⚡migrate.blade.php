@@ -15,6 +15,7 @@ use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
+use App\Models\Deployment;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Services\AuditLogger;
@@ -26,12 +27,16 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 new #[Title('Migrate')] class extends Component {
     use ProvidesRestoreArtifacts;
 
     public Server $server;
+
+    #[Url(as: 'deployment', history: true)]
+    public ?int $deploymentId = null;
 
     public ?int $targetServerId = null;
 
@@ -47,6 +52,15 @@ new #[Title('Migrate')] class extends Component {
     {
         $this->authorize('view', $server);
         $this->server = $server;
+
+        // Resolve a deep-linked deployment only when its restore belongs to this server.
+        if ($this->deploymentId !== null) {
+            $deployment = Deployment::query()->whereKey($this->deploymentId)->whereHas('restore', fn($query) => $query->where('server_id', $server->id))->first();
+
+            if (!$deployment instanceof Deployment) {
+                $this->deploymentId = null;
+            }
+        }
 
         // If the source server's stacks are managed by an orchestrator, default to not auto-deploy
         // User can still override by ticking the checkbox
@@ -274,12 +288,31 @@ new #[Title('Migrate')] class extends Component {
     #[Computed]
     public function recentMigrations(): Collection
     {
-        return Restore::where('server_id', $this->server->id)
+        $restores = Restore::where('server_id', $this->server->id)
             ->whereNotNull('target_server_id')
             ->with(['targetServer', 'backup', 'deployments'])
             ->orderByDesc('id')
             ->limit(10)
             ->get();
+
+        if ($this->deploymentId !== null) {
+            $deployment = Deployment::query()->whereKey($this->deploymentId)->whereHas('restore', fn($query) => $query->where('server_id', $this->server->id)->whereNotNull('target_server_id'))->first();
+
+            if ($deployment instanceof Deployment) {
+                $deepLinked = Restore::query()
+                    ->whereKey($deployment->restore_id)
+                    ->where('server_id', $this->server->id)
+                    ->whereNotNull('target_server_id')
+                    ->with(['targetServer', 'backup', 'deployments'])
+                    ->first();
+
+                if ($deepLinked instanceof Restore && !$restores->contains('id', $deepLinked->id)) {
+                    $restores = $restores->push($deepLinked)->sortByDesc('id')->values();
+                }
+            }
+        }
+
+        return $restores;
     }
 
     /**
@@ -904,7 +937,7 @@ new #[Title('Migrate')] class extends Component {
                                                 // Only show deploy_path if this deployment has started (started_at not null)
                                                 $showDeployPath = $deployment->started_at !== null;
                                             @endphp
-                                            <div class="mt-2" data-test="deployment-row">
+                                            <div class="mt-2 @if ($this->deploymentId === $deployment->id) ring-2 ring-access-blue dark:ring-access-blue @endif" @if ($this->deploymentId === $deployment->id) data-test="deployment-highlight-{{ $deployment->id }}" x-init="$el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })" @else data-test="deployment-row" @endif>
                                                 <div class="flex items-center gap-2">
                                                     @if ($isInProgress)
                                                         <x-ops.in-flight variant="row" :label="$deployment->project" :badgeLabel="$deployment->status->label()" :badgeColor="$deployment->status->badgeColor()" class="ml-2" data-test="deployment-status-{{ $deployment->status->value }}" />

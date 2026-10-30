@@ -2010,3 +2010,84 @@ describe('RunDeploymentJob unique lock integration', function (): void {
         Queue::assertNotPushed(RunDeploymentJob::class);
     });
 });
+
+/**
+ * Test: Deployment deep link includes the restore even when 10 newer migrations
+ * exist and renders the deployment-highlight marker.
+ */
+test('deployment deep link includes restore even when 10 newer migrations exist and renders highlight marker', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restores = [];
+    for ($i = 0; $i < 11; $i++) {
+        $restores[] = Restore::factory()->create([
+            'server_id' => $this->source->id,
+            'backup_id' => $backup->id,
+            'target_server_id' => $this->target->id,
+            'status' => RestoreStatus::COMPLETED,
+            'target_path' => '/var/tmp/stratum/restores/'.$i,
+        ]);
+    }
+
+    $deepRestore = $restores[0];
+
+    $deployment = Deployment::factory()->create([
+        'restore_id' => $deepRestore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::SUCCEEDED,
+        'phase' => DeploymentPhase::START,
+        'completed_at' => now(),
+    ]);
+
+    $this->get(route('servers.migrate', ['server' => $this->source, 'deployment' => $deployment->id]))
+        ->assertOk()
+        ->assertSeeHtml('data-test="deployment-highlight-'.$deployment->id.'"')
+        ->assertSee('ring-access-blue', escape: false)
+        ->assertSee('web');
+});
+
+/**
+ * Test: A deployment belonging to another server is ignored and renders no marker.
+ */
+test('deployment belonging to another server is ignored and renders no marker', function (): void {
+    $otherServer = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Other Server',
+        'connection_status' => ServerConnectionStatus::CONNECTED,
+    ]);
+
+    $otherBackup = Backup::factory()->create([
+        'server_id' => $otherServer->id,
+        'destination_id' => $this->destination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-other',
+    ]);
+
+    $otherRestore = Restore::factory()->create([
+        'server_id' => $otherServer->id,
+        'backup_id' => $otherBackup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/other',
+    ]);
+
+    $deployment = Deployment::factory()->create([
+        'restore_id' => $otherRestore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::SUCCEEDED,
+        'phase' => DeploymentPhase::START,
+        'completed_at' => now(),
+    ]);
+
+    $this->get(route('servers.migrate', ['server' => $this->source, 'deployment' => $deployment->id]))
+        ->assertOk()
+        ->assertDontSeeHtml('deployment-highlight-');
+
+    Livewire::test('pages::servers.migrate', ['server' => $this->source, 'deployment' => $deployment->id])
+        ->assertSet('deploymentId', null);
+});
