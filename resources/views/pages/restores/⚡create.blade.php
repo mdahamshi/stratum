@@ -497,7 +497,7 @@ new #[Title('Restore')] class extends Component {
                         $badgeLabel = $latestRestore ? strtoupper($latestRestore->status->value) : '';
                         $badgeColor = $latestRestore ? $this->getStatusColor($latestRestore->status) : 'zinc';
                     @endphp
-                    <x-ops.in-flight variant="sticky" :label="$label" :badgeLabel="$badgeLabel" :badgeColor="$badgeColor" :dismiss="'dismissRestoreBar'" data-test="restore-in-flight-bar">
+                    <x-ops.in-flight variant="sticky" :label="$label" :badgeLabel="$badgeLabel" :badgeColor="$badgeColor" :percent="$latestRestore?->progress_percent" :bytes-done="$latestRestore?->progress_bytes_done" :bytes-total="$latestRestore?->progress_total_bytes" :dismiss="'dismissRestoreBar'" data-test="restore-in-flight-bar">
                     </x-ops.in-flight>
                 @endif
             </div>
@@ -653,7 +653,7 @@ new #[Title('Restore')] class extends Component {
                     @forelse ($this->recentRestores as $restore)
                         @if (in_array($restore->status, [RestoreStatus::QUEUED, RestoreStatus::RUNNING]))
                             <div wire:key="restore-{{ $restore->id }}">
-                                <x-ops.in-flight variant="row" :label="'#' . $restore->id . ' · backup #' . $restore->backup_id" :badgeLabel="strtoupper($restore->status->value)" :badgeColor="$this->getStatusColor($restore->status)" data-test="restore-history-row">
+                                <x-ops.in-flight variant="row" :label="'#' . $restore->id . ' · backup #' . $restore->backup_id" :badgeLabel="strtoupper($restore->status->value)" :badgeColor="$this->getStatusColor($restore->status)" :percent="$restore->progress_percent" :bytes-done="$restore->progress_bytes_done" :bytes-total="$restore->progress_total_bytes" data-test="restore-history-row">
                                     <div class="block truncate font-mono text-sm text-zinc-500">
                                         {{ $restore->target_path ?? '—' }}
                                     </div>

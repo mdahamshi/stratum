@@ -427,3 +427,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-30 task-381 Backup progress: persist restic status lines and the run phase
 - 2026-10-30 task-383 Restore progress: request restic --json and persist status lines
 - 2026-10-30 task-382 Backup progress UI: live progress in Run History and the sticky bars
+- 2026-10-30 task-384 Restore progress UI: progress in the in-flight row and sticky bar

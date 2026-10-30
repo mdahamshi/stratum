@@ -1833,3 +1833,64 @@ test('restore page history header and in-flight row markup is legal', function (
         $inFlightRoot
     )->length)->toBeGreaterThan(0);
 });
+
+test('RUNNING restore with progress renders ops-progress bar in row and sticky bar', function (): void {
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::RUNNING,
+        'progress_percent' => 50,
+        'progress_bytes_done' => 1024,
+        'progress_total_bytes' => 2048,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $xpath = restoreCreatePageXPath($component->html());
+
+    foreach (['restore-in-flight-bar', 'restore-history-row'] as $root) {
+        $node = $xpath->query('//*[@data-test="'.$root.'"]')->item(0);
+        expect($node)->not->toBeNull($root.' root not found');
+
+        $html = $node->ownerDocument->saveHTML($node);
+        expect($html)->toContain('data-test="ops-progress"');
+        expect($html)->toContain('50%');
+        expect($html)->toContain('1 KB');
+        expect($html)->toContain('2 KB');
+    }
+});
+
+test('COMPLETED restore renders no progress bar', function (): void {
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'progress_percent' => 50,
+        'progress_bytes_done' => 1024,
+        'progress_total_bytes' => 2048,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+    ]);
+
+    Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->assertDontSee('data-test="ops-progress"', escape: false);
+});
+
+test('RUNNING restore with null progress renders no progress bar', function (): void {
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::RUNNING,
+        'progress_percent' => null,
+        'progress_bytes_done' => null,
+        'progress_total_bytes' => null,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+    ]);
+
+    Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->assertSee('data-test="restore-in-flight-bar"', escape: false)
+        ->assertDontSee('data-test="ops-progress"', escape: false);
+});
