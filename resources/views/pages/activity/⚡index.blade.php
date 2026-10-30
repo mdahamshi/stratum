@@ -4,7 +4,6 @@ use App\Enums\RunState;
 use App\Enums\RunType;
 use App\Models\User;
 use App\Services\Activity\RunFeed;
-use App\Support\ByteSize;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -143,10 +142,7 @@ new #[Title('Activity')] class extends Component {
                             </flux:table.cell>
                             <flux:table.cell>
                                 @if (in_array($item->type, [RunType::BACKUP, RunType::RESTORE]) && $item->progressPercent !== null)
-                                    <flux:progress style="--flux-progress-percentage: {{ max(0, min(100, $item->progressPercent)) }}%" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ round($item->progressPercent) }}" />
-                                    <div class="text-zinc-500 dark:text-zinc-400 text-sm">
-                                        {{ round($item->progressPercent) }}% · {{ ByteSize::from($item->progressBytesDone)->toNullableHuman() }} / {{ ByteSize::from($item->progressTotalBytes)->toNullableHuman() }}
-                                    </div>
+                                    <x-ops.progress-line :percent="$item->progressPercent" :bytes-done="$item->progressBytesDone" :bytes-total="$item->progressTotalBytes" />
                                 @elseif ($item->isInFlight())
                                     {{ __('Preparing…') }}
                                 @else

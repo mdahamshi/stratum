@@ -185,6 +185,7 @@ test('a running backup or restore shows a progress bar while a terminal run show
 
     $html = $this->get(route('activity.index'))->getContent();
     expect(substr_count($html, 'data-flux-progress'))->toBeGreaterThanOrEqual(2);
+    expect(substr_count($html, 'data-test="ops-progress"'))->toBeGreaterThanOrEqual(2);
 
     // Terminal-only scenario
     $user2 = User::factory()->create();
@@ -198,4 +199,5 @@ test('a running backup or restore shows a progress bar while a terminal run show
 
     $html2 = $this->actingAs($user2)->get(route('activity.index'))->getContent();
     expect(substr_count($html2, 'data-flux-progress'))->toBe(0);
+    expect(substr_count($html2, 'data-test="ops-progress"'))->toBe(0);
 });
