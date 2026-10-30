@@ -245,3 +245,18 @@ Every UNKNOWN resolution (user picks persistent / regeneratable / derived) is lo
 The curated ~25-app rule table is a versioned config/seeder shipped inside the Laravel app (e.g. `config/classification_rules.php`), not an externally-published knowledge base with its own schema and contribution pipeline. Externalizing it — separate repo, YAML schema, community PR flow — is exactly the kind of infrastructure the roadmap says to defer until a concrete need forces it (same standard applied to the Go agent in `architecture.md`). Revisit only once community contribution is a real, active need, not before.
 
 Implementation: `config/classification_rules.php` (curated table) + `app/Services/Classification/CuratedRuleMatcher.php` (§2.2 lookup). Personal corrections: `app/Models/UserClassificationCorrection.php`.
+
+### Rule schema (v1)
+
+Each rule entry in `config/classification_rules.php` carries:
+
+- `match` (string) — exact path or glob (`*`) tested against the mount path.
+- `data_nature` (DataNature) — assigned explicitly per path, never inferred.
+- `tier` (Tier) — always `CONFIDENT` for the curated table.
+- `confidence` (int, 85–99) — display detail within the tier.
+- `reason` (string) — human-readable audit reason.
+- `exclude_subpaths` (optional list of `{path, reason}`) — subpaths of the matched
+  mount that are excluded from the backup. They are resolved to host paths on the
+  plan item and passed to restic as `--exclude`; they are subpaths, not separate
+  plan items. Example (Immich): the `/data` rule carries
+  `exclude_subpaths => [['path' => 'thumbs', 'reason' => 'Generated thumbnails — costly to rebuild on a large library']]`.

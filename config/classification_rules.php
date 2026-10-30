@@ -11,7 +11,10 @@ use App\Enums\Tier;
  * Each rule: application name (matches Application::$name), a list of
  * path matchers, and the data_nature/tier/confidence/reason to assign
  * when a matcher fires. data_nature is assigned explicitly per path,
- * never inferred (classification-model.md §2.2).
+ * never inferred (classification-model.md §2.2). An optional
+ * `exclude_subpaths` lists subpaths of the matched mount that are excluded
+ * from the backup (resolved to host paths on the plan item and passed to
+ * restic as `--exclude`); they are subpaths, not separate plan items.
  */
 
 return [
@@ -34,6 +37,16 @@ return [
     ],
 
     'immich' => [
+        [
+            'match' => '/data',
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 99,
+            'reason' => 'Original user media',
+            'exclude_subpaths' => [
+                ['path' => 'thumbs', 'reason' => 'Generated thumbnails — costly to rebuild on a large library'],
+            ],
+        ],
         [
             'match' => '/data/thumbs*',
             'data_nature' => DataNature::REGENERATABLE,

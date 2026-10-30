@@ -477,6 +477,22 @@ it('resolves the shipped GF-1c self-hosted rules to their pinned classification'
         ->and($classification?->reason)->toBe($reason);
 })->with($selfhostGroupRuleCases);
 
+// --- GF-1f: Immich /data root with thumbs exclude ---------------------------
+// App slug matches ContainerMountParser::imageSlug() output: immich.
+
+it('resolves the shipped Immich /data rule to PERSISTENT with the thumbs exclude', function (): void {
+    $classification = shippedCuratedRuleMatcher()->resolve(
+        curatedRuleItem(['mount_path' => '/data'], ['slug' => 'immich']),
+    );
+
+    expect($classification)->not->toBeNull()
+        ->and($classification?->tier)->toBe(Tier::CONFIDENT)
+        ->and($classification?->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($classification?->confidence)->toBe(99)
+        ->and($classification?->reason)->toBe('CONFIDENT via curated rule: immich:/data')
+        ->and($classification?->excludes)->toBe([['path' => 'thumbs', 'reason' => 'Generated thumbnails — costly to rebuild on a large library']]);
+});
+
 // Fall-throughs carried over from the five deleted files: an app key in the
 // curated table never inherits a classification on its own — when the known
 // app's mount_path matches none of its rule entries, resolution must return

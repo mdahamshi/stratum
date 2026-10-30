@@ -65,6 +65,15 @@ BackupPlanItem
 
 This is what answers "why wasn't this 180 GB directory backed up?" directly from the plan, and it's the same data the Recovery Score's "cache correctly excluded" component checks against — no separate recommendation-history table needed for v1; the plan item's `reason` string is the audit trail.
 
+### 1.3 Exclude subpaths from classification rules
+
+A classification rule may declare `exclude_subpaths` (see
+`classification-model.md` §6): subpaths of a matched mount that should not be
+backed up (e.g. Immich `thumbs`). At plan-build time these are resolved to host
+paths on the plan item's `excludes` (host_path + subpath) and passed to restic
+as `--exclude`. They are subpaths of the included item, not separate plan items,
+and do not create their own manifest rows.
+
 ### 1.2 Plan diffing
 
 `BackupPlan` as specified only stored aggregate totals, which is enough to display one plan but not enough to answer "what changed since last time" or to inspect UNKNOWN paths across a plan's history without re-deriving everything. This doesn't need a new entity — `BackupPlanItem` already carries per-path detail (§1.1). It needs two small additions so items are diffable across runs:

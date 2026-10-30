@@ -13,6 +13,7 @@ use App\Models\StorageItem;
 use App\Models\User;
 use App\Services\BackupPlanBuilder;
 use App\Services\BackupPolicyResolver;
+use App\Services\ClassificationRunner;
 use App\Services\PlanFinalization;
 use App\Services\SharedMountPolicyResolver;
 
@@ -713,4 +714,30 @@ test('classification excludes with a null host_path leave the plan item excludes
         ->firstOrFail();
 
     expect($planItem->excludes === null || $planItem->excludes === [])->toBeTrue();
+});
+
+test('a real Immich /data item classified via the shipped rules produces a plan item exclude resolved to the host path', function (): void {
+    $immich = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'immich',
+        'name' => 'Immich',
+        'metadata' => ['labels' => []],
+    ]);
+
+    $item = StorageItem::factory()->forApplication($immich, 'immich_data', '/data')
+        ->create([
+            'server_id' => $this->server->id,
+            'host_path' => '/mnt/photos',
+            'size_bytes' => 10737418240,
+        ]);
+
+    app(ClassificationRunner::class)->run($this->server);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $planItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $item->id)
+        ->firstOrFail();
+
+    expect($planItem->excludes)->toBe([['path' => '/mnt/photos/thumbs', 'reason' => 'Generated thumbnails — costly to rebuild on a large library']]);
 });
