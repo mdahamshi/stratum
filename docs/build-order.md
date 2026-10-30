@@ -435,3 +435,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-30 task-385 RestoreStatus: one label and badge-color mapping, teal for completed
 - 2026-10-30 task-386 Backup Run History deep link: open the expanded row from a URL
 - 2026-10-30 task-387 Restores recent-list deep link: select the server and highlight the run
+- 2026-10-30 task-388 Verification-run deep link: scroll to and highlight the run row

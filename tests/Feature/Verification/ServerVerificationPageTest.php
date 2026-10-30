@@ -407,6 +407,41 @@ it('both in-flight runs render the sticky bar with combined label and restore-te
         ->assertSee('Running'); // badge from restore-test run (latest)
 });
 
+it('deep link via run query renders highlighted row', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.verification', ['server' => $f['server'], 'run' => $run->id]))
+        ->assertOk()
+        ->assertSeeHtml('data-test="run-highlight-'.$run->id.'"')
+        ->assertSee('ring-access-blue', escape: false);
+});
+
+it('ignores a run id belonging to another server', function (): void {
+    $f = makeVerificationPageServer();
+
+    $otherUser = User::factory()->create();
+    $otherServer = Server::factory()->create(['user_id' => $otherUser->id]);
+    $foreignRun = VerificationRun::factory()->create([
+        'server_id' => $otherServer->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.verification', ['server' => $f['server'], 'run' => $foreignRun->id]))
+        ->assertOk()
+        ->assertDontSeeHtml('run-highlight-');
+});
+
 it('neither in-flight run hides the sticky bar', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);

@@ -20,10 +20,14 @@ use Flux\Flux;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 new #[Title('Verification')] class extends Component {
     public Server $server;
+
+    #[Url(as: 'run', history: true)]
+    public ?int $runId = null;
 
     public bool $verificationPending = false;
     public bool $integrityPending = false;
@@ -34,6 +38,16 @@ new #[Title('Verification')] class extends Component {
         $this->authorize('view', $server);
 
         $this->server = $server;
+
+        if ($this->runId === null) {
+            return;
+        }
+
+        $run = VerificationRun::query()->whereKey($this->runId)->where('server_id', $server->id)->first();
+
+        if (!$run instanceof VerificationRun) {
+            $this->runId = null;
+        }
     }
 
     /**
@@ -405,7 +419,7 @@ new #[Title('Verification')] class extends Component {
 
                     <flux:table.rows>
                         @foreach ($this->runs as $run)
-                            <flux:table.row :key="$run->id">
+                            <flux:table.row :key="$run->id" :data-test="$this->runId === $run->id ? 'run-highlight-'.$run->id : null" x-init="{{ $this->runId === $run->id ? '$el.scrollIntoView({ behavior: \'smooth\', block: \'nearest\' })' : '' }}" :class="$this->runId === $run->id ? 'ring-2 ring-access-blue dark:ring-access-blue' : ''">
                                 <flux:table.cell>{{ $run->kind->label() }}</flux:table.cell>
                                 <flux:table.cell>
                                     <flux:badge :color="$run->status->badgeColor()">{{ $run->status->label() }}
