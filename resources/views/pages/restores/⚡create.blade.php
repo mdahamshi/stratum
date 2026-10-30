@@ -19,12 +19,15 @@ use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 new #[Title('Restore')] class extends Component {
     use ProvidesRestoreArtifacts;
     public ?int $serverId = null;
     public ?int $backupId = null;
+    #[Url(as: 'restore', history: true)]
+    public ?int $restoreId = null;
     public bool $restoreDatabases = false;
     public bool $restorePersistent = true;
     public bool $showConfirmModal = false;
@@ -144,6 +147,31 @@ new #[Title('Restore')] class extends Component {
         $this->restorePersistent = true;
     }
 
+    public function mount(): void
+    {
+        if ($this->restoreId === null) {
+            return;
+        }
+
+        $restore = Restore::query()->whereKey($this->restoreId)->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))->first();
+
+        if (!$restore instanceof Restore) {
+            $this->restoreId = null;
+
+            return;
+        }
+
+        try {
+            $this->authorize('view', $restore);
+        } catch (\Illuminate\Auth\Access\AuthorizationException $e) {
+            $this->restoreId = null;
+
+            return;
+        }
+
+        $this->serverId = $restore->server_id;
+    }
+
     /**
      * D6: at most one QUEUED/RUNNING restore per server, scoped to owned servers.
      * Mirrors the partial unique indexes on restores (target_server_id when set,
@@ -174,12 +202,27 @@ new #[Title('Restore')] class extends Component {
             return collect();
         }
 
-        return Restore::where('server_id', $this->selectedServer->id)
+        $restores = Restore::where('server_id', $this->selectedServer->id)
             ->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))
             ->with(['backup', 'deployments'])
             ->orderByDesc('id')
             ->limit(10)
             ->get();
+
+        if ($this->restoreId !== null) {
+            $deepLinked = Restore::query()
+                ->whereKey($this->restoreId)
+                ->where('server_id', $this->selectedServer->id)
+                ->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))
+                ->with(['backup', 'deployments'])
+                ->first();
+
+            if ($deepLinked instanceof Restore && !$restores->contains('id', $deepLinked->id)) {
+                $restores = $restores->push($deepLinked)->sortByDesc('id')->values();
+            }
+        }
+
+        return $restores;
     }
 
     #[Computed]
@@ -642,7 +685,7 @@ new #[Title('Restore')] class extends Component {
                 <div class="mt-3" @if ($this->hasRunningRestore) wire:poll.3s @endif data-test="restore-history">
                     @forelse ($this->recentRestores as $restore)
                         @if (in_array($restore->status, [RestoreStatus::QUEUED, RestoreStatus::RUNNING]))
-                            <div wire:key="restore-{{ $restore->id }}">
+                            <div wire:key="restore-{{ $restore->id }}" @if ($this->restoreId === $restore->id) data-test="restore-highlight-{{ $restore->id }}" x-init="$el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })" class="ring-2 ring-access-blue dark:ring-access-blue" @endif>
                                 <x-ops.in-flight variant="row" :label="'#' . $restore->id . ' · backup #' . $restore->backup_id" :badgeLabel="$restore->status->label()" :badgeColor="$restore->status->badgeColor()" :percent="$restore->progress_percent" :bytes-done="$restore->progress_bytes_done" :bytes-total="$restore->progress_total_bytes" data-test="restore-history-row">
                                     <div class="block truncate font-mono text-sm text-zinc-500">
                                         {{ $restore->target_path ?? '—' }}
@@ -650,7 +693,7 @@ new #[Title('Restore')] class extends Component {
                                 </x-ops.in-flight>
                             </div>
                         @else
-                            <div wire:key="restore-{{ $restore->id }}" class="flex items-center justify-between gap-4 border-b border-zinc-100 py-2 last:border-0 dark:border-zinc-800">
+                            <div wire:key="restore-{{ $restore->id }}" class="flex items-center justify-between gap-4 border-b border-zinc-100 py-2 last:border-0 dark:border-zinc-800 @if ($this->restoreId === $restore->id) ring-2 ring-access-blue dark:ring-access-blue @endif" @if ($this->restoreId === $restore->id) data-test="restore-highlight-{{ $restore->id }}" x-init="$el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })" @endif>
                                 <div class="min-w-0">
                                     <div class="flex items-center gap-2">
                                         <span class="font-medium">#{{ $restore->id }} · backup #{{ $restore->backup_id }}</span>

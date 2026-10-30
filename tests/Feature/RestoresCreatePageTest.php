@@ -1894,3 +1894,55 @@ test('RUNNING restore with null progress renders no progress bar', function (): 
         ->assertSee('data-test="restore-in-flight-bar"', escape: false)
         ->assertDontSee('data-test="ops-progress"', escape: false);
 });
+
+test('deep link via restore query selects server and renders highlighted row', function (): void {
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $this->get(route('restores.create', ['restore' => $restore->id]))
+        ->assertOk()
+        ->assertSeeHtml('data-test="restore-highlight-'.$restore->id.'"')
+        ->assertSee('ring-access-blue', escape: false);
+});
+
+test('deep-linked restore older than latest 10 is still included', function (): void {
+    $restores = [];
+    for ($i = 0; $i < 11; $i++) {
+        $restores[] = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+    }
+    $deep = $restores[0];
+
+    $this->get(route('restores.create', ['restore' => $deep->id]))
+        ->assertOk()
+        ->assertSeeHtml('data-test="restore-highlight-'.$deep->id.'"');
+});
+
+test('foreign or unknown restore id changes neither serverId nor highlight', function (): void {
+    $otherUser = User::factory()->create();
+    $foreignServer = Server::factory()->create(['user_id' => $otherUser->id, 'name' => 'Foreign']);
+    $foreignDestination = BackupDestination::factory()->create(['user_id' => $otherUser->id]);
+    $foreignBackup = Backup::factory()->create([
+        'server_id' => $foreignServer->id,
+        'destination_id' => $foreignDestination->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'zzz',
+    ]);
+    $foreignRestore = Restore::factory()->create([
+        'server_id' => $foreignServer->id,
+        'backup_id' => $foreignBackup->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    foreach ([$foreignRestore->id, 999999] as $id) {
+        $response = $this->get(route('restores.create', ['restore' => $id]));
+        $response->assertOk()
+            ->assertDontSeeHtml('restore-highlight-');
+    }
+});
