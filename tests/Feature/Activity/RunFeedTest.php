@@ -32,6 +32,7 @@ it('returns all four types ordered newest first', function (): void {
     ]);
     $restore = Restore::factory()->create([
         'server_id' => $server->id,
+        'target_server_id' => $server->id,
         'status' => RestoreStatus::COMPLETED,
         'started_at' => now()->subMinutes(30),
     ]);
@@ -66,14 +67,14 @@ it('hides another user runs across all four types', function (): void {
     Backup::factory()->create(['server_id' => $server->id, 'destination_id' => $destination->id]);
     Backup::factory()->create(['server_id' => $otherServer->id, 'destination_id' => $otherDestination->id]);
 
-    $restore = Restore::factory()->create(['server_id' => $server->id]);
+    $restore = Restore::factory()->create(['server_id' => $server->id, 'target_server_id' => $server->id]);
     Restore::factory()->create(['server_id' => $otherServer->id]);
 
     VerificationRun::factory()->create(['server_id' => $server->id]);
     VerificationRun::factory()->create(['server_id' => $otherServer->id]);
 
     Deployment::factory()->create(['restore_id' => $restore->id]);
-    $otherRestore = Restore::factory()->create(['server_id' => $otherServer->id]);
+    $otherRestore = Restore::factory()->create(['server_id' => $otherServer->id, 'target_server_id' => $otherServer->id]);
     Deployment::factory()->create(['restore_id' => $otherRestore->id]);
 
     $feed = app(RunFeed::class)->page($user, null, null, 25);
@@ -133,6 +134,7 @@ it('exposes progress and deep-link urls', function (): void {
 
     $restore = Restore::factory()->create([
         'server_id' => $server->id,
+        'target_server_id' => $server->id,
         'status' => RestoreStatus::RUNNING,
         'target_path' => '/mnt/restore',
         'progress_percent' => 10.0,
@@ -169,4 +171,90 @@ it('exposes progress and deep-link urls', function (): void {
 
     $d = $items->firstWhere('type', RunType::DEPLOYMENT);
     expect($d->url)->toBe(route('servers.migrate', ['server' => $server->id, 'deployment' => $deployment->id]));
+});
+
+it('excludes the deployment sentinel and null-target deployments from page', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $targetServer = Server::factory()->create(['user_id' => $user->id]);
+
+    $migrationRestore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'target_server_id' => $targetServer->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+    Deployment::factory()->create([
+        'restore_id' => $migrationRestore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::SUCCEEDED,
+    ]);
+
+    $sentinelRestore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'target_server_id' => $targetServer->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+    Deployment::factory()->create([
+        'restore_id' => $sentinelRestore->id,
+        'project' => '__deployment__',
+        'status' => DeploymentStatus::SUCCEEDED,
+    ]);
+
+    $sameHostRestore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'target_server_id' => null,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+    Deployment::factory()->create([
+        'restore_id' => $sameHostRestore->id,
+        'project' => 'same-host-app',
+        'status' => DeploymentStatus::SUCCEEDED,
+    ]);
+
+    $feed = app(RunFeed::class)->page($user, null, null, 25);
+
+    $deployments = collect($feed->items())->where('type', RunType::DEPLOYMENT);
+    expect($deployments)->toHaveCount(1);
+    expect($deployments->first()->title)->toBe('web');
+});
+
+it('does not count a pending sentinel or running same-host deployment in inFlightCount', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $targetServer = Server::factory()->create(['user_id' => $user->id]);
+
+    $migrationRestore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'target_server_id' => $targetServer->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+    Deployment::factory()->create([
+        'restore_id' => $migrationRestore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::SUCCEEDED,
+    ]);
+
+    $sentinelRestore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'target_server_id' => $targetServer->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+    Deployment::factory()->create([
+        'restore_id' => $sentinelRestore->id,
+        'project' => '__deployment__',
+        'status' => DeploymentStatus::PENDING,
+    ]);
+
+    $sameHostRestore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'target_server_id' => null,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+    Deployment::factory()->create([
+        'restore_id' => $sameHostRestore->id,
+        'project' => 'same-host-app',
+        'status' => DeploymentStatus::RUNNING,
+    ]);
+
+    expect(app(RunFeed::class)->inFlightCount($user))->toBe(0);
 });

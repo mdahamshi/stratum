@@ -129,6 +129,8 @@ class RunFeed
             ->join('restores as r', 'r.id', '=', 'dep.restore_id')
             ->join('servers as s', 's.id', '=', 'r.server_id')
             ->where('s.user_id', $user->id)
+            ->where('dep.project', '!=', '__deployment__')
+            ->whereNotNull('r.target_server_id')
             ->select([
                 DB::raw("'deployment' as type"),
                 'dep.id as id',

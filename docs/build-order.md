@@ -439,3 +439,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-30 task-389 Deployment deep link: include its restore and highlight the deployment row
 - 2026-10-30 task-390 RunFeed: a scoped, filtered, paginated read model over the four run tables
 - 2026-10-30 task-391 Activity page: one live feed of every run type
+- 2026-10-30 task-396 RunFeed: exclude the deployment sentinel and non-migration deployments

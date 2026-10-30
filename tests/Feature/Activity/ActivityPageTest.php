@@ -23,6 +23,7 @@ test('guests are redirected to login when visiting activity', function (): void 
 test('owner sees all four run types with deep-link urls', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
+    $targetServer = Server::factory()->create(['user_id' => $user->id]);
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
 
     $backup = Backup::factory()->create([
@@ -33,6 +34,7 @@ test('owner sees all four run types with deep-link urls', function (): void {
     ]);
     $restore = Restore::factory()->create([
         'server_id' => $server->id,
+        'target_server_id' => $targetServer->id,
         'status' => RestoreStatus::COMPLETED,
         'started_at' => now()->subMinutes(30),
     ]);
