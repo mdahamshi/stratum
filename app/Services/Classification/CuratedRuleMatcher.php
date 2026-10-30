@@ -196,11 +196,74 @@ class CuratedRuleMatcher
 
         $match = $rule['match'];
 
+        $excludeSubpaths = $rule['exclude_subpaths'] ?? null;
+
+        $excludes = null;
+
+        if ($excludeSubpaths !== null) {
+            if (! is_array($excludeSubpaths)) {
+                throw new RuntimeException(
+                    "Curated rule config error: '{$slug}' rule (match "
+                    .var_export($match, true)
+                    .') has an invalid `exclude_subpaths` — must be a list of arrays.'
+                );
+            }
+
+            $excludes = [];
+
+            foreach ($excludeSubpaths as $entry) {
+                if (! is_array($entry)) {
+                    throw new RuntimeException(
+                        "Curated rule config error: '{$slug}' rule (match "
+                        .var_export($match, true)
+                        .') has an invalid `exclude_subpaths` entry — must be an array.'
+                    );
+                }
+
+                $path = $entry['path'] ?? null;
+
+                if (! is_string($path)) {
+                    throw new RuntimeException(
+                        "Curated rule config error: '{$slug}' rule (match "
+                        .var_export($match, true)
+                        .') has an `exclude_subpaths` entry with a missing or non-string `path`.'
+                    );
+                }
+
+                $normalizedPath = ltrim(trim($path), '/');
+
+                if ($normalizedPath === '') {
+                    throw new RuntimeException(
+                        "Curated rule config error: '{$slug}' rule (match "
+                        .var_export($match, true)
+                        .') has an `exclude_subpaths` entry with an empty path.'
+                    );
+                }
+
+                if (in_array('..', explode('/', $normalizedPath), true)) {
+                    throw new RuntimeException(
+                        "Curated rule config error: '{$slug}' rule (match "
+                        .var_export($match, true)
+                        .") has an `exclude_subpaths` path '{$normalizedPath}' containing a '..' segment."
+                    );
+                }
+
+                $normalizedEntry = ['path' => $normalizedPath];
+
+                if (array_key_exists('reason', $entry)) {
+                    $normalizedEntry['reason'] = $entry['reason'];
+                }
+
+                $excludes[] = $normalizedEntry;
+            }
+        }
+
         return new Classification([
             'data_nature' => $dataNature,
             'tier' => Tier::CONFIDENT,
             'confidence' => $confidence,
             'reason' => "CONFIDENT via curated rule: {$slug}:{$match}",
+            'excludes' => $excludes,
         ]);
     }
 }

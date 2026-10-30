@@ -167,3 +167,17 @@ test('another user correction never resolves this server items', function (): vo
         ->and($fresh->confidence)->toBe(0)
         ->and($fresh->reason)->toBe('UNKNOWN: no signal matched');
 });
+
+test('a classification carrying excludes persists and reloads with the same excludes', function (): void {
+    $server = Server::factory()->create();
+    $item = StorageItem::factory()->create(['server_id' => $server->id]);
+
+    $classification = Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'excludes' => [['path' => 'thumbs', 'reason' => 'Generated thumbnails']],
+    ]);
+
+    $reloaded = Classification::find($classification->id);
+
+    expect($reloaded?->excludes)->toBe([['path' => 'thumbs', 'reason' => 'Generated thumbnails']]);
+});

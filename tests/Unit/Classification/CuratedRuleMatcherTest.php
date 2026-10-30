@@ -512,3 +512,25 @@ it('falls through to null when a shipped-curated app is known but the path match
 
     expect($classification)->toBeNull();
 })->with($shippedFallThroughCases);
+
+it('carries a matched rule exclude_subpaths on the Classification excludes', function (): void {
+    $matcher = new CuratedRuleMatcher([
+        'demo' => [
+            ['match' => '/data', 'data_nature' => DataNature::PERSISTENT, 'tier' => Tier::CONFIDENT, 'confidence' => 99, 'exclude_subpaths' => [['path' => 'thumbs', 'reason' => 'Generated thumbnails']]],
+        ],
+    ]);
+
+    $classification = $matcher->resolve(curatedRuleItem(['mount_path' => '/data'], ['slug' => 'demo']));
+
+    expect($classification?->excludes)->toBe([['path' => 'thumbs', 'reason' => 'Generated thumbnails']]);
+});
+
+it('throws RuntimeException naming the app slug when exclude_subpaths contains a .. path', function (): void {
+    $matcher = new CuratedRuleMatcher([
+        'demo' => [
+            ['match' => '/data', 'data_nature' => DataNature::PERSISTENT, 'tier' => Tier::CONFIDENT, 'confidence' => 99, 'exclude_subpaths' => [['path' => '../etc']]],
+        ],
+    ]);
+
+    $matcher->resolve(curatedRuleItem(['mount_path' => '/data'], ['slug' => 'demo']));
+})->throws(RuntimeException::class, 'demo');

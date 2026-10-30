@@ -22,7 +22,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['storage_item_id', 'data_nature', 'tier', 'confidence', 'reason'])]
+#[Fillable(['storage_item_id', 'data_nature', 'tier', 'confidence', 'reason', 'excludes'])]
 class Classification extends Model
 {
     /** @use HasFactory<ClassificationFactory> */
@@ -51,6 +51,7 @@ class Classification extends Model
             'data_nature' => DataNature::class,
             'tier' => Tier::class,
             'confidence' => 'integer',
+            'excludes' => 'array',
         ];
     }
 }
