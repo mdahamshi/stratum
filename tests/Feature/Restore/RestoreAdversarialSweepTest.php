@@ -168,7 +168,7 @@ function advRestoreExecutor(array &$executed, array $snapshotPaths, array $overr
                 }
             }
 
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'restore') && str_contains($command, ADV_SNAPSHOT)) {
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'restore --json '.ADV_SNAPSHOT)) {
                 return new CommandResult(0, 'restore-container-id');
             }
 
