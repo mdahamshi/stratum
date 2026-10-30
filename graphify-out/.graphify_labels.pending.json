@@ -271,6 +271,7 @@
   "439": "Findings",
   "440": "2026_09_13_000001_add_is_not_backable_to_storage_items_table.php",
   "441": "cannedComposeBackupExecutor",
+  "442": "progress-line.blade.php",
   "443": "2026_09_01_000012_create_restores_table.php",
   "444": "2026_09_04_000003_rekey_storage_items_and_add_is_stale_table.php",
   "447": "2026_09_16_020416_create_audit_logs_table.php",
