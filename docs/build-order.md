@@ -452,3 +452,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-30 task-406 Activity to deep-link contract test: RunFeed URLs resolve to page markers
 - 2026-10-30 task-407 Classification rules: declare subpath excludes and persist them
 - 2026-10-30 task-408 Plan items: resolve classification subpath excludes to host paths
+- 2026-10-30 task-409 Restic backup: pass plan-item excludes as --exclude

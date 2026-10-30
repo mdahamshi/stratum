@@ -159,7 +159,7 @@ class BackupRunner
 
             // Run restic backup
             $containerName = "stratum-restic-{$server->getKey()}-{$backup->getKey()}";
-            $resticResult = $this->resticWrapper->backup($server, $containerName, $repoConfig['env'], $resticPaths, $backup->getKey());
+            $resticResult = $this->resticWrapper->backup($server, $containerName, $repoConfig['env'], $resticPaths, $backup->getKey(), $this->getExcludes($plan));
             $backup->update(['phase' => BackupPhase::FINALIZING]);
 
             // Get snapshot paths for verification
@@ -416,6 +416,38 @@ class BackupRunner
                         "Included path {$b} is a path-boundary descendant of included path {$a}"
                     );
                 }
+            }
+        }
+
+        return $paths;
+    }
+
+    /**
+     * Collect the host exclude paths from included plan items.
+     *
+     * Each plan item may carry an `excludes` array of {path, reason} entries.
+     * Collects the `path` values from included items only, de-duplicated while
+     * preserving first-seen order.
+     *
+     * @return list<string>
+     */
+    private function getExcludes(BackupPlan $plan): array
+    {
+        $paths = [];
+        $seen = [];
+
+        foreach ($plan->items()->where('included', true)->get() as $item) {
+            $rawExcludes = $item->getAttribute('excludes');
+            foreach (is_array($rawExcludes) ? $rawExcludes : [] as $exclude) {
+                $path = is_array($exclude) ? ($exclude['path'] ?? null) : null;
+                if (! is_string($path) || $path === '') {
+                    continue;
+                }
+                if (isset($seen[$path])) {
+                    continue;
+                }
+                $seen[$path] = true;
+                $paths[] = $path;
             }
         }
 

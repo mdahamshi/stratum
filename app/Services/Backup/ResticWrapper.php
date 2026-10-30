@@ -113,6 +113,7 @@ class ResticWrapper
      * @param  array<string, string>  $env  Environment variables from ResticRepository
      * @param  list<string>  $paths  Host paths to back up (each will be mounted read-only)
      * @param  int|null  $backupId  Optional backup ID for heartbeat updates during polling
+     * @param  list<string>  $excludes  Host paths to exclude from the backup
      * @return array{snapshot_id: string, files_new: int, bytes_added: int, total_files: int, total_bytes: int, raw_logs: string}
      *
      * @throws \RuntimeException If backup fails or times out
@@ -123,6 +124,7 @@ class ResticWrapper
         array $env,
         array $paths,
         ?int $backupId = null,
+        array $excludes = [],
     ): array {
         $resticImage = Config::get('backup.restic_image');
 
@@ -135,7 +137,11 @@ class ResticWrapper
 
         // Build restic backup command with --json
         $pathArgs = implode(' ', array_map(fn ($p) => ShellQuote::quote($p), $paths));
-        $resticCmd = 'backup --json --host '.ShellQuote::quote("stratum-{$server->getKey()}")." {$pathArgs}";
+        $resticCmd = 'backup --json --host '.ShellQuote::quote("stratum-{$server->getKey()}");
+        foreach ($excludes as $exclude) {
+            $resticCmd .= ' --exclude '.ShellQuote::quote($exclude);
+        }
+        $resticCmd .= " {$pathArgs}";
 
         $cmd = $this->buildResticCommand($containerName, $env, $resticCmd, $resticImage, $volumeString);
 
