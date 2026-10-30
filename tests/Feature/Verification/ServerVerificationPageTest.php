@@ -425,6 +425,25 @@ it('deep link via run query renders highlighted row', function (): void {
         ->assertSee('ring-access-blue', escape: false);
 });
 
+it('deep link via query string sets runId for an owned run and renders the highlight marker', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+    ]);
+
+    $this->actingAs($f['user']);
+
+    Livewire::withQueryParams(['run' => $run->id])
+        ->test('pages::servers.verification', ['server' => $f['server']])
+        ->assertSet('runId', $run->id)
+        ->assertSeeHtml('run-highlight-'.$run->id);
+});
+
 it('ignores a run id belonging to another server', function (): void {
     $f = makeVerificationPageServer();
 
@@ -436,9 +455,11 @@ it('ignores a run id belonging to another server', function (): void {
         'status' => VerificationRunStatus::PASSED,
     ]);
 
-    $this->actingAs($f['user'])
-        ->get(route('servers.verification', ['server' => $f['server'], 'run' => $foreignRun->id]))
-        ->assertOk()
+    $this->actingAs($f['user']);
+
+    Livewire::withQueryParams(['run' => $foreignRun->id])
+        ->test('pages::servers.verification', ['server' => $f['server']])
+        ->assertSet('runId', null)
         ->assertDontSeeHtml('run-highlight-');
 });
 
