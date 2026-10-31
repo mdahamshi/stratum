@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Contracts\ServerExecutor;
 use App\Enums\ProxmoxGuestType;
+use App\Exceptions\ConnectionProbeFailedException;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Services\ConnectionProbe\DiskLayoutParser;
@@ -57,6 +58,10 @@ class ConnectionProbe
         $diskLayout = DiskLayoutParser::parse($lsblk->stdout, $findmnt->stdout, $df->stdout);
 
         try {
+            if ($findmnt->failed() || $diskLayout['findmnt'] === []) {
+                throw new ConnectionProbeFailedException('Could not read the host mount table (findmnt -J). Shared mounts cannot be detected until this works; install util-linux and retry (Debian/Ubuntu: apt install util-linux).');
+            }
+
             return HostFact::updateOrCreate(
                 ['server_id' => $server->getKey()],
                 [

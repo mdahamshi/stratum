@@ -3,6 +3,7 @@
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Enums\ProxmoxGuestType;
+use App\Exceptions\ConnectionProbeFailedException;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Services\ConnectionProbe;
@@ -131,7 +132,9 @@ it('runs the Proxmox guest signals inside the same single-session batch', functi
         ->andReturnUsing(function ($srv, $command) use (&$commands): CommandResult {
             $commands[] = $command;
 
-            return new CommandResult(0, '');
+            return $command === 'findmnt -J'
+                ? new CommandResult(0, '{"filesystems":[{"target":"/","source":"/dev/sda1","fstype":"ext4"}]}')
+                : new CommandResult(0, '');
         });
 
     $executor->shouldReceive('disconnect')->with($this->server);
@@ -149,5 +152,59 @@ it('runs the Proxmox guest signals inside the same single-session batch', functi
         ConnectionProbe::DMI_VENDOR_COMMAND,
     ]);
 
+    $executor->shouldHaveReceived('disconnect')->once()->with($this->server);
+});
+
+it('throws ConnectionProbeFailedException when findmnt -J exits non-zero, persists no HostFact, and still disconnects', function (): void {
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command): CommandResult {
+            return match ($command) {
+                'uname -a' => new CommandResult(0, "Linux stratum 6.8.0-51-generic #52-Ubuntu SMP PREEMPT_DYNAMIC Thu Jul 18 16:08:18 UTC 2024 x86_64 x86_64 x86_64 GNU/Linux\n"),
+                "docker version --format '{{json .}}'" => new CommandResult(0, '{"Client":{"Version":"27.1.1"}}'),
+                "docker info --format '{{json .}}'" => new CommandResult(0, '{}'),
+                'df -h' => new CommandResult(0, "Filesystem Size Used Avail Use% Mounted on\n"),
+                'lsblk -J' => new CommandResult(0, '{"blockdevices":[]}'),
+                'findmnt -J' => new CommandResult(1, ''),
+                ConnectionProbe::CONTAINER_SIGNAL_COMMAND => new CommandResult(0, ''),
+                ConnectionProbe::DMI_VENDOR_COMMAND => new CommandResult(0, ''),
+                default => new CommandResult(0, ''),
+            };
+        });
+
+    $executor->shouldReceive('disconnect')->once()->with($this->server);
+
+    expect(fn () => (new ConnectionProbe($executor))->probe($this->server))
+        ->toThrow(ConnectionProbeFailedException::class);
+
+    expect(HostFact::where('server_id', $this->server->id)->count())->toBe(0);
+    $executor->shouldHaveReceived('disconnect')->once()->with($this->server);
+});
+
+it('throws ConnectionProbeFailedException when findmnt -J succeeds but filesystems is empty, persists no HostFact, and still disconnects', function (): void {
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command): CommandResult {
+            return match ($command) {
+                'uname -a' => new CommandResult(0, "Linux stratum 6.8.0-51-generic #52-Ubuntu SMP PREEMPT_DYNAMIC Thu Jul 18 16:08:18 UTC 2024 x86_64 x86_64 x86_64 GNU/Linux\n"),
+                "docker version --format '{{json .}}'" => new CommandResult(0, '{"Client":{"Version":"27.1.1"}}'),
+                "docker info --format '{{json .}}'" => new CommandResult(0, '{}'),
+                'df -h' => new CommandResult(0, "Filesystem Size Used Avail Use% Mounted on\n"),
+                'lsblk -J' => new CommandResult(0, '{"blockdevices":[]}'),
+                'findmnt -J' => new CommandResult(0, '{"filesystems":[]}'),
+                ConnectionProbe::CONTAINER_SIGNAL_COMMAND => new CommandResult(0, ''),
+                ConnectionProbe::DMI_VENDOR_COMMAND => new CommandResult(0, ''),
+                default => new CommandResult(0, ''),
+            };
+        });
+
+    $executor->shouldReceive('disconnect')->once()->with($this->server);
+
+    expect(fn () => (new ConnectionProbe($executor))->probe($this->server))
+        ->toThrow(ConnectionProbeFailedException::class);
+
+    expect(HostFact::where('server_id', $this->server->id)->count())->toBe(0);
     $executor->shouldHaveReceived('disconnect')->once()->with($this->server);
 });

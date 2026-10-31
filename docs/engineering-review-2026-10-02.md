@@ -336,12 +336,12 @@ permanently, with no reaper.
   A STALE advisory's old PASSED result keeps crediting (or zeroing) the 10-point
   component after the disk layout changed.
 - **[P2-15] ConnectionProbe treats failed `lsblk`/`df`/`findmnt` as an empty disk
-  layout** — `ConnectionProbe.php:50-57` never checks `->failed()`;
-  `DiskLayoutParser::jsonArray` maps garbage to `[]`; the HostFact row claims "no
-  block devices." Contrast: `StorageDiscoveryService.php:187-195` correctly refuses
-  to read failed `docker ps -q` as an empty host. An NFS mount on such a host is
-  silently classified `local` (empty findmnt → `mountScopeFor()` returns `local`),
-  skipping the shared-mount gate entirely.
+  layout** — PARTIALLY-FIXED (2026-10-31): findmnt is now fail-closed —
+  `ConnectionProbe.php` throws `ConnectionProbeFailedException` when `findmnt -J`
+  fails or yields an empty filesystems table, so shared mounts are never silently
+  classified `local`; `ServerDiscoveryJob` catches it and marks the server FAILED
+  with a message naming findmnt/util-linux, and discovery/planning do not run.
+  lsblk/df tolerance is intentionally unchanged (only findmnt aborts the probe).
 - **[P2-16] Server hostname has zero network-shape validation** —
   `StoreServerRequest.php:63-66`: `hostname: string` only. Any tenant can point the
   worker at `127.0.0.1`, `169.254.169.254`, or internal hostnames and use the

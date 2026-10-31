@@ -6,6 +6,7 @@ use App\Contracts\ServerExecutor;
 use App\Enums\ServerConnectionStatus;
 use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
+use App\Exceptions\ConnectionProbeFailedException;
 use App\Exceptions\DiscoveryFailedException;
 use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\TimeoutException;
@@ -153,6 +154,8 @@ class ServerDiscoveryJob implements ShouldQueue
             // last_scan_error state as the SSH failures above, with its own
             // message; discovery already left stored items untouched.
             $this->failScan('Could not list containers on the host. The Docker daemon may be down or unreachable — check it and retry the scan.', $e);
+        } catch (ConnectionProbeFailedException $e) {
+            $this->failScan($e->getMessage(), $e);
         } catch (\Throwable $e) {
             // A PHP-level failure (phpseclib internals, unexpected parse output,
             // TypeError, ...) is still data about the host's scan, not a queue

@@ -6,6 +6,7 @@ use App\Enums\ServerConnectionStatus;
 use App\Enums\Tier;
 use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
+use App\Exceptions\ConnectionProbeFailedException;
 use App\Exceptions\DiscoveryFailedException;
 use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\TimeoutException;
@@ -466,4 +467,24 @@ test('a second successful run appends a new plan with previous_plan_id equal to 
     expect($secondPlan)->not->toBeNull()
         ->and($secondPlan->previous_plan_id)->toBe($firstPlan->id)
         ->and($secondPlan->id)->not->toBe($firstPlan->id);
+});
+
+test('a probe throwing ConnectionProbeFailedException marks the server FAILED with the findmnt message and never discovers', function (): void {
+    $server = Server::factory()->create(['connection_status' => 'connecting']);
+
+    $message = 'Could not read the host mount table (findmnt -J). Shared mounts cannot be detected until this works; install util-linux and retry (Debian/Ubuntu: apt install util-linux).';
+
+    $probe = Mockery::mock(ConnectionProbe::class);
+    $probe->shouldReceive('probe')->once()->with($server)->andThrow(new ConnectionProbeFailedException($message));
+
+    $discovery = Mockery::mock(StorageDiscoveryService::class);
+    $discovery->shouldNotReceive('discover');
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    runScanJob($server, $probe, $discovery, $executor);
+
+    expect($server->refresh()->connection_status)->toBe(ServerConnectionStatus::FAILED)
+        ->and($server->last_scan_error)->toBe($message);
 });

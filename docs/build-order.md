@@ -462,3 +462,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-31 task-416 Docs: auto-exclude reclassify prerequisite and claim sites
 - 2026-10-31 task-417 Heuristic: match cache substrings in host and mount paths
 - 2026-10-31 task-418 Classifications: keep Edit on correction-derived EXPLICIT rows
+- 2026-10-31 task-420 Connection probe: fail the scan when findmnt is unreadable
