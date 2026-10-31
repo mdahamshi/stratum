@@ -1937,3 +1937,38 @@ TXT;
         ->and($postgres->compose_working_dir)->toBeNull()
         ->and($postgres->compose_config_files)->toBeNull();
 });
+
+it('preserves plan_skip on re-discovery', function () use ($paths, $dockerPs, $inspectOutput, $dfOutput, $tmpfsFindmnt): void {
+    HostFact::factory()->create([
+        'server_id' => $this->server->id,
+        'disk_layout' => ['lsblk' => [], 'findmnt' => $tmpfsFindmnt, 'df' => []],
+    ]);
+
+    $sizes = [
+        $paths['media'] => "10737418240\t{$paths['media']}\n",
+    ];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+    $executedTimeouts = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, executedTimeouts: $executedTimeouts, disconnectCount: 2,
+    );
+
+    $service = new StorageDiscoveryService($executor);
+    $service->discover($this->server);
+
+    $config = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/config')->firstOrFail();
+    $config->update(['plan_skip' => true]);
+
+    $dfOutput = str_replace(' 12 MB', ' 13 MB', $dfOutput);
+
+    $service->discover($this->server);
+
+    // Re-fetch the persisted DB row by (server_id, mount_path) — the in-memory
+    // $config is stale after the re-discovery upserted a fresh row.
+    $config = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/config')->firstOrFail();
+    expect($config->plan_skip)->toBeTrue();
+});

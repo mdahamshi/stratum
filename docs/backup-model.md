@@ -17,6 +17,8 @@ UNRESOLVED              — *          ASK           ASK           ASK
 
 Shared mounts are handled as a planner early step keyed on `mount_scope` — a host fact read like `is_tmpfs`, not a `data_nature`. Every `shared_remote` item is SKIP by default (host-managed, not backed up, no review, plan finalizes), regardless of its source host: the mount is host-managed and the consumer must back it up at the host, not here — it is neither backed up nor surfaced for review. A personal `UserClassificationCorrection` on the path is the explicit per-mount opt-in that stands the shared gate down so the normal `(data_nature, tier)` matrix decides (a PERSISTENT personal correction makes the item REQUIRED, with the note `shared mount — personally classified; prefer backing up at the host`); app-declared metadata does not opt in. This gate runs before the matrix lookup, but `NOT_BACKABLE` wins (matrix EXCLUDE) — `mount_scope` is a host fact, the same basis `NOT_BACKABLE` is excluded on, not a tier question.
 
+A user-level per-path override (`StorageItem.plan_skip`, a boolean column) is a further early step that runs after the `NOT_BACKABLE` check: when true the item is treated as a manual skip — policy `SKIP`, `included = false`, reason suffixed ` — skipped by you — not backed up; unskip in the plan to restore`. It wins over the shared auto-skip and the `(data_nature, tier)` matrix; `NOT_BACKABLE` still wins first; the personal-correction note does not apply to a manually skipped item. Clearing `plan_skip` restores the matrix (or, for a shared mount, the shared SKIP) policy. The override is non-blocking and is preserved across re-discovery (it is not part of the discovery upsert's update array).
+
 The originally documented rows and the inferred additions:
 
 | Combination | Policy | Rationale |
@@ -34,6 +36,7 @@ The originally documented rows and the inferred additions:
 | REGENERATABLE + UNKNOWN | ASK | No rule, no confirmation |
 | `mount_scope = shared_remote` (default) | SKIP | shared mount from <source> — host-managed; skipped from this consumer — back up at the host (does not block finalization) |
 | `mount_scope = shared_remote` + personal `UserClassificationCorrection` (PERSISTENT) | matrix decides (REQUIRED) | shared mount — personally classified; prefer backing up at the host |
+| manual `plan_skip` per item (user-level per-path override) | SKIP | wins over the matrix and the shared auto-skip; `NOT_BACKABLE` still wins first; non-blocking; unskip restores the matrix policy |
 
 `REGENERATABLE` defaulting to include-with-a-warning rather than silent exclude is the point of splitting it out from `DERIVED` in the first place — data that's technically re-creatable but expensive to lose (large-library thumbnails, re-encoded transcodes, ML embeddings) shouldn't be dropped from a backup plan with the same confidence as a `.next/cache` directory. This distinction lives entirely in the classification model; the planner just reads it.
 

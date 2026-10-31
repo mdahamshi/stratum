@@ -186,6 +186,16 @@ host"). App-declared EXPLICIT metadata does not opt in. A shared item whose
 classification is NOT_BACKABLE resolves to EXCLUDE (matrix wins). SKIP does not block
 finalization.
 
+User decisions 2026-10-31 (post-deploy revision 3): a per-item manual skip override
+(`StorageItem.plan_skip`, a boolean column) is added as a user-level per-path
+override. When true, the item is treated as a manual skip — policy `SKIP`,
+`included = false`, reason suffixed ` — skipped by you — not backed up; unskip in
+the plan to restore`. It wins over the shared auto-skip and the `(data_nature, tier)`
+matrix; `NOT_BACKABLE` still wins first; the personal-correction note does not apply
+to a manually skipped item. Clearing `plan_skip` restores the matrix (or, for a
+shared mount, the shared SKIP) policy. The override is non-blocking and is preserved
+across re-discovery (not part of the discovery upsert's update array).
+
 - [x] **GF-17a — Spec docs: shared-storage model.** Add `mount_scope`
       (`local` | `shared_remote`) as a discovery-time StorageItem host fact in
       `classification-model.md` (§2.1 facts area — detected from findmnt fstype:

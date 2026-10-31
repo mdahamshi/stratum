@@ -80,7 +80,7 @@ class BackupPlanBuilder
             // non-stale, classified item. No inclusion decision mutates here —
             // the dedupe (passes 2-4) only reads this snapshot, so the outcome
             // is a pure function of the facts and is order-independent.
-            /** @var array<int, array{item: StorageItem, classification: Classification, policy: Policy, included: bool, originallyIncluded: bool, size: int, sharedReason: string|null, sharedGateStoodDown: bool, identity: string|null, coveredBy: string|null, coveredByItem: int|null, representative: bool, orphaned: bool}> $resolved */
+            /** @var array<int, array{item: StorageItem, classification: Classification, policy: Policy, included: bool, originallyIncluded: bool, size: int, sharedReason: string|null, sharedGateStoodDown: bool, manualSkip: bool, identity: string|null, coveredBy: string|null, coveredByItem: int|null, representative: bool, orphaned: bool}> $resolved */
             $resolved = [];
             $unclassified = [];
             $resolution = new ClassificationResolution(collect());
@@ -99,29 +99,43 @@ class BackupPlanBuilder
                 $personalCorrectionOverride = $classification->tier === Tier::EXPLICIT
                     && str_starts_with((string) $classification->reason, 'EXPLICIT via personal correction:');
 
+                // Manual per-item skip override (plan_skip): a user-level, per-path
+                // override. NOT_BACKABLE wins first; otherwise it overrides the
+                // shared auto-skip and the (data_nature, tier) matrix with SKIP.
+                $manualSkip = $item->plan_skip === true
+                    && $classification->data_nature !== DataNature::NOT_BACKABLE;
+
                 // The shared-mount gate runs BEFORE the (data_nature, tier)
                 // matrix lookup and overrides it: a shared_remote item's policy
                 // is decided by the skip default, never by its tier. It is skipped
                 // entirely when the latest classification's data_nature is
-                // NOT_BACKABLE so the matrix EXCLUDE wins.
+                // NOT_BACKABLE so the matrix EXCLUDE wins. A manual skip stands
+                // the shared gate down (manual skip wins over the shared auto-skip).
                 $skipSharedGate = $classification->data_nature === DataNature::NOT_BACKABLE;
 
-                $sharedMount = $skipSharedGate
+                $sharedMount = ($skipSharedGate || $manualSkip)
                     ? null
                     : $this->sharedMounts->resolve($item, $findmnt, $personalCorrectionOverride);
 
-                $sharedGateStoodDown = $item->mount_scope === 'shared_remote'
+                // The personal-correction note does not apply to a manually
+                // skipped item.
+                $sharedGateStoodDown = ! $manualSkip
+                    && $item->mount_scope === 'shared_remote'
                     && $sharedMount === null
                     && $personalCorrectionOverride;
 
-                $policy = $sharedMount !== null
-                    ? $sharedMount->policy
-                    : $this->resolver->resolve(
+                if ($manualSkip) {
+                    $policy = Policy::SKIP;
+                } elseif ($sharedMount !== null) {
+                    $policy = $sharedMount->policy;
+                } else {
+                    $policy = $this->resolver->resolve(
                         $classification->data_nature,
                         $classification->tier
                     );
+                }
 
-                $included = $this->includedFromPolicy($policy);
+                $included = $manualSkip ? false : $this->includedFromPolicy($policy);
 
                 $resolved[] = [
                     'item' => $item,
@@ -132,6 +146,7 @@ class BackupPlanBuilder
                     'size' => $item->size_bytes ?? 0,
                     'sharedReason' => $sharedMount?->reason,
                     'sharedGateStoodDown' => $sharedGateStoodDown,
+                    'manualSkip' => $manualSkip,
                     'identity' => $this->resolvedSourceIdentity($item, $findmnt),
                     'coveredBy' => null,
                     'coveredByItem' => null,
@@ -304,6 +319,10 @@ class BackupPlanBuilder
 
                 if ($entry['coveredBy'] !== null) {
                     $reason .= ' — covered by parent '.$this->identityValue($entry['coveredBy']);
+                }
+
+                if ($entry['manualSkip']) {
+                    $reason .= ' — skipped by you — not backed up; unskip in the plan to restore';
                 }
 
                 $resolvedExcludes = [];

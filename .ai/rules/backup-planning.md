@@ -21,6 +21,13 @@ paths:
   `<display-name> <mount_path> — <DATA_NATURE> / <TIER> — <classification.reason>`
   where `<display-name>` = `$item->application?->name ?? $item->mount_path`.
   Never fabricate a reason; it's data-output only, never re-parsed by logic.
+- Manual skip override (`StorageItem.plan_skip`): after the `NOT_BACKABLE` check, a
+  true flag forces `Policy::SKIP` / `included = false` with reason suffix
+  ` — skipped by you — not backed up; unskip in the plan to restore`. Precedence:
+  `NOT_BACKABLE` first, then manual skip (wins over shared auto-skip and the
+  `(data_nature, tier)` matrix), then shared mount gate, then matrix. The
+  personal-correction note does not apply to a manually skipped item. Clearing
+  the flag restores the matrix/shared policy.
 - Unknown/unclassified items are skipped (never crash the build; plan builds
   must be idempotent).
 - Plan linkage: `previous_plan_id` = server's most recent existing `BackupPlan`

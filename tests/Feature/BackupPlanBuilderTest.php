@@ -765,3 +765,144 @@ test('a DERIVED + LIKELY cache classification becomes an ASK plan item, not EXCL
     expect($planItem->policy)->toBe(Policy::ASK)
         ->and($planItem->included)->toBeFalse();
 });
+
+test('manual plan_skip makes a REQUIRED item SKIP and not included with manual reason', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $item = StorageItem::factory()->forApplication($app, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240, 'plan_skip' => true]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $item->id,
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $planItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $item->id)
+        ->firstOrFail();
+
+    expect($planItem->policy)->toBe(Policy::SKIP)
+        ->and($planItem->included)->toBeFalse()
+        ->and($planItem->reason)->toContain('skipped by you')
+        ->and($planItem->reason)->toContain('not backed up; unskip in the plan to restore');
+
+    $plan->refresh();
+    expect($plan->excluded_size_bytes)->toBe(10737418240)
+        ->and($plan->required_size_bytes)->toBe(0);
+});
+
+test('manual plan_skip makes an ASK item SKIP with manual reason', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'generic',
+        'name' => 'Generic',
+    ]);
+
+    $item = StorageItem::factory()->forApplication($app, 'custom_data', '/data/custom')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 1073741824, 'plan_skip' => true]);
+
+    Classification::factory()->unresolved()->create([
+        'storage_item_id' => $item->id,
+        'reason' => 'UNKNOWN: no signal matched',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $planItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $item->id)
+        ->firstOrFail();
+
+    expect($planItem->policy)->toBe(Policy::SKIP)
+        ->and($planItem->included)->toBeFalse()
+        ->and($planItem->reason)->toContain('skipped by you');
+});
+
+test('personal correction plus plan_skip is SKIP (manual wins)', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $item = StorageItem::factory()->forApplication($app, 'jellyfin_data', '/data')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 5000000, 'plan_skip' => true]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::EXPLICIT,
+        'confidence' => 100,
+        'reason' => 'EXPLICIT via personal correction: persistent',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $planItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $item->id)
+        ->firstOrFail();
+
+    expect($planItem->policy)->toBe(Policy::SKIP)
+        ->and($planItem->included)->toBeFalse()
+        ->and($planItem->reason)->toContain('skipped by you')
+        ->and($planItem->reason)->not->toContain('shared mount');
+});
+
+test('NOT_BACKABLE plus plan_skip stays EXCLUDE', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'generic',
+        'name' => 'Generic',
+    ]);
+
+    $item = StorageItem::factory()->forApplication($app, 'socket', '/run/docker.sock')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 0, 'plan_skip' => true]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::NOT_BACKABLE,
+        'tier' => Tier::EXPLICIT,
+        'confidence' => 100,
+        'reason' => 'NOT_BACKABLE: socket',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $planItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $item->id)
+        ->firstOrFail();
+
+    expect($planItem->policy)->toBe(Policy::EXCLUDE)
+        ->and($planItem->included)->toBeFalse();
+});
+
+test('clearing plan_skip restores the matrix policy', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $item = StorageItem::factory()->forApplication($app, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240, 'plan_skip' => true]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $item->id,
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    $planItem = BackupPlanItem::where('plan_id', $plan->id)->where('storage_item_id', $item->id)->firstOrFail();
+    expect($planItem->policy)->toBe(Policy::SKIP);
+
+    $item->update(['plan_skip' => false]);
+    $plan2 = app(BackupPlanBuilder::class)->build($this->server);
+    $planItem2 = BackupPlanItem::where('plan_id', $plan2->id)->where('storage_item_id', $item->id)->firstOrFail();
+
+    expect($planItem2->policy)->toBe(Policy::REQUIRED)
+        ->and($planItem2->included)->toBeTrue()
+        ->and($planItem2->reason)->not->toContain('skipped by you');
+});

@@ -743,3 +743,47 @@ test('plan diff renders the previous excludes when the exclude list shrank', fun
         ->assertSee('/srv/jellyfin/config/old-cache')
         ->assertSee('old disposable cache');
 });
+
+test('manually skipped fixture renders the excluded-skipped bucket with its size', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $skippedItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_data', '/data')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 2048, 'plan_skip' => true]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'total_size_bytes' => 2048,
+        'required_size_bytes' => 0,
+        'excluded_size_bytes' => 2048,
+        'review_size_bytes' => 0,
+        'unknown_size_bytes' => 0,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $skippedItem->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 2048,
+        'reason' => 'Jellyfin /data — PERSISTENT / CONFIDENT — CONFIDENT via curated rule: jellyfin:/data — skipped by you — not backed up; unskip in the plan to restore',
+    ]);
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::servers.plan', ['server' => $this->server]);
+    $html = $component->html();
+
+    $component->assertSee('data-test="excluded-skipped"', false);
+
+    $sizeOf = function (string $html, string $dataTest): ?string {
+        $pattern = '/data-test="'.$dataTest.'".*?(\d[\d.]*\s(?:B|KB|MB|GB|TB|PB))/s';
+
+        return preg_match($pattern, $html, $matches) === 1 ? $matches[1] : null;
+    };
+
+    expect($sizeOf($html, 'excluded-skipped'))->toBe('2 KB');
+});

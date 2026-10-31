@@ -9,6 +9,15 @@ paths: ["resources/views/pages/plans/**"]
   Note `limit(1)` on an eager-load is a global cap across the whole IN batch —
   fine here since it matches the single-latest-plan-per-server intent.
 - Policy badge colors live on the enum: REQUIRED blue / EXCLUDE slate / REVIEW amber / ASK red / SKIP zinc
+- Plan-row Skip/Unskip control: `togglePlanItemSkip(int $planItemId)` is the guarded
+  Livewire action; it authorizes `update` on the page's server, loads the plan item
+  scoped to `whereHas('plan', server_id = this server)`, toggles `plan_skip` on its
+  storage item, rebuilds via `BackupPlanBuilder::build($this->server)`, unsets
+  `$this->plan`, and toasts the skip/unskip messages. Render
+  `data-test="skip-item-{id}"` for REQUIRED/REVIEW/ASK items and
+  `data-test="unskip-item-{id}"` when `storageItem->plan_skip` is true, in the
+  policy cell next to the badge. The Excluded card carries a fourth bucket
+  `data-test="excluded-skipped"` (title `Skipped by you`) via `isManualSkip()`.
 - Sizes via `ByteSize::toNullableHuman()` — auto-scale, null → '—', zero → '0 B'
 - Every row authorized via `BackupPlanPolicy` / `ServerPolicy` (`$this->authorize('view', $server)`)
 - Finalization action conventions:

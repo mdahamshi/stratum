@@ -29,6 +29,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $recently_modified_file_count
  * @property bool $is_tmpfs
  * @property bool $is_not_backable
+ * @property bool $plan_skip
  * @property bool $is_stale
  * @property Carbon|null $stale_since
  * @property string $mount_scope
@@ -51,6 +52,7 @@ use Illuminate\Support\Carbon;
     'recently_modified_file_count',
     'is_tmpfs',
     'is_not_backable',
+    'plan_skip',
     'is_stale',
     'stale_since',
     'mount_scope',
@@ -106,6 +108,7 @@ class StorageItem extends Model
             'recently_modified_file_count' => 'integer',
             'is_tmpfs' => 'boolean',
             'is_not_backable' => 'boolean',
+            'plan_skip' => 'boolean',
             'is_stale' => 'boolean',
             'stale_since' => 'datetime',
             'mount_scope' => 'string',

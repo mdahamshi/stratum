@@ -9,6 +9,7 @@ use App\Jobs\RunBackupPlanJob;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
+use App\Models\BackupPlanItem;
 use App\Models\Classification;
 use App\Models\Server;
 use App\Services\AuditLogger;
@@ -224,6 +225,15 @@ new #[Title('Backup plan')] class extends Component {
         return str_contains($reason, 'covered by parent');
     }
 
+    /**
+     * Spec-verbatim reason fragment for a manually skipped item:
+     * 'skipped by you' as emitted by the builder.
+     */
+    private function isManualSkip(string $reason): bool
+    {
+        return str_contains($reason, 'skipped by you');
+    }
+
     public function finalize(int $planId, AuditLogger $audit): void
     {
         $plan = BackupPlan::findOrFail($planId);
@@ -398,6 +408,31 @@ new #[Title('Backup plan')] class extends Component {
         unset($this->plan);
 
         $this->dispatch('toast', text: 'Backup plan rebuilt', variant: 'success');
+    }
+
+    /**
+     * Toggle the persisted per-item skip override for a plan item.
+     */
+    public function togglePlanItemSkip(int $planItemId): void
+    {
+        $this->authorize('update', $this->server);
+
+        $planItem = BackupPlanItem::whereKey($planItemId)->whereHas('plan', fn($q) => $q->where('server_id', $this->server->id))->firstOrFail();
+
+        $storageItem = $planItem->storageItem;
+        $wasSkipped = (bool) $storageItem->plan_skip;
+
+        $storageItem->update(['plan_skip' => !$wasSkipped]);
+
+        app(BackupPlanBuilder::class)->build($this->server);
+
+        unset($this->plan);
+
+        if (!$wasSkipped) {
+            $this->dispatch('toast', text: 'Skipped this path — it will not be backed up. Unskip to restore.', variant: 'success');
+        } else {
+            $this->dispatch('toast', text: 'Unskipped — the plan policy is restored.', variant: 'success');
+        }
     }
 
     /**
@@ -782,6 +817,7 @@ new #[Title('Backup plan')] class extends Component {
                         $excludedShared = 0;
                         $excludedCovered = 0;
                         $excludedRule = 0;
+                        $excludedSkipped = 0;
                     @endphp
                     @foreach ($plan->items as $item)
                         {{-- Counted into excluded_size_bytes by the builder: a
@@ -793,6 +829,8 @@ new #[Title('Backup plan')] class extends Component {
                                 @php $excludedCovered += $item->size_bytes; @endphp
                             @elseif ($this->isSharedMount($item->reason))
                                 @php $excludedShared += $item->size_bytes; @endphp
+                            @elseif ($this->isManualSkip($item->reason))
+                                @php $excludedSkipped += $item->size_bytes; @endphp
                             @else
                                 @php $excludedRule += $item->size_bytes; @endphp
                             @endif
@@ -813,6 +851,10 @@ new #[Title('Backup plan')] class extends Component {
                         <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[Policy::EXCLUDE->badgeColor()] }} bg-transparent" data-test="excluded-rule" title="{{ __('Excluded by a classification rule') }}">
                             {{ \App\Support\ByteSize::from($excludedRule)->toNullableHuman() }}
                             {{ __('rule') }}
+                        </flux:badge>
+                        <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[Policy::EXCLUDE->badgeColor()] }} bg-transparent" data-test="excluded-skipped" title="{{ __('Skipped by you') }}">
+                            {{ \App\Support\ByteSize::from($excludedSkipped)->toNullableHuman() }}
+                            {{ __('skipped') }}
                         </flux:badge>
                     </div>
                 </div>
@@ -1080,6 +1122,16 @@ new #[Title('Backup plan')] class extends Component {
                                     </flux:badge>
                                     @if ($item->policy === Policy::REVIEW)
                                         <flux:icon.arrow-path variant="mini" class="size-4 text-amber-500" data-test="review-row-{{ $item->id }}" />
+                                    @endif
+                                    @if (in_array($item->policy, [Policy::REQUIRED, Policy::REVIEW, Policy::ASK], true))
+                                        <flux:button size="xs" variant="ghost" wire:click="togglePlanItemSkip({{ $item->id }})" data-test="skip-item-{{ $item->id }}">
+                                            {{ __('Skip') }}
+                                        </flux:button>
+                                    @endif
+                                    @if ($item->storageItem?->plan_skip)
+                                        <flux:button size="xs" variant="ghost" wire:click="togglePlanItemSkip({{ $item->id }})" data-test="unskip-item-{{ $item->id }}">
+                                            {{ __('Unskip') }}
+                                        </flux:button>
                                     @endif
                                 </div>
                             </flux:table.cell>
