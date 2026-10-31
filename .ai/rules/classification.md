@@ -47,3 +47,6 @@ Build-order §2 "CONFIDENT/EXPLICIT display-only review" (2026-09-07): CONFIDENT
 
 ## LIKELY Disagree + Edit surfaces (decided 2026-09-09)
 LIKELY rows gained the CONFIDENT-style Disagree dropdown (overrideLikely(), original_tier = LIKELY) and every resolved row gained an inline Edit that re-opens the same three-nature picker; this REFINES the earlier "Never add a generic edit/data_nature editor" — the correction row (updateOrCreate on (user_id, path_signature), "latest answer wins") remains the only persistence surface; Edit/Accept/Cancel write nothing until a nature is picked. The inline Edit survives the auto-reclassify EXPLICIT row produced by ClassificationRunner after a correction: that correction-derived EXPLICIT row keeps the Edit affordance via editCorrection, which preserves the correction's original_tier and source_classification_resolution_id.
+
+## Undo personal correction
+Correction-derived EXPLICIT rows can be undone: removing the correction deletes the UserClassificationCorrection and re-runs the engine, reverting the path to its engine classification. LIKELY/Edit surfaces note that correction-derived rows can be undone.

@@ -429,3 +429,63 @@ test('an app-declared EXPLICIT row renders no edit-correction and editCorrection
     $component->call('editCorrection', $classification->id, 'regeneratable')
         ->assertHasErrors();
 });
+
+test('production-state regression: resolveUnknown then removeCorrection reverts to engine row', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'custom-app',
+        'metadata' => ['labels' => []],
+    ]);
+    $item = StorageItem::factory()->forApplication($application, 'data_volume', '/data')
+        ->create(['server_id' => $server->id]);
+    $classification = Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.classifications', ['server' => $server])
+        ->call('resolveUnknown', $classification->id, 'persistent')
+        ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'backup plan regenerated.'))
+        ->assertSeeHtml('data-test="remove-correction"', false);
+
+    $latest = Classification::where('storage_item_id', $item->id)->latest('id')->first();
+
+    $component->call('removeCorrection', $latest->id)
+        ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'Removed your correction'))
+        ->assertSeeHtml('data-test="unknown-resolution-actions"', false)
+        ->assertDontSeeHtml('data-test="resolved-explicit"', false)
+        ->assertDontSeeHtml('data-test="resolved-correction"', false)
+        ->assertDontSeeHtml('data-test="confirmed-likely"', false)
+        ->assertDontSeeHtml('data-test="confident-resolved"', false)
+        ->assertDontSeeHtml('data-test="edit-correction"', false)
+        ->assertDontSeeHtml('data-test="remove-correction"', false);
+
+    expect(UserClassificationCorrection::count())->toBe(0);
+
+    $fresh = Classification::where('storage_item_id', $item->id)->latest('id')->first();
+    expect($fresh->reason)->not->toContain('EXPLICIT via personal correction:');
+});
+
+test('removeCorrection on a row with no correction throws ValidationException', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'custom-app',
+        'metadata' => ['labels' => []],
+    ]);
+    $item = StorageItem::factory()->forApplication($application, 'data_volume', '/data')
+        ->create(['server_id' => $server->id]);
+    $classification = Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.classifications', ['server' => $server]);
+
+    expect(fn () => $component->instance()->removeCorrection($classification->id))
+        ->toThrow(ValidationException::class);
+
+    $component->call('removeCorrection', $classification->id)
+        ->assertHasErrors();
+});

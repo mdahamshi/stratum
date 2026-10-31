@@ -596,6 +596,51 @@ new #[Title('Classification results')] class extends Component {
     }
 
     /**
+     * Undo a personal correction for this path.
+     *
+     * Deletes the authenticated user's UserClassificationCorrection for the
+     * item's path_signature (if any), then re-classifies + rebuilds the plan
+     * so the row reverts to the engine's fresh classification. Throws when no
+     * correction exists.
+     */
+    public function removeCorrection(int $classificationId): void
+    {
+        $classification = Classification::with(['storageItem.application', 'storageItem.server'])->findOrFail($classificationId);
+
+        $this->authorize('update', $classification);
+
+        $item = $classification->storageItem;
+        $signature = PathSignatureBuilder::forItem($item);
+        $server = $item->server;
+
+        $correction = UserClassificationCorrection::query()->where('user_id', Auth::id())->where('path_signature', $signature)->first();
+
+        if ($correction === null) {
+            throw ValidationException::withMessages([
+                'data_nature' => __('No personal correction exists for this path.'),
+            ]);
+        }
+
+        $correction->delete();
+
+        unset($this->correctedNatures);
+        unset($this->storageItems);
+        unset($this->classificationResolution);
+
+        if ($this->editingSignature === $signature) {
+            $this->editingSignature = null;
+        }
+
+        $result = $this->applyCorrectionsAndRebuild($server);
+
+        if ($result !== null && $result > 0) {
+            Flux::toast(variant: 'success', text: __('Removed your correction — backup plan regenerated.'));
+        } else {
+            Flux::toast(variant: 'info', text: __('Removed your correction. It will apply when the current scan completes.'));
+        }
+    }
+
+    /**
      * Re-run the engine over this server's current storage items on demand,
      * appending a fresh Classification row per item (build-order §2, manual
      * re-classification trigger).
@@ -843,6 +888,9 @@ new #[Title('Classification results')] class extends Component {
                                                     <flux:button size="xs" variant="outline" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-correction">
                                                         {{ __('Edit') }}
                                                     </flux:button>
+                                                    <flux:button size="xs" variant="outline" wire:click="removeCorrection({{ $classification->id }})" wire:confirm="Remove this correction? The engine will re-classify this path." data-test="remove-correction">
+                                                        {{ __('Remove') }}
+                                                    </flux:button>
                                                 </div>
                                             @else
                                                 <div class="flex flex-wrap items-center gap-1" data-test="edit-likely-actions">
@@ -881,6 +929,9 @@ new #[Title('Classification results')] class extends Component {
                                                     </flux:badge>
                                                     <flux:button size="xs" variant="outline" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-correction">
                                                         {{ __('Edit') }}
+                                                    </flux:button>
+                                                    <flux:button size="xs" variant="outline" wire:click="removeCorrection({{ $classification->id }})" wire:confirm="Remove this correction? The engine will re-classify this path." data-test="remove-correction">
+                                                        {{ __('Remove') }}
                                                     </flux:button>
                                                 </div>
                                             @else
@@ -927,6 +978,9 @@ new #[Title('Classification results')] class extends Component {
                                                     <flux:button size="xs" variant="outline" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-correction">
                                                         {{ __('Edit') }}
                                                     </flux:button>
+                                                    <flux:button size="xs" variant="outline" wire:click="removeCorrection({{ $classification->id }})" wire:confirm="Remove this correction? The engine will re-classify this path." data-test="remove-correction">
+                                                        {{ __('Remove') }}
+                                                    </flux:button>
                                                 </div>
                                             @else
                                                 <div class="flex flex-wrap items-center gap-1" data-test="edit-confident-actions">
@@ -953,6 +1007,9 @@ new #[Title('Classification results')] class extends Component {
                                                     </flux:badge>
                                                     <flux:button size="xs" variant="outline" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-correction">
                                                         {{ __('Edit') }}
+                                                    </flux:button>
+                                                    <flux:button size="xs" variant="outline" wire:click="removeCorrection({{ $classification->id }})" wire:confirm="Remove this correction? The engine will re-classify this path." data-test="remove-correction">
+                                                        {{ __('Remove') }}
                                                     </flux:button>
                                                 </div>
                                             @else

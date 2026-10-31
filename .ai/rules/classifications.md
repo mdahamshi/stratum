@@ -37,3 +37,6 @@ membership via `in_array` + `array_diff`/spread). Render body when
   resolveUnknown, overrideConfident, editCorrection) — no new generic save action.
   Cancel calls toggleEdit and writes nothing. Picking a nature writes the correction
   in place (updateOrCreate, latest answer wins) and closes the picker.
+
+## Undo personal correction (str-011)
+Every resolved row (LIKELY/UNKNOWN/CONFIDENT and the correction-derived EXPLICIT row) renders a `data-test="remove-correction"` button next to Edit that calls `removeCorrection()`, deleting the user's `UserClassificationCorrection` for that path_signature and re-running the engine. The correction row remains the only override persistence surface; undo deletes it.
