@@ -672,6 +672,51 @@ class ResticWrapper
     }
 
     /**
+     * Forget a single restic snapshot (no prune).
+     *
+     * @param  array<string, string>  $env  Environment variables from ResticRepository
+     *
+     * @throws \RuntimeException If forget fails to launch, times out, or exits non-zero
+     *                           (except an already-gone snapshot, which is success).
+     */
+    public function forgetSnapshot(Server $server, array $env, string $snapshotId): void
+    {
+        $resticImage = Config::get('backup.restic_image');
+        $containerName = 'stratum-restic-forget-snap-'.uniqid();
+
+        $resticCmd = 'forget '.ShellQuote::quote($snapshotId).' --json';
+
+        $cmd = $this->buildResticCommand($containerName, $env, $resticCmd, $resticImage);
+
+        try {
+            $pollResult = $this->probe->runAndPoll($server, $containerName, $cmd, PollOptions::simple((int) Config::get('backup.forget_snapshot_timeout_seconds')));
+
+            if ($pollResult->health_status === 'launch_failed') {
+                throw new \RuntimeException("Failed to launch restic forget container: {$pollResult->launch_error}");
+            }
+
+            $logsResult = $this->executor->execute($server, "docker logs {$containerName} 2>&1");
+            $rawLogs = $logsResult->stdout;
+
+            if ($pollResult->timed_out) {
+                throw new \RuntimeException('Restic forget timed out after max run time');
+            }
+
+            if ($pollResult->exit_code !== 0) {
+                $tail = ResticJsonParser::tailErrorOutput($rawLogs);
+
+                if (preg_match('/no matching snapshot|snapshot .* not found/i', $tail)) {
+                    return;
+                }
+
+                throw new \RuntimeException("Restic forget failed with exit code {$pollResult->exit_code}: {$tail}");
+            }
+        } finally {
+            $this->probe->cleanupContainer($server, $containerName);
+        }
+    }
+
+    /**
      * Run restic check --read-data to verify repository integrity.
      *
      * @param  array<string, string>  $env  Environment variables from ResticRepository

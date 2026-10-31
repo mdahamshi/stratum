@@ -199,6 +199,13 @@ The `CleanupOldBackupsJob` runs daily at 03:30 via Laravel Scheduler and:
 - Runs `restic forget --keep-daily N --keep-weekly N --keep-monthly N --prune --host stratum-<serverId>` via the `BackupRunner`'s restic wrapper (ephemeral container, detached + poll pattern), once per server
 - Logs pruned snapshot IDs
 
+Per-run deletion also forgets that run's snapshot from the repository index
+(`BackupRunDeleter::delete()` calls `ResticWrapper::forgetSnapshot()` with no
+`--prune` before the DB transaction), so the snapshot stops being listed; the
+underlying data is reclaimed by the next scheduled prune above. Destination
+deletion and account deletion remain record-only and never touch the remote
+repository (`BackupRunDeleter::deleteRecordOnly()`).
+
 ### 3.3 Preferred destination per server
 
 Each `Server` has a nullable `preferred_backup_destination_id` FK → `backup_destinations` (nullOnDelete). The Server create/edit form includes a dropdown of the user's own destinations (scoped to `user_id`), labeled "Preferred backup destination (used by the daily schedule)", with a "— none —" option. A server with no resolvable preferred destination has its scheduled jobs skipped with a once-per-day mail notification.

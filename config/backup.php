@@ -61,4 +61,11 @@ return [
      * it reaps live rows.
      */
     'reap_threshold_seconds' => env('BACKUP_REAP_THRESHOLD_SECONDS'),
+
+    /**
+     * Maximum wall-clock time in seconds for a synchronous per-run snapshot
+     * forget. Bounded because the action is synchronous; pruning is not done
+     * here (space is reclaimed by the daily 03:30 CleanupOldBackupsJob prune).
+     */
+    'forget_snapshot_timeout_seconds' => env('BACKUP_FORGET_SNAPSHOT_TIMEOUT_SECONDS', 60),
 ];

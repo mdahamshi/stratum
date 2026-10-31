@@ -1,7 +1,7 @@
 # ADR 0004: Backup run deletion policy — explicit in-code cascade, record-only semantics
 
 Date: 2026-10-18
-Status: Accepted
+Status: Superseded by ADR 0005 (per-run delete now forgets the snapshot; the record-only clause applies to destination/account deletion)
 
 ## Context
 

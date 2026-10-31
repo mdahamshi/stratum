@@ -14,6 +14,7 @@ use App\Models\Server;
 use App\Models\User;
 use App\Services\Backup\BackupRunDeleter;
 use App\Services\Backup\DestinationCheckResult;
+use App\Services\Backup\ResticWrapper;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 
@@ -832,6 +833,10 @@ it('deletes a completed run and its restores', function (): void {
         'status' => RestoreStatus::COMPLETED,
     ]);
 
+    $wrapper = Mockery::mock(ResticWrapper::class);
+    $wrapper->shouldReceive('forgetSnapshot')->once();
+    app()->instance(ResticWrapper::class, $wrapper);
+
     expect(Backup::find($backup->id))->not->toBeNull()
         ->and(Restore::where('backup_id', $backup->id)->count())->toBe(2);
 
@@ -942,7 +947,7 @@ it('renders the note and restore count in the delete run modal', function (): vo
         ->assertSee('Test Dest')
         ->assertSee('abc123def456')
         ->assertSee('3')
-        ->assertSee("Deleting a run removes Storvanta's record only. The snapshot in the remote repository is untouched.");
+        ->assertSee('Deleting this run forgets its snapshot from the repository and deletes its restore records. Other runs are unaffected. Space is reclaimed by the next scheduled prune.');
 });
 
 it('forbids deleting a run on another user server', function (): void {
@@ -1485,7 +1490,7 @@ it('deletes destination on happy path and exercises RuntimeException catch backs
 
     // Mock BackupRunDeleter to throw RuntimeException to exercise the catch backstop
     $mockDeleter = Mockery::mock(BackupRunDeleter::class);
-    $mockDeleter->shouldReceive('delete')
+    $mockDeleter->shouldReceive('deleteRecordOnly')
         ->once()
         ->with(Mockery::type(Backup::class))
         ->andThrow(new RuntimeException('Cannot delete an in-flight backup run.'));
@@ -1599,4 +1604,73 @@ it('renders no progress bar for a running backup with null progress percent', fu
         ->assertSee('Dumping databases')
         ->assertDontSee('data-test="ops-progress"', false)
         ->assertDontSee('data-flux-progress', false);
+});
+
+it('toasts danger and keeps the run when forgetSnapshot fails on deleteRun', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $backup = Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'abc123def456',
+        'started_at' => now()->subHour(),
+        'completed_at' => now()->subMinutes(30),
+    ]);
+
+    $wrapper = Mockery::mock(ResticWrapper::class);
+    $wrapper->shouldReceive('forgetSnapshot')->once()->andThrow(new RuntimeException('forget boom'));
+    app()->instance(ResticWrapper::class, $wrapper);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->call('confirmDeleteRun', $backup)
+        ->assertSet('showDeleteRunModal', true)
+        ->call('deleteRun')
+        ->assertDispatched('toast-show', function ($name, $params): bool {
+            $text = $params['slots']['text'] ?? '';
+
+            return ($params['dataset']['variant'] ?? null) === 'danger'
+                && str_contains($text, 'forget boom');
+        })
+        ->assertSet('showDeleteRunModal', true);
+
+    expect(Backup::find($backup->id))->not->toBeNull();
+});
+
+it('never calls forgetSnapshot when deleting a destination', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Dest No Forget',
+    ]);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    Backup::factory()->create([
+        'destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap1',
+        'started_at' => now()->subDay(),
+        'completed_at' => now()->subDay()->addMinutes(30),
+    ]);
+
+    $wrapper = Mockery::mock(ResticWrapper::class);
+    $wrapper->shouldNotReceive('forgetSnapshot');
+    app()->instance(ResticWrapper::class, $wrapper);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('confirmDelete', $destination)
+        ->set('consentDeleteDestination', true)
+        ->call('delete')
+        ->assertSet('showDeleteModal', false);
+
+    expect(BackupDestination::find($destination->id))->toBeNull();
 });

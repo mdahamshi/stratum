@@ -435,7 +435,8 @@ new #[Title('Backup Destinations')] class extends Component {
                     $backup = Backup::find($backupId);
                     if ($backup) {
                         $deleter = app(BackupRunDeleter::class);
-                        $deleter->delete($backup);
+                        // Destination deletion is record-only: the remote snapshot is untouched.
+                        $deleter->deleteRecordOnly($backup);
                     }
                 }
 
@@ -481,7 +482,16 @@ new #[Title('Backup Destinations')] class extends Component {
         $this->authorize('delete', $backup);
 
         $deleter = app(BackupRunDeleter::class);
-        $deleter->delete($backup);
+
+        try {
+            $deleter->delete($backup);
+        } catch (RuntimeException $e) {
+            $audit->record(AuditAction::BACKUP_RUN, AuditResult::FAILURE, Backup::class, $backup->id, "Backup run #{$backup->id}", ['error' => $e->getMessage(), 'snapshot_id' => $backup->snapshot_id]);
+
+            Flux::toast(variant: 'danger', text: $e->getMessage());
+
+            return;
+        }
 
         Flux::toast(text: 'Backup run deleted', variant: 'success');
         $this->showDeleteRunModal = false;
@@ -1301,9 +1311,9 @@ new #[Title('Backup Destinations')] class extends Component {
     <flux:modal name="delete-run" wire:model="showDeleteRunModal" @close="closeDeleteRunModal" class="max-w-md">
         <form wire:submit="deleteRun" class="space-y-6">
             <div>
-                <flux:heading size="lg">{{ __('Delete backup run?') }}</flux:heading>
+                <flux:heading size="lg">{{ __('Delete this run and its snapshot?') }}</flux:heading>
                 <flux:subheading>
-                    {{ __('Are you sure you want to delete this backup run? This action cannot be undone.') }}
+                    {{ __('This cannot be undone.') }}
                 </flux:subheading>
             </div>
 
@@ -1331,11 +1341,19 @@ new #[Title('Backup Destinations')] class extends Component {
                         <span>{{ $deletingBackup->restores()->count() }}</span>
                     </div>
                 </div>
-                <div class="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 ring-1 ring-amber-200 dark:ring-amber-900">
-                    <flux:text class="text-sm text-amber-700 dark:text-amber-300">
-                        {{ __('Deleting a run removes Storvanta\'s record only. The snapshot in the remote repository is untouched.') }}
-                    </flux:text>
-                </div>
+                @if ($deletingBackup?->snapshot_id !== null)
+                    <div class="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 ring-1 ring-amber-200 dark:ring-amber-900">
+                        <flux:text class="text-sm text-amber-700 dark:text-amber-300">
+                            {{ __('Deleting this run forgets its snapshot from the repository and deletes its restore records. Other runs are unaffected. Space is reclaimed by the next scheduled prune.') }}
+                        </flux:text>
+                    </div>
+                @else
+                    <div class="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 ring-1 ring-amber-200 dark:ring-amber-900">
+                        <flux:text class="text-sm text-amber-700 dark:text-amber-300">
+                            {{ __('This run has no snapshot. Only its record and restore records are deleted.') }}
+                        </flux:text>
+                    </div>
+                @endif
             @endif
 
             <div class="flex justify-end space-x-2 rtl:space-x-reverse">
@@ -1344,7 +1362,7 @@ new #[Title('Backup Destinations')] class extends Component {
                 </flux:modal.close>
 
                 <flux:button variant="danger" type="submit" loading="deleteRun" data-test="confirm-delete-run">
-                    {{ __('Delete') }}
+                    {{ $deletingBackup?->snapshot_id !== null ? __('Delete run and snapshot') : __('Delete run') }}
                 </flux:button>
             </div>
         </form>
