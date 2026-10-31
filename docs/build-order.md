@@ -480,3 +480,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-31 task-426 Design: stable image to app slug mapping for curated rules
 - 2026-10-31 task-436 Snapshot browser modal: cap the dialog to the viewport width
 - 2026-10-31 task-435 Delete run: forget the restic snapshot before removing the record
+- 2026-10-31 task-437 Migrate modal: separate the stack-start checkbox from the managed warning

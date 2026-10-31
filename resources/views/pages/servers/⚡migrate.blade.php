@@ -1045,7 +1045,7 @@ new #[Title('Migrate')] class extends Component {
                     @endif
 
                     {{-- Deploy after restore checkbox --}}
-                    <div class="mt-4">
+                    <div class="mt-4 space-y-4">
                         @if ($this->managedBy() !== null)
                             <flux:callout variant="warning" icon="exclamation-triangle" data-test="callout-managed-orchestrator">
                                 <flux:callout.text class="text-sm">
