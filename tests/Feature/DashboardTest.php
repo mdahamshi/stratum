@@ -475,3 +475,16 @@ test('dashboard ignores a server with a baseline but no completed backup', funct
     $response->assertDontSee('100%');
     $response->assertDontSee('38.15 MB');
 });
+
+test('sidebar shows the configured app version', function () {
+    config(['app.version' => 'stratum-test-version-42']);
+
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $response = $this->get(route('dashboard'));
+
+    $response->assertOk();
+    $response->assertSee('data-test="app-version"', false);
+    $response->assertSee('stratum-test-version-42');
+});

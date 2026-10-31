@@ -27,8 +27,8 @@ The Jenkins pipeline ends after the GHCR push. Deploy is a **deliberate manual p
 - Jenkins `docker-build-push.sh` pushes `:latest` and `:<short-sha>` to `ghcr.io/${GHCR_REPO}`.
 - Operator sets `STRATUM_TAG` in Coolify env vars to the short SHA of the audited build (promote) or the previous SHA (rollback).
 - Coolify webhook pulls the tagged image and swaps containers.
+- The sidebar version displays the promoted image tag (`STRATUM_TAG`), so the operator sets it once for both the image and the display.
 - Env vars the operator must set in Coolify: the first-rehearsal list **plus** `GHCR_REPO` and `STRATUM_TAG`.
-
 In both cases, no auto-deploy on merge — a human clicks.
 
 ## 15g — Migrations on Deploy

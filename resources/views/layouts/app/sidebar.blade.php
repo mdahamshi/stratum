@@ -65,6 +65,10 @@
         <flux:spacer />
 
         <x-desktop-user-menu class="hidden lg:block" :name="auth()->user()->name" />
+
+        <div data-test="app-version" class="px-2 pb-2 text-xs text-zinc-400 dark:text-zinc-500">
+            {{ config('app.version') }}
+        </div>
     </flux:sidebar>
 
     <!-- Mobile User Menu -->

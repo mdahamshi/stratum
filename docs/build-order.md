@@ -474,3 +474,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-31 task-429 Compose staging errors: name the staging-tree remediation on permission denied
 - 2026-10-31 task-430 Metrics page: backup savings card first in the per-server card grid
 - 2026-10-31 task-431 Server show: mark shared remote mounts in the disk layout table
+- 2026-10-31 task-432 Sidebar: show the deployed build version at the bottom of the side menu
