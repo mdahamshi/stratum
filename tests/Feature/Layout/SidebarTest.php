@@ -50,6 +50,7 @@ test('sidebar shows shortened commit when app.version is a full SHA', function (
 
     $html = $response->getContent();
 
+    $this->assertStringContainsString('Version:', $html);
     $this->assertStringContainsString('aaaaaaa', $html);
     $this->assertStringNotContainsString(str_repeat('a', 40), $html);
 });

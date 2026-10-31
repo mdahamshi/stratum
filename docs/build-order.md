@@ -482,3 +482,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-31 task-435 Delete run: forget the restic snapshot before removing the record
 - 2026-10-31 task-437 Migrate modal: separate the stack-start checkbox from the managed warning
 - 2026-10-31 task-438 Version display: automatic deployed-commit fallback for the dev resource
+- 2026-10-31 task-439 Sidebar version: label the deployed commit and use the brand-mandated mono value
