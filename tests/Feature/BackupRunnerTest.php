@@ -26,6 +26,9 @@ use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Backup\StaleInFlightBackupReaper;
+use App\Services\BackupPlanBuilder;
+use App\Services\ClassificationRunner;
+use App\Services\PlanFinalization;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -5164,4 +5167,59 @@ it('restic backup command carries exactly one --exclude for a plan item excludes
     $backupCmd = $backupCmds->first();
     expect($backupCmd)->toContain("--exclude '/mnt/photos/thumbs'");
     expect(substr_count($backupCmd, '--exclude'))->toBe(1);
+});
+
+it('shipped Immich rule reaches restic --exclude', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10, 'backup.stats_timeout_seconds' => 10]);
+
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'repository' => 'test/repo',
+        'repository_password' => 'password123',
+    ]);
+
+    $immich = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'immich',
+        'name' => 'Immich',
+        'metadata' => ['labels' => []],
+    ]);
+
+    $storageItem = StorageItem::factory()->forApplication($immich, 'immich_data', '/data')
+        ->create([
+            'server_id' => $server->id,
+            'host_path' => '/mnt/photos',
+            'size_bytes' => 10737418240,
+        ]);
+
+    app(ClassificationRunner::class)->run($server);
+
+    $plan = app(BackupPlanBuilder::class)->build($server);
+
+    app(PlanFinalization::class)->finalize($plan);
+
+    $planItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $storageItem->id)
+        ->firstOrFail();
+
+    expect($planItem->excludes)->toBe([['path' => '/mnt/photos/thumbs', 'reason' => 'Generated thumbnails — costly to rebuild on a large library']]);
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed);
+
+    $runner = makeBackupRunner($executor);
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED);
+
+    $backupCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'backup --json'));
+    expect($backupCmds->count())->toBe(1);
+    $backupCmd = $backupCmds->first();
+    expect($backupCmd)->toContain("--exclude '/mnt/photos/thumbs'");
 });
