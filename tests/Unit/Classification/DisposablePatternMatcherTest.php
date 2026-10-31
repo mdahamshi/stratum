@@ -7,13 +7,12 @@ use App\Services\Classification\DisposablePatternMatcher;
  * semantics so both HeuristicPatternMatcher (step 4 resolution) and
  * WithinTierConfidenceAdjuster (corroboration nudge) delegate to one source.
  *
- * Matching rule — STRICT full-segment equality, never substring: the
- * mount_path is split on '/' and a single-segment pattern (e.g. 'cache')
- * fires only when a complete path segment equals it, so '/app/mycache_data'
- * does NOT match 'cache' ('mycache_data' is not the segment 'cache'). The
- * two-segment pattern '.next/cache' fires when the consecutive segments
- * '.next' then 'cache' appear in the path (e.g. '/app/.next/cache').
- * Patterns match anywhere in the path, not just at the leaf.
+ * Matching rule — `cache` is matched case-insensitively as a substring of
+ * any path segment (so `docker-cache`, `mycache_data`, `Cache` match); the
+ * other patterns keep strict full-segment equality; `.next/cache` stays a
+ * two-segment sequence. Patterns match anywhere in the path, not just at the
+ * leaf. A false positive only surfaces an ASK prompt — never a silent
+ * exclusion.
  */
 $matcher = new DisposablePatternMatcher;
 
@@ -56,12 +55,12 @@ it('matches .next/cache anywhere in the path, not only at the leaf', function ()
 // Non-match paths — strict full-segment equality, never substring
 
 it('does not match when pattern name appears inside a longer segment', function () use ($matcher): void {
-    expect($matcher->matches('/app/mycache_data'))->toBeFalse();
+    expect($matcher->matches('/app/tmpdata'))->toBeFalse();
 });
 
-it('does not match cache against a .cache segment', function () use ($matcher): void {
+it('matches cache as a substring of a .cache segment too', function () use ($matcher): void {
     expect($matcher->matches('/app/.cache'))->toBeTrue(); // .cache IS a pattern
-    expect($matcher->matchedPatterns('/app/.cache'))->toEqual(['.cache']);
+    expect($matcher->matchedPatterns('/app/.cache'))->toEqual(['cache', '.cache']);
 });
 
 it('does not match the .next/cache sequence when only .next is present', function () use ($matcher): void {
@@ -84,4 +83,25 @@ it('returns all matched patterns when a path matches several', function () use (
 it('returns matched patterns for .next/cache sequence', function () use ($matcher): void {
     // Both 'cache' (single segment) and '.next/cache' (multi-segment) match
     expect($matcher->matchedPatterns('/app/.next/cache'))->toEqual(['cache', '.next/cache']);
+});
+
+// Cache pattern — case-insensitive substring of any path segment
+
+it('matches cache as a substring in docker-cache', function () use ($matcher): void {
+    expect($matcher->matches('/app/docker-cache'))->toBeTrue();
+    expect($matcher->matchedPatterns('/app/docker-cache'))->toEqual(['cache']);
+});
+
+it('matches cache as a substring in mycache_data', function () use ($matcher): void {
+    expect($matcher->matches('/app/mycache_data'))->toBeTrue();
+    expect($matcher->matchedPatterns('/app/mycache_data'))->toEqual(['cache']);
+});
+
+it('matches cache case-insensitively in Cache', function () use ($matcher): void {
+    expect($matcher->matches('/app/Cache'))->toBeTrue();
+    expect($matcher->matchedPatterns('/app/Cache'))->toEqual(['cache']);
+});
+
+it('does not match tmp as a substring in tmpdata', function () use ($matcher): void {
+    expect($matcher->matches('/app/tmpdata'))->toBeFalse();
 });

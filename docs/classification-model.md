@@ -163,6 +163,13 @@ No app identified, but the path/name matches a known disposable-data pattern:
 cache, tmp, .cache, node_modules, __pycache__, build, .next/cache
 ```
 
+The `cache` pattern is matched case-insensitively as a substring of any path
+segment (so `docker-cache`, `mycache_data`, and `Cache` all fire); the other
+six patterns keep strict full-segment equality, and `.next/cache` stays a
+two-segment sequence. A false positive only surfaces an ASK prompt at
+plan-build time — DERIVED + LIKELY resolves to ASK (backup-model.md §1) —
+never a silent exclusion.
+
 or the mount type itself is `tmpfs` (ephemeral by construction — Docker never persists it across container removal, so it's a strong independent signal).
 
 Base confidence 50–75%, always surfaced for one-time confirmation.

@@ -6,17 +6,20 @@ namespace App\Services\Classification;
  * Shared disposable pattern matching logic for the classification engine.
  *
  * Encapsulates the seven known disposable-data patterns from
- * classification-model.md §2.3 and the strict full-segment matching semantics.
- * Used by both HeuristicPatternMatcher (step 4 resolution) and
- * WithinTierConfidenceAdjuster (corroboration nudge) so the pattern list and
- * matching algorithm exist in exactly one place.
+ * classification-model.md §2.3. The `cache` pattern is matched
+ * case-insensitively as a substring of any path segment; the other six
+ * patterns keep strict full-segment equality; `.next/cache` stays a
+ * two-segment sequence. Used by both HeuristicPatternMatcher (step 4
+ * resolution) and WithinTierConfidenceAdjuster (corroboration nudge) so
+ * the pattern list and matching algorithm exist in exactly one place.
  */
 class DisposablePatternMatcher
 {
     /**
      * The known disposable-data patterns from classification-model.md §2.3.
-     * Each is matched as a strict full path segment against the mount_path;
-     * the entry containing '/', '.next/cache', is a two-segment sequence.
+     * `cache` is the only substring pattern; the rest are strict full
+     * segments; the entry containing '/', '.next/cache', is a two-segment
+     * sequence.
      *
      * @var list<string>
      */
@@ -33,13 +36,15 @@ class DisposablePatternMatcher
     /**
      * Check if the mount_path matches any disposable pattern.
      *
-     * Matching rule — STRICT full-segment equality, never substring: the
-     * mount_path is split on '/' and a single-segment pattern (e.g. 'cache')
-     * fires only when a complete path segment equals it, so '/app/mycache_data'
-     * does NOT match 'cache' ('mycache_data' is not the segment 'cache'). The
-     * two-segment pattern '.next/cache' fires when the consecutive segments
-     * '.next' then 'cache' appear in the path (e.g. '/app/.next/cache').
-     * Patterns match anywhere in the path, not just at the leaf.
+     * Matching rule: the `cache` pattern is matched case-insensitively as a
+     * substring of any path segment, so `docker-cache`, `mycache_data`, and
+     * `Cache` all fire. The other six single-segment patterns (tmp, .cache,
+     * node_modules, __pycache__, build) keep strict full-segment equality:
+     * `/app/tmpdata` does NOT match `tmp`. The two-segment pattern
+     * `.next/cache` fires when the consecutive segments `.next` then `cache`
+     * appear in the path (e.g. `/app/.next/cache`). Patterns match anywhere
+     * in the path, not just at the leaf. A false positive only surfaces an
+     * ASK prompt at plan-build time — never a silent exclusion.
      */
     public function matches(string $mountPath): bool
     {
@@ -52,6 +57,16 @@ class DisposablePatternMatcher
             $patternSegments = explode('/', $pattern);
 
             if (count($patternSegments) === 1) {
+                if ($pattern === 'cache') {
+                    foreach ($segments as $segment) {
+                        if (stripos($segment, 'cache') !== false) {
+                            return true;
+                        }
+                    }
+
+                    continue;
+                }
+
                 if (in_array($pattern, $segments, true)) {
                     return true;
                 }
@@ -85,6 +100,17 @@ class DisposablePatternMatcher
             $patternSegments = explode('/', $pattern);
 
             if (count($patternSegments) === 1) {
+                if ($pattern === 'cache') {
+                    foreach ($segments as $segment) {
+                        if (stripos($segment, 'cache') !== false) {
+                            $matched[] = $pattern;
+                            break;
+                        }
+                    }
+
+                    continue;
+                }
+
                 if (in_array($pattern, $segments, true)) {
                     $matched[] = $pattern;
                 }

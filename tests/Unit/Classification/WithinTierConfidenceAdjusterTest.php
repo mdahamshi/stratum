@@ -232,7 +232,7 @@ it('caps at 75 when base 72 gets +5 nudge', function () use ($adjuster): void {
 
 it('does not match when pattern name appears inside a longer segment', function () use ($adjuster): void {
     $item = storageItem([
-        'mount_path' => '/app/mycache_data',
+        'mount_path' => '/app/tmpdata',
         'cache_dir_hits' => ['cache'],
     ]);
     $result = $adjuster->adjust($item, Tier::LIKELY, 60);

@@ -14,9 +14,10 @@ use App\Services\Classification\HeuristicPatternMatcher;
  * StorageItem whose is_tmpfs fact is true, settles the classification at
  * LIKELY tier with DERIVED data_nature. tmpfs ALONE fires — no name-pattern
  * corroboration required (the "strong independent signal" reading, documented
- * in .ai/rules/classification.md). Matching is strict full-path-segment
- * equality, never substring: '/app/mycache_data' has no segment equal to
- * 'cache', so it falls through to null. On a total miss the matcher returns
+ * in .ai/rules/classification.md). The `cache` pattern is matched
+ * case-insensitively as a substring of any path segment, so '/app/mycache_data'
+ * resolves to LIKELY; the other patterns keep strict full-segment equality
+ * ('/app/tmpdata' falls through to null). On a total miss the matcher returns
  * null so the engine continues to step 5 (UNKNOWN).
  *
  * The matcher is app-agnostic by design (§2.3's "no app identified" fallback
@@ -123,15 +124,15 @@ it('scores both signals higher than either signal alone', function () use ($matc
 // is not a match, so the path falls through to null.
 
 it('does not match when a pattern name only appears inside a longer segment', function () use ($matcher): void {
-    $classification = $matcher->resolve(heuristicItem(['mount_path' => '/app/mycache_data']));
+    $classification = $matcher->resolve(heuristicItem(['mount_path' => '/app/tmpdata']));
 
     expect($classification)->toBeNull();
 });
 
-it('does not match cache against a .cache segment', function () use ($matcher): void {
+it('matches cache as a substring of a .cache segment', function () use ($matcher): void {
     $classification = $matcher->resolve(heuristicItem(['mount_path' => '/app/.cache']));
 
-    expect($classification?->reason)->toBe('LIKELY via heuristic pattern: .cache');
+    expect($classification?->reason)->toBe('LIKELY via heuristic pattern: cache, .cache');
 });
 
 it('does not match the .next/cache sequence when only .next is present', function () use ($matcher): void {
@@ -192,4 +193,36 @@ it('keeps tier and data_nature constant across the confidence band', function ()
         ->and($both?->tier)->toBe(Tier::LIKELY)
         ->and($patternOnly?->data_nature)->toBe(DataNature::DERIVED)
         ->and($both?->data_nature)->toBe(DataNature::DERIVED);
+});
+
+// Host-path collection — cache-named host path with generic mount path
+
+it('resolves LIKELY DERIVED from a cache-named host_path with a generic mount_path', function () use ($matcher): void {
+    $classification = $matcher->resolve(heuristicItem([
+        'mount_path' => '/data',
+        'host_path' => '/mnt/docker-cache',
+    ]));
+
+    expect($classification)->not->toBeNull()
+        ->and($classification?->tier)->toBe(Tier::LIKELY)
+        ->and($classification?->data_nature)->toBe(DataNature::DERIVED)
+        ->and($classification?->reason)->toBe('LIKELY via heuristic pattern: cache');
+});
+
+it('reports cache only once when both mount_path and host_path match', function () use ($matcher): void {
+    $classification = $matcher->resolve(heuristicItem([
+        'mount_path' => '/app/cache',
+        'host_path' => '/mnt/docker-cache',
+    ]));
+
+    expect($classification?->reason)->toBe('LIKELY via heuristic pattern: cache');
+});
+
+it('skips a null host_path', function () use ($matcher): void {
+    $classification = $matcher->resolve(heuristicItem([
+        'mount_path' => '/data',
+        'host_path' => null,
+    ]));
+
+    expect($classification)->toBeNull();
 });

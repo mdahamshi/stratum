@@ -21,15 +21,15 @@ use App\Models\StorageItem;
  *       construction (Docker never persists it across container removal), the
  *       "strong independent signal" of §2.3.
  *
- * Matching rule for (a) — STRICT full-segment equality, never substring: the
- * mount_path is split on '/' and a single-segment pattern (e.g. 'cache')
- * fires only when a complete path segment equals it, so '/app/mycache_data'
- * does NOT match 'cache' ('mycache_data' is not the segment 'cache'). The
- * two-segment pattern '.next/cache' fires when the consecutive segments
- * '.next' then 'cache' appear in the path (e.g. '/app/.next/cache'). Patterns
- * match anywhere in the path, not just at the leaf: a bind mount at
- * '/mnt/hd/cache' is cache-shaped whether the cache directory sits at the
- * root or the leaf.
+ * Matching rule for (a): the `cache` pattern is matched case-insensitively
+ * as a substring of any path segment, so `docker-cache`, `mycache_data`, and
+ * `Cache` all fire. The other six patterns keep strict full-segment equality:
+ * `/app/tmpdata` does NOT match `tmp`. The two-segment pattern `.next/cache`
+ * fires when the consecutive segments `.next` then `cache` appear in the path
+ * (e.g. '/app/.next/cache'). Patterns match anywhere in the path, not just at
+ * the leaf: a bind mount at '/mnt/hd/cache' is cache-shaped whether the cache
+ * directory sits at the root or the leaf. A false positive only surfaces an
+ * ASK prompt at plan-build time — never a silent exclusion.
  *
  * tmpfs alone (b) fires LIKELY without a name-pattern corroboration — the
  * data_nature choice (DERIVED), the tmpfs-alone interpretation, and the
@@ -80,6 +80,14 @@ class HeuristicPatternMatcher
     public function resolve(StorageItem $item): ?Classification
     {
         $matchedPatterns = $this->disposablePatterns->matchedPatterns($item->mount_path);
+
+        if ($item->host_path !== null) {
+            $matchedPatterns = array_values(array_unique(array_merge(
+                $matchedPatterns,
+                $this->disposablePatterns->matchedPatterns($item->host_path),
+            )));
+        }
+
         $isTmpfs = $item->is_tmpfs === true;
 
         if ($matchedPatterns === [] && ! $isTmpfs) {

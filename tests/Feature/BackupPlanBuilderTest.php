@@ -741,3 +741,27 @@ test('a real Immich /data item classified via the shipped rules produces a plan 
 
     expect($planItem->excludes)->toBe([['path' => '/mnt/photos/thumbs', 'reason' => 'Generated thumbnails — costly to rebuild on a large library']]);
 });
+
+test('a DERIVED + LIKELY cache classification becomes an ASK plan item, not EXCLUDE', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'generic',
+        'name' => 'Generic',
+    ]);
+
+    $item = StorageItem::factory()->forApplication($app, 'cache_volume', '/data')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 5368709120]);
+
+    Classification::factory()->likely()->create([
+        'storage_item_id' => $item->id,
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $planItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $item->id)
+        ->firstOrFail();
+
+    expect($planItem->policy)->toBe(Policy::ASK)
+        ->and($planItem->included)->toBeFalse();
+});

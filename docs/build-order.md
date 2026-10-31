@@ -460,3 +460,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-31 task-414 Plan auto-excludes: one accessor for runner and page
 - 2026-10-31 task-415 E2E: shipped Immich rule reaches restic --exclude
 - 2026-10-31 task-416 Docs: auto-exclude reclassify prerequisite and claim sites
+- 2026-10-31 task-417 Heuristic: match cache substrings in host and mount paths
