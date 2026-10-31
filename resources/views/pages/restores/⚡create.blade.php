@@ -823,7 +823,7 @@ new #[Title('Restore')] class extends Component {
         </flux:modal>
 
         {{-- File browser modal --}}
-        <flux:modal name="restore-browse" wire:model="showBrowseModal" @close="closeBrowse" class="max-w-4xl max-h-[85vh]">
+        <flux:modal name="restore-browse" wire:model="showBrowseModal" @close="closeBrowse" class="max-w-4xl max-h-[85svh]">
             @if ($this->showBrowseModal && $this->selectedServer !== null && $this->selectedBackup !== null)
                 <livewire:restore.file-browser :serverId="$this->selectedServer->id" :backupId="$this->selectedBackup->id" :selectedPaths="$this->selectedBrowsePaths" />
             @endif

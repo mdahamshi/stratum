@@ -606,3 +606,29 @@ it('control_plane: logs unexpected Throwable in browseDirectory with context', f
                 && $context['error'] === 'Some unexpected error';
         }));
 });
+
+it('caps the listing pane as a scroll region so a long listing does not clip the modal', function (): void {
+    $executed = [];
+    $component = browseComponent($this->server, $this->backup, $executed, [
+        'ls_logs' => fileBrowserFileBrowserLsFixture(),
+    ]);
+
+    $component->call('browseDirectory', '/data');
+
+    $component->assertSee('data-test="browse-listing-pane"', escape: false)
+        ->assertSee('relative max-h-[55svh] overflow-y-auto md:max-h-[60vh]', escape: false);
+});
+
+it('keeps every listing column reachable with a mobile min width and wrapping names', function (): void {
+    $executed = [];
+    $component = browseComponent($this->server, $this->backup, $executed, [
+        'ls_logs' => fileBrowserFileBrowserLsFixture(),
+    ]);
+
+    $component->call('browseDirectory', '/data');
+
+    $component->assertSee('min-w-[48rem] lg:min-w-full', escape: false)
+        ->assertSee('w-[40%]', escape: false)
+        ->assertSee('w-32', escape: false)
+        ->assertSee('break-all', escape: false);
+});

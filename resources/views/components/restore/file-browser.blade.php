@@ -66,7 +66,7 @@
     @endif
 
     {{-- Listing panel --}}
-    <div class="relative">
+    <div class="relative max-h-[55svh] overflow-y-auto md:max-h-[60vh]" data-test="browse-listing-pane">
         @if ($error === null && !$hasListed)
             {{-- Neutral state: nothing browsed yet --}}
             <div class="flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700" data-test="browse-initial-state">
@@ -96,15 +96,15 @@
         @elseif ($error === null)
             {{-- Directory listing --}}
             <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
-                <flux:table>
+                <flux:table class="min-w-[48rem] lg:min-w-full">
                     <flux:table.columns>
                         <flux:table.column class="w-10">
                             <input type="checkbox" wire:click="toggleSelectAll" @checked($this->selectAll) class="size-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500 dark:border-zinc-600 dark:bg-zinc-700" aria-label="{{ __('Select all entries') }}" data-test="browse-select-all">
                         </flux:table.column>
-                        <flux:table.column>{{ __('Name') }}</flux:table.column>
+                        <flux:table.column class="w-[40%]">{{ __('Name') }}</flux:table.column>
                         <flux:table.column>{{ __('Type') }}</flux:table.column>
                         <flux:table.column align="end">{{ __('Size') }}</flux:table.column>
-                        <flux:table.column>{{ __('Modified') }}</flux:table.column>
+                        <flux:table.column class="w-32">{{ __('Modified') }}</flux:table.column>
                         <flux:table.column align="end">{{ __('Actions') }}</flux:table.column>
                     </flux:table.columns>
 
@@ -115,16 +115,16 @@
                                     <input type="checkbox" wire:click="toggleSelection(@js($entry['path']))" @checked(in_array($entry['path'], $selectedPaths, true)) class="size-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500 dark:border-zinc-600 dark:bg-zinc-700" aria-label="{{ __('Select :name', ['name' => $entry['name']]) }}">
                                 </flux:table.cell>
 
-                                <flux:table.cell variant="strong">
+                                <flux:table.cell variant="strong" class="whitespace-normal">
                                     @if ($entry['type'] === 'dir')
                                         <button type="button" wire:click="browseDirectory(@js($entry['path']))" class="flex items-center gap-2 font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300" aria-label="{{ __('Open :name', ['name' => $entry['name']]) }}">
                                             <flux:icon.folder class="size-5" aria-hidden="true" />
-                                            {{ $entry['name'] }}
+                                            <span class="break-all">{{ $entry['name'] }}</span>
                                         </button>
                                     @else
                                         <span class="flex items-center gap-2 text-zinc-900 dark:text-zinc-100">
                                             <flux:icon.document class="size-5 text-zinc-400 dark:text-zinc-500" aria-hidden="true" />
-                                            {{ $entry['name'] }}
+                                            <span class="break-all">{{ $entry['name'] }}</span>
                                         </span>
                                     @endif
                                 </flux:table.cell>
