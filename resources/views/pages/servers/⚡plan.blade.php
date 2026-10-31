@@ -786,7 +786,7 @@ new #[Title('Backup plan')] class extends Component {
                         {{-- Counted into excluded_size_bytes by the builder: a
                          covered-by-parent path is bucketed EXCLUDE whatever its
                          own policy, and only EXCLUDE-policy items can be shared-
-                         mount or rule-excluded. --}}
+                         mount (after a personal correction) or rule-excluded. --}}
                         @if ($this->isCoveredByParent($item->reason) || $item->policy === Policy::EXCLUDE)
                             @if ($this->isCoveredByParent($item->reason))
                                 @php $excludedCovered += $item->size_bytes; @endphp
@@ -801,7 +801,7 @@ new #[Title('Backup plan')] class extends Component {
                         <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-sm font-medium {{ $badgeColorMap[Policy::EXCLUDE->badgeColor()] }} bg-transparent">
                             {{ \App\Support\ByteSize::from($plan->excluded_size_bytes)->toNullableHuman() }}
                         </flux:badge>
-                        <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[Policy::EXCLUDE->badgeColor()] }} bg-transparent" data-test="excluded-shared" title="{{ __('Shared mount — host-managed, excluded by default') }}">
+                        <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[Policy::EXCLUDE->badgeColor()] }} bg-transparent" data-test="excluded-shared" title="{{ __('Shared mount — excluded after personal classification') }}">
                             {{ \App\Support\ByteSize::from($excludedShared)->toNullableHuman() }}
                             {{ __('shared') }}
                         </flux:badge>
@@ -833,7 +833,7 @@ new #[Title('Backup plan')] class extends Component {
                     {{ __('Unknown') }}
                 </flux:heading>
                 <div class="mt-1 flex items-baseline gap-2">
-                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-sm font-medium {{ $badgeColorMap[Policy::ASK->badgeColor()] }} bg-transparent">
+                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-sm font-medium {{ $badgeColorMap[Policy::ASK->badgeColor()] }} bg-transparent" data-test="unknown-total">
                         {{ \App\Support\ByteSize::from($plan->unknown_size_bytes)->toNullableHuman() }}
                     </flux:badge>
                 </div>

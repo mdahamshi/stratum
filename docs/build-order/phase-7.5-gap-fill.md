@@ -164,6 +164,16 @@ that stands the shared gate down so the normal `(data_nature, tier)` matrix deci
 mount — personally classified; prefer backing up at the host"). External sources are
 no longer surfaced for review and no longer block finalization.
 
+User decisions 2026-10-31 (post-deploy revision): the earlier same-day EXCLUDE-by-default
+decision is superseded — shared mounts are ASK by default (review pending, blocks
+finalization), not silently EXCLUDED. A shared mount is host-managed and the consumer
+must never silently back it up or silently drop it; surfacing it for a decision is
+required. A personal `UserClassificationCorrection` on the path is the explicit
+per-mount opt-in that stands the shared gate down so the normal `(data_nature, tier)`
+matrix decides (a PERSISTENT personal correction makes the item REQUIRED, with the note
+"shared mount — personally classified; prefer backing up at the host"). ASK blocks
+finalization.
+
 - [x] **GF-17a — Spec docs: shared-storage model.** Add `mount_scope`
       (`local` | `shared_remote`) as a discovery-time StorageItem host fact in
       `classification-model.md` (§2.1 facts area — detected from findmnt fstype:

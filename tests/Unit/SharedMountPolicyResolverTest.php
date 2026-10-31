@@ -10,13 +10,13 @@ use App\Services\StorageDiscovery\MountSourceResolver;
  * Unit test for the shared-mount early step of the backup planner
  * (backup-model.md §1).
  *
- * Every `shared_remote` StorageItem is EXCLUDED by default, regardless of its
- * source host; a personal `UserClassificationCorrection` (the override flag) is
+ * Every `shared_remote` StorageItem is ASK by default (host-managed, review
+ * pending); a personal `UserClassificationCorrection` (the override flag) is
  * the only thing that stands the gate down. No DB: unsaved models only.
  */
 $resolver = new SharedMountPolicyResolver;
 
-it('EXCLUDEs a shared mount whose source host resolves, with the host-managed reason', function () use ($resolver): void {
+it('ASKs a shared mount whose source host resolves, with the host-managed review-pending reason', function () use ($resolver): void {
     $findmnt = [
         ['target' => '/mnt/tank', 'source' => 'home-nas:/tank/data', 'fstype' => 'nfs', 'options' => 'rw'],
     ];
@@ -30,11 +30,11 @@ it('EXCLUDEs a shared mount whose source host resolves, with the host-managed re
     $decision = $resolver->resolve($item, $findmnt);
 
     expect($decision)->toBeInstanceOf(SharedMountPolicy::class)
-        ->and($decision->policy)->toBe(Policy::EXCLUDE)
-        ->and($decision->reason)->toBe('shared mount from home-nas — host-managed, excluded by default; mark this path Persistent to include it');
+        ->and($decision->policy)->toBe(Policy::ASK)
+        ->and($decision->reason)->toBe('shared mount from home-nas — host-managed; review pending — prefer backing up at the host, or mark this path Persistent to include it here');
 });
 
-it('EXCLUDEs a shared mount for every shared_remote fstype', function () use ($resolver): void {
+it('ASKs a shared mount for every shared_remote fstype', function () use ($resolver): void {
     foreach (MountSourceResolver::SHARED_REMOTE_FSTYPES as $fstype) {
         $source = match ($fstype) {
             'cifs', 'smb2', 'smb3' => '//office.lan/tank',
@@ -55,12 +55,12 @@ it('EXCLUDEs a shared mount for every shared_remote fstype', function () use ($r
         $decision = $resolver->resolve($item, $findmnt);
 
         expect($decision)->toBeInstanceOf(SharedMountPolicy::class)
-            ->and($decision->policy)->toBe(Policy::EXCLUDE)
-            ->and($decision->reason)->toContain('host-managed, excluded by default');
+            ->and($decision->policy)->toBe(Policy::ASK)
+            ->and($decision->reason)->toContain('host-managed; review pending');
     }
 });
 
-it('EXCLUDEs a shared mount whose source host cannot be resolved, with the hostless reason', function () use ($resolver): void {
+it('ASKs a shared mount whose source host cannot be resolved, with the hostless reason', function () use ($resolver): void {
     $findmnt = [
         ['target' => '/mnt/tank', 'source' => '', 'fstype' => 'nfs', 'options' => 'rw'],
     ];
@@ -74,11 +74,11 @@ it('EXCLUDEs a shared mount whose source host cannot be resolved, with the hostl
     $decision = $resolver->resolve($item, $findmnt);
 
     expect($decision)->toBeInstanceOf(SharedMountPolicy::class)
-        ->and($decision->policy)->toBe(Policy::EXCLUDE)
-        ->and($decision->reason)->toBe('shared mount — host-managed, excluded by default; mark this path Persistent to include it');
+        ->and($decision->policy)->toBe(Policy::ASK)
+        ->and($decision->reason)->toBe('shared mount — host-managed; review pending — prefer backing up at the host, or mark this path Persistent to include it here');
 });
 
-it('EXCLUDEs a shared mount even when the server has no findmnt table at all', function () use ($resolver): void {
+it('ASKs a shared mount even when the server has no findmnt table at all', function () use ($resolver): void {
     $item = new StorageItem([
         'mount_path' => '/data',
         'host_path' => '/mnt/tank/data',
@@ -88,8 +88,8 @@ it('EXCLUDEs a shared mount even when the server has no findmnt table at all', f
     $decision = $resolver->resolve($item, []);
 
     expect($decision)->toBeInstanceOf(SharedMountPolicy::class)
-        ->and($decision->policy)->toBe(Policy::EXCLUDE)
-        ->and($decision->reason)->toBe('shared mount — host-managed, excluded by default; mark this path Persistent to include it');
+        ->and($decision->policy)->toBe(Policy::ASK)
+        ->and($decision->reason)->toBe('shared mount — host-managed; review pending — prefer backing up at the host, or mark this path Persistent to include it here');
 });
 
 it('returns null when the personal-correction override flag is passed', function () use ($resolver): void {

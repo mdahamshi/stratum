@@ -561,19 +561,19 @@ test('shared-mount and covered-by-parent items render honesty annotations and sp
         'server_id' => $this->server->id,
         'total_size_bytes' => 20401094656,
         'required_size_bytes' => 0,
-        'excluded_size_bytes' => 20401094656,
+        'excluded_size_bytes' => 6442450944,
         'review_size_bytes' => 0,
-        'unknown_size_bytes' => 0,
+        'unknown_size_bytes' => 13958643712,
     ]);
 
     $sharedPlanItem = BackupPlanItem::factory()->create([
         'plan_id' => $plan->id,
         'storage_item_id' => $sharedItem->id,
-        'policy' => Policy::EXCLUDE,
+        'policy' => Policy::ASK,
         'included' => false,
         'size_bytes' => 10737418240,
         'reason' => 'Jellyfin /mnt/tank/photos — PERSISTENT / EXPLICIT — EXPLICIT via personal correction: '
-            .'persistent, originally unknown — shared mount from home-nas — host-managed, excluded by default; mark this path Persistent to include it',
+            .'persistent — shared mount from home-nas — host-managed; review pending — prefer backing up at the host, or mark this path Persistent to include it here',
     ]);
 
     $coveredPlanItem = BackupPlanItem::factory()->create([
@@ -598,11 +598,11 @@ test('shared-mount and covered-by-parent items render honesty annotations and sp
     $unownedPlanItem = BackupPlanItem::factory()->create([
         'plan_id' => $plan->id,
         'storage_item_id' => $unownedSharedItem->id,
-        'policy' => Policy::EXCLUDE,
+        'policy' => Policy::ASK,
         'included' => false,
         'size_bytes' => 3221225472,
         'reason' => 'Jellyfin /mnt/stranger/photos — PERSISTENT / EXPLICIT — EXPLICIT via personal correction: '
-            .'persistent, originally unknown — shared mount from stranger-nas — host-managed, excluded by default; mark this path Persistent to include it',
+            .'persistent — shared mount from stranger-nas — host-managed; review pending — prefer backing up at the host, or mark this path Persistent to include it here',
     ]);
 
     $this->actingAs($this->user);
@@ -615,7 +615,8 @@ test('shared-mount and covered-by-parent items render honesty annotations and sp
         ->assertSee('data-test="covered-row-'.$coveredPlanItem->id.'"', false)
         ->assertSee('data-test="shared-row-'.$unownedPlanItem->id.'"', false)
         ->assertDontSee('data-test="shared-row-'.$rulePlanItem->id.'"', false)
-        ->assertDontSee('data-test="covered-row-'.$rulePlanItem->id.'"', false);
+        ->assertDontSee('data-test="covered-row-'.$rulePlanItem->id.'"', false)
+        ->assertSee('host-managed; review pending', false);
 
     // Excluded card is split into its three buckets.
     $component
@@ -632,12 +633,14 @@ test('shared-mount and covered-by-parent items render honesty annotations and sp
         return preg_match($pattern, $html, $matches) === 1 ? $matches[1] : null;
     };
 
-    // Shared bucket holds both default-excluded shared mounts (10 GB + 3 GB).
-    expect($sizeOf($html, 'excluded-shared'))->toBe('13 GB')
+    // Shared bucket is empty now: shared mounts are ASK, not matrix-EXCLUDED.
+    expect($sizeOf($html, 'excluded-shared'))->toBe('0 B')
         // Covered-by-parent is bucketed EXCLUDE by the builder regardless of
         // the item's own policy, so it must appear here (5 GB, not 0 B).
         ->and($sizeOf($html, 'excluded-covered'))->toBe('5 GB')
-        ->and($sizeOf($html, 'excluded-rule'))->toBe('1 GB');
+        ->and($sizeOf($html, 'excluded-rule'))->toBe('1 GB')
+        // Both shared fixtures are ASK, so they land in the Unknown/ASK card.
+        ->and($sizeOf($html, 'unknown-total'))->toBe('13 GB');
 });
 
 test('plan diff renders an auto-excluded host path and reason when excludes change', function (): void {

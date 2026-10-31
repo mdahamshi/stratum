@@ -14,14 +14,16 @@ use App\Services\StorageDiscovery\MountSourceResolver;
  * *consumer* of that data, not its owner. Discovery records that as the
  * `mount_scope` host fact (classification-model.md §2.1); this resolver turns
  * it into the one thing the planner needs to know before it looks at anything
- * else: shared mounts are host-managed and EXCLUDED by default, regardless of
- * their source host.
+ * else: shared mounts are host-managed and surfaced for review (ASK) by
+ * default, regardless of their source host — the consumer must not silently
+ * back them up or silently drop them; a decision is required.
  *
- *   shared_remote item, no personal-correction override  → EXCLUDE
- *        reason `shared mount from <source> — host-managed, excluded by
- *        default; mark this path Persistent to include it` when a source host
- *        resolves, else `shared mount — host-managed, excluded by default; mark
- *        this path Persistent to include it`
+ *   shared_remote item, no personal-correction override  → ASK
+ *        reason `shared mount from <source> — host-managed; review pending —
+ *        prefer backing up at the host, or mark this path Persistent to include
+ *        it here` when a source host resolves, else `shared mount —
+ *        host-managed; review pending — prefer backing up at the host, or mark
+ *        this path Persistent to include it here`
  *   shared_remote item, personal-correction override      → null
  *        (the gate stands down; the normal (data_nature, tier) matrix decides)
  *   non-shared item                                      → null
@@ -32,9 +34,9 @@ use App\Services\StorageDiscovery\MountSourceResolver;
  * and overrides its result, mirroring the NOT_BACKABLE host-fact early step.
  * A personal UserClassificationCorrection that marks the path Persistent is the
  * explicit per-mount opt-in that stands the gate down; every other
- * classification, including an app-declared EXPLICIT one, stays excluded.
- * Confidence never influences any of this (rule 5), and the gate never mutates
- * the Classification.
+ * classification, including an app-declared EXPLICIT one, stays ASK (review
+ * pending, blocks finalization). Confidence never influences any of this
+ * (rule 5), and the gate never mutates the Classification.
  *
  * The resolver is a pure function: the caller passes the findmnt table and the
  * override flag. No shell, no SSH, no writes (AGENTS rules 1, 2).
@@ -66,14 +68,14 @@ class SharedMountPolicyResolver
 
         if ($sourceHost === null) {
             return new SharedMountPolicy(
-                Policy::EXCLUDE,
-                'shared mount — host-managed, excluded by default; mark this path Persistent to include it'
+                Policy::ASK,
+                'shared mount — host-managed; review pending — prefer backing up at the host, or mark this path Persistent to include it here'
             );
         }
 
         return new SharedMountPolicy(
-            Policy::EXCLUDE,
-            'shared mount from '.$sourceHost.' — host-managed, excluded by default; mark this path Persistent to include it'
+            Policy::ASK,
+            'shared mount from '.$sourceHost.' — host-managed; review pending — prefer backing up at the host, or mark this path Persistent to include it here'
         );
     }
 }

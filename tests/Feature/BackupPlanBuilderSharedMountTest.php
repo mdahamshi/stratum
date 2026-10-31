@@ -3,6 +3,7 @@
 use App\Enums\DataNature;
 use App\Enums\Policy;
 use App\Enums\Tier;
+use App\Exceptions\PlanBlockedException;
 use App\Models\Application;
 use App\Models\BackupPlanItem;
 use App\Models\Classification;
@@ -16,9 +17,9 @@ use App\Services\PlanFinalization;
 /**
  * The shared-mount early step end to end (backup-model.md §1).
  *
- * Every `shared_remote` mount is EXCLUDED by default (host-managed), regardless
- * of its source host; a personal `UserClassificationCorrection` on the path is
- * the only opt-in that stands the gate down.
+ * Every `shared_remote` mount is ASK by default (host-managed, review pending);
+ * a personal `UserClassificationCorrection` on the path is the only opt-in that
+ * stands the gate down.
  */
 beforeEach(function (): void {
     $this->user = User::factory()->create();
@@ -47,7 +48,7 @@ function givenFindmnt(Server $server, array $findmnt): void
     ]);
 }
 
-it('EXCLUDEs a shared mount whose source host is another of the user servers, overriding a REQUIRED classification', function (): void {
+it('stands the shared gate down for a PERSISTENT personal correction, making the item REQUIRED/included with the host-preference note', function (): void {
     givenFindmnt($this->server, [
         ['target' => '/', 'source' => '/dev/sda1', 'fstype' => 'ext4', 'options' => 'rw', 'children' => [
             ['target' => '/mnt/tank', 'source' => 'home-nas:/tank/photos', 'fstype' => 'nfs', 'options' => 'rw,vers=4'],
@@ -69,16 +70,12 @@ it('EXCLUDEs a shared mount whose source host is another of the user servers, ov
         'reason' => 'EXPLICIT via personal correction: persistent, originally unknown',
     ])->create(['storage_item_id' => $item->id]);
 
-    // Even a personal correction makes the default gate EXCLUDE unless the
-    // personal-correction override stands it down — but here the classification
-    // IS a personal correction, so the gate stands down and the matrix decides.
     $plan = app(BackupPlanBuilder::class)->build($this->server);
 
     $planItem = BackupPlanItem::where('plan_id', $plan->id)
         ->where('storage_item_id', $item->id)
         ->firstOrFail();
 
-    // PERSISTENT × EXPLICIT => REQUIRED, and the host-preference note is appended.
     expect($planItem->policy)->toBe(Policy::REQUIRED)
         ->and($planItem->included)->toBeTrue()
         ->and($planItem->reason)->toBe(
@@ -87,7 +84,7 @@ it('EXCLUDEs a shared mount whose source host is another of the user servers, ov
         );
 });
 
-it('EXCLUDEs an external shared mount and leaves blockingItems empty', function (): void {
+it('ASKs an external shared mount, blocks finalization, and counts its size into unknown_size_bytes (not excluded)', function (): void {
     givenFindmnt($this->server, [
         ['target' => '/mnt/tank', 'source' => 'nas.example.net:/tank/photos', 'fstype' => 'nfs', 'options' => 'rw'],
     ]);
@@ -108,15 +105,19 @@ it('EXCLUDEs an external shared mount and leaves blockingItems empty', function 
         ->where('storage_item_id', $item->id)
         ->firstOrFail();
 
-    expect($planItem->policy)->toBe(Policy::EXCLUDE)
+    expect($planItem->policy)->toBe(Policy::ASK)
         ->and($planItem->included)->toBeFalse()
-        ->and($planItem->reason)->toEndWith('shared mount from nas.example.net — host-managed, excluded by default; mark this path Persistent to include it');
+        ->and($planItem->reason)->toEndWith('shared mount from nas.example.net — host-managed; review pending — prefer backing up at the host, or mark this path Persistent to include it here');
 
-    expect(app(PlanFinalization::class)->blockingItems($plan))->toHaveCount(0)
-        ->and($plan->blocked_reason)->toBeNull();
+    expect(app(PlanFinalization::class)->blockingItems($plan))->toHaveCount(1);
+    expect($plan->unknown_size_bytes)->toBe(100)
+        ->and($plan->excluded_size_bytes)->toBe(0);
+
+    expect(fn () => app(PlanFinalization::class)->finalize($plan))
+        ->toThrow(PlanBlockedException::class);
 });
 
-it('EXCLUDEs an unresolved (no findmnt) shared mount and leaves blockingItems empty', function (): void {
+it('ASKs an unresolved (no findmnt) shared mount, blocks finalization, and counts its size into unknown_size_bytes (not excluded)', function (): void {
     $item = StorageItem::factory()->forApplication($this->immich, 'immich_photos', '/photos')
         ->create([
             'server_id' => $this->server->id,
@@ -136,14 +137,18 @@ it('EXCLUDEs an unresolved (no findmnt) shared mount and leaves blockingItems em
         ->where('storage_item_id', $item->id)
         ->firstOrFail();
 
-    expect($planItem->policy)->toBe(Policy::EXCLUDE)
-        ->and($planItem->reason)->toEndWith('shared mount — host-managed, excluded by default; mark this path Persistent to include it');
+    expect($planItem->policy)->toBe(Policy::ASK)
+        ->and($planItem->reason)->toEndWith('shared mount — host-managed; review pending — prefer backing up at the host, or mark this path Persistent to include it here');
 
-    expect(app(PlanFinalization::class)->blockingItems($plan))->toHaveCount(0)
-        ->and($plan->blocked_reason)->toBeNull();
+    expect(app(PlanFinalization::class)->blockingItems($plan))->toHaveCount(1);
+    expect($plan->unknown_size_bytes)->toBe(100)
+        ->and($plan->excluded_size_bytes)->toBe(0);
+
+    expect(fn () => app(PlanFinalization::class)->finalize($plan))
+        ->toThrow(PlanBlockedException::class);
 });
 
-it('keeps an app-declared EXPLICIT classification EXCLUDEd (no personal-correction prefix)', function (): void {
+it('ASKs an app-declared EXPLICIT classification without the personal-correction prefix', function (): void {
     givenFindmnt($this->server, [
         ['target' => '/mnt/tank', 'source' => 'home-nas:/tank/photos', 'fstype' => 'nfs', 'options' => 'rw'],
     ]);
@@ -169,9 +174,9 @@ it('keeps an app-declared EXPLICIT classification EXCLUDEd (no personal-correcti
         ->where('storage_item_id', $item->id)
         ->firstOrFail();
 
-    expect($planItem->policy)->toBe(Policy::EXCLUDE)
+    expect($planItem->policy)->toBe(Policy::ASK)
         ->and($planItem->included)->toBeFalse()
-        ->and($planItem->reason)->toEndWith('shared mount from home-nas — host-managed, excluded by default; mark this path Persistent to include it');
+        ->and($planItem->reason)->toEndWith('shared mount from home-nas — host-managed; review pending — prefer backing up at the host, or mark this path Persistent to include it here');
 });
 
 it('leaves a local mount on the normal matrix path with no shared reason', function (): void {

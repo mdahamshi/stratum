@@ -100,7 +100,7 @@ class BackupPlanBuilder
 
                 // The shared-mount gate runs BEFORE the (data_nature, tier)
                 // matrix lookup and overrides it: a shared_remote item's policy
-                // is decided by the host-managed default, never by its tier.
+                // is decided by the review-pending default, never by its tier.
                 $sharedMount = $this->sharedMounts->resolve($item, $findmnt, $personalCorrectionOverride);
 
                 $sharedGateStoodDown = $item->mount_scope === 'shared_remote'
