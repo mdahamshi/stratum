@@ -1303,3 +1303,152 @@ it('fails when .env is unreadable directly and docker sidecar also fails', funct
         ->and($results[0]['reason'])->toContain('unreadable directly')
         ->and($results[0]['reason'])->toContain('docker sidecar');
 });
+
+it('staging mkdir failure: base-directory permission denied', function (): void {
+    $server = Server::factory()->create(['ssh_user' => 'stratum']);
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'repository' => 'test/repo',
+        'repository_password' => 'password123',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'plan_id' => $plan->id,
+        'status' => BackupStatus::RUNNING,
+    ]);
+
+    Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'test-app',
+        'compose_project' => 'myproject',
+        'compose_working_dir' => '/home/user/myproject',
+        'compose_config_files' => ['docker-compose.yml'],
+    ]);
+
+    $executed = [];
+    [$executor] = cannedComposeExecutor($server, $executed, [
+        'mkdir_p' => new CommandResult(1, '', "mkdir: cannot create directory '/var/tmp/stratum/1/1/compose': Permission denied"),
+    ]);
+
+    $engine = new ComposeStagingEngine($executor);
+    $results = $engine->runStaging($server, $backup->id, '/var/tmp/stratum/1/1/compose');
+
+    expect($results)->toHaveCount(1)
+        ->and($results[0]['reason'])->toContain("mkdir: cannot create directory '/var/tmp/stratum/1/1/compose': Permission denied")
+        ->and($results[0]['reason'])->toContain('Failed to create base staging directory')
+        ->and($results[0]['reason'])->toContain('sudo chown -R')
+        ->and($results[0]['reason'])->toContain('stratum')
+        ->and($results[0]['reason'])->toContain('/var/tmp/stratum');
+});
+
+it('staging mkdir failure: per-project permission denied', function (): void {
+    $server = Server::factory()->create(['ssh_user' => 'stratum']);
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'repository' => 'test/repo',
+        'repository_password' => 'password123',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'plan_id' => $plan->id,
+        'status' => BackupStatus::RUNNING,
+    ]);
+
+    Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'test-app',
+        'compose_project' => 'myproject',
+        'compose_working_dir' => '/home/user/myproject',
+        'compose_config_files' => ['docker-compose.yml'],
+    ]);
+
+    $executed = [];
+    $mkdirCount = 0;
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, &$mkdirCount): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'mkdir -p ')) {
+                $mkdirCount++;
+                if ($mkdirCount === 1) {
+                    return new CommandResult(0, '');
+                }
+
+                return new CommandResult(1, '', "mkdir: cannot create directory '/var/tmp/stratum/1/1/compose/myproject': Permission denied");
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes()->with($server);
+
+    $engine = new ComposeStagingEngine($executor);
+    $results = $engine->runStaging($server, $backup->id, '/var/tmp/stratum/1/1/compose');
+
+    expect($results)->toHaveCount(1)
+        ->and($results[0]['reason'])->toContain('Failed to create staging directory')
+        ->and($results[0]['reason'])->toContain('sudo chown -R');
+});
+
+it('staging mkdir failure: non-permission stderr', function (): void {
+    $server = Server::factory()->create(['ssh_user' => 'stratum']);
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'repository' => 'test/repo',
+        'repository_password' => 'password123',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'plan_id' => $plan->id,
+        'status' => BackupStatus::RUNNING,
+    ]);
+
+    Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'test-app',
+        'compose_project' => 'myproject',
+        'compose_working_dir' => '/home/user/myproject',
+        'compose_config_files' => ['docker-compose.yml'],
+    ]);
+
+    $executed = [];
+    [$executor] = cannedComposeExecutor($server, $executed, [
+        'mkdir_p' => new CommandResult(1, '', "mkdir: cannot create directory '/var/tmp/stratum/1/1/compose': Read-only file system"),
+    ]);
+
+    $engine = new ComposeStagingEngine($executor);
+    $results = $engine->runStaging($server, $backup->id, '/var/tmp/stratum/1/1/compose');
+
+    expect($results[0]['reason'])->toBe("Failed to create base staging directory: mkdir: cannot create directory '/var/tmp/stratum/1/1/compose': Read-only file system")
+        ->and($results[0]['reason'])->not->toContain('sudo chown -R');
+});

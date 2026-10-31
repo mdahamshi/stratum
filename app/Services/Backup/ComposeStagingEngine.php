@@ -2,6 +2,7 @@
 
 namespace App\Services\Backup;
 
+use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Models\Application;
 use App\Models\Server;
@@ -74,7 +75,7 @@ class ComposeStagingEngine
                     'working_dir' => $group['working_dir'],
                     'files' => [],
                     'status' => 'failed',
-                    'reason' => "Failed to create base staging directory: {$mkdirResult->stderr}",
+                    'reason' => $this->stagingFailureReason('Failed to create base staging directory', $mkdirResult, $server),
                 ];
             }
 
@@ -118,7 +119,7 @@ class ComposeStagingEngine
                 'working_dir' => $workingDir,
                 'files' => [],
                 'status' => 'failed',
-                'reason' => "Failed to create staging directory: {$mkdirResult->stderr}",
+                'reason' => $this->stagingFailureReason('Failed to create staging directory', $mkdirResult, $server),
             ];
         }
 
@@ -321,6 +322,26 @@ class ComposeStagingEngine
         }
 
         return ['success' => true];
+    }
+
+    /**
+     * Build the failure reason for a failed mkdir of the staging tree.
+     *
+     * Returns `{prefix}: {stderr}` unchanged unless the stderr contains
+     * "Permission denied", in which case a remediation hint naming the
+     * ssh user and configured staging base is appended.
+     */
+    private function stagingFailureReason(string $prefix, CommandResult $result, Server $server): string
+    {
+        $reason = "{$prefix}: {$result->stderr}";
+
+        if (str_contains($result->stderr, 'Permission denied')) {
+            $sshUser = $server->ssh_user;
+            $base = Config::get('backup.staging_dir');
+            $reason .= " The target host's staging tree is not writable by {$sshUser}; fix it as root and retry: sudo chown -R {$sshUser} {$base} (or remove the transient tree: sudo rm -rf {$base}).";
+        }
+
+        return $reason;
     }
 
     /**
