@@ -712,3 +712,83 @@ test('scan bar dismiss lifecycle: dismiss hides bar, new scan re-shows it', func
         ->assertSee('scan-in-flight-bar')
         ->assertSee('Connecting to host…');
 });
+
+test('disk layout marks a shared remote mount with its source host', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'probed_at' => now()->subDay(),
+        'disk_layout' => [
+            'lsblk' => [],
+            'findmnt' => [
+                ['target' => '/mnt/photos', 'source' => 'pve.l:/mnt/photos', 'fstype' => 'nfs4', 'options' => 'rw'],
+                ['target' => '/var/www', 'source' => '/dev/sda1', 'fstype' => 'ext4', 'options' => 'rw'],
+            ],
+            'df' => [
+                [
+                    'filesystem' => 'pve.l:/mnt/photos',
+                    'size' => '40G',
+                    'used' => '30G',
+                    'avail' => '10G',
+                    'use_percent' => '75%',
+                    'mounted_on' => '/mnt/photos',
+                ],
+                [
+                    'filesystem' => '/dev/sda1',
+                    'size' => '40G',
+                    'used' => '30G',
+                    'avail' => '10G',
+                    'use_percent' => '75%',
+                    'mounted_on' => '/var/www',
+                ],
+            ],
+        ],
+    ]);
+
+    $response = $this->actingAs($user)->get(route('servers.show', $server));
+
+    $response->assertOk();
+
+    $html = $response->getContent();
+
+    expect(substr_count($html, 'data-test="shared-mount-badge"'))->toBe(1);
+    expect($html)->toContain('Shared · pve.l');
+});
+
+test('disk layout shows a bare Shared badge when the shared source has no host', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'probed_at' => now()->subDay(),
+        'disk_layout' => [
+            'lsblk' => [],
+            'findmnt' => [
+                ['target' => '/mnt/virtio', 'source' => 'virtiofs', 'fstype' => 'virtiofs', 'options' => 'rw'],
+            ],
+            'df' => [
+                [
+                    'filesystem' => 'virtiofs',
+                    'size' => '40G',
+                    'used' => '30G',
+                    'avail' => '10G',
+                    'use_percent' => '75%',
+                    'mounted_on' => '/mnt/virtio',
+                ],
+            ],
+        ],
+    ]);
+
+    $response = $this->actingAs($user)->get(route('servers.show', $server));
+
+    $response->assertOk();
+
+    $html = $response->getContent();
+
+    expect(substr_count($html, 'data-test="shared-mount-badge"'))->toBe(1);
+    expect($html)->toContain('Shared');
+    expect($html)->not->toContain('Shared ·');
+});

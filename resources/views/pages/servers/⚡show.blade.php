@@ -20,6 +20,7 @@ use App\Services\DiskLayout\EscalationResolver;
 use App\Services\DiskLayout\ScriptGenerator;
 use App\Services\Measurements\DiskFootprintCalculator;
 use App\Services\Measurements\DiskUsageReadings;
+use App\Services\StorageDiscovery\MountSourceResolver;
 use App\Support\ByteSize;
 use Flux\Flux;
 use Illuminate\Support\Collection;
@@ -189,7 +190,7 @@ new #[Title('Server')] class extends Component {
      * newest measured usage per mount from `disk_usage_snapshots`, plus the
      * timestamp of the newest measurement used to label the table.
      *
-     * @return array{rows: list<array{filesystem: string, mounted_on: string, size: string, used: string, avail: string, use_percent: string}>, measured_at: \Illuminate\Support\Carbon|null}
+     * @return array{rows: list<array{filesystem: string, mounted_on: string, size: string, used: string, avail: string, use_percent: string, is_shared: bool, shared_source_host: string|null}>, measured_at: \Illuminate\Support\Carbon|null}
      */
     #[Computed]
     public function diskLayoutReadings(): array
@@ -198,11 +199,18 @@ new #[Title('Server')] class extends Component {
 
         $dfRows = is_array($layout) && isset($layout['df']) && is_array($layout['df']) ? $layout['df'] : [];
 
+        $findmnt = is_array($layout) && isset($layout['findmnt']) && is_array($layout['findmnt']) ? $layout['findmnt'] : [];
+
         $byMount = app(DiskUsageReadings::class)->newestPerMount($this->server)->keyBy('mount_target');
 
         $measuredAt = null;
 
-        $rows = array_map(function (array $row) use ($byMount, &$measuredAt): array {
+        $rows = array_map(function (array $row) use ($byMount, $findmnt, &$measuredAt): array {
+            $backing = MountSourceResolver::backing($findmnt, $row['mounted_on']);
+            $isShared = $backing !== null && MountSourceResolver::isSharedRemote($backing['fstype']);
+            $source = $backing['source'] ?? '';
+            $sharedSourceHost = $source !== '' ? MountSourceResolver::hostFrom($source) : null;
+
             $snapshot = $byMount->get((string) ($row['mounted_on'] ?? ''));
 
             if ($snapshot instanceof DiskUsageSnapshot) {
@@ -220,10 +228,15 @@ new #[Title('Server')] class extends Component {
                     'used' => ByteSize::from($used)->toNullableHuman(),
                     'avail' => ByteSize::from(max(0, $total - $used))->toNullableHuman(),
                     'use_percent' => $total > 0 ? (int) round(($used / $total) * 100) . '%' : '—',
+                    'is_shared' => $isShared,
+                    'shared_source_host' => $sharedSourceHost,
                 ]);
             }
 
-            return $row;
+            return array_merge($row, [
+                'is_shared' => $isShared,
+                'shared_source_host' => $sharedSourceHost,
+            ]);
         }, $dfRows);
 
         return ['rows' => $rows, 'measured_at' => $measuredAt];
@@ -784,7 +797,10 @@ new #[Title('Server')] class extends Component {
                         @forelse ($this->diskLayoutReadings['rows'] as $row)
                             <flux:table.row>
                                 <flux:table.cell>{{ $row['filesystem'] ?? '' }}</flux:table.cell>
-                                <flux:table.cell>{{ $row['mounted_on'] ?? '' }}</flux:table.cell>
+                                <flux:table.cell>{{ $row['mounted_on'] ?? '' }} @if ($row['is_shared'] ?? false)
+                                        <flux:badge data-test="shared-mount-badge" size="sm" class="ml-2 align-middle" title="Host-managed — back up at the source host" color="slate">{{ ($row['shared_source_host'] ?? null) !== null ? 'Shared · ' . $row['shared_source_host'] : 'Shared' }}</flux:badge>
+                                    @endif
+                                </flux:table.cell>
                                 <flux:table.cell align="end">{{ $row['size'] ?? '' }}</flux:table.cell>
                                 <flux:table.cell align="end">{{ $row['used'] ?? '' }}</flux:table.cell>
                                 <flux:table.cell align="end">{{ $row['avail'] ?? '' }}</flux:table.cell>
