@@ -155,7 +155,8 @@ new #[Title('Metrics')] class extends Component {
                         $savings = app(BackupSavings::class)->forServer($server);
                     @endphp
 
-                    <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+                    <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3" data-test="metrics-card-grid">
+                        <x-backup-savings-card :savings="$savings" />
                         {{-- UNKNOWN Rate Trend --}}
                         @php
                             $latestRate = $this->unknownRate($snapshots->last());
@@ -202,9 +203,6 @@ new #[Title('Metrics')] class extends Component {
                         </x-stat-card>
                     </div>
 
-                    <div class="mt-6">
-                        <x-backup-savings-card :savings="$savings" />
-                    </div>
                 </div>
             @endif
         @endforeach

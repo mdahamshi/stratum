@@ -392,3 +392,65 @@ test('backup size reduction shows not measured with no df snapshot and no backup
         ->assertSee('Not measured yet')
         ->assertDontSee('Insufficient data');
 });
+
+test('backup savings card renders first inside the metrics card grid', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    DailyMetricSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'recorded_at' => now(),
+    ]);
+
+    DiskUsageSnapshot::factory()->create([
+        'server_id' => $server->id,
+        'filesystem' => 'ext4',
+        'mount_target' => '/',
+        'used_bytes' => 10_000_000,
+        'total_bytes' => 50_000_000,
+        'recorded_at' => now(),
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => BackupDestination::factory()->create()->id,
+        'status' => BackupStatus::COMPLETED,
+        'completed_at' => now(),
+        'manifest' => [
+            'snapshot' => [
+                'total_bytes' => 4_000_000,
+                'stored_bytes' => 2_000_000,
+            ],
+        ],
+    ]);
+
+    $this->actingAs($user);
+
+    $response = $this->get(route('metrics.index'))
+        ->assertOk();
+
+    $html = $response->getContent();
+
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML($html);
+    libxml_clear_errors();
+
+    $xpath = new DOMXPath($dom);
+
+    $grid = $xpath->query('//*[@data-test="metrics-card-grid"]')->item(0);
+    expect($grid)->not->toBeNull('metrics-card-grid not found');
+
+    $firstChild = null;
+    foreach ($grid->childNodes as $node) {
+        if ($node->nodeType === XML_ELEMENT_NODE) {
+            $firstChild = $node;
+            break;
+        }
+    }
+
+    expect($firstChild)->not->toBeNull('grid has no element children');
+    expect($firstChild->getAttribute('data-test'))->toBe('backup-savings-card');
+
+    expect(strpos($html, 'data-test="backup-savings-card"'))->toBeLessThan(strpos($html, 'UNKNOWN Rate Trend'));
+});

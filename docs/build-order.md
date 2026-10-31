@@ -472,3 +472,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-31 task-427 Plan skip policy: shared mounts are SKIP, not ASK
 - 2026-10-31 task-428 Plan page: manual Skip/Unskip per item
 - 2026-10-31 task-429 Compose staging errors: name the staging-tree remediation on permission denied
+- 2026-10-31 task-430 Metrics page: backup savings card first in the per-server card grid
