@@ -99,6 +99,8 @@ test('resolving an UNKNOWN via the UI immediately re-classifies and renders the 
         // Latest-only display: the resolved UNKNOWN row is replaced by the fresh
         // EXPLICIT row, never rendered beside it.
         ->assertDontSeeHtml('data-test="resolved-correction"')
+        ->assertSeeHtml('data-test="resolved-explicit"', false)
+        ->assertSeeHtml('data-test="edit-correction"', false)
         ->assertDontSee('Mark as persistent')
         ->assertDontSeeHtml('data-test="unknown-resolution-actions"');
 
@@ -133,7 +135,9 @@ test('resolving an UNKNOWN then manually re-classifying appends a second explici
         ->call('resolveUnknown', $classification->id, 'regeneratable')
         ->call('reclassify')
         ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'and generated a new backup plan.'))
-        ->assertSee('EXPLICIT via personal correction: regeneratable, originally unknown');
+        ->assertSee('EXPLICIT via personal correction: regeneratable, originally unknown')
+        ->assertSeeHtml('data-test="resolved-explicit"', false)
+        ->assertSeeHtml('data-test="edit-correction"', false);
 
     // Original unresolved + auto-reclassify from resolveUnknown + manual reclassify = 3
     expect(Classification::count())->toBe(3);

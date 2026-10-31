@@ -9,6 +9,7 @@ use App\Models\StorageItem;
 use App\Models\User;
 use App\Models\UserClassificationCorrection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 
@@ -349,4 +350,82 @@ test('clicking Edit on a resolved row toggles inline; clicking again cancels', f
         ->assertSee('Derived')
         ->assertSee('Explicit')
         ->assertSee('100%');
+});
+
+test('production-state regression: resolveUnknown appends an EXPLICIT row that keeps Edit', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'custom-app',
+        'metadata' => ['labels' => []],
+    ]);
+    $item = StorageItem::factory()->forApplication($application, 'data_volume', '/data')
+        ->create(['server_id' => $server->id]);
+    $classification = Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
+    $signature = 'custom-app:/data';
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.classifications', ['server' => $server])
+        ->call('resolveUnknown', $classification->id, 'persistent')
+        ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'backup plan regenerated.'))
+        ->assertSeeHtml('data-test="resolved-explicit"', false)
+        ->assertSeeHtml('data-test="edit-correction"', false);
+
+    // Open the picker
+    $component->call('toggleEdit', $signature)
+        ->assertSeeHtml('data-test="edit-explicit-actions"', false)
+        ->assertSeeHtml('data-test="edit-cancel"', false);
+
+    $latest = Classification::where('storage_item_id', $item->id)->latest('id')->first();
+
+    // Pick a different nature
+    $component->call('editCorrection', $latest->id, 'regeneratable')
+        ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'Updated your correction'))
+        ->assertSeeHtml('data-test="resolved-explicit"', false)
+        ->assertSeeHtml('data-test="edit-correction"', false);
+
+    expect(UserClassificationCorrection::count())->toBe(1);
+    $correction = UserClassificationCorrection::first();
+    expect($correction->data_nature)->toBe(DataNature::REGENERATABLE)
+        ->and($correction->original_tier)->toBe(Tier::UNKNOWN)
+        ->and($correction->path_signature)->toBe($signature);
+
+    $fresh = Classification::where('storage_item_id', $item->id)->latest('id')->first();
+    expect($fresh->tier)->toBe(Tier::EXPLICIT)
+        ->and($fresh->data_nature)->toBe(DataNature::REGENERATABLE)
+        ->and($fresh->reason)->toBe('EXPLICIT via personal correction: regeneratable, originally unknown');
+});
+
+test('an app-declared EXPLICIT row renders no edit-correction and editCorrection rejects it', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'custom-app',
+        'metadata' => ['labels' => []],
+    ]);
+    $item = StorageItem::factory()->forApplication($application, 'config_volume', '/config')
+        ->create(['server_id' => $server->id]);
+    $classification = Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'tier' => Tier::EXPLICIT,
+        'data_nature' => DataNature::PERSISTENT,
+        'reason' => 'EXPLICIT via docker label: hourly',
+        'confidence' => 100,
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.classifications', ['server' => $server])
+        ->assertDontSeeHtml('data-test="edit-correction"', false);
+
+    $component = Livewire::test('pages::servers.classifications', ['server' => $server]);
+
+    expect(fn () => $component->instance()->editCorrection($classification->id, 'regeneratable'))
+        ->toThrow(ValidationException::class);
+
+    $component->call('editCorrection', $classification->id, 'regeneratable')
+        ->assertHasErrors();
 });

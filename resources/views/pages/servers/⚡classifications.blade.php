@@ -527,6 +527,62 @@ new #[Title('Classification results')] class extends Component {
     }
 
     /**
+     * Edit an already-resolved EXPLICIT (correction-derived) row by switching
+     * its corrected nature (classification-model.md §2.4 / §5).
+     *
+     * The row must be the engine's correction-derived EXPLICIT classification:
+     * Tier::EXPLICIT with a reason beginning "EXPLICIT via personal correction:".
+     * An app-declared EXPLICIT row (docker label / .backup-policy) is rejected.
+     * A UserClassificationCorrection for the signature must exist; its
+     * data_nature is updated in place while preserving original_tier and
+     * source_classification_resolution_id. Then re-classifies + rebuilds plan.
+     */
+    public function editCorrection(int $classificationId, string $dataNature): void
+    {
+        $classification = Classification::with(['storageItem.application', 'storageItem.server'])->findOrFail($classificationId);
+
+        $this->authorize('update', $classification);
+
+        $nature = DataNature::tryFrom($dataNature);
+
+        if ($nature === null || $nature === DataNature::UNRESOLVED || $classification->tier !== Tier::EXPLICIT || !str_starts_with((string) $classification->reason, 'EXPLICIT via personal correction:')) {
+            throw ValidationException::withMessages([
+                'data_nature' => __('Only a correction-derived Explicit classification can be edited.'),
+            ]);
+        }
+
+        $item = $classification->storageItem;
+        $signature = PathSignatureBuilder::forItem($item);
+        $server = $item->server;
+
+        $correction = UserClassificationCorrection::query()->where('user_id', Auth::id())->where('path_signature', $signature)->first();
+
+        if ($correction === null) {
+            throw ValidationException::withMessages([
+                'data_nature' => __('No personal correction exists for this path.'),
+            ]);
+        }
+
+        $wasAlreadyCorrected = true;
+
+        $correction->update(['data_nature' => $nature]);
+
+        unset($this->correctedNatures);
+
+        if ($this->editingSignature === $signature) {
+            $this->editingSignature = null;
+        }
+
+        $result = $this->applyCorrectionsAndRebuild($server);
+
+        if ($result !== null && $result > 0) {
+            Flux::toast(variant: 'success', text: __('Updated your correction: this path is now resolved as :nature — backup plan regenerated.', ['nature' => $nature->label()]));
+        } else {
+            Flux::toast(variant: 'info', text: __('Updated your correction: this path is now resolved as :nature. It will apply when the current scan completes.', ['nature' => $nature->label()]));
+        }
+    }
+
+    /**
      * Toggle inline edit mode for a resolved row.
      *
      * Clicking the Edit button on a resolved row opens the three-nature picker.
@@ -881,6 +937,33 @@ new #[Title('Classification results')] class extends Component {
                                                         {{ __('Mark as regeneratable') }}
                                                     </flux:button>
                                                     <flux:button size="xs" variant="outline" wire:click="overrideConfident({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')" loading="overrideConfident" data-test="confident-override-derived">
+                                                        {{ __('Mark as derived') }}
+                                                    </flux:button>
+                                                    <flux:button size="xs" variant="ghost" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-cancel">
+                                                        {{ __('Cancel') }}
+                                                    </flux:button>
+                                                </div>
+                                            @endif
+                                        @elseif ($classification->tier === Tier::EXPLICIT && $isResolved && str_starts_with((string) $classification->reason, 'EXPLICIT via personal correction:'))
+                                            @if (!$isEditing)
+                                                <div class="flex items-center gap-2">
+                                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap['teal'] }} bg-transparent" data-test="resolved-explicit">
+                                                        {{ __('Resolved') }}:
+                                                        {{ $this->correctedNatures[$signature]?->label() }}
+                                                    </flux:badge>
+                                                    <flux:button size="xs" variant="outline" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-correction">
+                                                        {{ __('Edit') }}
+                                                    </flux:button>
+                                                </div>
+                                            @else
+                                                <div class="flex flex-wrap items-center gap-1" data-test="edit-explicit-actions">
+                                                    <flux:button size="xs" variant="outline" wire:click="editCorrection({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')" loading="editCorrection" data-test="mark-persistent">
+                                                        {{ __('Mark as persistent') }}
+                                                    </flux:button>
+                                                    <flux:button size="xs" variant="outline" wire:click="editCorrection({{ $classification->id }}, '{{ \App\Enums\DataNature::REGENERATABLE->value }}')" loading="editCorrection" data-test="mark-regeneratable">
+                                                        {{ __('Mark as regeneratable') }}
+                                                    </flux:button>
+                                                    <flux:button size="xs" variant="outline" wire:click="editCorrection({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')" loading="editCorrection" data-test="mark-derived">
                                                         {{ __('Mark as derived') }}
                                                     </flux:button>
                                                     <flux:button size="xs" variant="ghost" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-cancel">
