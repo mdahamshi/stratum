@@ -2015,3 +2015,19 @@ test('policy-denied deep link leaves serverId and backupId null', function (): v
         ->assertSet('backupId', null)
         ->assertDontSeeHtml('restore-highlight-');
 });
+
+test('the snapshot-browser modal is capped to the viewport width', function (): void {
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('openBrowse');
+
+    $xpath = restoreCreatePageXPath($component->html());
+    $dialog = $xpath->query('//dialog[@data-modal="restore-browse"]')->item(0);
+
+    expect($dialog)->not->toBeNull();
+
+    $openingTag = restoreCreatePageOpeningTag($dialog);
+    expect($openingTag)->toContain('w-[calc(100vw-2rem)]')
+        ->and($openingTag)->toContain('max-w-4xl');
+});

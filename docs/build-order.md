@@ -478,3 +478,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-31 task-433 Discovery: ignore autofs triggers when resolving the mount backing filesystem
 - 2026-10-31 task-434 Restore snapshot browser: scrollable listing pane on mobile
 - 2026-10-31 task-426 Design: stable image to app slug mapping for curated rules
+- 2026-10-31 task-436 Snapshot browser modal: cap the dialog to the viewport width
