@@ -428,7 +428,6 @@ class BackupRunner
      * Each plan item may carry an `excludes` array of {path, reason} entries.
      * Collects the `path` values from included items only, de-duplicated while
      * preserving first-seen order.
-     *
      */
     /**
      * @return list<string>

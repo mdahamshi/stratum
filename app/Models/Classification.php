@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
  * @property Tier $tier
  * @property int|null $confidence
  * @property string|null $reason
+ * @property array<int, array{path: string, reason: string|null}>|null $excludes
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */

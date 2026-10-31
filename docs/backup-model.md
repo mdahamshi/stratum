@@ -65,15 +65,6 @@ BackupPlanItem
 
 This is what answers "why wasn't this 180 GB directory backed up?" directly from the plan, and it's the same data the Recovery Score's "cache correctly excluded" component checks against — no separate recommendation-history table needed for v1; the plan item's `reason` string is the audit trail.
 
-### 1.3 Exclude subpaths from classification rules
-
-A classification rule may declare `exclude_subpaths` (see
-`classification-model.md` §6): subpaths of a matched mount that should not be
-backed up (e.g. Immich `thumbs`). At plan-build time these are resolved to host
-paths on the plan item's `excludes` (host_path + subpath) and passed to restic
-as `--exclude`. They are subpaths of the included item, not separate plan items,
-and do not create their own manifest rows.
-
 ### 1.2 Plan diffing
 
 `BackupPlan` as specified only stored aggregate totals, which is enough to display one plan but not enough to answer "what changed since last time" or to inspect UNKNOWN paths across a plan's history without re-deriving everything. This doesn't need a new entity — `BackupPlanItem` already carries per-path detail (§1.1). It needs two small additions so items are diffable across runs:
@@ -83,9 +74,21 @@ BackupPlanItem: add a unique constraint on (plan_id, storage_item_id)
 BackupPlan:     add previous_plan_id  (nullable FK → BackupPlan)
 ```
 
-A diff between the current plan and its predecessor is then a join on `storage_item_id` between `current_plan.items` and `previous_plan.items`, comparing `policy`/`included`/`reason` per row — no separate diff table, no snapshot duplication. This also gives UNKNOWN-path inspection over time for free: querying every `BackupPlanItem` with `policy = ASK` across a chain of `previous_plan_id` links shows how the UNKNOWN pile has moved (or hasn't) between plan runs, which is one of the beta metrics in `roadmap.md` ("Classification accuracy — UNKNOWN rate trending down over time"). The diff is implemented as `PlanDiffService::diff()` returning `PlanItemChange` rows joined on `storage_item_id`, and `unknownPileOverTime()` gives per-plan UNKNOWN counts/sizes along the `previous_plan_id` chain.
+A diff between the current plan and its predecessor is then a join on `storage_item_id` between `current_plan.items` and `previous_plan.items`, comparing `policy`/`included`/`reason`/`excludes` per row — no separate diff table, no snapshot duplication. This also gives UNKNOWN-path inspection over time for free: querying every `BackupPlanItem` with `policy = ASK` across a chain of `previous_plan_id` links shows how the UNKNOWN pile has moved (or hasn't) between plan runs, which is one of the beta metrics in `roadmap.md` ("Classification accuracy — UNKNOWN rate trending down over time"). The diff is implemented as `PlanDiffService::diff()` returning `PlanItemChange` rows joined on `storage_item_id`, and `unknownPileOverTime()` gives per-plan UNKNOWN counts/sizes along the `previous_plan_id` chain.
 
 Implementation: `app/Services/BackupPlanBuilder.php` (§1), `app/Services/BackupPolicyResolver.php` (the `(data_nature, tier)` → policy pure function), `app/Services/PlanFinalization.php` (finalization + UNKNOWN blocking), `app/Services/PlanDiffService.php` (§1.2), `app/Services/PlanItemChange.php` / `app/Services/PlanItemSnapshot.php` (diff DTOs).
+
+### 1.3 Exclude subpaths from classification rules
+
+A classification rule may declare `exclude_subpaths` (see
+`classification-model.md` §6): subpaths of a matched mount that should not be
+backed up (e.g. Immich `thumbs`). At plan-build time these are resolved to host
+paths on the plan item's `excludes` (host_path + subpath) and passed to restic
+as `--exclude`. They are subpaths of the included item, not separate plan items,
+and do not create their own manifest rows.
+
+An existing classification must be re-run before a new rule's excludes appear on a plan — the classifications page's Re-classify action runs `ClassificationRunner` and `BackupPlanBuilder`. The plan's Required size still includes auto-excluded bytes because the subpath size is not measured, while restic's walk excludes them.
+
 
 ## 2. Backup engine (Phase 6)
 

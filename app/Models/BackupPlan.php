@@ -100,7 +100,7 @@ class BackupPlan extends Model
      * Flattens each included item's `excludes` array, de-duplicating by
      * `path` (first occurrence wins) and re-indexing the result.
      *
-     * @return \Illuminate\Support\Collection<int, mixed>
+     * @return Collection<int, mixed>
      */
     public function autoExcludes(): Collection
     {
