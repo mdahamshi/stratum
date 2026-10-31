@@ -3,11 +3,13 @@
 use App\Enums\DataNature;
 use App\Enums\Tier;
 use App\Models\Application;
+use App\Models\BackupPlanItem;
 use App\Models\Classification;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
 use App\Models\UserClassificationCorrection;
+use App\Services\BackupPlanBuilder;
 use App\Services\ClassificationRunner;
 
 /**
@@ -180,4 +182,81 @@ test('a classification carrying excludes persists and reloads with the same excl
     $reloaded = Classification::find($classification->id);
 
     expect($reloaded?->excludes)->toBe([['path' => 'thumbs', 'reason' => 'Generated thumbnails']]);
+});
+
+test('a PERSISTENT personal correction on an immich-server /data item keeps the curated thumbs exclude', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $immich = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'immich-server',
+        'metadata' => ['labels' => []],
+    ]);
+
+    $item = StorageItem::factory()->forApplication($immich, 'immich_data', '/data')
+        ->create([
+            'server_id' => $server->id,
+            'host_path' => '/mnt/photos',
+        ]);
+
+    UserClassificationCorrection::factory()->create([
+        'user_id' => $user->id,
+        'path_signature' => 'immich-server:/data',
+        'data_nature' => DataNature::PERSISTENT,
+        'original_tier' => Tier::UNKNOWN,
+        'source_classification_resolution_id' => null,
+    ]);
+
+    $count = app(ClassificationRunner::class)->run($server);
+
+    expect($count)->toBe(1);
+
+    $latest = Classification::where('storage_item_id', $item->id)->latest('id')->first();
+
+    expect($latest)->not->toBeNull()
+        ->and($latest->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($latest->tier)->toBe(Tier::EXPLICIT)
+        ->and($latest->confidence)->toBe(100)
+        ->and($latest->reason)->toBe('EXPLICIT via personal correction: persistent, originally unknown')
+        ->and($latest->excludes)->toBe([['path' => 'thumbs', 'reason' => 'Generated thumbnails — costly to rebuild on a large library']]);
+
+    $plan = app(BackupPlanBuilder::class)->build($server);
+
+    $planItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $item->id)
+        ->firstOrFail();
+
+    expect($planItem->excludes)->toBe([['path' => '/mnt/photos/thumbs', 'reason' => 'Generated thumbnails — costly to rebuild on a large library']]);
+});
+
+test('a personal correction on a path with no curated rule keeps excludes null', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'custom-app',
+        'metadata' => ['labels' => []],
+    ]);
+
+    $item = StorageItem::factory()->forApplication($application, 'custom_data', '/data')
+        ->create(['server_id' => $server->id]);
+
+    UserClassificationCorrection::factory()->create([
+        'user_id' => $user->id,
+        'path_signature' => 'custom-app:/data',
+        'data_nature' => DataNature::PERSISTENT,
+        'original_tier' => Tier::UNKNOWN,
+        'source_classification_resolution_id' => null,
+    ]);
+
+    $count = app(ClassificationRunner::class)->run($server);
+
+    expect($count)->toBe(1);
+
+    $latest = Classification::where('storage_item_id', $item->id)->latest('id')->first();
+
+    expect($latest)->not->toBeNull()
+        ->and($latest->excludes)->toBeNull();
 });

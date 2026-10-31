@@ -85,6 +85,11 @@ class ClassificationEngine
 
         // Step 2 — EXPLICIT via this user's UserClassificationCorrection (path_signature
         // match). Scoped to the current user — the Server's owner, via Server.user_id.
+        // A personal correction wins on data_nature, tier (EXPLICIT), confidence (100),
+        // and reason, but it does NOT override a curated rule's subpath excludes: when
+        // the same item also matches a curated rule carrying `exclude_subpaths`, those
+        // excludes carry over onto the correction-derived classification so a user's
+        // nature correction can never silently drop a curated exclude.
         $currentUserId = $item->relationLoaded('server')
             ? $item->getRelation('server')?->user_id
             : null;
@@ -96,6 +101,12 @@ class ClassificationEngine
         );
 
         if ($classification !== null) {
+            $curated = $this->curatedRuleMatcher->resolve($item);
+
+            if ($curated !== null && $curated->excludes !== null) {
+                $classification->excludes = $curated->excludes;
+            }
+
             return $classification;
         }
 
