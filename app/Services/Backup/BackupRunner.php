@@ -429,29 +429,16 @@ class BackupRunner
      * Collects the `path` values from included items only, de-duplicated while
      * preserving first-seen order.
      *
+     */
+    /**
      * @return list<string>
      */
     private function getExcludes(BackupPlan $plan): array
     {
-        $paths = [];
-        $seen = [];
-
-        foreach ($plan->items()->where('included', true)->get() as $item) {
-            $rawExcludes = $item->getAttribute('excludes');
-            foreach (is_array($rawExcludes) ? $rawExcludes : [] as $exclude) {
-                $path = is_array($exclude) ? ($exclude['path'] ?? null) : null;
-                if (! is_string($path) || $path === '') {
-                    continue;
-                }
-                if (isset($seen[$path])) {
-                    continue;
-                }
-                $seen[$path] = true;
-                $paths[] = $path;
-            }
-        }
-
-        return $paths;
+        return array_values(array_map('strval', array_filter(
+            $plan->autoExcludes()->pluck('path')->all(),
+            'is_string'
+        )));
     }
 
     /**

@@ -781,6 +781,53 @@ test('plan page renders auto-excluded subpaths with their reason', function (): 
         ->assertSee('Generated thumbnails — costly to rebuild on a large library');
 });
 
+test('plan page renders a shared exclude path only once across included items', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'testapp',
+        'name' => 'TestApp',
+    ]);
+
+    $itemA = StorageItem::factory()->forApplication($app, 'photos', '/mnt/photos')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    $itemB = StorageItem::factory()->forApplication($app, 'videos', '/mnt/videos')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 5368709120]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'total_size_bytes' => 16106127360,
+        'required_size_bytes' => 16106127360,
+        'finalized_at' => now(),
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $itemA->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 10737418240,
+        'reason' => 'TestApp /mnt/photos — PERSISTENT / CONFIDENT — test',
+        'excludes' => [['path' => '/mnt/photos/thumbs', 'reason' => 'Generated thumbnails']],
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $itemB->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 5368709120,
+        'reason' => 'TestApp /mnt/videos — PERSISTENT / CONFIDENT — test',
+        'excludes' => [['path' => '/mnt/photos/thumbs', 'reason' => 'Generated thumbnails']],
+    ]);
+
+    $this->actingAs($this->user);
+
+    $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
+
+    expect(substr_count($html, '/mnt/photos/thumbs'))->toBe(1);
+});
+
 test('plan page does not render auto-excludes container when no item has excludes', function (): void {
     $app = Application::factory()->create([
         'server_id' => $this->server->id,

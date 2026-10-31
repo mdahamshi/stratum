@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 
 /**
  * @property int $id
@@ -91,6 +92,24 @@ class BackupPlan extends Model
     public function items(): HasMany
     {
         return $this->hasMany(BackupPlanItem::class, 'plan_id');
+    }
+
+    /**
+     * The auto-exclude entries collected from included plan items.
+     *
+     * Flattens each included item's `excludes` array, de-duplicating by
+     * `path` (first occurrence wins) and re-indexing the result.
+     *
+     * @return \Illuminate\Support\Collection<int, mixed>
+     */
+    public function autoExcludes(): Collection
+    {
+        return $this->items()
+            ->where('included', true)
+            ->get()
+            ->flatMap(fn ($item) => $item->excludes ?? [])
+            ->unique('path')
+            ->values();
     }
 
     /** @return HasMany<Backup, $this> */

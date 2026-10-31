@@ -5144,3 +5144,24 @@ it('restic backup command has no --exclude when plan has no item excludes', func
     $backupCmd = $backupCmds->first();
     expect($backupCmd)->not->toContain('--exclude');
 });
+
+it('restic backup command carries exactly one --exclude for a plan item excludes entry', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10, 'backup.stats_timeout_seconds' => 10]);
+    [$server, $destination, $plan, , , $planItem] = createBackupTestFixtures();
+    $planItem->update(['excludes' => [['path' => '/mnt/photos/thumbs', 'reason' => 'Generated thumbnails']]]);
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed);
+
+    $runner = makeBackupRunner($executor);
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED);
+
+    $backupCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'backup --json'));
+    expect($backupCmds->count())->toBe(1);
+    $backupCmd = $backupCmds->first();
+    expect($backupCmd)->toContain("--exclude '/mnt/photos/thumbs'");
+    expect(substr_count($backupCmd, '--exclude'))->toBe(1);
+});
