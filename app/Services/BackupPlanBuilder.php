@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\DataNature;
 use App\Enums\MountType;
 use App\Enums\Policy;
 use App\Enums\Tier;
@@ -100,8 +101,14 @@ class BackupPlanBuilder
 
                 // The shared-mount gate runs BEFORE the (data_nature, tier)
                 // matrix lookup and overrides it: a shared_remote item's policy
-                // is decided by the review-pending default, never by its tier.
-                $sharedMount = $this->sharedMounts->resolve($item, $findmnt, $personalCorrectionOverride);
+                // is decided by the skip default, never by its tier. It is skipped
+                // entirely when the latest classification's data_nature is
+                // NOT_BACKABLE so the matrix EXCLUDE wins.
+                $skipSharedGate = $classification->data_nature === DataNature::NOT_BACKABLE;
+
+                $sharedMount = $skipSharedGate
+                    ? null
+                    : $this->sharedMounts->resolve($item, $findmnt, $personalCorrectionOverride);
 
                 $sharedGateStoodDown = $item->mount_scope === 'shared_remote'
                     && $sharedMount === null
@@ -364,7 +371,7 @@ class BackupPlanBuilder
 
                 match ($bucketPolicy) {
                     Policy::REQUIRED => $totals['required'] += $size,
-                    Policy::EXCLUDE => $totals['excluded'] += $size,
+                    Policy::EXCLUDE, Policy::SKIP => $totals['excluded'] += $size,
                     Policy::REVIEW => $totals['review'] += $size,
                     Policy::ASK => $totals['unknown'] += $size,
                 };
@@ -500,7 +507,7 @@ class BackupPlanBuilder
     {
         return match ($policy) {
             Policy::REQUIRED, Policy::REVIEW => true,
-            Policy::EXCLUDE, Policy::ASK => false,
+            Policy::EXCLUDE, Policy::ASK, Policy::SKIP => false,
         };
     }
 }

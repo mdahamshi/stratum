@@ -174,6 +174,18 @@ matrix decides (a PERSISTENT personal correction makes the item REQUIRED, with t
 "shared mount — personally classified; prefer backing up at the host"). ASK blocks
 finalization.
 
+User decisions 2026-10-31 (post-deploy revision 2): the earlier post-deploy revision
+(ASK by default) is superseded — shared mounts are SKIP by default (host-managed, not
+backed up, no review, plan finalizes), not ASK and not EXCLUDED. A shared mount is
+host-managed and the consumer must back it up at the host; it is neither backed up here
+nor surfaced for review. A personal `UserClassificationCorrection` on the path is the
+explicit per-mount opt-in that stands the shared gate down so the normal
+`(data_nature, tier)` matrix decides (a PERSISTENT personal correction makes the item
+REQUIRED, with the note "shared mount — personally classified; prefer backing up at the
+host"). App-declared EXPLICIT metadata does not opt in. A shared item whose
+classification is NOT_BACKABLE resolves to EXCLUDE (matrix wins). SKIP does not block
+finalization.
+
 - [x] **GF-17a — Spec docs: shared-storage model.** Add `mount_scope`
       (`local` | `shared_remote`) as a discovery-time StorageItem host fact in
       `classification-model.md` (§2.1 facts area — detected from findmnt fstype:

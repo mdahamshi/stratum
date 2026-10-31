@@ -16,7 +16,7 @@ paths:
 - Policy is computed at build time via `BackupPolicyResolver` (pure function of
   `data_nature` + `tier`), never stored as a separate `BackupRecommendation`
   entity — architecture rule 6.
-- `included` mapping: REQUIRED/REVIEW → true, EXCLUDE/ASK → false.
+- `included` mapping: REQUIRED/REVIEW → true, EXCLUDE/ASK/SKIP → false.
 - `reason` template is derived purely from the `Classification` row:
   `<display-name> <mount_path> — <DATA_NATURE> / <TIER> — <classification.reason>`
   where `<display-name>` = `$item->application?->name ?? $item->mount_path`.
@@ -34,8 +34,8 @@ paths:
 
 - **Only `PlanFinalization::finalize()` may finalize a plan** — no other code
   path sets `finalized_at` directly.
-- **Only ASK (policy = ASK) items or a non-null blocked_reason block finalization.** REQUIRED, REVIEW, and
-   EXCLUDE items never block.
+- **Only ASK (policy = ASK) items or a non-null blocked_reason block finalization.** REQUIRED, REVIEW, EXCLUDE,
+   and SKIP items never block.
 - A plan with ASK items or a non-null blocked_reason is "review pending" — `finalized_at` stays null,
    `blocked_reason` is populated.
 - A plan with no ASK items and null blocked_reason finalizes successfully — `finalized_at = now()`,
@@ -63,7 +63,7 @@ paths:
 - **Join on `storage_item_id`** — compares `policy`, `included`, `reason` between
   current and previous plan items; unchanged items produce no entry.
 - **Result sorted by `storage_item_id` asc** — deterministic ordering.
-- **`unknownPileOverTime()` counts ASK only** — `REQUIRED`/`EXCLUDE`/`REVIEW` never
+- **`unknownPileOverTime()` counts ASK only** — `REQUIRED`/`EXCLUDE`/`REVIEW`/`SKIP` never
   count; `size_bytes` nulls treated as 0; summed per plan.
 - **Cycle guard** — hard cap of 100 linked plans + visited set; self-referencing
   `previous_plan_id` terminates, never loops.

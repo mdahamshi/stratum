@@ -10,9 +10,9 @@ use App\Services\StorageDiscovery\MountSourceResolver;
  * Unit test for the shared-mount early step of the backup planner
  * (backup-model.md §1).
  *
- * Every `shared_remote` StorageItem is ASK by default (host-managed, review
- * pending); a personal `UserClassificationCorrection` (the override flag) is
- * the only thing that stands the gate down. No DB: unsaved models only.
+ * Every `shared_remote` StorageItem is SKIP by default (host-managed, skipped
+ * from this consumer); a personal `UserClassificationCorrection` (the override
+ * flag) is the only thing that stands the gate down. No DB: unsaved models only.
  */
 $resolver = new SharedMountPolicyResolver;
 
@@ -30,8 +30,8 @@ it('ASKs a shared mount whose source host resolves, with the host-managed review
     $decision = $resolver->resolve($item, $findmnt);
 
     expect($decision)->toBeInstanceOf(SharedMountPolicy::class)
-        ->and($decision->policy)->toBe(Policy::ASK)
-        ->and($decision->reason)->toBe('shared mount from home-nas — host-managed; review pending — prefer backing up at the host, or mark this path Persistent to include it here');
+        ->and($decision->policy)->toBe(Policy::SKIP)
+        ->and($decision->reason)->toBe('shared mount from home-nas — host-managed; skipped from this consumer — back up at the host');
 });
 
 it('ASKs a shared mount for every shared_remote fstype', function () use ($resolver): void {
@@ -55,8 +55,8 @@ it('ASKs a shared mount for every shared_remote fstype', function () use ($resol
         $decision = $resolver->resolve($item, $findmnt);
 
         expect($decision)->toBeInstanceOf(SharedMountPolicy::class)
-            ->and($decision->policy)->toBe(Policy::ASK)
-            ->and($decision->reason)->toContain('host-managed; review pending');
+            ->and($decision->policy)->toBe(Policy::SKIP)
+            ->and($decision->reason)->toContain('host-managed; skipped from this consumer');
     }
 });
 
@@ -74,8 +74,8 @@ it('ASKs a shared mount whose source host cannot be resolved, with the hostless 
     $decision = $resolver->resolve($item, $findmnt);
 
     expect($decision)->toBeInstanceOf(SharedMountPolicy::class)
-        ->and($decision->policy)->toBe(Policy::ASK)
-        ->and($decision->reason)->toBe('shared mount — host-managed; review pending — prefer backing up at the host, or mark this path Persistent to include it here');
+        ->and($decision->policy)->toBe(Policy::SKIP)
+        ->and($decision->reason)->toBe('shared mount — host-managed; skipped from this consumer — back up at the host');
 });
 
 it('ASKs a shared mount even when the server has no findmnt table at all', function () use ($resolver): void {
@@ -88,8 +88,8 @@ it('ASKs a shared mount even when the server has no findmnt table at all', funct
     $decision = $resolver->resolve($item, []);
 
     expect($decision)->toBeInstanceOf(SharedMountPolicy::class)
-        ->and($decision->policy)->toBe(Policy::ASK)
-        ->and($decision->reason)->toBe('shared mount — host-managed; review pending — prefer backing up at the host, or mark this path Persistent to include it here');
+        ->and($decision->policy)->toBe(Policy::SKIP)
+        ->and($decision->reason)->toBe('shared mount — host-managed; skipped from this consumer — back up at the host');
 });
 
 it('returns null when the personal-correction override flag is passed', function () use ($resolver): void {

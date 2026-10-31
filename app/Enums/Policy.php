@@ -8,6 +8,7 @@ enum Policy: string
     case EXCLUDE = 'exclude';
     case REVIEW = 'review';
     case ASK = 'ask';
+    case SKIP = 'skip';
 
     public function label(): string
     {
@@ -16,6 +17,7 @@ enum Policy: string
             self::EXCLUDE => 'Excluded',
             self::REVIEW => 'Review',
             self::ASK => 'Ask',
+            self::SKIP => 'Skip',
         };
     }
 
@@ -26,6 +28,7 @@ enum Policy: string
             self::EXCLUDE => 'slate',
             self::REVIEW => 'amber',
             self::ASK => 'red',
+            self::SKIP => 'zinc',
         };
     }
 }

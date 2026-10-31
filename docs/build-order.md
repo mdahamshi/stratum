@@ -469,3 +469,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-31 task-423 Classifications: render sizes with ByteSize, not the intl-dependent Number helper
 - 2026-10-31 task-424 Curated rules: match the real Immich image slug
 - 2026-10-31 task-425 Classification: a personal correction keeps the curated rule's subpath excludes
+- 2026-10-31 task-427 Plan skip policy: shared mounts are SKIP, not ASK

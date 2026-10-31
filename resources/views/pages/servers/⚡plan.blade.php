@@ -206,8 +206,9 @@ new #[Title('Backup plan')] class extends Component {
 
     /**
      * Spec-verbatim reason fragment for a shared mount (GF-17c):
-     * 'shared mount … host-managed, excluded by default' as emitted by the
-     * builder. Matched case-sensitively as emitted by the builder.
+     * 'shared mount … host-managed; skipped from this consumer — back up at
+     * the host' as emitted by the builder. Matched case-sensitively as
+     * emitted by the builder.
      */
     private function isSharedMount(string $reason): bool
     {
@@ -787,7 +788,7 @@ new #[Title('Backup plan')] class extends Component {
                          covered-by-parent path is bucketed EXCLUDE whatever its
                          own policy, and only EXCLUDE-policy items can be shared-
                          mount (after a personal correction) or rule-excluded. --}}
-                        @if ($this->isCoveredByParent($item->reason) || $item->policy === Policy::EXCLUDE)
+                        @if ($this->isCoveredByParent($item->reason) || $item->policy === Policy::EXCLUDE || $item->policy === Policy::SKIP)
                             @if ($this->isCoveredByParent($item->reason))
                                 @php $excludedCovered += $item->size_bytes; @endphp
                             @elseif ($this->isSharedMount($item->reason))
@@ -801,7 +802,7 @@ new #[Title('Backup plan')] class extends Component {
                         <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-sm font-medium {{ $badgeColorMap[Policy::EXCLUDE->badgeColor()] }} bg-transparent">
                             {{ \App\Support\ByteSize::from($plan->excluded_size_bytes)->toNullableHuman() }}
                         </flux:badge>
-                        <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[Policy::EXCLUDE->badgeColor()] }} bg-transparent" data-test="excluded-shared" title="{{ __('Shared mount — excluded after personal classification') }}">
+                        <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[Policy::EXCLUDE->badgeColor()] }} bg-transparent" data-test="excluded-shared" title="{{ __('Shared mounts — host-managed; skipped from this consumer') }}">
                             {{ \App\Support\ByteSize::from($excludedShared)->toNullableHuman() }}
                             {{ __('shared') }}
                         </flux:badge>

@@ -3,7 +3,6 @@
 use App\Enums\DataNature;
 use App\Enums\Policy;
 use App\Enums\Tier;
-use App\Exceptions\PlanBlockedException;
 use App\Models\Application;
 use App\Models\BackupPlanItem;
 use App\Models\Classification;
@@ -84,7 +83,7 @@ it('stands the shared gate down for a PERSISTENT personal correction, making the
         );
 });
 
-it('ASKs an external shared mount, blocks finalization, and counts its size into unknown_size_bytes (not excluded)', function (): void {
+it('SKIPs an external shared mount, does not block finalization, and counts its size into excluded_size_bytes (not unknown)', function (): void {
     givenFindmnt($this->server, [
         ['target' => '/mnt/tank', 'source' => 'nas.example.net:/tank/photos', 'fstype' => 'nfs', 'options' => 'rw'],
     ]);
@@ -105,19 +104,19 @@ it('ASKs an external shared mount, blocks finalization, and counts its size into
         ->where('storage_item_id', $item->id)
         ->firstOrFail();
 
-    expect($planItem->policy)->toBe(Policy::ASK)
+    expect($planItem->policy)->toBe(Policy::SKIP)
         ->and($planItem->included)->toBeFalse()
-        ->and($planItem->reason)->toEndWith('shared mount from nas.example.net — host-managed; review pending — prefer backing up at the host, or mark this path Persistent to include it here');
+        ->and($planItem->reason)->toEndWith('shared mount from nas.example.net — host-managed; skipped from this consumer — back up at the host');
 
-    expect(app(PlanFinalization::class)->blockingItems($plan))->toHaveCount(1);
-    expect($plan->unknown_size_bytes)->toBe(100)
-        ->and($plan->excluded_size_bytes)->toBe(0);
+    expect(app(PlanFinalization::class)->blockingItems($plan))->toHaveCount(0);
+    expect($plan->unknown_size_bytes)->toBe(0)
+        ->and($plan->excluded_size_bytes)->toBe(100);
 
-    expect(fn () => app(PlanFinalization::class)->finalize($plan))
-        ->toThrow(PlanBlockedException::class);
+    app(PlanFinalization::class)->finalize($plan);
+    expect($plan->fresh()->finalized_at)->not->toBeNull();
 });
 
-it('ASKs an unresolved (no findmnt) shared mount, blocks finalization, and counts its size into unknown_size_bytes (not excluded)', function (): void {
+it('SKIPs an unresolved (no findmnt) shared mount, does not block finalization, and counts its size into excluded_size_bytes (not unknown)', function (): void {
     $item = StorageItem::factory()->forApplication($this->immich, 'immich_photos', '/photos')
         ->create([
             'server_id' => $this->server->id,
@@ -137,18 +136,18 @@ it('ASKs an unresolved (no findmnt) shared mount, blocks finalization, and count
         ->where('storage_item_id', $item->id)
         ->firstOrFail();
 
-    expect($planItem->policy)->toBe(Policy::ASK)
-        ->and($planItem->reason)->toEndWith('shared mount — host-managed; review pending — prefer backing up at the host, or mark this path Persistent to include it here');
+    expect($planItem->policy)->toBe(Policy::SKIP)
+        ->and($planItem->reason)->toEndWith('shared mount — host-managed; skipped from this consumer — back up at the host');
 
-    expect(app(PlanFinalization::class)->blockingItems($plan))->toHaveCount(1);
-    expect($plan->unknown_size_bytes)->toBe(100)
-        ->and($plan->excluded_size_bytes)->toBe(0);
+    expect(app(PlanFinalization::class)->blockingItems($plan))->toHaveCount(0);
+    expect($plan->unknown_size_bytes)->toBe(0)
+        ->and($plan->excluded_size_bytes)->toBe(100);
 
-    expect(fn () => app(PlanFinalization::class)->finalize($plan))
-        ->toThrow(PlanBlockedException::class);
+    app(PlanFinalization::class)->finalize($plan);
+    expect($plan->fresh()->finalized_at)->not->toBeNull();
 });
 
-it('ASKs an app-declared EXPLICIT classification without the personal-correction prefix', function (): void {
+it('SKIPs an app-declared EXPLICIT classification without the personal-correction prefix', function (): void {
     givenFindmnt($this->server, [
         ['target' => '/mnt/tank', 'source' => 'home-nas:/tank/photos', 'fstype' => 'nfs', 'options' => 'rw'],
     ]);
@@ -174,9 +173,40 @@ it('ASKs an app-declared EXPLICIT classification without the personal-correction
         ->where('storage_item_id', $item->id)
         ->firstOrFail();
 
-    expect($planItem->policy)->toBe(Policy::ASK)
+    expect($planItem->policy)->toBe(Policy::SKIP)
         ->and($planItem->included)->toBeFalse()
-        ->and($planItem->reason)->toEndWith('shared mount from home-nas — host-managed; review pending — prefer backing up at the host, or mark this path Persistent to include it here');
+        ->and($planItem->reason)->toEndWith('shared mount from home-nas — host-managed; skipped from this consumer — back up at the host');
+});
+
+it('resolves a shared item whose classification is NOT_BACKABLE to EXCLUDE (not SKIP)', function (): void {
+    givenFindmnt($this->server, [
+        ['target' => '/mnt/tank', 'source' => 'home-nas:/tank/photos', 'fstype' => 'nfs', 'options' => 'rw'],
+    ]);
+
+    $item = StorageItem::factory()->forApplication($this->immich, 'immich_photos', '/photos')
+        ->create([
+            'server_id' => $this->server->id,
+            'host_path' => '/mnt/tank/photos',
+            'mount_scope' => 'shared_remote',
+            'size_bytes' => 100,
+        ]);
+
+    Classification::factory()->state(fn (array $attributes) => [
+        'data_nature' => DataNature::NOT_BACKABLE,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 100,
+        'reason' => 'CONFIDENT via curated rule: not backable',
+    ])->create(['storage_item_id' => $item->id]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $planItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $item->id)
+        ->firstOrFail();
+
+    expect($planItem->policy)->toBe(Policy::EXCLUDE)
+        ->and($planItem->included)->toBeFalse()
+        ->and($planItem->reason)->not->toContain('shared mount');
 });
 
 it('leaves a local mount on the normal matrix path with no shared reason', function (): void {

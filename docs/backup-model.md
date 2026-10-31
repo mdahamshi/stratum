@@ -15,7 +15,7 @@ UNRESOLVED              — *          ASK           ASK           ASK
 
 \* `UNRESOLVED×EXPLICIT` cannot occur: every path to EXPLICIT tier (docker label §2.1, `.backup-policy` file §2.1, `UserClassificationCorrection` §3.1) also sets a concrete `data_nature`. The resolver throws if this combination is reached.
 
-Shared mounts are handled as a planner early step keyed on `mount_scope` — a host fact read like `is_tmpfs`, not a `data_nature`. Every `shared_remote` item is ASK by default (review pending, blocks finalization), regardless of its source host: the mount is host-managed and the consumer must not silently back it up or silently drop it — a decision is required. A personal `UserClassificationCorrection` on the path is the explicit per-mount opt-in that stands the shared gate down so the normal `(data_nature, tier)` matrix decides (a PERSISTENT personal correction makes the item REQUIRED, with the note `shared mount — personally classified; prefer backing up at the host`). This gate runs before the matrix lookup — `mount_scope` is a host fact, the same basis `NOT_BACKABLE` is excluded on, not a tier question.
+Shared mounts are handled as a planner early step keyed on `mount_scope` — a host fact read like `is_tmpfs`, not a `data_nature`. Every `shared_remote` item is SKIP by default (host-managed, not backed up, no review, plan finalizes), regardless of its source host: the mount is host-managed and the consumer must back it up at the host, not here — it is neither backed up nor surfaced for review. A personal `UserClassificationCorrection` on the path is the explicit per-mount opt-in that stands the shared gate down so the normal `(data_nature, tier)` matrix decides (a PERSISTENT personal correction makes the item REQUIRED, with the note `shared mount — personally classified; prefer backing up at the host`); app-declared metadata does not opt in. This gate runs before the matrix lookup, but `NOT_BACKABLE` wins (matrix EXCLUDE) — `mount_scope` is a host fact, the same basis `NOT_BACKABLE` is excluded on, not a tier question.
 
 The originally documented rows and the inferred additions:
 
@@ -32,7 +32,7 @@ The originally documented rows and the inferred additions:
 | NOT_BACKABLE + any tier | EXCLUDE | Never copyable (device nodes, sockets, single-file bind mounts) — an EXPLICIT host fact, nothing to copy (`classification-model.md` §0.1) |
 | REGENERATABLE + EXPLICIT | REVIEW | EXPLICIT doesn't override the rebuild-cost argument — REVIEW is why REGENERATABLE exists separately from DERIVED |
 | REGENERATABLE + UNKNOWN | ASK | No rule, no confirmation |
-| `mount_scope = shared_remote` (default) | ASK | shared mount from <source> — host-managed; review pending — prefer backing up at the host, or mark this path Persistent to include it here (blocks finalization) |
+| `mount_scope = shared_remote` (default) | SKIP | shared mount from <source> — host-managed; skipped from this consumer — back up at the host (does not block finalization) |
 | `mount_scope = shared_remote` + personal `UserClassificationCorrection` (PERSISTENT) | matrix decides (REQUIRED) | shared mount — personally classified; prefer backing up at the host |
 
 `REGENERATABLE` defaulting to include-with-a-warning rather than silent exclude is the point of splitting it out from `DERIVED` in the first place — data that's technically re-creatable but expensive to lose (large-library thumbnails, re-encoded transcodes, ML embeddings) shouldn't be dropped from a backup plan with the same confidence as a `.next/cache` directory. This distinction lives entirely in the classification model; the planner just reads it.
@@ -57,7 +57,7 @@ Every line in the manifest carries its own reasoning, not just an in/out flag:
 BackupPlanItem
 ├── storage_item_id
 ├── classification_id
-├── policy        (REQUIRED | EXCLUDE | REVIEW | ASK)
+├── policy        (REQUIRED | EXCLUDE | REVIEW | ASK | SKIP)
 ├── included
 ├── size_bytes
 └── reason         e.g. "Jellyfin /cache/transcodes — DERIVED / CONFIDENT — rule: jellyfin-transcode"
