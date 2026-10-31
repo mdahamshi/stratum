@@ -13,7 +13,7 @@ use App\Services\PathSignatureBuilder;
 use Flux\Flux;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Number;
+use App\Support\ByteSize;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -303,7 +303,7 @@ new #[Title('Classification Results')] class extends Component {
                                     </flux:badge>
                                 </flux:table.cell>
                                 <flux:table.cell align="end">
-                                    {{ $correction->size_bytes !== null ? Number::fileSize($correction->size_bytes) : '—' }}
+                                    {{ ByteSize::from($correction->size_bytes)->toNullableHuman() }}
                                 </flux:table.cell>
                                 <flux:table.cell>
                                     {{ $correction->mount_type?->label() ?? '—' }}

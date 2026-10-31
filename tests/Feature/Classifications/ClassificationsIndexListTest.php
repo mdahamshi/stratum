@@ -138,7 +138,7 @@ test('classifications index list still renders resolution log section with user 
         ->assertSee($correction->path_signature)
         ->assertSee('Persistent')
         ->assertSee('Unknown')
-        ->assertSee('9 GB')
+        ->assertSee('9.31 GB')
         ->assertSee('Bind')
         ->assertSee('Ubuntu 24.04 LTS')
         ->assertSee('Jellyfin');

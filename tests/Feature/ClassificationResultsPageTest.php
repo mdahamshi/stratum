@@ -74,8 +74,8 @@ test('resolution log renders user corrections with all audit fields, newest firs
         ->assertSee('Regeneratable')
         ->assertSee('Unknown')
         ->assertSee('Likely')
-        ->assertSee('9 GB')  // 10_000_000_000 bytes humanized
-        ->assertSee('477 MB')  // 500_000_000 bytes humanized
+        ->assertSee('9.31 GB')  // 10_000_000_000 bytes humanized
+        ->assertSee('476.84 MB')  // 500_000_000 bytes humanized
         ->assertSee('Bind')
         ->assertSee('—')  // null mount_type rendered as —
         ->assertSee('Ubuntu 24.04 LTS')

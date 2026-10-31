@@ -1062,7 +1062,7 @@ new #[Title('Classification results')] class extends Component {
 
                 <div class="space-y-3 max-h-96 overflow-y-auto border border-zinc-200 dark:border-zinc-700 rounded-lg p-4">
                     <div class="text-sm text-zinc-500 dark:text-zinc-400 mb-2">
-                        {{ __('Total size: :size', ['size' => $totalSize > 0 ? \Illuminate\Support\Number::fileSize($totalSize) : '—']) }}
+                        {{ __('Total size: :size', ['size' => $totalSize > 0 ? \App\Support\ByteSize::from($totalSize)->toHuman() : '—']) }}
                     </div>
                     @foreach ($unresolvedClassifications as $classification)
                         @php
@@ -1074,7 +1074,7 @@ new #[Title('Classification results')] class extends Component {
                                 <div class="font-mono text-sm truncate">{{ $appName }}:
                                     {{ $item->mount_path }}</div>
                                 <div class="text-xs text-zinc-500 dark:text-zinc-400">
-                                    {{ $item->size_bytes > 0 ? \Illuminate\Support\Number::fileSize($item->size_bytes) : '—' }}
+                                    {{ $item->size_bytes > 0 ? \App\Support\ByteSize::from($item->size_bytes)->toHuman() : '—' }}
                                     · {{ $item->mount_type?->label() ?? '—' }}
                                 </div>
                             </div>
