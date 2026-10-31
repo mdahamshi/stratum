@@ -251,6 +251,14 @@ class CuratedRuleMatcher
                 $normalizedEntry = ['path' => $normalizedPath];
 
                 if (array_key_exists('reason', $entry)) {
+                    if (! is_string($entry['reason'])) {
+                        throw new RuntimeException(
+                            "Curated rule config error: '{$slug}' rule (match "
+                            .var_export($match, true)
+                            .') has an `exclude_subpaths` entry with a non-string `reason`.'
+                        );
+                    }
+
                     $normalizedEntry['reason'] = $entry['reason'];
                 }
 

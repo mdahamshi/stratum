@@ -550,3 +550,25 @@ it('throws RuntimeException naming the app slug when exclude_subpaths contains a
 
     $matcher->resolve(curatedRuleItem(['mount_path' => '/data'], ['slug' => 'demo']));
 })->throws(RuntimeException::class, 'demo');
+
+it('throws RuntimeException naming the app slug when exclude_subpaths contains a non-string reason', function (): void {
+    $matcher = new CuratedRuleMatcher([
+        'demo' => [
+            ['match' => '/data', 'data_nature' => DataNature::PERSISTENT, 'tier' => Tier::CONFIDENT, 'confidence' => 99, 'exclude_subpaths' => [['path' => 'thumbs', 'reason' => ['not', 'a', 'string']]]],
+        ],
+    ]);
+
+    $matcher->resolve(curatedRuleItem(['mount_path' => '/data'], ['slug' => 'demo']));
+})->throws(RuntimeException::class, 'demo');
+
+it('carries a valid string exclude_subpaths reason on the Classification excludes', function (): void {
+    $matcher = new CuratedRuleMatcher([
+        'demo' => [
+            ['match' => '/data', 'data_nature' => DataNature::PERSISTENT, 'tier' => Tier::CONFIDENT, 'confidence' => 99, 'exclude_subpaths' => [['path' => 'thumbs', 'reason' => 'Generated thumbnails']]],
+        ],
+    ]);
+
+    $classification = $matcher->resolve(curatedRuleItem(['mount_path' => '/data'], ['slug' => 'demo']));
+
+    expect($classification?->excludes)->toBe([['path' => 'thumbs', 'reason' => 'Generated thumbnails']]);
+});
