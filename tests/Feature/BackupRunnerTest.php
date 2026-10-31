@@ -5185,7 +5185,7 @@ it('shipped Immich rule reaches restic --exclude', function (): void {
 
     $immich = Application::factory()->create([
         'server_id' => $server->id,
-        'slug' => 'immich',
+        'slug' => 'immich-server',
         'name' => 'Immich',
         'metadata' => ['labels' => []],
     ]);

@@ -493,6 +493,30 @@ it('resolves the shipped Immich /data rule to PERSISTENT with the thumbs exclude
         ->and($classification?->excludes)->toBe([['path' => 'thumbs', 'reason' => 'Generated thumbnails — costly to rebuild on a large library']]);
 });
 
+it('resolves the shipped Immich /data rule to PERSISTENT with the thumbs exclude (immich-server slug)', function (): void {
+    $classification = shippedCuratedRuleMatcher()->resolve(
+        curatedRuleItem(['mount_path' => '/data'], ['slug' => 'immich-server']),
+    );
+
+    expect($classification)->not->toBeNull()
+        ->and($classification?->tier)->toBe(Tier::CONFIDENT)
+        ->and($classification?->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($classification?->confidence)->toBe(99)
+        ->and($classification?->reason)->toBe('CONFIDENT via curated rule: immich-server:/data')
+        ->and($classification?->excludes)->toBe([['path' => 'thumbs', 'reason' => 'Generated thumbnails — costly to rebuild on a large library']]);
+});
+
+it('resolves the shipped Immich thumbs path to REGENERATABLE (immich-server slug)', function (): void {
+    $classification = shippedCuratedRuleMatcher()->resolve(
+        curatedRuleItem(['mount_path' => '/data/thumbs/2024/01.jpg'], ['slug' => 'immich-server']),
+    );
+
+    expect($classification)->not->toBeNull()
+        ->and($classification?->tier)->toBe(Tier::CONFIDENT)
+        ->and($classification?->data_nature)->toBe(DataNature::REGENERATABLE)
+        ->and($classification?->confidence)->toBe(92);
+});
+
 // Fall-throughs carried over from the five deleted files: an app key in the
 // curated table never inherits a classification on its own — when the known
 // app's mount_path matches none of its rule entries, resolution must return

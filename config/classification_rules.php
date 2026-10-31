@@ -8,7 +8,7 @@ use App\Enums\Tier;
  * Laravel app — deliberately NOT an external repo/YAML/PR pipeline.
  * See classification-model.md §6.
  *
- * Each rule: application name (matches Application::$name), a list of
+ * Each rule: application name (matches Application::$slug), a list of
  * path matchers, and the data_nature/tier/confidence/reason to assign
  * when a matcher fires. data_nature is assigned explicitly per path,
  * never inferred (classification-model.md §2.2). An optional
@@ -16,6 +16,32 @@ use App\Enums\Tier;
  * from the backup (resolved to host paths on the plan item and passed to
  * restic as `--exclude`); they are subpaths, not separate plan items.
  */
+$immichRules = [
+    [
+        'match' => '/data',
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 99,
+        'reason' => 'Original user media',
+        'exclude_subpaths' => [
+            ['path' => 'thumbs', 'reason' => 'Generated thumbnails — costly to rebuild on a large library'],
+        ],
+    ],
+    [
+        'match' => '/data/thumbs*',
+        'data_nature' => DataNature::REGENERATABLE,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 92,
+        'reason' => 'Generated thumbnails — costly to rebuild on a large library',
+    ],
+    [
+        'match' => '/data/library*',
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 99,
+        'reason' => 'Original user media',
+    ],
+];
 
 return [
 
@@ -36,32 +62,8 @@ return [
         ],
     ],
 
-    'immich' => [
-        [
-            'match' => '/data',
-            'data_nature' => DataNature::PERSISTENT,
-            'tier' => Tier::CONFIDENT,
-            'confidence' => 99,
-            'reason' => 'Original user media',
-            'exclude_subpaths' => [
-                ['path' => 'thumbs', 'reason' => 'Generated thumbnails — costly to rebuild on a large library'],
-            ],
-        ],
-        [
-            'match' => '/data/thumbs*',
-            'data_nature' => DataNature::REGENERATABLE,
-            'tier' => Tier::CONFIDENT,
-            'confidence' => 92,
-            'reason' => 'Generated thumbnails — costly to rebuild on a large library',
-        ],
-        [
-            'match' => '/data/library*',
-            'data_nature' => DataNature::PERSISTENT,
-            'tier' => Tier::CONFIDENT,
-            'confidence' => 99,
-            'reason' => 'Original user media',
-        ],
-    ],
+    'immich' => $immichRules,
+    'immich-server' => $immichRules,
 
     'postgres' => [
         [
