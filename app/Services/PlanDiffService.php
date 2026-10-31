@@ -131,7 +131,7 @@ class PlanDiffService
     private function loadItemsKeyed(BackupPlan $plan): array
     {
         return $plan->items()
-            ->select('storage_item_id', 'policy', 'included', 'reason')
+            ->select('storage_item_id', 'policy', 'included', 'reason', 'excludes')
             ->get()
             ->keyBy('storage_item_id')
             ->all();
@@ -143,6 +143,7 @@ class PlanDiffService
             policy: $item->policy,
             included: $item->included,
             reason: $item->reason,
+            excludes: $item->excludes,
         );
     }
 
@@ -150,6 +151,39 @@ class PlanDiffService
     {
         return $a->policy !== $b->policy
             || $a->included !== $b->included
-            || $a->reason !== $b->reason;
+            || $a->reason !== $b->reason
+            || $this->excludesChanged($a->excludes, $b->excludes);
+    }
+
+    /**
+     * Compare exclude lists as sets of path/reason pairs, so reordering the
+     * same entries is not reported as a change.
+     *
+     * @param  array<int, array{path: string, reason: string|null}>|null  $a
+     * @param  array<int, array{path: string, reason: string|null}>|null  $b
+     */
+    private function excludesChanged(?array $a, ?array $b): bool
+    {
+        return $this->normalizeExcludes($a) !== $this->normalizeExcludes($b);
+    }
+
+    /**
+     * @param  array<int, array{path: string, reason: string|null}>|null  $excludes
+     * @return array<int, array{path: string, reason: string|null}>
+     */
+    private function normalizeExcludes(?array $excludes): array
+    {
+        $normalized = [];
+
+        foreach ($excludes ?? [] as $exclude) {
+            $normalized[] = [
+                'path' => $exclude['path'],
+                'reason' => $exclude['reason'],
+            ];
+        }
+
+        usort($normalized, fn (array $a, array $b): int => [$a['path'], $a['reason']] <=> [$b['path'], $b['reason']]);
+
+        return $normalized;
     }
 }

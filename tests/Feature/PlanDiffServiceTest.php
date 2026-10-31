@@ -467,7 +467,145 @@ test('unknownPileOverTime treats null size_bytes as 0', function (): void {
         ->and($result[0]['unknown_size_bytes'])->toBe(5000); // null treated as 0
 });
 
-test('diff only counts policy/included/reason changes, not size_bytes', function (): void {
+test('exclude added only -> one changed entry carrying the new excludes', function (): void {
+    $previousPlan = BackupPlan::factory()->for($this->server)->create();
+    $currentPlan = BackupPlan::factory()->for($this->server)->create(['previous_plan_id' => $previousPlan->id]);
+
+    $item = StorageItem::factory()->create(['server_id' => $this->server->id, 'size_bytes' => 1000]);
+
+    $previousExcludes = [];
+    $currentExcludes = [
+        ['path' => '/srv/app/cache', 'reason' => 'disposable cache'],
+    ];
+
+    BackupPlanItem::factory()->for($previousPlan, 'plan')->for($item, 'storageItem')->create([
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'reason' => 'same reason',
+        'size_bytes' => 1000,
+        'excludes' => $previousExcludes,
+    ]);
+    BackupPlanItem::factory()->for($currentPlan, 'plan')->for($item, 'storageItem')->create([
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'reason' => 'same reason',
+        'size_bytes' => 1000,
+        'excludes' => $currentExcludes,
+    ]);
+
+    $diff = $this->service->diff($currentPlan, $previousPlan);
+
+    expect($diff)->toHaveCount(1);
+
+    $change = $diff->first();
+
+    expect($change->change)->toBe('changed')
+        ->and($change->storageItemId)->toBe($item->id)
+        ->and($change->previous->excludes)->toBe($previousExcludes)
+        ->and($change->current->excludes)->toBe($currentExcludes);
+});
+
+test('exclude removed only -> one changed entry carrying the previous excludes', function (): void {
+    $previousPlan = BackupPlan::factory()->for($this->server)->create();
+    $currentPlan = BackupPlan::factory()->for($this->server)->create(['previous_plan_id' => $previousPlan->id]);
+
+    $item = StorageItem::factory()->create(['server_id' => $this->server->id, 'size_bytes' => 1000]);
+
+    $previousExcludes = [
+        ['path' => '/srv/app/cache', 'reason' => 'disposable cache'],
+    ];
+    $currentExcludes = [];
+
+    BackupPlanItem::factory()->for($previousPlan, 'plan')->for($item, 'storageItem')->create([
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'reason' => 'same reason',
+        'size_bytes' => 1000,
+        'excludes' => $previousExcludes,
+    ]);
+    BackupPlanItem::factory()->for($currentPlan, 'plan')->for($item, 'storageItem')->create([
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'reason' => 'same reason',
+        'size_bytes' => 1000,
+        'excludes' => $currentExcludes,
+    ]);
+
+    $diff = $this->service->diff($currentPlan, $previousPlan);
+
+    expect($diff)->toHaveCount(1);
+
+    $change = $diff->first();
+
+    expect($change->change)->toBe('changed')
+        ->and($change->previous->excludes)->toBe($previousExcludes)
+        ->and($change->current->excludes)->toBe($currentExcludes);
+});
+
+test('exclude reason changed only -> one changed entry', function (): void {
+    $previousPlan = BackupPlan::factory()->for($this->server)->create();
+    $currentPlan = BackupPlan::factory()->for($this->server)->create(['previous_plan_id' => $previousPlan->id]);
+
+    $item = StorageItem::factory()->create(['server_id' => $this->server->id, 'size_bytes' => 1000]);
+
+    BackupPlanItem::factory()->for($previousPlan, 'plan')->for($item, 'storageItem')->create([
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'reason' => 'same reason',
+        'size_bytes' => 1000,
+        'excludes' => [['path' => '/srv/app/cache', 'reason' => 'old exclude reason']],
+    ]);
+    BackupPlanItem::factory()->for($currentPlan, 'plan')->for($item, 'storageItem')->create([
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'reason' => 'same reason',
+        'size_bytes' => 1000,
+        'excludes' => [['path' => '/srv/app/cache', 'reason' => 'new exclude reason']],
+    ]);
+
+    $diff = $this->service->diff($currentPlan, $previousPlan);
+
+    expect($diff)->toHaveCount(1);
+
+    $change = $diff->first();
+
+    expect($change->change)->toBe('changed')
+        ->and($change->previous->excludes)->toBe([['path' => '/srv/app/cache', 'reason' => 'old exclude reason']])
+        ->and($change->current->excludes)->toBe([['path' => '/srv/app/cache', 'reason' => 'new exclude reason']]);
+});
+
+test('identical excludes -> no change', function (): void {
+    $previousPlan = BackupPlan::factory()->for($this->server)->create();
+    $currentPlan = BackupPlan::factory()->for($this->server)->create(['previous_plan_id' => $previousPlan->id]);
+
+    $item = StorageItem::factory()->create(['server_id' => $this->server->id, 'size_bytes' => 1000]);
+
+    $excludes = [
+        ['path' => '/srv/app/cache', 'reason' => 'disposable cache'],
+        ['path' => '/srv/app/tmp', 'reason' => null],
+    ];
+
+    BackupPlanItem::factory()->for($previousPlan, 'plan')->for($item, 'storageItem')->create([
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'reason' => 'same reason',
+        'size_bytes' => 1000,
+        'excludes' => $excludes,
+    ]);
+    BackupPlanItem::factory()->for($currentPlan, 'plan')->for($item, 'storageItem')->create([
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'reason' => 'same reason',
+        'size_bytes' => 1000,
+        'excludes' => $excludes,
+    ]);
+
+    $diff = $this->service->diff($currentPlan, $previousPlan);
+
+    expect($diff)->toBeEmpty();
+});
+
+test('diff only counts policy/included/reason/excludes changes, not size_bytes', function (): void {
     $previousPlan = BackupPlan::factory()->for($this->server)->create();
     $currentPlan = BackupPlan::factory()->for($this->server)->create(['previous_plan_id' => $previousPlan->id]);
 

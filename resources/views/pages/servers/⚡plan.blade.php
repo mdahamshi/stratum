@@ -624,6 +624,12 @@ new #[Title('Backup plan')] class extends Component {
                                 $mountPath = $storageItem?->mount_path ?? '—';
                                 // Get size from the appropriate plan item
                                 $sizeBytes = $plan->items->firstWhere('storage_item_id', $change->storageItemId)?->size_bytes ?? ($plan->previousPlan?->items->firstWhere('storage_item_id', $change->storageItemId)?->size_bytes ?? 0);
+                                $previousExcludes = $change->previous?->excludes ?? [];
+                                $currentExcludes = $change->current?->excludes ?? [];
+                                $excludesChanged = $previousExcludes != $currentExcludes;
+                                // When the list shrank, keep the dropped entries visible so
+                                // the diff explains what is no longer auto-excluded.
+                                $removedExcludes = count($previousExcludes) > count($currentExcludes) ? array_values(array_filter($previousExcludes, fn($exclude) => !in_array($exclude, $currentExcludes, true))) : [];
                             @endphp
                             <div class="flex items-center gap-3 p-3 rounded-lg bg-zinc-50 dark:bg-zinc-800/50" data-test="diff-change-{{ $change->storageItemId }}">
                                 <div class="flex-1 min-w-0">
@@ -662,6 +668,23 @@ new #[Title('Backup plan')] class extends Component {
                                                     {{ __('Reason changed:') }}
                                                     {{ $change->previous->reason }} →
                                                     {{ $change->current->reason }}
+                                                </div>
+                                            @endif
+                                            @if ($excludesChanged)
+                                                <div class="mt-1 text-xs text-zinc-500 dark:text-zinc-400 font-mono" data-test="diff-excludes-{{ $change->storageItemId }}">
+                                                    {{ __('Excludes changed:') }}
+                                                    @foreach ($currentExcludes as $exclude)
+                                                        <div>{{ $exclude['path'] }}@if (filled($exclude['reason'] ?? null))
+                                                                — {{ $exclude['reason'] }}
+                                                            @endif
+                                                        </div>
+                                                    @endforeach
+                                                    @foreach ($removedExcludes as $exclude)
+                                                        <div>{{ __('Removed:') }} {{ $exclude['path'] }}@if (filled($exclude['reason'] ?? null))
+                                                                — {{ $exclude['reason'] }}
+                                                            @endif
+                                                        </div>
+                                                    @endforeach
                                                 </div>
                                             @endif
                                         @endif

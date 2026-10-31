@@ -456,3 +456,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-30 task-410 Immich rule: auto-exclude the thumbs subpath and document it
 - 2026-10-30 task-411 Plan page: show auto-excluded subpaths with their reason
 - 2026-10-31 task-412 Curated rule excludes: validate the reason type
+- 2026-10-31 task-413 Plan diff: include auto-excludes in the item snapshot

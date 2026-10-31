@@ -640,3 +640,104 @@ test('shared-mount and covered-by-parent items render honesty annotations and sp
         ->and($sizeOf($html, 'excluded-covered'))->toBe('5 GB')
         ->and($sizeOf($html, 'excluded-rule'))->toBe('1 GB');
 });
+
+test('plan diff renders an auto-excluded host path and reason when excludes change', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    $previousPlan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'generated_at' => now()->subDay(),
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $previousPlan->id,
+        'storage_item_id' => $configItem->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 10737418240,
+        'reason' => 'Jellyfin /config — PERSISTENT / CONFIDENT — app config',
+        'excludes' => [],
+    ]);
+
+    $currentPlan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'previous_plan_id' => $previousPlan->id,
+        'generated_at' => now(),
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $currentPlan->id,
+        'storage_item_id' => $configItem->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 10737418240,
+        'reason' => 'Jellyfin /config — PERSISTENT / CONFIDENT — app config',
+        'excludes' => [
+            ['path' => '/srv/jellyfin/config/cache', 'reason' => 'regenerated metadata'],
+        ],
+    ]);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
+        ->assertSee('data-test="diff-change-'.$configItem->id.'"', false)
+        ->assertSee('Changed')
+        ->assertSee('data-test="diff-excludes-'.$configItem->id.'"', false)
+        ->assertSee('Excludes changed:')
+        ->assertSee('/srv/jellyfin/config/cache')
+        ->assertSee('regenerated metadata');
+});
+
+test('plan diff renders the previous excludes when the exclude list shrank', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    $previousPlan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'generated_at' => now()->subDay(),
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $previousPlan->id,
+        'storage_item_id' => $configItem->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 10737418240,
+        'reason' => 'Jellyfin /config — PERSISTENT / CONFIDENT — app config',
+        'excludes' => [
+            ['path' => '/srv/jellyfin/config/old-cache', 'reason' => 'old disposable cache'],
+        ],
+    ]);
+
+    $currentPlan = BackupPlan::factory()->create([
+        'server_id' => $this->server->id,
+        'previous_plan_id' => $previousPlan->id,
+        'generated_at' => now(),
+    ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $currentPlan->id,
+        'storage_item_id' => $configItem->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 10737418240,
+        'reason' => 'Jellyfin /config — PERSISTENT / CONFIDENT — app config',
+        'excludes' => [],
+    ]);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
+        ->assertSee('data-test="diff-excludes-'.$configItem->id.'"', false)
+        ->assertSee('/srv/jellyfin/config/old-cache')
+        ->assertSee('old disposable cache');
+});
