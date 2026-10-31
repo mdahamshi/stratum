@@ -27,7 +27,7 @@ x-app-environment: &app-environment
   APP_KEY: base64:${SERVICE_REALBASE64_32_APPKEY}
   APP_DEBUG: ${APP_DEBUG:-false}
   APP_URL: ${SERVICE_URL_APP_8080}
-  APP_VERSION: ${STRATUM_TAG:-dev}
+  APP_VERSION: ${STRATUM_TAG:-}
   LOG_CHANNEL: ${LOG_CHANNEL:-stack}
   LOG_STACK: ${LOG_STACK:-single}
   LOG_LEVEL: ${LOG_LEVEL:-info}

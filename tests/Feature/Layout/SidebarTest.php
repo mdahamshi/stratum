@@ -38,3 +38,18 @@ test('sidebar element has opaque dark background on mobile overlay', function ()
         'Sidebar element class attribute should not contain bg-white/[0.04] veil class'
     );
 });
+
+test('sidebar shows shortened commit when app.version is a full SHA', function () {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    config(['app.version' => str_repeat('a', 40)]);
+
+    $response = $this->get(route('dashboard'));
+    $response->assertOk();
+
+    $html = $response->getContent();
+
+    $this->assertStringContainsString('aaaaaaa', $html);
+    $this->assertStringNotContainsString(str_repeat('a', 40), $html);
+});

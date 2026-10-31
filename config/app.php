@@ -15,7 +15,7 @@ return [
 
     'name' => env('APP_NAME', 'Storvanta'),
 
-    'version' => env('APP_VERSION', 'dev'),
+    'version' => env('APP_VERSION') ?: env('SOURCE_COMMIT') ?: 'dev',
     /*
     |--------------------------------------------------------------------------
     | Application Environment
