@@ -62,7 +62,10 @@ class MountSourceResolver
      * mounts like /mnt (ext4) → /mnt/tank (nfs) resolve to the nfs entry for a
      * host path of /mnt/tank/data. Entries with an empty fstype are ignored
      * (same rule as mountScopeFor — an unknown fstype is not a backing
-     * filesystem we can reason about).
+     * filesystem we can reason about). Entries whose fstype is `autofs`
+     * (case-insensitive) are also ignored: an automounter trigger is not the
+     * backing filesystem, and findmnt lists the trigger and the real mount
+     * (e.g. nfs4) at the same target, so the real fstype decides.
      *
      * @param  array<int, mixed>  $findmnt  HostFact.disk_layout['findmnt']
      * @param  string|null  $hostPath  StorageItem.host_path
@@ -81,7 +84,7 @@ class MountSourceResolver
             $fstype = $entry['fstype'] ?? '';
             $target = $entry['target'] ?? '';
 
-            if ($fstype === '' || ! self::isWithin((string) $target, $hostPath)) {
+            if ($fstype === '' || strtolower((string) $fstype) === 'autofs' || ! self::isWithin((string) $target, $hostPath)) {
                 continue;
             }
 

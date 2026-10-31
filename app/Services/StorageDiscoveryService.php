@@ -362,63 +362,28 @@ class StorageDiscoveryService
     /**
      * Determine mount_scope from findmnt fstype for a given host path.
      *
+     * Delegates the deepest-target lookup to
+     * MountSourceResolver::backing($findmnt, $hostPath), then maps the
+     * resolved fstype through MountSourceResolver::isSharedRemote().
+     *
      * Mapping (classification-model.md §2.1):
      *   nfs, nfs4, cifs, smb2, smb3, 9p, virtiofs, fuse.sshfs → shared_remote
      *   everything else (zfs, ext4, xfs, btrfs, tmpfs, ...) → local
      *
      * tmpfs mounts keep existing is_tmpfs semantics completely untouched.
      *
-     * Picks the deepest matching mount target (longest prefix) so nested
-     * mounts like /mnt (ext4) → /mnt/nfs (nfs) resolve correctly.
-     *
      * @param  array<int, mixed>  $findmnt
      * @return string 'shared_remote' | 'local'
      */
     private function mountScopeFor(?string $hostPath, array $findmnt): string
     {
-        if ($hostPath === null) {
+        $backing = MountSourceResolver::backing($findmnt, $hostPath);
+
+        if ($backing === null) {
             return 'local';
         }
 
-        $bestMatch = null;
-        $bestTargetLength = -1;
-
-        foreach (MountTypeDetector::flatten($findmnt) as $entry) {
-            $fstype = ($entry['fstype'] ?? '');
-            $target = ($entry['target'] ?? '');
-
-            if ($fstype !== '' && $this->isWithin($target, $hostPath)) {
-                $targetLength = strlen($target);
-                if ($targetLength > $bestTargetLength) {
-                    $bestTargetLength = $targetLength;
-                    $bestMatch = strtolower($fstype);
-                }
-            }
-        }
-
-        if ($bestMatch === null) {
-            return 'local';
-        }
-
-        return MountSourceResolver::isSharedRemote($bestMatch) ? 'shared_remote' : 'local';
-    }
-
-    /**
-     * True when a path belongs to a mount target's subtree (or is the target itself).
-     */
-    private function isWithin(string $mountTarget, string $path): bool
-    {
-        if ($mountTarget === '') {
-            return false;
-        }
-
-        $target = rtrim($mountTarget, '/');
-
-        if ($target === '') {
-            return str_starts_with($path, '/');
-        }
-
-        return $path === $target || str_starts_with($path, $target.'/');
+        return MountSourceResolver::isSharedRemote($backing['fstype']) ? 'shared_remote' : 'local';
     }
 
     /**

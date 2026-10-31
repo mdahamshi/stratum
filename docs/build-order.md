@@ -475,3 +475,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-31 task-430 Metrics page: backup savings card first in the per-server card grid
 - 2026-10-31 task-431 Server show: mark shared remote mounts in the disk layout table
 - 2026-10-31 task-432 Sidebar: show the deployed build version at the bottom of the side menu
+- 2026-10-31 task-433 Discovery: ignore autofs triggers when resolving the mount backing filesystem

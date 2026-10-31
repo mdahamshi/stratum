@@ -125,7 +125,7 @@ than being guessed at.
 
 #### Host fact: `mount_scope` → `shared_remote` | `local`
 
-Detected during discovery from `findmnt` fstype: `nfs`, `nfs4`, `cifs`, `smb2`/`smb3`, `9p`, `virtiofs`, `fuse.sshfs` → `shared_remote`; the exporting host's own ZFS dataset stays `local`. Like `is_tmpfs`, `mount_scope` never sets `data_nature` or `tier` by itself; its policy consumption is defined in `backup-model.md` §1. A failed or empty `findmnt` table fails the scan (ConnectionProbe throws `ConnectionProbeFailedException`) instead of being treated as "no mounts"; mounts are never silently classified `local` on an unreadable mount table.
+Detected during discovery from `findmnt` fstype: `nfs`, `nfs4`, `cifs`, `smb2`/`smb3`, `9p`, `virtiofs`, `fuse.sshfs` → `shared_remote`; the exporting host's own ZFS dataset stays `local`. Like `is_tmpfs`, `mount_scope` never sets `data_nature` or `tier` by itself; its policy consumption is defined in `backup-model.md` §1. A failed or empty `findmnt` table fails the scan (ConnectionProbe throws `ConnectionProbeFailedException`) instead of being treated as "no mounts"; mounts are never silently classified `local` on an unreadable mount table. An `autofs` automounter trigger is ignored when a real mount shares its target; the real fstype decides.
 
 ### 2.2 CONFIDENT — curated app table
 

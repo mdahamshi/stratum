@@ -111,3 +111,20 @@ it('is case-insensitive for fstype matching', function () use ($caseInsensitiveF
     expect(invokeMountScopeFor($service, '/mnt/cifs/data', $caseInsensitiveFindmnt))->toBe('shared_remote');
     expect(invokeMountScopeFor($service, '/mnt/smb3/data', $caseInsensitiveFindmnt))->toBe('shared_remote');
 });
+
+it('derives shared_remote when an autofs trigger shadows the real mount', function (): void {
+    $findmnt = [
+        ['target' => '/mnt/photos', 'source' => 'systemd-1', 'fstype' => 'autofs', 'options' => 'rw'],
+        ['target' => '/mnt/photos', 'source' => 'pve.l:/mmd_server/data/photos', 'fstype' => 'nfs4', 'options' => 'rw'],
+    ];
+
+    $service = createService();
+
+    expect(invokeMountScopeFor($service, '/mnt/photos/data', $findmnt))->toBe('shared_remote');
+
+    $autofsOnly = [
+        ['target' => '/mnt/photos', 'source' => 'systemd-1', 'fstype' => 'autofs', 'options' => 'rw'],
+    ];
+
+    expect(invokeMountScopeFor($service, '/mnt/photos/data', $autofsOnly))->toBe('local');
+});

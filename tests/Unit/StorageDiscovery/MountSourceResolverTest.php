@@ -74,3 +74,19 @@ it('returns null for a null host path or an empty findmnt table', function (): v
             ['target' => '/mnt/tank', 'source' => 'nas01:/tank', 'fstype' => 'nfs'],
         ], null))->toBeNull();
 });
+
+it('ignores the autofs trigger when a real mount shares its target', function (): void {
+    $findmnt = [
+        ['target' => '/mnt/photos', 'source' => 'systemd-1', 'fstype' => 'autofs', 'options' => 'rw'],
+        ['target' => '/mnt/photos', 'source' => 'pve.l:/mmd_server/data/photos', 'fstype' => 'nfs4', 'options' => 'rw'],
+    ];
+
+    expect(MountSourceResolver::backing($findmnt, '/mnt/photos'))
+        ->toBe(['fstype' => 'nfs4', 'source' => 'pve.l:/mmd_server/data/photos']);
+
+    $autofsOnly = [
+        ['target' => '/mnt/photos', 'source' => 'systemd-1', 'fstype' => 'autofs', 'options' => 'rw'],
+    ];
+
+    expect(MountSourceResolver::backing($autofsOnly, '/mnt/photos'))->toBeNull();
+});
