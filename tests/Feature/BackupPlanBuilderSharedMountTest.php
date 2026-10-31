@@ -3,7 +3,6 @@
 use App\Enums\DataNature;
 use App\Enums\Policy;
 use App\Enums\Tier;
-use App\Exceptions\PlanBlockedException;
 use App\Models\Application;
 use App\Models\BackupPlanItem;
 use App\Models\Classification;
@@ -17,11 +16,9 @@ use App\Services\PlanFinalization;
 /**
  * The shared-mount early step end to end (backup-model.md §1).
  *
- * `Home` plans a plan for a container bound into an NFS export that `home-nas`
- * — the user's other Stratum server — actually owns. The classification is the
- * strongest one the matrix has (PERSISTENT×EXPLICIT, what a user's own
- * "keep this" correction produces, which alone means REQUIRED), so a passing
- * test proves the gate ran BEFORE the matrix lookup and overrode it.
+ * Every `shared_remote` mount is EXCLUDED by default (host-managed), regardless
+ * of its source host; a personal `UserClassificationCorrection` on the path is
+ * the only opt-in that stands the gate down.
  */
 beforeEach(function (): void {
     $this->user = User::factory()->create();
@@ -35,7 +32,6 @@ beforeEach(function (): void {
         'name' => 'NAS',
         'hostname' => 'home-nas',
     ]);
-    // NOT $this->app — that property is Laravel's test-case application container.
     $this->immich = Application::factory()->create([
         'server_id' => $this->server->id,
         'slug' => 'immich',
@@ -43,9 +39,6 @@ beforeEach(function (): void {
     ]);
 });
 
-/**
- * Record a real `findmnt -J` table on the planned server's HostFact.
- */
 function givenFindmnt(Server $server, array $findmnt): void
 {
     HostFact::factory()->create([
@@ -76,47 +69,25 @@ it('EXCLUDEs a shared mount whose source host is another of the user servers, ov
         'reason' => 'EXPLICIT via personal correction: persistent, originally unknown',
     ])->create(['storage_item_id' => $item->id]);
 
+    // Even a personal correction makes the default gate EXCLUDE unless the
+    // personal-correction override stands it down — but here the classification
+    // IS a personal correction, so the gate stands down and the matrix decides.
     $plan = app(BackupPlanBuilder::class)->build($this->server);
 
     $planItem = BackupPlanItem::where('plan_id', $plan->id)
         ->where('storage_item_id', $item->id)
         ->firstOrFail();
 
-    expect($planItem->policy)->toBe(Policy::EXCLUDE)
-        ->and($planItem->included)->toBeFalse()
+    // PERSISTENT × EXPLICIT => REQUIRED, and the host-preference note is appended.
+    expect($planItem->policy)->toBe(Policy::REQUIRED)
+        ->and($planItem->included)->toBeTrue()
         ->and($planItem->reason)->toBe(
             'Immich /photos — PERSISTENT / EXPLICIT — EXPLICIT via personal correction: persistent, originally unknown'
-            .' — shared from home-nas, backed up at owner'
+            .' — shared mount — personally classified; prefer backing up at the host'
         );
-
-    // The bytes are counted once, as excluded — never as required on the consumer.
-    $plan->refresh();
-    expect($plan->excluded_size_bytes)->toBe(405_713_054_720)
-        ->and($plan->required_size_bytes)->toBe(0)
-        ->and($plan->total_size_bytes)->toBe(405_713_054_720);
 });
 
-it('does not block finalization when the shared mount is owned by a Stratum server', function (): void {
-    givenFindmnt($this->server, [
-        ['target' => '/mnt/tank', 'source' => 'home-nas:/tank/photos', 'fstype' => 'nfs', 'options' => 'rw'],
-    ]);
-
-    $item = StorageItem::factory()->forApplication($this->immich, 'immich_photos', '/photos')
-        ->create([
-            'server_id' => $this->server->id,
-            'host_path' => '/mnt/tank/photos',
-            'mount_scope' => 'shared_remote',
-        ]);
-
-    Classification::factory()->persistent()->create(['storage_item_id' => $item->id]);
-
-    $plan = app(BackupPlanBuilder::class)->build($this->server);
-
-    expect(app(PlanFinalization::class)->blockingItems($plan))->toHaveCount(0)
-        ->and($plan->blocked_reason)->toBeNull();
-});
-
-it('ASKs and blocks finalization for a shared mount exported by a host that is not a Stratum server', function (): void {
+it('EXCLUDEs an external shared mount and leaves blockingItems empty', function (): void {
     givenFindmnt($this->server, [
         ['target' => '/mnt/tank', 'source' => 'nas.example.net:/tank/photos', 'fstype' => 'nfs', 'options' => 'rw'],
     ]);
@@ -126,12 +97,10 @@ it('ASKs and blocks finalization for a shared mount exported by a host that is n
             'server_id' => $this->server->id,
             'host_path' => '/mnt/tank/photos',
             'mount_scope' => 'shared_remote',
+            'size_bytes' => 100,
         ]);
 
-    Classification::factory()->unresolved()->create([
-        'storage_item_id' => $item->id,
-        'reason' => 'UNKNOWN: no signal matched',
-    ]);
+    Classification::factory()->persistent()->create(['storage_item_id' => $item->id]);
 
     $plan = app(BackupPlanBuilder::class)->build($this->server);
 
@@ -139,26 +108,21 @@ it('ASKs and blocks finalization for a shared mount exported by a host that is n
         ->where('storage_item_id', $item->id)
         ->firstOrFail();
 
-    expect($planItem->policy)->toBe(Policy::ASK)
+    expect($planItem->policy)->toBe(Policy::EXCLUDE)
         ->and($planItem->included)->toBeFalse()
-        ->and($planItem->reason)->toBe(
-            'Immich /photos — UNRESOLVED / UNKNOWN — UNKNOWN: no signal matched'
-            .' — shared from nas.example.net, source is not a Stratum server'
-        );
+        ->and($planItem->reason)->toEndWith('shared mount from nas.example.net — host-managed, excluded by default; mark this path Persistent to include it');
 
-    expect(app(PlanFinalization::class)->blockingItems($plan))->toHaveCount(1)
+    expect(app(PlanFinalization::class)->blockingItems($plan))->toHaveCount(0)
         ->and($plan->blocked_reason)->toBeNull();
+});
 
-    app(PlanFinalization::class)->finalize($plan);
-})->throws(PlanBlockedException::class);
-
-it('ASKs and blocks finalization when the shared mount source cannot be resolved at all', function (): void {
-    // Server was never probed: no HostFact, so no findmnt table, so no source.
+it('EXCLUDEs an unresolved (no findmnt) shared mount and leaves blockingItems empty', function (): void {
     $item = StorageItem::factory()->forApplication($this->immich, 'immich_photos', '/photos')
         ->create([
             'server_id' => $this->server->id,
             'host_path' => '/mnt/tank/photos',
             'mount_scope' => 'shared_remote',
+            'size_bytes' => 100,
         ]);
 
     Classification::factory()->unresolved()->create([
@@ -172,13 +136,42 @@ it('ASKs and blocks finalization when the shared mount source cannot be resolved
         ->where('storage_item_id', $item->id)
         ->firstOrFail();
 
-    expect($planItem->policy)->toBe(Policy::ASK)
-        ->and($planItem->reason)->toBe(
-            'Immich /photos — UNRESOLVED / UNKNOWN — UNKNOWN: no signal matched'
-            .' — shared mount, source host unresolved — review pending'
-        )
-        ->and(app(PlanFinalization::class)->blockingItems($plan))->toHaveCount(1)
+    expect($planItem->policy)->toBe(Policy::EXCLUDE)
+        ->and($planItem->reason)->toEndWith('shared mount — host-managed, excluded by default; mark this path Persistent to include it');
+
+    expect(app(PlanFinalization::class)->blockingItems($plan))->toHaveCount(0)
         ->and($plan->blocked_reason)->toBeNull();
+});
+
+it('keeps an app-declared EXPLICIT classification EXCLUDEd (no personal-correction prefix)', function (): void {
+    givenFindmnt($this->server, [
+        ['target' => '/mnt/tank', 'source' => 'home-nas:/tank/photos', 'fstype' => 'nfs', 'options' => 'rw'],
+    ]);
+
+    $item = StorageItem::factory()->forApplication($this->immich, 'immich_photos', '/photos')
+        ->create([
+            'server_id' => $this->server->id,
+            'host_path' => '/mnt/tank/photos',
+            'mount_scope' => 'shared_remote',
+            'size_bytes' => 100,
+        ]);
+
+    Classification::factory()->state(fn (array $attributes) => [
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::EXPLICIT,
+        'confidence' => 100,
+        'reason' => 'EXPLICIT via curated rule: immich:/photos',
+    ])->create(['storage_item_id' => $item->id]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $planItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $item->id)
+        ->firstOrFail();
+
+    expect($planItem->policy)->toBe(Policy::EXCLUDE)
+        ->and($planItem->included)->toBeFalse()
+        ->and($planItem->reason)->toEndWith('shared mount from home-nas — host-managed, excluded by default; mark this path Persistent to include it');
 });
 
 it('leaves a local mount on the normal matrix path with no shared reason', function (): void {
@@ -209,35 +202,4 @@ it('leaves a local mount on the normal matrix path with no shared reason', funct
     expect($planItem->policy)->toBe(Policy::REQUIRED)
         ->and($planItem->included)->toBeTrue()
         ->and($planItem->reason)->toBe('Immich /photos — PERSISTENT / CONFIDENT — CONFIDENT via curated rule: immich:/photos');
-});
-
-it('does not treat another user\'s same-named server as the owner', function (): void {
-    $otherUser = User::factory()->create();
-    Server::factory()->create([
-        'user_id' => $otherUser->id,
-        'name' => 'Someone Elses NAS',
-        'hostname' => 'stranger-nas',
-    ]);
-
-    givenFindmnt($this->server, [
-        ['target' => '/mnt/tank', 'source' => 'stranger-nas:/tank/photos', 'fstype' => 'nfs', 'options' => 'rw'],
-    ]);
-
-    $item = StorageItem::factory()->forApplication($this->immich, 'immich_photos', '/photos')
-        ->create([
-            'server_id' => $this->server->id,
-            'host_path' => '/mnt/tank/photos',
-            'mount_scope' => 'shared_remote',
-        ]);
-
-    Classification::factory()->persistent()->create(['storage_item_id' => $item->id]);
-
-    $plan = app(BackupPlanBuilder::class)->build($this->server);
-
-    $planItem = BackupPlanItem::where('plan_id', $plan->id)
-        ->where('storage_item_id', $item->id)
-        ->firstOrFail();
-
-    expect($planItem->policy)->toBe(Policy::ASK)
-        ->and($planItem->reason)->toEndWith('— shared from stranger-nas, source is not a Stratum server');
 });

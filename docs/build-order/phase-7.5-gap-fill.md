@@ -155,6 +155,15 @@ NOT a Stratum server must surface for review (ASK), never silent-EXCLUDE — sam
 philosophy as UNKNOWN blocking. "Shared" is a where-the-data-lives fact from the
 environment, NOT a data_nature judgment (frozen rule 4 — never collapse dimensions).
 
+User decisions 2026-10-31: external/unresolved shared mounts are now EXCLUDED by
+default instead of ASK — a shared mount is host-managed and the consumer must never
+back it up, regardless of whether its source host resolves to a Stratum server. A
+personal `UserClassificationCorrection` on the path is the explicit per-mount opt-in
+that stands the shared gate down so the normal `(data_nature, tier)` matrix decides
+(a PERSISTENT personal correction makes the item REQUIRED, with the note "shared
+mount — personally classified; prefer backing up at the host"). External sources are
+no longer surfaced for review and no longer block finalization.
+
 - [x] **GF-17a — Spec docs: shared-storage model.** Add `mount_scope`
       (`local` | `shared_remote`) as a discovery-time StorageItem host fact in
       `classification-model.md` (§2.1 facts area — detected from findmnt fstype:

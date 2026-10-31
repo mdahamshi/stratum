@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\MountType;
 use App\Enums\Policy;
+use App\Enums\Tier;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
 use App\Models\Classification;
@@ -12,7 +13,6 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Services\Classification\ClassificationResolution;
 use App\Services\StorageDiscovery\MountSourceResolver;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -74,15 +74,12 @@ class BackupPlanBuilder
                 fn (StorageItem $item): bool => $item->mount_scope === 'shared_remote'
             );
             $findmnt = $hasSharedMount ? $this->findmntFor($server) : [];
-            $ownerServers = $hasSharedMount
-                ? Server::query()->where('user_id', $server->user_id)->get()
-                : new Collection;
 
             // Pass 1: resolve policy + resolved-source identity for every
             // non-stale, classified item. No inclusion decision mutates here —
             // the dedupe (passes 2-4) only reads this snapshot, so the outcome
             // is a pure function of the facts and is order-independent.
-            /** @var array<int, array{item: StorageItem, classification: Classification, policy: Policy, included: bool, originallyIncluded: bool, size: int, sharedReason: string|null, identity: string|null, coveredBy: string|null, coveredByItem: int|null, representative: bool, orphaned: bool}> $resolved */
+            /** @var array<int, array{item: StorageItem, classification: Classification, policy: Policy, included: bool, originallyIncluded: bool, size: int, sharedReason: string|null, sharedGateStoodDown: bool, identity: string|null, coveredBy: string|null, coveredByItem: int|null, representative: bool, orphaned: bool}> $resolved */
             $resolved = [];
             $unclassified = [];
             $resolution = new ClassificationResolution(collect());
@@ -95,10 +92,20 @@ class BackupPlanBuilder
                     continue;
                 }
 
+                // Personal-correction opt-in: a PERSISTENT × EXPLICIT classification
+                // whose reason carries the personal-correction prefix stands the
+                // shared gate down so the normal matrix decides.
+                $personalCorrectionOverride = $classification->tier === Tier::EXPLICIT
+                    && str_starts_with((string) $classification->reason, 'EXPLICIT via personal correction:');
+
                 // The shared-mount gate runs BEFORE the (data_nature, tier)
                 // matrix lookup and overrides it: a shared_remote item's policy
-                // is decided by whose data it is, never by its tier.
-                $sharedMount = $this->sharedMounts->resolve($item, $findmnt, $ownerServers);
+                // is decided by the host-managed default, never by its tier.
+                $sharedMount = $this->sharedMounts->resolve($item, $findmnt, $personalCorrectionOverride);
+
+                $sharedGateStoodDown = $item->mount_scope === 'shared_remote'
+                    && $sharedMount === null
+                    && $personalCorrectionOverride;
 
                 $policy = $sharedMount !== null
                     ? $sharedMount->policy
@@ -117,6 +124,7 @@ class BackupPlanBuilder
                     'originallyIncluded' => $included,
                     'size' => $item->size_bytes ?? 0,
                     'sharedReason' => $sharedMount?->reason,
+                    'sharedGateStoodDown' => $sharedGateStoodDown,
                     'identity' => $this->resolvedSourceIdentity($item, $findmnt),
                     'coveredBy' => null,
                     'coveredByItem' => null,
@@ -281,6 +289,10 @@ class BackupPlanBuilder
 
                 if ($entry['sharedReason'] !== null) {
                     $reason .= ' — '.$entry['sharedReason'];
+                }
+
+                if ($entry['sharedGateStoodDown']) {
+                    $reason .= ' — shared mount — personally classified; prefer backing up at the host';
                 }
 
                 if ($entry['coveredBy'] !== null) {

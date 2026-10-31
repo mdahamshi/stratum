@@ -552,8 +552,8 @@ test('shared-mount and covered-by-parent items render honesty annotations and sp
     $ruleItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_cache', '/cache')
         ->create(['server_id' => $this->server->id, 'size_bytes' => 1073741824]);
 
-    // Shared mount whose source host is not a Stratum server — ASK policy, so
-    // it must NOT be counted into the Excluded card's shared bucket.
+    // Shared mount whose source host is not a Stratum server — now also EXCLUDED
+    // by default (host-managed), so it IS counted in the shared bucket.
     $unownedSharedItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_stranger', '/mnt/stranger/photos')
         ->create(['server_id' => $this->server->id, 'size_bytes' => 3221225472]);
 
@@ -561,9 +561,9 @@ test('shared-mount and covered-by-parent items render honesty annotations and sp
         'server_id' => $this->server->id,
         'total_size_bytes' => 20401094656,
         'required_size_bytes' => 0,
-        'excluded_size_bytes' => 17179869184,
+        'excluded_size_bytes' => 20401094656,
         'review_size_bytes' => 0,
-        'unknown_size_bytes' => 3221225472,
+        'unknown_size_bytes' => 0,
     ]);
 
     $sharedPlanItem = BackupPlanItem::factory()->create([
@@ -573,7 +573,7 @@ test('shared-mount and covered-by-parent items render honesty annotations and sp
         'included' => false,
         'size_bytes' => 10737418240,
         'reason' => 'Jellyfin /mnt/tank/photos — PERSISTENT / EXPLICIT — EXPLICIT via personal correction: '
-            .'persistent, originally unknown — shared from home-nas, backed up at owner',
+            .'persistent, originally unknown — shared mount from home-nas — host-managed, excluded by default; mark this path Persistent to include it',
     ]);
 
     $coveredPlanItem = BackupPlanItem::factory()->create([
@@ -598,11 +598,11 @@ test('shared-mount and covered-by-parent items render honesty annotations and sp
     $unownedPlanItem = BackupPlanItem::factory()->create([
         'plan_id' => $plan->id,
         'storage_item_id' => $unownedSharedItem->id,
-        'policy' => Policy::ASK,
+        'policy' => Policy::EXCLUDE,
         'included' => false,
         'size_bytes' => 3221225472,
         'reason' => 'Jellyfin /mnt/stranger/photos — PERSISTENT / EXPLICIT — EXPLICIT via personal correction: '
-            .'persistent, originally unknown — shared from stranger-nas, source is not a Stratum server',
+            .'persistent, originally unknown — shared mount from stranger-nas — host-managed, excluded by default; mark this path Persistent to include it',
     ]);
 
     $this->actingAs($this->user);
@@ -632,9 +632,8 @@ test('shared-mount and covered-by-parent items render honesty annotations and sp
         return preg_match($pattern, $html, $matches) === 1 ? $matches[1] : null;
     };
 
-    // Shared bucket holds ONLY the owned shared mount: the ASK shared item
-    // (10 GB + 3 GB would read 13 GB) must not leak in.
-    expect($sizeOf($html, 'excluded-shared'))->toBe('10 GB')
+    // Shared bucket holds both default-excluded shared mounts (10 GB + 3 GB).
+    expect($sizeOf($html, 'excluded-shared'))->toBe('13 GB')
         // Covered-by-parent is bucketed EXCLUDE by the builder regardless of
         // the item's own policy, so it must appear here (5 GB, not 0 B).
         ->and($sizeOf($html, 'excluded-covered'))->toBe('5 GB')
