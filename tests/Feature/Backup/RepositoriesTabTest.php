@@ -15,6 +15,7 @@ use App\Models\Server;
 use App\Models\User;
 use App\Services\Backup\DestinationCheckResult;
 use App\Services\Backup\DestinationConnectionTester;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Js;
@@ -445,6 +446,78 @@ it('a probe that finds no repository does not stamp initialized_at', function ()
     $fresh = $this->repository->fresh();
     expect($fresh->initialized_at)->toBeNull()
         ->and($fresh->last_check_status)->toBe('ok');
+});
+
+it('edits a repository\'s retention and audits it', function (): void {
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('editRetention', $this->repository)
+        ->assertSet('showRetentionModal', true)
+        ->assertSet('keepDaily', 7)
+        ->assertSet('keepWeekly', 4)
+        ->assertSet('keepMonthly', 12)
+        ->set('keepDaily', 3)
+        ->set('keepWeekly', 2)
+        ->set('keepMonthly', 1)
+        ->call('saveRetention')
+        ->assertSet('showRetentionModal', false);
+
+    $fresh = $this->repository->fresh();
+
+    expect($fresh->keep_daily)->toBe(3)
+        ->and($fresh->keep_weekly)->toBe(2)
+        ->and($fresh->keep_monthly)->toBe(1);
+
+    $log = AuditLog::where('action', AuditAction::REPOSITORY_RETENTION_UPDATE)->first();
+
+    expect($log)->not->toBeNull()
+        ->and($log->result)->toBe(AuditResult::SUCCESS)
+        ->and($log->resource_type)->toBe(BackupRepository::class)
+        ->and($log->resource_id)->toBe($this->repository->id)
+        ->and($log->resource_label)->toBe($this->repository->path)
+        ->and($log->user_id)->toBe($this->user->id)
+        ->and($log->context['before'])->toBe(['keep_daily' => 7, 'keep_weekly' => 4, 'keep_monthly' => 12])
+        ->and($log->context['after'])->toBe(['keep_daily' => 3, 'keep_weekly' => 2, 'keep_monthly' => 1]);
+});
+
+it('rejects an out-of-range retention', function (): void {
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('editRetention', $this->repository)
+        ->set('keepDaily', 367)
+        ->call('saveRetention')
+        ->assertHasErrors(['keepDaily'])
+        ->assertSet('showRetentionModal', true);
+
+    $fresh = $this->repository->fresh();
+
+    expect($fresh->keep_daily)->toBe(7)
+        ->and($fresh->keep_weekly)->toBe(4)
+        ->and($fresh->keep_monthly)->toBe(12);
+});
+
+it('a non-owner cannot edit retention', function (): void {
+    $this->actingAs($this->otherUser);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+
+    $instance = $component->instance();
+
+    $component->call('editRetention', $this->repository)->assertForbidden();
+
+    expect(fn () => $instance->editRetention($this->repository))
+        ->toThrow(AuthorizationException::class);
+
+    $fresh = $this->repository->fresh();
+
+    expect($fresh->keep_daily)->toBe(7)
+        ->and($fresh->keep_weekly)->toBe(4)
+        ->and($fresh->keep_monthly)->toBe(12);
 });
 
 it('a probe that finds an initialized repository stamps initialized_at', function (): void {

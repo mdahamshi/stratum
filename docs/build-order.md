@@ -518,3 +518,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-01 task-481 Move the stray test imports and delete the dead probe helper
 - 2026-11-01 task-467 Refuse to initialize over an existing repository with a different password
 - 2026-11-01 task-468 Pin the storage location on each backup repository
+- 2026-11-01 task-470 Add the per-repository retention editor

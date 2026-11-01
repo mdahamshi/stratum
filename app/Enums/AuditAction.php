@@ -45,6 +45,7 @@ enum AuditAction: string
     case REPOSITORY_PURGE = 'repository.purge';
     case REPOSITORY_DELETE = 'repository.delete';
     case REPOSITORY_PASSWORD_REVEAL = 'repository.password_reveal';
+    case REPOSITORY_RETENTION_UPDATE = 'repository.retention_update';
 
     case AUTH_LOGIN = 'auth.login';
     case AUTH_LOGOUT = 'auth.logout';
@@ -78,6 +79,7 @@ enum AuditAction: string
             self::REPOSITORY_PURGE => 'Repository Purge',
             self::REPOSITORY_DELETE => 'Repository Delete',
             self::REPOSITORY_PASSWORD_REVEAL => 'Repository Password Reveal',
+            self::REPOSITORY_RETENTION_UPDATE => 'Repository Retention Update',
             self::AUTH_LOGIN => 'Auth Login',
             self::AUTH_LOGOUT => 'Auth Logout',
             self::AUTH_LOGIN_FAILED => 'Auth Login Failed',

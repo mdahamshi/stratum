@@ -80,6 +80,16 @@ new #[Title('Backup Destinations')] class extends Component {
 
     public $repositoryRestoreCountForDelete = 0;
 
+    public ?BackupRepository $editingRetentionRepository = null;
+
+    public int $keepDaily = 7;
+
+    public int $keepWeekly = 4;
+
+    public int $keepMonthly = 12;
+
+    public bool $showRetentionModal = false;
+
     // Destination form state
     public $showCreateModal = false;
 
@@ -725,6 +735,75 @@ new #[Title('Backup Destinations')] class extends Component {
     public function testRepo(BackupRepository $repository, DestinationConnectionTester $tester): void
     {
         $this->testRepository($repository, $tester);
+    }
+
+    public function editRetention(BackupRepository $repository): void
+    {
+        $this->authorize('update', $repository);
+
+        $this->editingRetentionRepository = $repository;
+        $this->keepDaily = $repository->keep_daily;
+        $this->keepWeekly = $repository->keep_weekly;
+        $this->keepMonthly = $repository->keep_monthly;
+        $this->showRetentionModal = true;
+    }
+
+    public function closeRetentionModal(): void
+    {
+        $this->showRetentionModal = false;
+        $this->editingRetentionRepository = null;
+        $this->keepDaily = 7;
+        $this->keepWeekly = 4;
+        $this->keepMonthly = 12;
+    }
+
+    public function saveRetention(AuditLogger $audit): void
+    {
+        $repository = $this->editingRetentionRepository;
+
+        if (!$repository instanceof BackupRepository) {
+            return;
+        }
+
+        $this->authorize('update', $repository);
+
+        $validated = $this->validate([
+            'keepDaily' => ['required', 'integer', 'min:0', 'max:366'],
+            'keepWeekly' => ['required', 'integer', 'min:0', 'max:52'],
+            'keepMonthly' => ['required', 'integer', 'min:0', 'max:12'],
+        ]);
+
+        $before = [
+            'keep_daily' => $repository->keep_daily,
+            'keep_weekly' => $repository->keep_weekly,
+            'keep_monthly' => $repository->keep_monthly,
+        ];
+
+        $repository->update([
+            'keep_daily' => $validated['keepDaily'],
+            'keep_weekly' => $validated['keepWeekly'],
+            'keep_monthly' => $validated['keepMonthly'],
+        ]);
+
+        $audit->record(
+            AuditAction::REPOSITORY_RETENTION_UPDATE,
+            AuditResult::SUCCESS,
+            BackupRepository::class,
+            $repository->id,
+            $repository->path,
+            [
+                'before' => $before,
+                'after' => [
+                    'keep_daily' => $validated['keepDaily'],
+                    'keep_weekly' => $validated['keepWeekly'],
+                    'keep_monthly' => $validated['keepMonthly'],
+                ],
+            ],
+            Auth::id(),
+        );
+
+        $this->dispatch('toast', text: 'Repository retention updated', variant: 'success');
+        $this->closeRetentionModal();
     }
 
     public function confirmPurgeRepository(BackupRepository $repository): void
@@ -1379,6 +1458,9 @@ new #[Title('Backup Destinations')] class extends Component {
                                         <flux:button size="xs" variant="ghost" wire:click="testRepository({{ $repository->id }})" data-test="test-repository-{{ $repository->id }}">
                                             {{ __('Test') }}
                                         </flux:button>
+                                        <flux:button size="xs" variant="ghost" wire:click="editRetention({{ $repository->id }})" data-test="retention-repository-{{ $repository->id }}">
+                                            {{ __('Retention') }}
+                                        </flux:button>
                                         <flux:button size="xs" variant="ghost" wire:click="revealPassword({{ $repository->id }})" data-test="reveal-repository-{{ $repository->id }}">
                                             {{ __('Reveal') }}
                                         </flux:button>
@@ -1416,6 +1498,29 @@ new #[Title('Backup Destinations')] class extends Component {
                     </flux:button>
                 </div>
             </div>
+        </flux:modal>
+
+        {{-- Retention Repository Modal --}}
+        <flux:modal name="retention-repository" wire:model="showRetentionModal" @close="closeRetentionModal" class="max-w-md">
+            <form wire:submit="saveRetention" class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Edit retention') }}</flux:heading>
+                    <flux:subheading>{{ $editingRetentionRepository?->path }}</flux:subheading>
+                </div>
+                <div class="space-y-4">
+                    <flux:input type="number" wire:model="keepDaily" label="{{ __('Keep daily') }}" min="0" max="366" />
+                    <flux:input type="number" wire:model="keepWeekly" label="{{ __('Keep weekly') }}" min="0" max="52" />
+                    <flux:input type="number" wire:model="keepMonthly" label="{{ __('Keep monthly') }}" min="0" max="12" />
+                </div>
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:modal.close>
+                        <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
+                    <flux:button variant="primary" type="submit" data-test="confirm-retention-repository">
+                        {{ __('Save') }}
+                    </flux:button>
+                </div>
+            </form>
         </flux:modal>
 
         {{-- Purge Repository Modal --}}
