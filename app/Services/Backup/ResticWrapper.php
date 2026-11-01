@@ -632,12 +632,16 @@ class ResticWrapper
         int $keepDaily,
         int $keepWeekly,
         int $keepMonthly,
+        ?string $host = null,
     ): array {
         $resticImage = Config::get('backup.restic_image');
         $containerName = 'stratum-restic-forget-'.uniqid();
 
         // Build restic forget command
-        $resticCmd = "forget --keep-daily {$keepDaily} --keep-weekly {$keepWeekly} --keep-monthly {$keepMonthly} --prune --json --host ".ShellQuote::quote("stratum-{$server->getKey()}");
+        $resticCmd = "forget --keep-daily {$keepDaily} --keep-weekly {$keepWeekly} --keep-monthly {$keepMonthly} --prune --json";
+        if ($host !== null) {
+            $resticCmd .= ' --host '.ShellQuote::quote($host);
+        }
 
         $cmd = $this->buildResticCommand($containerName, $env, $resticCmd, $resticImage);
 

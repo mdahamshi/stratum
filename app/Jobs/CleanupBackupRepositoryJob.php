@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\BackupRepository;
+use App\Services\Backup\BackupRunner;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Log;
+
+class CleanupBackupRepositoryJob implements ShouldQueue
+{
+    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    /** Wall-clock ceiling; matches the `cleanup` Horizon supervisor. */
+    public int $timeout = 7200;
+
+    /** One attempt: restic forget is idempotent and re-running would re-prune. */
+    public int $tries = 1;
+
+    public function __construct(
+        public int $backupRepositoryId,
+    ) {
+        $this->onConnection('redis-long');
+        $this->onQueue('cleanup');
+    }
+
+    public function handle(BackupRunner $runner): void
+    {
+        $repository = BackupRepository::with(['server', 'destination'])->find($this->backupRepositoryId);
+
+        if ($repository === null) {
+            Log::info('CleanupBackupRepositoryJob: repository not found, skipping', [
+                'backup_repository_id' => $this->backupRepositoryId,
+            ]);
+
+            return;
+        }
+
+        $prunedSnapshots = $runner->forget(
+            $repository->server,
+            $repository->destination,
+            $repository->keep_daily,
+            $repository->keep_weekly,
+            $repository->keep_monthly,
+            $repository,
+        );
+
+        Log::info('CleanupBackupRepositoryJob: pruned snapshots', [
+            'backup_repository_id' => $repository->getKey(),
+            'server_id' => $repository->server_id,
+            'pruned_count' => count($prunedSnapshots),
+        ]);
+    }
+}

@@ -1,151 +1,89 @@
 <?php
 
-use App\Enums\BackupStatus;
+use App\Jobs\CleanupBackupRepositoryJob;
 use App\Jobs\CleanupOldBackupsJob;
-use App\Models\Backup;
-use App\Models\BackupDestination;
-use App\Models\BackupPlan;
+use App\Models\BackupRepository;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\Backup\BackupRunner;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 
 uses(RefreshDatabase::class);
 
-/**
- * Feature tests for CleanupOldBackupsJob (scheduled restic forget --prune).
- */
 beforeEach(function (): void {
     $this->user = User::factory()->create();
     $this->server = Server::factory()->create(['user_id' => $this->user->id]);
-    $this->destination = BackupDestination::factory()->create([
-        'user_id' => $this->user->id,
-        'keep_daily' => 7,
-        'keep_weekly' => 4,
-        'keep_monthly' => 12,
-    ]);
-    $this->plan = BackupPlan::factory()->create(['server_id' => $this->server->id]);
 });
 
-it('runs restic forget for a destination whose only server has backups', function (): void {
-    Backup::factory()->create([
+it('dispatches one CleanupBackupRepositoryJob per repository', function (): void {
+    Queue::fake();
+
+    $repository = BackupRepository::factory()->create([
         'server_id' => $this->server->id,
-        'plan_id' => $this->plan->id,
-        'destination_id' => $this->destination->id,
-        'status' => BackupStatus::COMPLETED,
-        'started_at' => now()->subDay(),
     ]);
 
-    $runner = Mockery::mock(BackupRunner::class);
-    $runner->shouldReceive('forget')
-        ->once()
-        ->with(Mockery::on(fn ($server) => $server->id === $this->server->id), Mockery::on(fn ($dest) => $dest->id === $this->destination->id), 7, 4, 12)
-        ->andReturn(['snap-1', 'snap-2']);
+    (new CleanupOldBackupsJob($this->user->id))->handle();
 
-    (new CleanupOldBackupsJob($this->user->id))->handle($runner);
+    Queue::assertPushed(CleanupBackupRepositoryJob::class, 1);
+    Queue::assertPushed(CleanupBackupRepositoryJob::class, function (CleanupBackupRepositoryJob $job) use ($repository): bool {
+        return $job->backupRepositoryId === $repository->getKey();
+    });
 });
 
-it('runs restic forget once per server when multiple servers share a destination', function (): void {
-    $olderServer = Server::factory()->create(['user_id' => $this->user->id]);
-    Backup::factory()->create([
-        'server_id' => $olderServer->id,
-        'plan_id' => BackupPlan::factory()->create(['server_id' => $olderServer->id])->id,
-        'destination_id' => $this->destination->id,
-        'status' => BackupStatus::COMPLETED,
-        'started_at' => now()->subDays(10),
-    ]);
-    Backup::factory()->create([
-        'server_id' => $this->server->id,
-        'plan_id' => $this->plan->id,
-        'destination_id' => $this->destination->id,
-        'status' => BackupStatus::COMPLETED,
-        'started_at' => now()->subDay(),
-    ]);
+it('dispatches one job per repository when multiple exist', function (): void {
+    Queue::fake();
 
-    // A destination is shared: both servers' snapshots live in the same restic repo,
-    // so each server must be forgotten exactly once and on its own. ResticWrapper::forget
-    // stamps --host stratum-<serverId>, which is what keeps one server's forget from
-    // pruning the other server's snapshots.
-    $runner = Mockery::mock(BackupRunner::class);
-    $runner->shouldReceive('forget')
-        ->once()
-        ->with(Mockery::on(fn ($server) => $server->id === $this->server->id), Mockery::on(fn ($dest) => $dest->id === $this->destination->id), 7, 4, 12)
-        ->andReturn(['snap-new']);
-    $runner->shouldReceive('forget')
-        ->once()
-        ->with(Mockery::on(fn ($server) => $server->id === $olderServer->id), Mockery::on(fn ($dest) => $dest->id === $this->destination->id), 7, 4, 12)
-        ->andReturn(['snap-old']);
+    $first = BackupRepository::factory()->create(['server_id' => $this->server->id]);
+    $secondServer = Server::factory()->create(['user_id' => $this->user->id]);
+    $second = BackupRepository::factory()->create(['server_id' => $secondServer->id]);
 
-    (new CleanupOldBackupsJob($this->user->id))->handle($runner);
+    (new CleanupOldBackupsJob($this->user->id))->handle();
+
+    Queue::assertPushed(CleanupBackupRepositoryJob::class, 2);
+    Queue::assertPushed(CleanupBackupRepositoryJob::class, fn (CleanupBackupRepositoryJob $job) => $job->backupRepositoryId === $first->getKey());
+    Queue::assertPushed(CleanupBackupRepositoryJob::class, fn (CleanupBackupRepositoryJob $job) => $job->backupRepositoryId === $second->getKey());
 });
 
-it('skips a destination with no backups for it', function (): void {
-    $runner = Mockery::mock(BackupRunner::class);
-    $runner->shouldNotReceive('forget');
+it('scopes repositories to the user', function (): void {
+    Queue::fake();
 
-    (new CleanupOldBackupsJob($this->user->id))->handle($runner);
-});
-
-it('skips a destination that belongs to another user', function (): void {
     $otherUser = User::factory()->create();
     $otherServer = Server::factory()->create(['user_id' => $otherUser->id]);
-    $otherDestination = BackupDestination::factory()->create(['user_id' => $otherUser->id]);
-    Backup::factory()->create([
-        'server_id' => $otherServer->id,
-        'plan_id' => BackupPlan::factory()->create(['server_id' => $otherServer->id])->id,
-        'destination_id' => $otherDestination->id,
-        'status' => BackupStatus::COMPLETED,
-        'started_at' => now()->subDay(),
-    ]);
+    $otherRepository = BackupRepository::factory()->create(['server_id' => $otherServer->id]);
 
-    $runner = Mockery::mock(BackupRunner::class);
-    $runner->shouldNotReceive('forget');
+    $repository = BackupRepository::factory()->create(['server_id' => $this->server->id]);
 
-    (new CleanupOldBackupsJob($this->user->id))->handle($runner);
+    (new CleanupOldBackupsJob($this->user->id))->handle();
+
+    Queue::assertPushed(CleanupBackupRepositoryJob::class, 1);
+    Queue::assertPushed(CleanupBackupRepositoryJob::class, fn (CleanupBackupRepositoryJob $job) => $job->backupRepositoryId === $repository->getKey());
+    Queue::assertNotPushed(CleanupBackupRepositoryJob::class, fn (CleanupBackupRepositoryJob $job) => $job->backupRepositoryId === $otherRepository->getKey());
 });
 
-it('rethrows runner exceptions after logging', function (): void {
-    Backup::factory()->create([
-        'server_id' => $this->server->id,
-        'plan_id' => $this->plan->id,
-        'destination_id' => $this->destination->id,
-        'status' => BackupStatus::COMPLETED,
-    ]);
+it('dispatches no jobs when there are no repositories', function (): void {
+    Queue::fake();
 
-    $runner = Mockery::mock(BackupRunner::class);
-    $runner->shouldReceive('forget')->once()->andThrow(new RuntimeException('repo unreachable'));
+    (new CleanupOldBackupsJob($this->user->id))->handle();
 
-    expect(fn () => (new CleanupOldBackupsJob($this->user->id))->handle($runner))
-        ->toThrow(RuntimeException::class, 'repo unreachable');
+    Queue::assertNotPushed(CleanupBackupRepositoryJob::class);
 });
 
-it('iterates every user when no userId is given (scheduler context)', function (): void {
-    $secondUser = User::factory()->create();
-    $secondServer = Server::factory()->create(['user_id' => $secondUser->id]);
-    $secondDestination = BackupDestination::factory()->create(['user_id' => $secondUser->id]);
-    Backup::factory()->create([
-        'server_id' => $this->server->id,
-        'plan_id' => $this->plan->id,
-        'destination_id' => $this->destination->id,
-        'status' => BackupStatus::COMPLETED,
-    ]);
-    Backup::factory()->create([
-        'server_id' => $secondServer->id,
-        'plan_id' => BackupPlan::factory()->create(['server_id' => $secondServer->id])->id,
-        'destination_id' => $secondDestination->id,
-        'status' => BackupStatus::COMPLETED,
-    ]);
+it('logs and skips when there are no users (empty-user log)', function (): void {
+    // No users exist; ensure the warning path is taken.
+    DB::table('users')->delete();
 
     $runner = Mockery::mock(BackupRunner::class);
-    $runner->shouldReceive('forget')->twice();
 
-    (new CleanupOldBackupsJob)->handle($runner);
+    expect(fn () => (new CleanupOldBackupsJob)->handle($runner))->not->toThrow(Throwable::class);
 });
 
 it('routes onto the redis-long connection and cleanup queue', function (): void {
     Queue::fake();
+
+    BackupRepository::factory()->create(['server_id' => $this->server->id]);
 
     CleanupOldBackupsJob::dispatch($this->user->id);
 

@@ -63,7 +63,7 @@ final class E2EFixture
         $this->repository = BackupRepository::create([
             'backup_destination_id' => $this->destination->id,
             'server_id' => $this->server->id,
-            'path' => '',
+            'path' => 'server-'.$this->server->id,
             'repository_password' => 'restic-repo-password',
             'keep_daily' => 7,
             'keep_weekly' => 4,

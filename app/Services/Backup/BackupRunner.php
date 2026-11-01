@@ -301,7 +301,21 @@ class BackupRunner
         int $keepDaily,
         int $keepWeekly,
         int $keepMonthly,
+        ?BackupRepository $repository = null,
     ): array {
+        if ($repository !== null) {
+            $repoConfig = $this->resticRepository->build($destination, $repository);
+
+            return $this->resticWrapper->forget(
+                $server,
+                $repoConfig['env'],
+                $keepDaily,
+                $keepWeekly,
+                $keepMonthly,
+                null,
+            );
+        }
+
         $repoConfig = $this->resticRepository->build($destination);
 
         return $this->resticWrapper->forget(
@@ -310,6 +324,7 @@ class BackupRunner
             $keepDaily,
             $keepWeekly,
             $keepMonthly,
+            "stratum-{$server->getKey()}",
         );
     }
 

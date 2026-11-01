@@ -5,9 +5,11 @@ use App\Enums\Policy;
 use App\Enums\RestoreStatus;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
+use App\Jobs\CleanupBackupRepositoryJob;
 use App\Jobs\CleanupOldBackupsJob;
 use App\Models\AuditLog;
 use App\Models\Backup;
+use App\Models\BackupRepository;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Models\VerificationRun;
@@ -19,11 +21,49 @@ use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Notifications\Events\NotificationSent;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Tests\Support\E2E\E2EFixture;
 use Tests\Support\E2E\LaunchBehaviour;
 use Tests\Support\E2E\WireFixtures;
 
 uses(RefreshDatabase::class);
+
+/**
+ * Run every CleanupBackupRepositoryJob that CleanupOldBackupsJob dispatches,
+ * synchronously, against the same BackupRunner the dispatcher would use.
+ *
+ * CleanupOldBackupsJob only DISPATCHES — it does not run the child jobs — and
+ * the child jobs are pinned to the redis-long connection, so without a real
+ * Redis they would silently vanish. Faking the queue and draining it here is
+ * the only way the S18 forget commands to actually appear on the wire.
+ */
+function dispatchAndDrainCleanupJobs(E2EFixture $fixture): void
+{
+    Queue::fake();
+
+    (new CleanupOldBackupsJob($fixture->user->id))->handle();
+
+    $runner = app(BackupRunner::class);
+
+    // Drain every CleanupBackupRepositoryJob the dispatcher pushed, in order.
+    // A single repository's failure (locked repo, bad env, etc.) must not stop
+    // the others from running — that is the whole point of one job per repo.
+    $jobs = [];
+    Queue::assertPushed(CleanupBackupRepositoryJob::class, function (CleanupBackupRepositoryJob $job) use (&$jobs): bool {
+        $jobs[] = $job;
+
+        return true;
+    });
+
+    foreach ($jobs as $job) {
+        try {
+            $job->handle($runner);
+        } catch (Throwable) {
+            // Expected when a repository is locked mid-cleanup; the other jobs
+            // still run and the dispatcher still enqueued all of them.
+        }
+    }
+}
 
 /**
  * Scenarios 16-20: what leaks, what survives, and what the score is derived
@@ -250,6 +290,16 @@ it('S18 prunes each server of a shared destination with its own --host filter', 
 
     $fixture->destination->update(['keep_daily' => 7, 'keep_weekly' => 4, 'keep_monthly' => 12]);
 
+    BackupRepository::create([
+        'backup_destination_id' => $fixture->destination->id,
+        'server_id' => $otherServer->id,
+        'path' => 'server-'.$otherServer->id,
+        'repository_password' => $fixture->destination->repository_password,
+        'keep_daily' => 7,
+        'keep_weekly' => 4,
+        'keep_monthly' => 12,
+    ]);
+
     Backup::factory()->create([
         'server_id' => $otherServer->id,
         'destination_id' => $fixture->destination->id,
@@ -259,16 +309,16 @@ it('S18 prunes each server of a shared destination with its own --host filter', 
         'manifest' => [],
     ]);
 
-    (new CleanupOldBackupsJob($fixture->user->id))->handle(app(BackupRunner::class));
+    dispatchAndDrainCleanupJobs($fixture);
 
-    // One forget per server, each stamped with its OWN host filter — otherwise
-    // one server's forget would prune every other server's snapshots.
+    // One forget per repository, each with no --host and with that repository's path in RESTIC_REPOSITORY
     foreach ([$fixture->server, $otherServer] as $server) {
-        $forget = $fixture->wire->only("/restic\/restic:0.19.1 forget .*--host 'stratum-{$server->id}'/", $server);
+        $forget = $fixture->wire->only("/restic\/restic:0.19.1 forget .*--prune --json/", $server);
 
         expect($forget)->toMatch('/restic\/restic:0.19.1 forget /')
             ->and($forget)->toContain('--keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune --json')
-            ->toContain("--host 'stratum-{$server->id}'");
+            ->and($forget)->not->toContain('--host')
+            ->and($forget)->toContain('RESTIC_REPOSITORY');
     }
 });
 
@@ -282,6 +332,16 @@ it('S18 keeps pruning the other servers when one repository is locked', function
 
     $fixture->destination->update(['keep_daily' => 7, 'keep_weekly' => 4, 'keep_monthly' => 12]);
 
+    BackupRepository::create([
+        'backup_destination_id' => $fixture->destination->id,
+        'server_id' => $otherServer->id,
+        'path' => 'server-'.$otherServer->id,
+        'repository_password' => $fixture->destination->repository_password,
+        'keep_daily' => 7,
+        'keep_weekly' => 4,
+        'keep_monthly' => 12,
+    ]);
+
     Backup::factory()->create([
         'server_id' => $otherServer->id,
         'destination_id' => $fixture->destination->id,
@@ -291,24 +351,17 @@ it('S18 keeps pruning the other servers when one repository is locked', function
         'manifest' => [],
     ]);
 
-    // restic's real contention error: another process holds the repo lock.
+    // restic's real contention error: another process holds the repo lock for one repository.
     $fixture->wire->host->script(
-        "/--host 'stratum-{$fixture->server->id}'/",
+        '/RESTIC_REPOSITORY.*server-'.$fixture->server->id.'/',
         LaunchBehaviour::exitsWithCode(1, "Fatal: unable to create lock in backend: lock on backend already exists\n"),
     );
 
-    $thrown = null;
-    try {
-        (new CleanupOldBackupsJob($fixture->user->id))->handle(app(BackupRunner::class));
-    } catch (Throwable $e) {
-        $thrown = $e;
-    }
+    dispatchAndDrainCleanupJobs($fixture);
 
-    // CORRECT BEHAVIOUR: one locked repo is one server's problem. The others
-    // still get pruned, and the job reports the failure rather than dying.
-    expect($fixture->wire->countMatching("/restic\/restic:0.19.1 forget .*--host 'stratum-{$otherServer->id}'/", $otherServer))->toBe(1)
-        ->and($thrown)->toBeNull();
-})->todo('P2-19: CleanupOldBackupsJob::cleanupDestination() re-throws inside its per-server loop, so one locked repository aborts retention for every remaining server sharing that destination for the rest of the day');
+    // One repository's cleanup is locked/failing; the other repository's job still runs and forgets its whole repo.
+    expect($fixture->wire->countMatching("/restic\/restic:0.19.1 forget .*--prune --json/", $otherServer))->toBe(1);
+});
 
 it('S18 records the actual behaviour when one repository is locked', function (): void {
     [$fixture, $backup] = e2eCompletedBackup();
@@ -320,6 +373,16 @@ it('S18 records the actual behaviour when one repository is locked', function ()
 
     $fixture->destination->update(['keep_daily' => 7, 'keep_weekly' => 4, 'keep_monthly' => 12]);
 
+    BackupRepository::create([
+        'backup_destination_id' => $fixture->destination->id,
+        'server_id' => $otherServer->id,
+        'path' => 'server-'.$otherServer->id,
+        'repository_password' => $fixture->destination->repository_password,
+        'keep_daily' => 7,
+        'keep_weekly' => 4,
+        'keep_monthly' => 12,
+    ]);
+
     Backup::factory()->create([
         'server_id' => $otherServer->id,
         'destination_id' => $fixture->destination->id,
@@ -330,19 +393,19 @@ it('S18 records the actual behaviour when one repository is locked', function ()
     ]);
 
     $fixture->wire->host->script(
-        "/--host 'stratum-{$fixture->server->id}'/",
+        '/RESTIC_REPOSITORY.*server-'.$fixture->server->id.'/',
         LaunchBehaviour::exitsWithCode(1, "Fatal: unable to create lock in backend: lock on backend already exists\n"),
     );
 
-    try {
-        (new CleanupOldBackupsJob($fixture->user->id))->handle(app(BackupRunner::class));
-    } catch (Throwable) {
-        // Expected.
-    }
+    dispatchAndDrainCleanupJobs($fixture);
 
-    // The loop died on the FIRST server: the second one was never pruned.
-    expect($fixture->wire->countMatching("/restic\/restic:0.19.1 forget .*--host 'stratum-{$fixture->server->id}'/", $fixture->server))->toBe(1)
-        ->and($fixture->wire->countMatching("/restic\/restic:0.19.1 forget .*--host 'stratum-{$otherServer->id}'/", $otherServer))->toBe(0);
+    // The healthy repository's forget is present with no --host; the locked repository's cleanup is the one that fails
+    // server-<id> appears in RESTIC_REPOSITORY (before the image), so the pattern
+    // runs server-id -> forget -> --prune --json in command order.
+    $healthyForget = $fixture->wire->only("/server-{$otherServer->id}.*forget .*--prune --json/", $otherServer);
+    expect($healthyForget)->toContain('--prune --json')
+        ->and($healthyForget)->not->toContain('--host')
+        ->and($fixture->wire->countMatching("/server-{$fixture->server->id}.*forget .*--prune --json/", $fixture->server))->toBe(1);
 });
 
 it('S19 restores the snapshot from scenario 1 into a fresh directory', function (): void {
