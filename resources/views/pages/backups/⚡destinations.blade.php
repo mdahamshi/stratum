@@ -463,7 +463,7 @@ new #[Title('Backup Destinations')] class extends Component {
             return;
         }
 
-        if ($this->backupCountForDelete > 0 && !$this->consentDeleteDestination) {
+        if (($this->backupCountForDelete > 0 || $this->repositoryCountForDelete > 0) && !$this->consentDeleteDestination) {
             Flux::toast(variant: 'danger', text: __('You must confirm that you understand this action deletes Storvanta records only.'));
 
             return;
@@ -1257,7 +1257,7 @@ new #[Title('Backup Destinations')] class extends Component {
                     </div>
                 @endif
 
-                @if ($backupCountForDelete > 0)
+                @if ($backupCountForDelete > 0 || $repositoryCountForDelete > 0)
                     <div class="space-y-3 text-sm">
                         <div>
                             <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Backup runs to be deleted') }}:
@@ -1288,7 +1288,7 @@ new #[Title('Backup Destinations')] class extends Component {
                         <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
                     </flux:modal.close>
 
-                    <flux:button variant="danger" type="submit" loading="delete" data-test="confirm-delete-destination" :disabled="$backupCountForDelete > 0 && !$consentDeleteDestination">
+                    <flux:button variant="danger" type="submit" loading="delete" data-test="confirm-delete-destination" :disabled="($backupCountForDelete > 0 || $repositoryCountForDelete > 0) && !$consentDeleteDestination">
                         {{ __('Delete') }}
                     </flux:button>
                 </div>

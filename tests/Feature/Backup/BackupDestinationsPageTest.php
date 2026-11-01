@@ -1654,6 +1654,40 @@ it('never calls forgetSnapshot when deleting a destination', function (): void {
     expect(BackupDestination::find($destination->id))->toBeNull();
 });
 
+it('requires acknowledgement when the account has repositories but no backups', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Repo Destination',
+    ]);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $repository = BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('confirmDelete', $destination);
+
+    $component->assertSee('Deleting a destination removes Storvanta\'s records only. Nothing in the remote repository is deleted.')
+        ->assertSeeHtml('data-test="consent-delete-destination"')
+        ->assertSeeHtml('disabled');
+
+    $component->call('delete');
+
+    expect(BackupDestination::find($destination->id))->not->toBeNull()
+        ->and(BackupRepository::find($repository->id))->not->toBeNull();
+
+    $component->set('consentDeleteDestination', true)
+        ->call('delete')
+        ->assertSet('showDeleteModal', false);
+
+});
+
 it('shows the repository count in the account delete confirmation', function (): void {
     $user = User::factory()->create();
     $this->actingAs($user);
@@ -1707,6 +1741,7 @@ it('deleting an account removes its repository records', function (): void {
 
     Livewire::test('pages::backups.destinations')
         ->call('confirmDelete', $destination)
+        ->set('consentDeleteDestination', true)
         ->call('delete')
         ->assertSet('showDeleteModal', false);
 
@@ -1734,6 +1769,7 @@ it('the destination delete audit context records the repository count', function
 
     Livewire::test('pages::backups.destinations')
         ->call('confirmDelete', $destination)
+        ->set('consentDeleteDestination', true)
         ->call('delete')
         ->assertSet('showDeleteModal', false);
 
