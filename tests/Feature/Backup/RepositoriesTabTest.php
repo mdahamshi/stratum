@@ -15,6 +15,7 @@ use App\Models\Server;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Js;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 
@@ -271,6 +272,35 @@ it('refuses to delete while a restore is running', function (): void {
     expect(AuditLog::where('action', AuditAction::REPOSITORY_DELETE)->exists())->toBeFalse();
 });
 
+it('refuses to delete while a backup is running', function (): void {
+    $this->actingAs($this->user);
+
+    $backup = Backup::factory()->create([
+        'repository_id' => $this->repository->id,
+        'server_id' => $this->server->id,
+        'status' => BackupStatus::RUNNING,
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmDeleteRepository', $this->repository)
+        ->assertSet('showDeleteRepositoryModal', true)
+        ->set('consentDeleteRepository', true)
+        ->call('deleteRepository')
+        ->assertDispatched('toast-show', function ($name, $params) {
+            $text = $params['slots']['text'] ?? '';
+
+            return ($params['dataset']['variant'] ?? null) === 'danger'
+                && str_contains($text, 'backup');
+        })
+        ->assertSet('showDeleteRepositoryModal', true);
+
+    expect(BackupRepository::find($this->repository->id))->not->toBeNull()
+        ->and(Backup::find($backup->id))->not->toBeNull();
+
+    expect(AuditLog::where('action', AuditAction::REPOSITORY_DELETE)->exists())->toBeFalse();
+});
+
 it('purge requires the typed path and dispatches the job', function (): void {
     Queue::fake();
 
@@ -391,7 +421,7 @@ it('renders the reveal copy handler with a JSON-encoded password', function (): 
 
     $html = $component->html();
 
-    $expected = \Illuminate\Support\Js::from('seg\\ment')->toHtml();
+    $expected = Js::from('seg\\ment')->toHtml();
 
     expect($html)->toContain('navigator.clipboard.writeText('.$expected)
         ->and($html)->not->toContain("navigator.clipboard.writeText('seg\\ment')");

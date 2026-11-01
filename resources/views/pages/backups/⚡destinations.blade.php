@@ -841,6 +841,16 @@ new #[Title('Backup Destinations')] class extends Component {
             return;
         }
 
+        if (
+            Backup::where('repository_id', $repository->id)
+                ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
+                ->exists()
+        ) {
+            Flux::toast(variant: 'danger', text: __('Cannot delete the repository while a backup is queued or running. Wait for it to finish or delete the backup first.'));
+
+            return;
+        }
+
         $deletedBackupCount = $repository->backups()->count();
         $deletedRestoreCount = Restore::whereIn('backup_id', $repository->backups()->pluck('id'))->count();
 
