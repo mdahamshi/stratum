@@ -4,12 +4,7 @@ namespace App\Jobs;
 
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
-use App\Enums\BackupStatus;
-use App\Enums\RestoreStatus;
-use App\Enums\ServerConnectionStatus;
-use App\Models\Backup;
 use App\Models\BackupRepository;
-use App\Models\Restore;
 use App\Services\AuditLogger;
 use App\Services\Backup\BackupRunner;
 use App\Services\Backup\ResticRepository;
@@ -50,27 +45,6 @@ class PurgeBackupRepositoryJob implements ShouldBeUnique, ShouldQueue
         $this->onQueue('cleanup');
     }
 
-    public static function refusalReason(BackupRepository $repository): ?string
-    {
-        if ($repository->server->connection_status !== ServerConnectionStatus::CONNECTED) {
-            return 'The repository server is not connected; reconnect the server before purging.';
-        }
-
-        if (Backup::where('repository_id', $repository->id)
-            ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
-            ->exists()) {
-            return 'A backup is queued or running for this repository; wait for it to finish before purging.';
-        }
-
-        if (Restore::whereHas('backup', fn ($q) => $q->where('repository_id', $repository->id))
-            ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
-            ->exists()) {
-            return 'A restore is queued or running for this repository; wait for it to finish before purging.';
-        }
-
-        return null;
-    }
-
     public function handle(BackupRunner $runner, ResticRepository $resticRepository, ResticWrapper $wrapper, AuditLogger $audit): void
     {
         $repository = BackupRepository::with(['server', 'destination'])->find($this->backupRepositoryId);
@@ -98,7 +72,7 @@ class PurgeBackupRepositoryJob implements ShouldBeUnique, ShouldQueue
                 throw new RuntimeException('The repository does not belong to the acting user.');
             }
 
-            $refusal = self::refusalReason($repository);
+            $refusal = $repository->purgeRefusal();
 
             if ($refusal !== null) {
                 $audit->record(AuditAction::REPOSITORY_PURGE, AuditResult::FAILURE, BackupRepository::class, $repository->id, $repository->path, ['error' => $refusal], $this->userId);

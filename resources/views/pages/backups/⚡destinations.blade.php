@@ -764,7 +764,7 @@ new #[Title('Backup Destinations')] class extends Component {
             return;
         }
 
-        $refusal = PurgeBackupRepositoryJob::refusalReason($repository);
+        $refusal = $repository->purgeRefusal();
 
         if ($refusal !== null) {
             Flux::toast(variant: 'danger', text: $refusal);

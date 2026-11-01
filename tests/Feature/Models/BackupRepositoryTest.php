@@ -103,3 +103,15 @@ test('the policy allows only the owning user', function (): void {
         ->and(Gate::forUser($other)->denies('update', $repository))->toBeTrue()
         ->and(Gate::forUser($other)->denies('delete', $repository))->toBeTrue();
 });
+
+test('returns null when the repository is purgeable', function (): void {
+    $user = User::factory()->create();
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $repository = BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+    ]);
+
+    expect($repository->purgeRefusal())->toBeNull();
+});

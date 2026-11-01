@@ -2,6 +2,9 @@
 
 namespace App\Models;
 
+use App\Enums\BackupStatus;
+use App\Enums\RestoreStatus;
+use App\Enums\ServerConnectionStatus;
 use Database\Factories\BackupRepositoryFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -60,6 +63,23 @@ class BackupRepository extends Model
     public function backups(): HasMany
     {
         return $this->hasMany(Backup::class, 'repository_id');
+    }
+
+    public function purgeRefusal(): ?string
+    {
+        if ($this->server->connection_status !== ServerConnectionStatus::CONNECTED) {
+            return 'The repository server is not connected; reconnect the server before purging.';
+        }
+
+        if ($this->backups()->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])->exists()) {
+            return 'A backup is queued or running for this repository; wait for it to finish before purging.';
+        }
+
+        if ($this->backups()->whereHas('restores', fn ($q) => $q->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING]))->exists()) {
+            return 'A restore is queued or running for this repository; wait for it to finish before purging.';
+        }
+
+        return null;
     }
 
     /**
