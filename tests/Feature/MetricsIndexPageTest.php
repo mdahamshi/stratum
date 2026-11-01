@@ -299,7 +299,7 @@ test('backup size reduction shows 80% with df snapshot and completed backup mani
 
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => BackupDestination::factory()->create()->id,
+        'repository_id' => backup_repository_for($server, BackupDestination::factory()->create(['user_id' => $server->user_id]))->id,
         'status' => BackupStatus::COMPLETED,
         'completed_at' => now(),
         'manifest' => [
@@ -341,7 +341,7 @@ test('backup size reduction shows 0% when stored equals baseline', function (): 
 
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => BackupDestination::factory()->create()->id,
+        'repository_id' => backup_repository_for($server, BackupDestination::factory()->create(['user_id' => $server->user_id]))->id,
         'status' => BackupStatus::COMPLETED,
         'completed_at' => now(),
         'manifest' => [
@@ -413,7 +413,7 @@ test('backup savings card renders first inside the metrics card grid', function 
 
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => BackupDestination::factory()->create()->id,
+        'repository_id' => backup_repository_for($server, BackupDestination::factory()->create(['user_id' => $server->user_id]))->id,
         'status' => BackupStatus::COMPLETED,
         'completed_at' => now(),
         'manifest' => [

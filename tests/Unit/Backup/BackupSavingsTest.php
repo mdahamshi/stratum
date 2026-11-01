@@ -46,7 +46,7 @@ it('latest-run stored_bytes wins', function (): void {
 
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'completed_at' => now()->subMinutes(10),
         'manifest' => [
             'snapshot' => [
@@ -58,7 +58,7 @@ it('latest-run stored_bytes wins', function (): void {
 
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'completed_at' => now(),
         'manifest' => [
             'snapshot' => [
@@ -82,7 +82,7 @@ it('missing baseline -> nulls', function (): void {
 
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'completed_at' => now(),
         'manifest' => [
             'snapshot' => [
@@ -128,7 +128,7 @@ it('exact rounding math on a chosen pair', function (): void {
 
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'completed_at' => now(),
         'manifest' => [
             'snapshot' => [
@@ -173,7 +173,7 @@ it('excluded_bytes flows from a finalized plan', function (): void {
 
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'completed_at' => now(),
         'manifest' => [
             'snapshot' => [
@@ -222,7 +222,7 @@ it('completed backup with total_bytes but no stored_bytes and no bytes_added -> 
 
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'completed_at' => now(),
         'manifest' => [
             'snapshot' => [
@@ -245,7 +245,7 @@ it('finalized plan with blocked_reason set and excluded_size_bytes = 777 -> excl
     // Create a completed backup so scanned_bytes is not null
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'completed_at' => now(),
         'manifest' => [
             'snapshot' => [
@@ -283,7 +283,7 @@ it('latest completed backup without stored_bytes ignores older bytes_added', fun
     // Older completed backup WITH bytes_added (should be IGNORED after the change)
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'completed_at' => now()->subHours(2),
         'manifest' => [
             'snapshot' => [
@@ -296,7 +296,7 @@ it('latest completed backup without stored_bytes ignores older bytes_added', fun
     // Latest completed backup WITH total_bytes but NO stored_bytes
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'completed_at' => now()->subHour(),
         'manifest' => [
             'snapshot' => [

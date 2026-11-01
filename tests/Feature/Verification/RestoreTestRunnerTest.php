@@ -664,8 +664,7 @@ it('selects the correct backup with nulls-last ordering: newer COMPLETED wins ov
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $application = Application::factory()->create([
         'server_id' => $server->id,
@@ -676,7 +675,7 @@ it('selects the correct backup with nulls-last ordering: newer COMPLETED wins ov
     // Older COMPLETED backup (should NOT be selected)
     $olderBackup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'completed_at' => now()->subMinutes(55),
         'snapshot_id' => 'snap-older',
@@ -686,7 +685,7 @@ it('selects the correct backup with nulls-last ordering: newer COMPLETED wins ov
     // Newer COMPLETED backup (should BE selected - nulls-last winner)
     $newerBackup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'completed_at' => now()->subMinutes(10),
         'snapshot_id' => 'snap-newer',
@@ -696,7 +695,7 @@ it('selects the correct backup with nulls-last ordering: newer COMPLETED wins ov
     // RUNNING backup with NULL completed_at (should sort LAST with nulls-last, never win)
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subMinutes(5),
         'completed_at' => null,
@@ -746,8 +745,7 @@ it('selects the older COMPLETED backup when the newer COMPLETED has no snapshot_
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $application = Application::factory()->create([
         'server_id' => $server->id,
@@ -758,7 +756,7 @@ it('selects the older COMPLETED backup when the newer COMPLETED has no snapshot_
     // Newer COMPLETED backup WITHOUT snapshot_id (should be skipped due to restorableOnly=true)
     $newerNoSnapshot = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'completed_at' => now()->subMinutes(10),
         'snapshot_id' => null,
@@ -768,7 +766,7 @@ it('selects the older COMPLETED backup when the newer COMPLETED has no snapshot_
     // Older COMPLETED backup WITH snapshot_id (should BE selected)
     $olderWithSnapshot = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'completed_at' => now()->subMinutes(55),
         'snapshot_id' => 'snap-older-restorable',
@@ -778,7 +776,7 @@ it('selects the older COMPLETED backup when the newer COMPLETED has no snapshot_
     // RUNNING backup with NULL completed_at (should sort LAST)
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subMinutes(5),
         'completed_at' => null,
@@ -827,12 +825,11 @@ it('selects the owning app by largest PERSISTENT docker-volume storage item, not
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'abc123',
     ]);

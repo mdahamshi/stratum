@@ -107,7 +107,7 @@ class DestinationConnectionTester
      * it delegates to does not throw today, but this method does not promise
      * that.
      */
-    public function test(Server $server, BackupDestination $destination, ?BackupRepository $repository = null): DestinationCheckResult
+    public function test(Server $server, BackupDestination $destination, BackupRepository $repository): DestinationCheckResult
     {
         $container = 'stratum-restic-probe-'.uniqid();
 
@@ -137,7 +137,7 @@ class DestinationConnectionTester
      *   whose message shape deserves its own change; the sanitisation lives
      *   here, at the boundary that decides what a FAILED result may say.
      */
-    private function probe(Server $server, BackupDestination $destination, string $container, ?BackupRepository $repositoryRow = null): DestinationCheckResult
+    private function probe(Server $server, BackupDestination $destination, string $container, BackupRepository $repositoryRow): DestinationCheckResult
     {
         try {
             $repository = $this->resticRepository->build($destination, $repositoryRow);

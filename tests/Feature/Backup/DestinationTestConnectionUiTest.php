@@ -62,7 +62,7 @@ function fillProbeForm(string $serverId): array
         'region' => 'us-east-1',
         'accessKey' => 'AKIATYPED',
         'secretKey' => 'typed-secret',
-        'repository' => 'rest:https://acct.example.com/stratum-backups',
+        'path_prefix' => 'rest:https://acct.example.com/stratum-backups',
         'repositoryPassword' => 'typed-passphrase',
         'testServerId' => $serverId,
     ];
@@ -90,8 +90,7 @@ it('renders each verdict verbatim, persisting and queueing nothing', function (
         ->set('region', 'us-east-1')
         ->set('accessKey', 'AKIATYPED')
         ->set('secretKey', 'typed-secret')
-        ->set('repository', 'rest:https://acct.example.com/stratum-backups')
-        ->set('repositoryPassword', 'typed-passphrase')
+        ->set('path_prefix', 'rest:https://acct.example.com/stratum-backups')
         ->set('testServerId', (string) $server->id)
         ->call('testConnection')
         ->assertOk()
@@ -111,10 +110,9 @@ it('renders each verdict verbatim, persisting and queueing nothing', function (
         ->and($calls[0]['destination']->endpoint)->toBe('acct.example.com')
         ->and($calls[0]['destination']->bucket)->toBe('stratum-backups')
         ->and($calls[0]['destination']->region)->toBe('us-east-1')
-        ->and($calls[0]['destination']->repository)->toBe('rest:https://acct.example.com/stratum-backups')
+        ->and($calls[0]['destination']->path_prefix)->toBe('rest:https://acct.example.com/stratum-backups')
         ->and($calls[0]['destination']->access_key)->toBe('AKIATYPED')
-        ->and($calls[0]['destination']->secret_key)->toBe('typed-secret')
-        ->and($calls[0]['destination']->repository_password)->toBe('typed-passphrase');
+        ->and($calls[0]['destination']->secret_key)->toBe('typed-secret');
 })->with([
     'initialized' => fn () => [
         DestinationCheckResult::initialized(),
@@ -137,7 +135,6 @@ it('probes the stored secrets when the edit form leaves them blank, and typed on
         'user_id' => $user->id,
         'access_key' => 'AKIASTORED',
         'secret_key' => 'stored-secret',
-        'repository_password' => 'stored-passphrase',
     ]);
     $this->actingAs($user);
 
@@ -155,8 +152,7 @@ it('probes the stored secrets when the edit form leaves them blank, and typed on
 
     expect($calls)->toHaveCount(1)
         ->and($calls[0]['destination']->access_key)->toBe('AKIASTORED')
-        ->and($calls[0]['destination']->secret_key)->toBe('stored-secret')
-        ->and($calls[0]['destination']->repository_password)->toBe('stored-passphrase');
+        ->and($calls[0]['destination']->secret_key)->toBe('stored-secret');
 
     // A retyped key is what the user wants tested, and only that key.
     $calls = [];
@@ -344,8 +340,7 @@ it('renders the phase name and elapsed seconds in the failure callout', function
         ->set('region', 'us-east-1')
         ->set('accessKey', 'AKIATYPED')
         ->set('secretKey', 'typed-secret')
-        ->set('repository', 'rest:https://acct.example.com/stratum-backups')
-        ->set('repositoryPassword', 'typed-passphrase')
+        ->set('path_prefix', 'rest:https://acct.example.com/stratum-backups')
         ->set('testServerId', (string) $server->id)
         ->call('testConnection')
         ->assertOk()

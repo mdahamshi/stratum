@@ -59,6 +59,7 @@ use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
+use App\Models\BackupRepository;
 use App\Models\Classification;
 use App\Models\RecoveryScore;
 use App\Models\Report;
@@ -67,6 +68,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\VerificationRun;
 use App\Services\AuditLogger;
+use App\Services\Backup\BackupRepositoryProvisioner;
 use App\Services\Backup\DestinationCheckResult;
 use App\Services\Backup\DestinationConnectionTester;
 use App\Services\Backup\ResticRepository;
@@ -276,12 +278,20 @@ function jobCreateServerFixtures(): array
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
+        'path_prefix' => 'test/repo',
+    ]);
+    $repository = BackupRepository::create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'path' => 'test/repo',
         'repository_password' => 'password123',
+        'keep_daily' => 7,
+        'keep_weekly' => 4,
+        'keep_monthly' => 12,
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => $repository->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'abc123',
     ]);
@@ -334,8 +344,7 @@ function createBackupTestFixtures(): array
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
@@ -379,12 +388,20 @@ function createRestorableFixtures(): array
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
+        'path_prefix' => 'test/repo',
+    ]);
+    $repository = BackupRepository::create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'path' => 'test/repo',
         'repository_password' => 'password123',
+        'keep_daily' => 7,
+        'keep_weekly' => 4,
+        'keep_monthly' => 12,
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => $repository->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'abc123',
         'manifest' => ['db_dumps' => [['status' => 'ok']]],
@@ -422,12 +439,20 @@ function createRestoreTestFixtures(): array
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
+        'path_prefix' => 'test/repo',
+    ]);
+    $repository = BackupRepository::create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'path' => 'test/repo',
         'repository_password' => 'password123',
+        'keep_daily' => 7,
+        'keep_weekly' => 4,
+        'keep_monthly' => 12,
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => $repository->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'abc123',
     ]);
@@ -763,4 +788,15 @@ function cannedDumpExecutor(array &$executed, array &$servers = [], array $overr
         ->with(Mockery::type(Server::class));
 
     return $executor;
+}
+
+/**
+ * Resolve (or provision) the BackupRepository for a (server, destination) pair.
+ *
+ * Tests historically keyed backups by destination id via the now-removed
+ * Backup::booted() shim; this helper provides the real repository id.
+ */
+function backup_repository_for(Server $server, BackupDestination $destination): BackupRepository
+{
+    return app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
 }

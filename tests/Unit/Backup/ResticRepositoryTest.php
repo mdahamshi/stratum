@@ -2,6 +2,7 @@
 
 use App\Enums\BackupDriver;
 use App\Models\BackupDestination;
+use App\Models\BackupRepository;
 use App\Models\User;
 use App\Services\Backup\ResticRepository;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -28,10 +29,10 @@ it('builds s3 URL for AWS S3 without path', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::S3->value,
         'endpoint' => null,
-        'repository' => '',
+        'path_prefix' => '',
         'bucket' => 'my-bucket',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['repository'])->toBe('s3:my-bucket');
 });
 
@@ -40,10 +41,10 @@ it('builds s3 URL for AWS S3 with path', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::S3->value,
         'endpoint' => null,
-        'repository' => 'my/prefix',
+        'path_prefix' => 'my/prefix',
         'bucket' => 'my-bucket',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['repository'])->toBe('s3:my-bucket/my/prefix');
 });
 
@@ -52,10 +53,10 @@ it('builds s3 URL for R2 without path', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::R2->value,
         'endpoint' => 'https://accountid.r2.cloudflarestorage.com',
-        'repository' => '',
+        'path_prefix' => '',
         'bucket' => 'my-bucket',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['repository'])->toBe('s3:https://accountid.r2.cloudflarestorage.com/my-bucket');
 });
 
@@ -64,10 +65,10 @@ it('builds s3 URL for R2 with path', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::R2->value,
         'endpoint' => 'https://accountid.r2.cloudflarestorage.com',
-        'repository' => 'backups/server1',
+        'path_prefix' => 'backups/server1',
         'bucket' => 'my-bucket',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['repository'])->toBe('s3:https://accountid.r2.cloudflarestorage.com/my-bucket/backups/server1');
 });
 
@@ -76,10 +77,10 @@ it('builds s3 URL for Wasabi', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::WASABI->value,
         'endpoint' => 'https://s3.wasabisys.com',
-        'repository' => 'backups',
+        'path_prefix' => 'backups',
         'bucket' => 'my-bucket',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['repository'])->toBe('s3:https://s3.wasabisys.com/my-bucket/backups');
 });
 
@@ -88,10 +89,10 @@ it('builds s3 URL for MinIO', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::MINIO->value,
         'endpoint' => 'https://minio.example.com',
-        'repository' => '',
+        'path_prefix' => '',
         'bucket' => 'my-bucket',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['repository'])->toBe('s3:https://minio.example.com/my-bucket');
 });
 
@@ -100,10 +101,10 @@ it('builds s3 URL for Hetzner', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::HETZNER->value,
         'endpoint' => 'https://fsn1.your-objectstorage.com',
-        'repository' => '',
+        'path_prefix' => '',
         'bucket' => 'my-bucket',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['repository'])->toBe('s3:https://fsn1.your-objectstorage.com/my-bucket');
 });
 
@@ -112,10 +113,10 @@ it('builds s3 URL for S3 with http endpoint (scheme preserved)', function (): vo
         'user_id' => $this->user->id,
         'driver' => BackupDriver::S3->value,
         'endpoint' => 'http://mmd.l:9000',
-        'repository' => '',
+        'path_prefix' => '',
         'bucket' => 'stratum',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['repository'])->toBe('s3:http://mmd.l:9000/stratum');
 });
 
@@ -124,10 +125,10 @@ it('builds s3 URL for MinIO with http endpoint (scheme preserved)', function ():
         'user_id' => $this->user->id,
         'driver' => BackupDriver::MINIO->value,
         'endpoint' => 'http://minio.example.com:9000',
-        'repository' => '',
+        'path_prefix' => '',
         'bucket' => 'my-bucket',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['repository'])->toBe('s3:http://minio.example.com:9000/my-bucket');
 });
 
@@ -136,10 +137,10 @@ it('builds s3 URL for https endpoint (scheme preserved)', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::S3->value,
         'endpoint' => 'https://s3.example.com',
-        'repository' => '',
+        'path_prefix' => '',
         'bucket' => 'b',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['repository'])->toBe('s3:https://s3.example.com/b');
 });
 
@@ -148,10 +149,10 @@ it('builds s3 URL for schemeless endpoint (legacy form)', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::S3->value,
         'endpoint' => 's3.example.com',
-        'repository' => '',
+        'path_prefix' => '',
         'bucket' => 'b',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['repository'])->toBe('s3:s3.example.com/b');
 });
 
@@ -160,9 +161,9 @@ it('builds b2 URL without path', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::B2->value,
         'bucket' => 'my-b2-bucket',
-        'repository' => '',
+        'path_prefix' => '',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['repository'])->toBe('b2:my-b2-bucket:');
 });
 
@@ -171,9 +172,9 @@ it('builds b2 URL with path', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::B2->value,
         'bucket' => 'my-b2-bucket',
-        'repository' => 'backups/server1',
+        'path_prefix' => 'backups/server1',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['repository'])->toBe('b2:my-b2-bucket:backups/server1');
 });
 
@@ -185,7 +186,7 @@ it('builds S3 env vars with access key and secret', function (): void {
         'driver' => BackupDriver::S3->value,
         'repository_password' => 'password123',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['env'])->toHaveKey('AWS_ACCESS_KEY_ID')
         ->and($result['env'])->toHaveKey('AWS_SECRET_ACCESS_KEY')
         ->and($result['env'])->toHaveKey('RESTIC_PASSWORD', 'password123')
@@ -197,7 +198,7 @@ it('builds R2 env vars with access key and secret', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::R2->value,
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['env'])->toHaveKey('AWS_ACCESS_KEY_ID')
         ->and($result['env'])->toHaveKey('AWS_SECRET_ACCESS_KEY');
 });
@@ -207,7 +208,7 @@ it('builds Wasabi env vars with access key and secret', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::WASABI->value,
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['env'])->toHaveKey('AWS_ACCESS_KEY_ID')
         ->and($result['env'])->toHaveKey('AWS_SECRET_ACCESS_KEY');
 });
@@ -217,7 +218,7 @@ it('builds MinIO env vars with access key and secret', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::MINIO->value,
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['env'])->toHaveKey('AWS_ACCESS_KEY_ID')
         ->and($result['env'])->toHaveKey('AWS_SECRET_ACCESS_KEY');
 });
@@ -227,7 +228,7 @@ it('builds Hetzner env vars with access key and secret', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::HETZNER->value,
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['env'])->toHaveKey('AWS_ACCESS_KEY_ID')
         ->and($result['env'])->toHaveKey('AWS_SECRET_ACCESS_KEY');
 });
@@ -237,7 +238,7 @@ it('builds B2 env vars with account ID and key', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::B2->value,
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['env'])->toHaveKey('B2_ACCOUNT_ID')
         ->and($result['env'])->toHaveKey('B2_ACCOUNT_KEY');
 });
@@ -248,16 +249,15 @@ it('throws on unknown driver', function (): void {
         'driver' => 'unknown',
     ]);
 
-    $this->repository->build($destination);
+    $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
 })->throws(InvalidArgumentException::class, 'Unknown backup driver: unknown');
 
 it('excludes RESTIC_PASSWORD when not set', function (): void {
     $destination = BackupDestination::factory()->make([
         'user_id' => $this->user->id,
         'driver' => BackupDriver::S3->value,
-        'repository_password' => null,
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => null]));
     expect($result['env'])->not->toHaveKey('RESTIC_PASSWORD');
 });
 
@@ -269,7 +269,7 @@ it('S3 with region eu-central-1 includes AWS_DEFAULT_REGION=eu-central-1', funct
         'driver' => BackupDriver::S3->value,
         'region' => 'eu-central-1',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'eu-central-1');
 });
 
@@ -279,7 +279,7 @@ it('S3 with blank region includes AWS_DEFAULT_REGION=us-east-1', function (): vo
         'driver' => BackupDriver::S3->value,
         'region' => '',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'us-east-1');
 });
 
@@ -290,7 +290,7 @@ it('R2 with blank region includes AWS_DEFAULT_REGION=auto', function (): void {
         'endpoint' => 'https://accountid.r2.cloudflarestorage.com',
         'region' => '',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'auto');
 });
 
@@ -301,7 +301,7 @@ it('Wasabi with blank region omits AWS_DEFAULT_REGION', function (): void {
         'endpoint' => 'https://s3.wasabisys.com',
         'region' => '',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['env'])->not->toHaveKey('AWS_DEFAULT_REGION');
 });
 
@@ -312,7 +312,7 @@ it('Wasabi with region eu-central-1 includes AWS_DEFAULT_REGION', function (): v
         'endpoint' => 'https://s3.wasabisys.com',
         'region' => 'eu-central-1',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'eu-central-1');
 });
 
@@ -322,7 +322,7 @@ it('B2 omits AWS_DEFAULT_REGION', function (): void {
         'driver' => BackupDriver::B2->value,
         'region' => '',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['env'])->not->toHaveKey('AWS_DEFAULT_REGION');
 });
 
@@ -333,10 +333,10 @@ it('builds s3 URL for RustFS with http endpoint', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::RUSTFS->value,
         'endpoint' => 'http://mmd.l:9000',
-        'repository' => '',
+        'path_prefix' => '',
         'bucket' => 'stratum',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['repository'])->toBe('s3:http://mmd.l:9000/stratum');
 });
 
@@ -345,10 +345,10 @@ it('builds s3 URL for RustFS with https endpoint', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::RUSTFS->value,
         'endpoint' => 'https://rustfs.example.com',
-        'repository' => '',
+        'path_prefix' => '',
         'bucket' => 'stratum',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['repository'])->toBe('s3:https://rustfs.example.com/stratum');
 });
 
@@ -357,10 +357,10 @@ it('builds s3 URL for RustFS appending repository path', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::RUSTFS->value,
         'endpoint' => 'https://rustfs.example.com',
-        'repository' => 'backups/hosts',
+        'path_prefix' => 'backups/hosts',
         'bucket' => 'stratum',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['repository'])->toBe('s3:https://rustfs.example.com/stratum/backups/hosts');
 });
 
@@ -372,7 +372,7 @@ it('builds RustFS env vars with access key and secret', function (): void {
         'region' => '',
         'repository_password' => 'password123',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['env'])->toHaveKey('AWS_ACCESS_KEY_ID')
         ->and($result['env'])->toHaveKey('AWS_SECRET_ACCESS_KEY')
         ->and($result['env'])->toHaveKey('RESTIC_REPOSITORY')
@@ -387,7 +387,7 @@ it('RustFS with blank region includes AWS_DEFAULT_REGION=us-east-1', function ()
         'endpoint' => 'https://rustfs.example.com',
         'region' => '',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'us-east-1');
 });
 
@@ -398,6 +398,6 @@ it('RustFS with region eu-central-1 includes AWS_DEFAULT_REGION=eu-central-1', f
         'endpoint' => 'https://rustfs.example.com',
         'region' => 'eu-central-1',
     ]);
-    $result = $this->repository->build($destination);
+    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
     expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'eu-central-1');
 });

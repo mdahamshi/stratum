@@ -264,7 +264,7 @@ test('confirm blocked by RUNNING backup on source/destination', function (): voi
 
     Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now(),
     ]);
@@ -305,7 +305,7 @@ test('confirm blocked by QUEUED restore executing on target', function (): void 
 
     $existingBackup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap123',
     ]);
@@ -353,7 +353,7 @@ test('confirm blocked by RUNNING restore executing on target', function (): void
 
     $existingBackup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap123',
     ]);
@@ -399,7 +399,7 @@ test('confirm blocked by RUNNING restore executing on target', function (): void
 test('recent migrations render with status and target name', function (): void {
     $existingBackup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap123',
     ]);
@@ -452,7 +452,7 @@ test('COMPLETED migration row shows compose downloads and relaunch command', fun
 
     $existingBackup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap123',
         'manifest' => [
@@ -548,7 +548,7 @@ test('setting sourceMode=backup renders backup select with exactly source COMPLE
     $otherDest = BackupDestination::factory()->create(['user_id' => $otherUser->id]);
     $foreignBackup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $otherDest->id,
+        'repository_id' => backup_repository_for($this->source, $otherDest)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 's1',
         'completed_at' => now()->subDays(1),
@@ -559,14 +559,14 @@ test('setting sourceMode=backup renders backup select with exactly source COMPLE
 
     $b1 = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $destA->id,
+        'repository_id' => backup_repository_for($this->source, $destA)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-a',
         'completed_at' => now()->subHours(2),
     ]);
     $b2 = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $destB->id,
+        'repository_id' => backup_repository_for($this->source, $destB)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-b',
         'completed_at' => now()->subHour(),
@@ -574,14 +574,14 @@ test('setting sourceMode=backup renders backup select with exactly source COMPLE
     // non-completed
     $runningBackup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $destA->id,
+        'repository_id' => backup_repository_for($this->source, $destA)->id,
         'status' => BackupStatus::RUNNING,
         'snapshot_id' => 'snap-c',
     ]);
     // snapshot-less
     $snapshotlessBackup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $destA->id,
+        'repository_id' => backup_repository_for($this->source, $destA)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => null,
     ]);
@@ -603,7 +603,7 @@ test('51-backup cap test: 51 completed backups exist for the source, the select 
     for ($i = 0; $i < 51; $i++) {
         $backups->push(Backup::factory()->create([
             'server_id' => $this->source->id,
-            'destination_id' => $dest->id,
+            'repository_id' => backup_repository_for($this->source, $dest)->id,
             'status' => BackupStatus::COMPLETED,
             'snapshot_id' => "snap-{$i}",
             'completed_at' => now()->subMinutes($i),
@@ -642,7 +642,7 @@ test('backup mode with selected target+backup dispatches RunMigrationJob with so
     $dest = BackupDestination::factory()->create(['user_id' => $this->user->id]);
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $dest->id,
+        'repository_id' => backup_repository_for($this->source, $dest)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-b',
     ]);
@@ -713,7 +713,7 @@ test('in backup mode a RUNNING backup row does not refuse the migration, while a
     $dest = BackupDestination::factory()->create(['user_id' => $this->user->id]);
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $dest->id,
+        'repository_id' => backup_repository_for($this->source, $dest)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-b',
     ]);
@@ -721,7 +721,7 @@ test('in backup mode a RUNNING backup row does not refuse the migration, while a
     // RUNNING backup on source should not block in backup mode
     Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now(),
     ]);
@@ -741,7 +741,7 @@ test('in backup mode a RUNNING backup row does not refuse the migration, while a
     Queue::fake();
     $restoreBackup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $dest->id,
+        'repository_id' => backup_repository_for($this->source, $dest)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-r',
     ]);
@@ -782,7 +782,7 @@ test('backup preview renders manifest-sourced contents and hides latest plan ite
 
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => $snapshotId,
         'completed_at' => now(),
@@ -837,7 +837,7 @@ test('backup preview renders manifest-sourced contents and hides latest plan ite
 test('legacy backup with null manifest renders backup preview with dashes and zero counts', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-legacy',
         'completed_at' => now(),
@@ -862,7 +862,7 @@ test('legacy backup with null manifest renders backup preview with dashes and ze
 test('confirm modal names the backup in backup mode and keeps the fresh-mode sentence', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-modal',
     ]);
@@ -889,7 +889,7 @@ test('clearing backupId in backup mode renders page with selectedBackup null and
     $dest = BackupDestination::factory()->create(['user_id' => $this->user->id]);
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $dest->id,
+        'repository_id' => backup_repository_for($this->source, $dest)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-clear',
     ]);

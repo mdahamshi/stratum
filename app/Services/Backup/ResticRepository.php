@@ -23,7 +23,7 @@ class ResticRepository
      *     backend: string,
      * }
      */
-    public function build(BackupDestination $destination, ?BackupRepository $repository = null): array
+    public function build(BackupDestination $destination, BackupRepository $repository): array
     {
         $driver = BackupDriver::tryFrom($destination->driver);
 
@@ -33,19 +33,20 @@ class ResticRepository
 
         $definition = DriverRegistry::for($driver);
 
-        if ($repository === null) {
-            return [
-                'repository' => $definition->repositoryUrl($destination),
-                'env' => $definition->environment($destination),
-                'backend' => $definition->backend(),
-            ];
-        }
-
         $repositoryUrl = $definition->repositoryUrl($destination, $repository->path);
 
-        $env = $definition->environment($destination);
-        $env['RESTIC_REPOSITORY'] = $repositoryUrl;
-        $env['RESTIC_PASSWORD'] = $repository->repository_password;
+        $baseEnv = $definition->environment($destination);
+        $env = [
+            'RESTIC_REPOSITORY' => $repositoryUrl,
+        ];
+        if ($repository->repository_password !== null && $repository->repository_password !== '') {
+            $env['RESTIC_PASSWORD'] = $repository->repository_password;
+        }
+        foreach ($baseEnv as $key => $value) {
+            if (! array_key_exists($key, $env)) {
+                $env[$key] = $value;
+            }
+        }
 
         return [
             'repository' => $repositoryUrl,

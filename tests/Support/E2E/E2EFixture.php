@@ -54,8 +54,7 @@ final class E2EFixture
             'bucket' => 'stratum-backups',
             'access_key' => 'AKIAIOSFODNN7EXAMPLE',
             'secret_key' => 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
-            'repository' => '',
-            'repository_password' => 'restic-repo-password',
+            'path_prefix' => '',
             'region' => null,
         ]);
         $this->server->update(['preferred_backup_destination_id' => $this->destination->id]);
@@ -148,7 +147,6 @@ final class E2EFixture
         return Backup::create(array_merge([
             'server_id' => $this->server->id,
             'plan_id' => $this->plan->id,
-            'destination_id' => $this->destination->id,
             'repository_id' => $this->repository->id,
             'status' => BackupStatus::QUEUED,
             'manifest' => ['db_dumps' => [], 'snapshot' => null],

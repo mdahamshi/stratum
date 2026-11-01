@@ -104,7 +104,7 @@ new #[Title('Backup plan')] class extends Component {
     {
         $backups = Backup::whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
             ->whereHas('plan.server', fn($q) => $q->where('user_id', Auth::id()))
-            ->with('plan.server', 'destination')
+            ->with('plan.server', 'repository.destination')
             ->orderByDesc('id')
             ->get();
 
@@ -305,7 +305,9 @@ new #[Title('Backup plan')] class extends Component {
         // QUEUED row (lost job) or a dead RUNNING row would otherwise refuse
         // this very dispatch, and the runner's own reaper never gets the chance
         // to clear it — the refusal happens out here, before BackupRunner::run().
-        $reaped = $reaper->reap($plan->server, $destination);
+        $repository = $provisioner->forServerAndDestination($plan->server, $destination);
+
+        $reaped = $reaper->reap($plan->server, $repository);
 
         if ($reaped > 0) {
             $this->dispatch('toast', text: $reaped === 1 ? '1 stale queued or running backup was marked failed' : "{$reaped} stale queued or running backups were marked failed", variant: 'warning');
@@ -324,14 +326,11 @@ new #[Title('Backup plan')] class extends Component {
         // issues its own savepoints when nested inside an outer or harness
         // transaction, so the unique-violation catch is safe at any transaction
         // level.
-        $repository = $provisioner->forServerAndDestination($plan->server, $destination);
-
         try {
             $backup = DB::transaction(function () use ($plan, $destination, $repository): Backup {
                 return Backup::create([
                     'server_id' => $plan->server_id,
                     'plan_id' => $plan->id,
-                    'destination_id' => $destination->id,
                     'repository_id' => $repository->getKey(),
                     'status' => BackupStatus::QUEUED,
                     'trigger' => \App\Enums\BackupTrigger::MANUAL,
@@ -370,8 +369,14 @@ new #[Title('Backup plan')] class extends Component {
      */
     public function isBackupRunning(BackupPlan $plan, BackupDestination $destination): bool
     {
+        $repository = \App\Models\BackupRepository::where('server_id', $plan->server_id)->where('backup_destination_id', $destination->id)->first();
+
+        if ($repository === null) {
+            return false;
+        }
+
         return Backup::where('server_id', $plan->server_id)
-            ->where('destination_id', $destination->id)
+            ->where('repository_id', $repository->id)
             ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
             ->exists();
     }
@@ -528,12 +533,12 @@ new #[Title('Backup plan')] class extends Component {
                     $count === 1
                         ? __('1 backup running for :server → :destination', [
                             'server' => $latest->plan->server->name,
-                            'destination' => $latest->destination->name,
+                            'destination' => $latest->repository?->destination?->name ?? '—',
                         ])
                         : __(':count backups running — latest: :server → :destination', [
                             'count' => $count,
                             'server' => $latest->plan->server->name,
-                            'destination' => $latest->destination->name,
+                            'destination' => $latest->repository?->destination?->name ?? '—',
                         ]);
                 $badgeLabel = $latest->status->label();
                 $badgeColor = $latest->status->badgeColor();

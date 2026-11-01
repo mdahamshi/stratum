@@ -40,11 +40,10 @@ final class S3CompatibleDriverDefinition implements BackupDriverDefinition
         return $this->defaultRegion;
     }
 
-    public function repositoryUrl(BackupDestination $destination, ?string $path = null): string
+    public function repositoryUrl(BackupDestination $destination, string $path): string
     {
         $endpoint = $destination->endpoint;
         $bucket = $destination->bucket;
-        $path = $path ?? $destination->repository ?? '';
 
         if ($endpoint === null || $endpoint === '') {
             return "s3:{$bucket}".($path !== '' ? "/{$path}" : '');
@@ -56,12 +55,8 @@ final class S3CompatibleDriverDefinition implements BackupDriverDefinition
     public function environment(BackupDestination $destination): array
     {
         $env = [
-            'RESTIC_REPOSITORY' => $this->repositoryUrl($destination),
+            'RESTIC_REPOSITORY' => $this->repositoryUrl($destination, ''),
         ];
-
-        if ($destination->repository_password !== null && $destination->repository_password !== '') {
-            $env['RESTIC_PASSWORD'] = $destination->repository_password;
-        }
 
         if ($destination->access_key !== null && $destination->access_key !== '') {
             $env['AWS_ACCESS_KEY_ID'] = $destination->access_key;

@@ -37,8 +37,7 @@ beforeEach(function (): void {
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $this->repository = BackupRepository::factory()->create([
         'server_id' => $this->server->id,
@@ -81,7 +80,6 @@ it('refuses a disconnected server', function (): void {
 it('refuses while a backup is queued or running', function (): void {
     Backup::factory()->create([
         'server_id' => $this->server->id,
-        'destination_id' => $this->destination->id,
         'repository_id' => $this->repository->id,
         'status' => BackupStatus::QUEUED,
     ]);
@@ -99,7 +97,6 @@ it('refuses while a backup is queued or running', function (): void {
 it('refuses while a restore is queued or running', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->server->id,
-        'destination_id' => $this->destination->id,
         'repository_id' => $this->repository->id,
         'status' => BackupStatus::COMPLETED,
     ]);

@@ -414,7 +414,7 @@ test('provisions a repository when a preferred destination is chosen', function 
     [$user, $key] = createUserWithKey();
     $destination = BackupDestination::factory()->create([
         'user_id' => $user->id,
-        'repository' => 'backups',
+        'path_prefix' => 'backups',
     ]);
 
     $this->actingAs($user);

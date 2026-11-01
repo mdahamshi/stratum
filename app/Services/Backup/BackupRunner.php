@@ -99,13 +99,13 @@ class BackupRunner
             // run that could clear it. This run keeps its own row's heartbeat
             // fresh through every poll loop below (P1-7).
             // Extracted verbatim from this method — see StaleInFlightBackupReaper.
-            $this->reaper()->reap($server, $destination);
+            $this->reaper()->reap($server, $repository);
 
             // D6: One-in-flight guard. A QUEUED row blocks a second dispatch just
             // like a RUNNING one does — the run it represents is still outstanding.
             // The row handed to this run is exempt: this IS that run.
             $inFlightQuery = Backup::where('server_id', $server->getKey())
-                ->where('destination_id', $destination->getKey())
+                ->where('repository_id', $repository->getKey())
                 ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING]);
 
             if ($queuedBackup !== null) {
@@ -207,7 +207,7 @@ class BackupRunner
                 [
                     'server_id' => $server->getKey(),
                     'plan_id' => $plan->getKey(),
-                    'destination_id' => $destination->getKey(),
+                    'repository_id' => $repository->getKey(),
                 ],
                 $server->user_id,
             );
@@ -259,7 +259,7 @@ class BackupRunner
                     [
                         'server_id' => $server->getKey(),
                         'plan_id' => $plan->getKey(),
-                        'destination_id' => $destination->getKey(),
+                        'repository_id' => isset($repository) ? $repository->getKey() : null,
                         'error' => $error,
                     ],
                     $server->user_id,
@@ -270,7 +270,7 @@ class BackupRunner
                 $this->alerts->failure(AlertType::BACKUP_FAILED, $backup, 'Backup failed', [
                     'error' => $error,
                     'plan_id' => $plan->getKey(),
-                    'destination_id' => $destination->getKey(),
+                    'repository_id' => isset($repository) ? $repository->getKey() : null,
                 ]);
             }
 
@@ -301,22 +301,9 @@ class BackupRunner
         int $keepDaily,
         int $keepWeekly,
         int $keepMonthly,
-        ?BackupRepository $repository = null,
+        BackupRepository $repository,
     ): array {
-        if ($repository !== null) {
-            $repoConfig = $this->resticRepository->build($destination, $repository);
-
-            return $this->resticWrapper->forget(
-                $server,
-                $repoConfig['env'],
-                $keepDaily,
-                $keepWeekly,
-                $keepMonthly,
-                null,
-            );
-        }
-
-        $repoConfig = $this->resticRepository->build($destination);
+        $repoConfig = $this->resticRepository->build($destination, $repository);
 
         return $this->resticWrapper->forget(
             $server,
@@ -324,7 +311,7 @@ class BackupRunner
             $keepDaily,
             $keepWeekly,
             $keepMonthly,
-            "stratum-{$server->getKey()}",
+            null,
         );
     }
 
@@ -365,7 +352,7 @@ class BackupRunner
         }
 
         if ($queuedBackup->server_id !== $server->getKey()
-            || $queuedBackup->destination_id !== $destination->getKey()
+            || $queuedBackup->repository_id !== $repository->getKey()
             || $queuedBackup->plan_id !== $plan->getKey()) {
             throw new \InvalidArgumentException(
                 "Backup row {$queuedBackup->getKey()} does not belong to server {$server->getKey()}, destination {$destination->getKey()}, plan {$plan->getKey()} — refusing to adopt it"
@@ -399,7 +386,6 @@ class BackupRunner
             return Backup::create([
                 'server_id' => $server->getKey(),
                 'plan_id' => $plan->getKey(),
-                'destination_id' => $destination->getKey(),
                 'repository_id' => $repository?->getKey(),
                 'status' => BackupStatus::RUNNING,
                 'started_at' => now(),

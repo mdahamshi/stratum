@@ -233,7 +233,7 @@ test('audit logs success context carries deploy_after_restore in backup mode', f
 
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);

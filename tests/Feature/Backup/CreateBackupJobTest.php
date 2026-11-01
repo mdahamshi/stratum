@@ -176,7 +176,7 @@ it('does not dispatch twice on the same calendar day', function (): void {
     Backup::factory()->create([
         'server_id' => $plan->server_id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($plan->server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'started_at' => Carbon::create(2026, 9, 11, 3, 0, 0, 'UTC'),
     ]);
@@ -197,7 +197,7 @@ it('does not dispatch while a run started today is still RUNNING', function (): 
     Backup::factory()->create([
         'server_id' => $plan->server_id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($plan->server, $destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => Carbon::create(2026, 9, 11, 2, 5, 0, 'UTC'),
         'completed_at' => null,
@@ -218,7 +218,7 @@ it('retries today when this morning\'s run FAILED', function (): void {
     Backup::factory()->create([
         'server_id' => $plan->server_id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($plan->server, $destination)->id,
         'status' => BackupStatus::FAILED,
         'started_at' => Carbon::create(2026, 9, 11, 3, 0, 0, 'UTC'),
         'completed_at' => Carbon::create(2026, 9, 11, 3, 5, 0, 'UTC'),
@@ -450,7 +450,7 @@ it('does not double dispatch when plan is east of UTC (Asia/Jerusalem)', functio
     Backup::factory()->create([
         'server_id' => $plan->server_id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($plan->server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'started_at' => Carbon::create(2026, 9, 10, 22, 30, 0, 'UTC'),
     ]);
@@ -477,7 +477,7 @@ it('does not skip day when plan is west of UTC (America/Los_Angeles)', function 
     Backup::factory()->create([
         'server_id' => $plan->server_id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($plan->server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'started_at' => Carbon::create(2026, 9, 11, 3, 0, 0, 'UTC'),
     ]);

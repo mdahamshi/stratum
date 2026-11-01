@@ -60,9 +60,7 @@ new #[Title('Add Server')] class extends Component {
 
     public string $secretKey = '';
 
-    public string $repository = '';
-
-    public string $repositoryPassword = '';
+    public string $path_prefix = '';
 
     public int $keep_daily = 7;
 
@@ -146,8 +144,7 @@ new #[Title('Add Server')] class extends Component {
                 'region' => $validated['region'] ?? null,
                 'access_key' => $validated['accessKey'] ?? null,
                 'secret_key' => $validated['secretKey'] ?? null,
-                'repository' => $validated['repository'] ?? null,
-                'repository_password' => $validated['repositoryPassword'] ?? null,
+                'path_prefix' => $validated['path_prefix'] ?? null,
                 'keep_daily' => $validated['keep_daily'] ?? 7,
                 'keep_weekly' => $validated['keep_weekly'] ?? 4,
                 'keep_monthly' => $validated['keep_monthly'] ?? 12,
@@ -180,8 +177,7 @@ new #[Title('Add Server')] class extends Component {
         $this->region = '';
         $this->accessKey = '';
         $this->secretKey = '';
-        $this->repository = '';
-        $this->repositoryPassword = '';
+        $this->path_prefix = '';
         $this->keep_daily = 7;
         $this->keep_weekly = 4;
         $this->keep_monthly = 12;

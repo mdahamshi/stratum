@@ -134,12 +134,11 @@ function createIntegrityFixtures(): array
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'abc123',
     ]);

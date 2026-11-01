@@ -115,8 +115,7 @@ function liveFixture(): array
         'bucket' => LiveStack::BUCKET,
         'access_key' => LiveStack::ACCESS_KEY,
         'secret_key' => LiveStack::SECRET_KEY,
-        'repository' => '',
-        'repository_password' => 'stratum-e2e-restic-password',
+        'path_prefix' => '',
     ]);
 
     $server = Server::factory()->create(['user_id' => $user->id]);
@@ -152,7 +151,7 @@ function liveFixture(): array
     $backup = Backup::create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'manifest' => ['db_dumps' => [], 'snapshot' => null],
     ]);

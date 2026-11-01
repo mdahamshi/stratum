@@ -26,7 +26,7 @@ it('backup deep link resolves to the expanded backup marker', function (): void 
 
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
     ]);
 
@@ -47,7 +47,7 @@ it('restore deep link resolves to the highlighted restore marker', function (): 
 
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => (string) Str::uuid(),
     ]);
@@ -97,7 +97,7 @@ it('deployment deep link resolves to the highlighted deployment marker', functio
 
     $backup = Backup::factory()->create([
         'server_id' => $source->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($target, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => (string) Str::uuid(),
     ]);

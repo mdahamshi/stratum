@@ -6,6 +6,7 @@ use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
 use App\Models\Backup;
 use App\Models\BackupDestination;
+use App\Models\BackupRepository;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Models\VerificationRun;
@@ -39,12 +40,13 @@ afterEach(function (): void {
 it('flips a stale RUNNING row to FAILED and writes the note into the domain error field', function (): void {
     $server = Server::factory()->create();
     $destination = BackupDestination::factory()->create();
+    $repository = BackupRepository::factory()->create(['backup_destination_id' => $destination->id, 'server_id' => $server->id]);
 
     $startedAt = now()->subSeconds(5);
 
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => $repository->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => $startedAt,
         'updated_at' => now()->subSeconds(5), // stale heartbeat
@@ -72,7 +74,7 @@ it('flips a stale RUNNING row to FAILED and writes the note into the domain erro
     $reapedBackups = $reaper->reap(
         scope: fn () => Backup::query()
             ->where('server_id', $server->getKey())
-            ->where('destination_id', $destination->getKey()),
+            ->where('repository_id', $repository->getKey()),
         runningStatus: BackupStatus::RUNNING,
         queuedStatus: BackupStatus::QUEUED,
         failedStatus: BackupStatus::FAILED,
@@ -142,17 +144,18 @@ it('flips a stale RUNNING row to FAILED and writes the note into the domain erro
 it('leaves a young RUNNING row and a terminal row alone, and returns the running count', function (): void {
     $server = Server::factory()->create();
     $destination = BackupDestination::factory()->create();
+    $repository = BackupRepository::factory()->create(['backup_destination_id' => $destination->id, 'server_id' => $server->id]);
 
     $young = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => $repository->id,
         'status' => BackupStatus::RUNNING,
         'updated_at' => now(), // fresh heartbeat
     ]);
 
     $terminal = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => $repository->id,
         'status' => BackupStatus::COMPLETED,
         'updated_at' => now()->subSeconds(5),
     ]);
@@ -160,7 +163,7 @@ it('leaves a young RUNNING row and a terminal row alone, and returns the running
     $reaped = app(InFlightReaper::class)->reap(
         scope: fn () => Backup::query()
             ->where('server_id', $server->getKey())
-            ->where('destination_id', $destination->getKey()),
+            ->where('repository_id', $repository->getKey()),
         runningStatus: BackupStatus::RUNNING,
         queuedStatus: BackupStatus::QUEUED,
         failedStatus: BackupStatus::FAILED,

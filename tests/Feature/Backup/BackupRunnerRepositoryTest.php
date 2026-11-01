@@ -27,8 +27,7 @@ it('builds the repository url and password from the repository row', function ()
         'driver' => 's3',
         'endpoint' => null,
         'bucket' => 'test-bucket',
-        'repository' => '',
-        'repository_password' => 'destination-pass',
+        'path_prefix' => '',
     ]);
 
     $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
@@ -118,7 +117,7 @@ it('stores repository_id on a created run', function (): void {
     }
 
     $backup = Backup::where('server_id', $server->id)
-        ->where('destination_id', $destination->id)
+        ->where('repository_id', $repository->id)
         ->latest('id')
         ->first();
 
@@ -146,7 +145,7 @@ it('stores repository_id on an adopted queued run', function (): void {
     $queued = Backup::create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'manifest' => null,

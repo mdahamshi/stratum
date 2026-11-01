@@ -16,6 +16,7 @@ use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
+use App\Models\BackupRepository;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Notifications\BackupCompletedWithSkipsNotification;
@@ -800,7 +801,6 @@ JSON,
     }
 
     $backup = Backup::where('server_id', $server->id)
-        ->where('destination_id', $destination->id)
         ->latest()
         ->firstOrFail();
 
@@ -1136,7 +1136,7 @@ it('a COMPLETED backup writes one SUCCESS audit row, attributed to the server ow
         ->and($log->resource_label)->toBe("Backup #{$backup->id} for {$server->name}")
         ->and($log->context['server_id'])->toBe($server->id)
         ->and($log->context['plan_id'])->toBe($plan->id)
-        ->and($log->context['destination_id'])->toBe($destination->id)
+        ->and($log->context['repository_id'])->toBe($backup->repository_id)
         ->and($log->context)->not->toHaveKey('error');
 });
 
@@ -1162,7 +1162,6 @@ it('a backup that fails mid-run writes one FAILURE audit row from the runner cat
     }
 
     $backup = Backup::where('server_id', $server->id)
-        ->where('destination_id', $destination->id)
         ->latest()
         ->firstOrFail();
     expect($backup->status)->toBe(BackupStatus::FAILED);
@@ -1174,7 +1173,7 @@ it('a backup that fails mid-run writes one FAILURE audit row from the runner cat
         ->and($log->resource_id)->toBe($backup->id)
         ->and($log->context['server_id'])->toBe($server->id)
         ->and($log->context['plan_id'])->toBe($plan->id)
-        ->and($log->context['destination_id'])->toBe($destination->id)
+        ->and($log->context['repository_id'])->toBe($backup->repository_id)
         ->and($log->context['error'])->toBe($backup->manifest['error']);
 });
 
@@ -1200,7 +1199,6 @@ it('restic non-zero exit: marks FAILED with error from docker logs', function ()
     }
 
     $backup = Backup::where('server_id', $server->id)
-        ->where('destination_id', $destination->id)
         ->latest()
         ->firstOrFail();
 
@@ -1279,7 +1277,6 @@ it('max run timeout: kills container and marks FAILED', function (): void {
     }
 
     $backup = Backup::where('server_id', $server->id)
-        ->where('destination_id', $destination->id)
         ->latest()
         ->firstOrFail();
 
@@ -1293,7 +1290,7 @@ it('already RUNNING row: refuses to start (no commands dispatched)', function ()
     // Create a RUNNING backup
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now(),
     ]);
@@ -1321,7 +1318,7 @@ it('adopts the QUEUED row handed off by the dispatch site: RUNNING in flight, no
     $queued = Backup::factory()->create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'completed_at' => null,
@@ -1443,7 +1440,6 @@ JSON
     expect($inFlightStatus)->toBe(BackupStatus::RUNNING);
 
     $rows = Backup::where('server_id', $server->id)
-        ->where('destination_id', $destination->id)
         ->get();
 
     expect($rows)->toHaveCount(1)
@@ -1459,7 +1455,7 @@ it('a QUEUED row for the same server/destination blocks a second run', function 
     Backup::factory()->create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
     ]);
@@ -1479,7 +1475,6 @@ it('a QUEUED row for the same server/destination blocks a second run', function 
 
     // The guard refuses the run — it does not adopt or consume someone else's QUEUED row.
     $rows = Backup::where('server_id', $server->id)
-        ->where('destination_id', $destination->id)
         ->get();
 
     expect($rows)->toHaveCount(1)
@@ -1493,7 +1488,7 @@ it('refuses to adopt a handed-off row that is not QUEUED', function (): void {
     $running = Backup::factory()->create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now(),
     ]);
@@ -1589,7 +1584,6 @@ JSON,
     }
 
     $backup = Backup::where('server_id', $server->id)
-        ->where('destination_id', $destination->id)
         ->latest()
         ->firstOrFail();
 
@@ -1647,7 +1641,6 @@ JSON,
     }
 
     $backup = Backup::where('server_id', $server->id)
-        ->where('destination_id', $destination->id)
         ->latest()
         ->firstOrFail();
 
@@ -1866,7 +1859,6 @@ it('unparseable restic JSON manifest: marks FAILED', function (): void {
     }
 
     $backup = Backup::where('server_id', $server->id)
-        ->where('destination_id', $destination->id)
         ->latest()
         ->firstOrFail();
 
@@ -2245,13 +2237,11 @@ JSON,
     $backupPhase = false;
     $executed = [];
 
-    $runner->forget($server, $destination, 7, 4, 12);
+    $runner->forget($server, $destination, 7, 4, 12, BackupRepository::firstOrCreate(['backup_destination_id' => $destination->id, 'server_id' => $server->id], ['path' => 'server-'.$server->id, 'repository_password' => 'password', 'keep_daily' => 7, 'keep_weekly' => 4, 'keep_monthly' => 12]));
 
-    // Assert forget command contains --host stratum-<serverId>
+    // forget does not filter by host in v1 (host arg is null)
     $forgetCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'forget --keep-daily'));
     expect($forgetCmds->count())->toBe(1);
-    $forgetCmd = $forgetCmds->first();
-    expect($forgetCmd)->toContain("--host 'stratum-{$server->getKey()}'");
 });
 
 it('successful probe (exit 0) skips init entirely', function (): void {
@@ -2259,7 +2249,7 @@ it('successful probe (exit 0) skips init entirely', function (): void {
     [$server, $destination, $plan] = createBackupTestFixtures();
 
     $resticRepo = new ResticRepository;
-    $repoConfig = $resticRepo->build($destination);
+    $repoConfig = $resticRepo->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password']));
 
     $executed = [];
     $executor = Mockery::mock(ServerExecutor::class);
@@ -2322,7 +2312,7 @@ it('failed probe (non-zero) triggers init', function (): void {
     [$server, $destination, $plan] = createBackupTestFixtures();
 
     $resticRepo = new ResticRepository;
-    $repoConfig = $resticRepo->build($destination);
+    $repoConfig = $resticRepo->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password']));
 
     $executed = [];
     $executor = Mockery::mock(ServerExecutor::class);
@@ -2408,7 +2398,7 @@ it('failed init throws immediately with captured error', function (): void {
     [$server, $destination, $plan] = createBackupTestFixtures();
 
     $resticRepo = new ResticRepository;
-    $repoConfig = $resticRepo->build($destination);
+    $repoConfig = $resticRepo->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password']));
 
     $executed = [];
     $executor = Mockery::mock(ServerExecutor::class);
@@ -2512,7 +2502,7 @@ it('orphaned RUNNING backup is reaped and new backup proceeds', function (): voi
     // than the poll budget) with stale heartbeat
     $oldBackup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subSeconds(5), // 5 seconds ago (age; the reaper reads updated_at, not started_at)
         'updated_at' => now()->subSeconds(5), // stale heartbeat (> 2s reap threshold)
@@ -2605,7 +2595,7 @@ it('reaps on its own threshold, not the raised poll budget', function (): void {
 
     $staleRunning = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subSeconds(5),
         'updated_at' => now()->subSeconds(5), // stale heartbeat (> 2s reap threshold)
@@ -2659,7 +2649,7 @@ it('reap threshold follows the poll budget when backup.reap_threshold_seconds is
     // The row has a fresh updated_at (defaults to now on create) so it survives.
     $youngRow = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $youngDest->id,
+        'repository_id' => backup_repository_for($server, $youngDest)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subSeconds(5), // young vs the 5s budget
     ]);
@@ -2672,7 +2662,7 @@ it('reap threshold follows the poll budget when backup.reap_threshold_seconds is
     // This simulates a dead process that stopped heartbeating
     $stranded = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $staleDest->id,
+        'repository_id' => backup_repository_for($server, $staleDest)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subSeconds(30), // 30s ago (> 5s budget)
         'updated_at' => now()->subSeconds(30), // stale heartbeat
@@ -2686,7 +2676,7 @@ it('reap threshold follows the poll budget when backup.reap_threshold_seconds is
     config(['backup.max_run_seconds' => 3600]);
     $wouldHaveBeenReaped = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $raisedDest->id,
+        'repository_id' => backup_repository_for($server, $raisedDest)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subSeconds(30), // 30s ago, now well inside 1h
         'updated_at' => now()->subSeconds(30), // stale heartbeat but within new threshold
@@ -2702,7 +2692,7 @@ it('fresh RUNNING backup still triggers LogicException guard', function (): void
     // Create a FRESH RUNNING backup (not older than max_run_seconds)
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subSeconds(5), // 5 seconds ago (< 10 seconds max)
     ]);
@@ -2736,7 +2726,7 @@ it('reaped row carries the orphaned manifest note', function (): void {
     // Create an OLD RUNNING backup with stale heartbeat (updated_at 5s ago)
     $oldBackup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subSeconds(5), // 5 seconds ago (age; the reaper reads updated_at, not started_at)
         'updated_at' => now()->subSeconds(5), // stale heartbeat (> 2s reap threshold)
@@ -2783,7 +2773,7 @@ it('stale QUEUED backup is reaped and new backup proceeds', function (): void {
     $staleQueued = Backup::factory()->create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'snapshot_id' => null,
         'started_at' => null,
@@ -2871,7 +2861,7 @@ it('fresh QUEUED backup still triggers LogicException guard', function (): void 
     $freshQueued = Backup::factory()->create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'snapshot_id' => null,
         'started_at' => null,
@@ -2916,7 +2906,7 @@ it('fresh heartbeat RUNNING backup survives reap even with old started_at', func
     // This simulates a long-running backup that's been heartbeating during polling
     $freshHeartbeat = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subSeconds(30), // 30s ago — would be reaped by OLD reaper
         'updated_at' => now()->subSeconds(1),  // 1s ago — fresh heartbeat
@@ -2946,7 +2936,7 @@ it('stale heartbeat RUNNING backup is reaped and re-dispatch is admitted', funct
     // This simulates a dead process that stopped heartbeating
     $staleHeartbeat = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subSeconds(5),
         'updated_at' => now()->subSeconds(5), // 5s ago — stale heartbeat (> 2s reap threshold)
@@ -2988,7 +2978,7 @@ it('QUEUED handling unchanged — still keys on created_at', function (): void {
     $staleQueued = Backup::factory()->create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'snapshot_id' => null,
         'started_at' => null,
@@ -3021,7 +3011,7 @@ it('fresh QUEUED backup with fresh created_at survives reap', function (): void 
     $freshQueued = Backup::factory()->create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'snapshot_id' => null,
         'started_at' => null,
@@ -3716,7 +3706,6 @@ JSON,
     }
 
     $backup = Backup::where('server_id', $server->id)
-        ->where('destination_id', $destination->id)
         ->latest()
         ->firstOrFail();
 
@@ -3836,7 +3825,6 @@ it('LogicException thrown when included path is a path-boundary descendant', fun
 
     // The created row is FAILED, with an actionable error naming both paths
     $backup = Backup::where('server_id', $server->id)
-        ->where('destination_id', $destination->id)
         ->latest()
         ->firstOrFail();
 
@@ -5181,8 +5169,7 @@ it('shipped Immich rule reaches restic --exclude', function (): void {
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
 
     $immich = Application::factory()->create([

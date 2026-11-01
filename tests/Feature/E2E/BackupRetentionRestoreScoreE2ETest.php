@@ -154,7 +154,7 @@ it('S16 leaks no secret into the manifest, audit rows, log output or notificatio
 
     $secrets = [
         'pg-secret-value',
-        $fixture->destination->repository_password,
+        'restic-repo-password',
         $fixture->destination->secret_key,
         $fixture->destination->access_key,
     ];
@@ -290,11 +290,11 @@ it('S18 prunes each server of a shared destination with its own --host filter', 
 
     $fixture->destination->update(['keep_daily' => 7, 'keep_weekly' => 4, 'keep_monthly' => 12]);
 
-    BackupRepository::create([
+    $otherRepository = BackupRepository::create([
         'backup_destination_id' => $fixture->destination->id,
         'server_id' => $otherServer->id,
         'path' => 'server-'.$otherServer->id,
-        'repository_password' => $fixture->destination->repository_password,
+        'repository_password' => 'restic-repo-password',
         'keep_daily' => 7,
         'keep_weekly' => 4,
         'keep_monthly' => 12,
@@ -302,7 +302,7 @@ it('S18 prunes each server of a shared destination with its own --host filter', 
 
     Backup::factory()->create([
         'server_id' => $otherServer->id,
-        'destination_id' => $fixture->destination->id,
+        'repository_id' => $otherRepository->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'other1',
         'completed_at' => now(),
@@ -332,11 +332,11 @@ it('S18 keeps pruning the other servers when one repository is locked', function
 
     $fixture->destination->update(['keep_daily' => 7, 'keep_weekly' => 4, 'keep_monthly' => 12]);
 
-    BackupRepository::create([
+    $otherRepository = BackupRepository::create([
         'backup_destination_id' => $fixture->destination->id,
         'server_id' => $otherServer->id,
         'path' => 'server-'.$otherServer->id,
-        'repository_password' => $fixture->destination->repository_password,
+        'repository_password' => 'restic-repo-password',
         'keep_daily' => 7,
         'keep_weekly' => 4,
         'keep_monthly' => 12,
@@ -344,7 +344,7 @@ it('S18 keeps pruning the other servers when one repository is locked', function
 
     Backup::factory()->create([
         'server_id' => $otherServer->id,
-        'destination_id' => $fixture->destination->id,
+        'repository_id' => $otherRepository->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'other1',
         'completed_at' => now(),
@@ -373,11 +373,11 @@ it('S18 records the actual behaviour when one repository is locked', function ()
 
     $fixture->destination->update(['keep_daily' => 7, 'keep_weekly' => 4, 'keep_monthly' => 12]);
 
-    BackupRepository::create([
+    $otherRepository = BackupRepository::create([
         'backup_destination_id' => $fixture->destination->id,
         'server_id' => $otherServer->id,
         'path' => 'server-'.$otherServer->id,
-        'repository_password' => $fixture->destination->repository_password,
+        'repository_password' => 'restic-repo-password',
         'keep_daily' => 7,
         'keep_weekly' => 4,
         'keep_monthly' => 12,
@@ -385,7 +385,7 @@ it('S18 records the actual behaviour when one repository is locked', function ()
 
     Backup::factory()->create([
         'server_id' => $otherServer->id,
-        'destination_id' => $fixture->destination->id,
+        'repository_id' => $otherRepository->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'other1',
         'completed_at' => now(),

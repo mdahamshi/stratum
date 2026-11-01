@@ -98,7 +98,7 @@ class ComposeBundleBuilder
         }
 
         $backup = $restore->backup;
-        $env = $this->resticRepository->build($backup->destination)['env'];
+        $env = $this->resticRepository->build($backup->repository->destination, $backup->repository)['env'];
         $hostPaths = $backup->server->storageItems->pluck('host_path')->filter()->values()->all();
         $rewriter = new RestoreComposeRewriter($restore->target_path, $hostPaths);
 

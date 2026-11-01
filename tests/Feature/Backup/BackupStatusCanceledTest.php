@@ -48,7 +48,7 @@ it('round-trips a Backup with status CANCELED through the cast and check constra
     $backup = Backup::create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::CANCELED,
         'started_at' => now()->subHour(),
         'completed_at' => now(),
@@ -78,7 +78,7 @@ it('allows a second QUEUED backup for the same (server, destination) when a CANC
     Backup::create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::CANCELED,
         'started_at' => now()->subHour(),
         'completed_at' => now(),
@@ -89,7 +89,7 @@ it('allows a second QUEUED backup for the same (server, destination) when a CANC
     $queued = Backup::create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'completed_at' => null,
@@ -97,7 +97,7 @@ it('allows a second QUEUED backup for the same (server, destination) when a CANC
     ]);
 
     expect(Backup::where('server_id', $server->id)
-        ->where('destination_id', $destination->id)
+        ->where('repository_id', backup_repository_for($server, $destination)->id)
         ->count())->toBe(2);
 
     expect($queued->status)->toBe(BackupStatus::QUEUED);
@@ -109,7 +109,7 @@ it('StaleInFlightBackupReaper leaves a CANCELED row older than the reap threshol
 
     $canceled = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::CANCELED,
         'started_at' => now()->subHour(),
         'completed_at' => now()->subMinutes(30),
@@ -143,7 +143,7 @@ it('CANCELED does not block the once-per-day scheduler guard (same treatment as 
     Backup::factory()->create([
         'server_id' => $plan->server_id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::CANCELED,
         'started_at' => Carbon::create(2026, 9, 11, 3, 0, 0, 'UTC'),
         'completed_at' => Carbon::create(2026, 9, 11, 3, 5, 0, 'UTC'),

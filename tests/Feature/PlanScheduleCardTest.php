@@ -357,7 +357,7 @@ it('renders the server-plan sticky bar progress when a running backup exists', f
     Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $this->plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($this->server, $destination)->id,
         'status' => BackupStatus::RUNNING,
         'phase' => BackupPhase::BACKING_UP,
         'progress_percent' => 50,

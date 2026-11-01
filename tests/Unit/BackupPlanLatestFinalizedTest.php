@@ -199,7 +199,7 @@ test('all four latest-plan sites resolve the same newest finalized unblocked pla
     // 5. RunMigrationJob guard 4 hands the same plan to BackupRunner.
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($target, $destination)->id,
         'status' => BackupStatus::COMPLETED,
     ]);
 

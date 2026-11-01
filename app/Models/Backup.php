@@ -17,8 +17,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int $server_id
  * @property int|null $plan_id
- * @property int $destination_id
- * @property int|null $repository_id
+ * @property int $repository_id
  * @property BackupStatus $status
  * @property string|null $snapshot_id
  * @property Carbon|null $started_at
@@ -30,7 +29,6 @@ use Illuminate\Support\Carbon;
 #[Fillable([
     'server_id',
     'plan_id',
-    'destination_id',
     'repository_id',
     'status',
     'phase',
@@ -61,12 +59,6 @@ class Backup extends Model
     public function plan(): BelongsTo
     {
         return $this->belongsTo(BackupPlan::class, 'plan_id');
-    }
-
-    /** @return BelongsTo<BackupDestination, $this> */
-    public function destination(): BelongsTo
-    {
-        return $this->belongsTo(BackupDestination::class);
     }
 
     /** @return BelongsTo<BackupRepository, $this> */

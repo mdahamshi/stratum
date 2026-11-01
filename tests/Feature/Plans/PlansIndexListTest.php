@@ -171,7 +171,7 @@ test('in-flight bar renders when RUNNING backup exists', function (): void {
     Backup::factory()->create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subMinutes(10),
     ]);
@@ -216,7 +216,7 @@ test('plans-index sticky bar renders progress when running backup exists', funct
     Backup::factory()->create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::RUNNING,
         'phase' => BackupPhase::BACKING_UP,
         'progress_percent' => 50,

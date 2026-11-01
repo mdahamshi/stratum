@@ -658,7 +658,7 @@ beforeEach(function (): void {
 
     $this->backup = Backup::factory()->create([
         'server_id' => $this->sourceServer->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->sourceServer, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap123',
         'manifest' => [
@@ -3683,7 +3683,7 @@ describe('Credential redaction at SSH seam — full deploy flow', function (): v
 
         $backup = Backup::factory()->create([
             'server_id' => $sourceServer->id,
-            'destination_id' => $destination->id,
+            'repository_id' => backup_repository_for($sourceServer, $destination)->id,
             'status' => BackupStatus::COMPLETED,
             'snapshot_id' => 'snap123',
             'manifest' => [
@@ -3823,7 +3823,7 @@ describe('Credential redaction at SSH seam — full deploy flow', function (): v
 
         $backup = Backup::factory()->create([
             'server_id' => $sourceServer->id,
-            'destination_id' => $destination->id,
+            'repository_id' => backup_repository_for($sourceServer, $destination)->id,
             'status' => BackupStatus::COMPLETED,
             'snapshot_id' => 'snap123',
             'manifest' => [

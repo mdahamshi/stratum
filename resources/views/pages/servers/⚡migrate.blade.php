@@ -197,7 +197,7 @@ new #[Title('Migrate')] class extends Component {
     #[Computed]
     public function availableBackups(): Collection
     {
-        return Backup::query()->where('server_id', $this->server->id)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('destination', fn($q) => $q->where('user_id', Auth::id()))->with('destination')->orderByDesc('id')->limit(50)->get();
+        return Backup::query()->where('server_id', $this->server->id)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('repository.destination', fn($q) => $q->where('user_id', Auth::id()))->with('repository.destination')->orderByDesc('id')->limit(50)->get();
     }
 
     /**
@@ -262,7 +262,13 @@ new #[Title('Migrate')] class extends Component {
             return false;
         }
 
-        return Backup::where('server_id', $this->server->id)->where('destination_id', $destination->id)->where('status', BackupStatus::RUNNING)->exists();
+        $repository = \App\Models\BackupRepository::where('server_id', $this->server->id)->where('backup_destination_id', $destination->id)->first();
+
+        if ($repository === null) {
+            return false;
+        }
+
+        return Backup::where('server_id', $this->server->id)->where('repository_id', $repository->id)->where('status', BackupStatus::RUNNING)->exists();
     }
 
     /**
@@ -530,7 +536,7 @@ new #[Title('Migrate')] class extends Component {
                                 <flux:select.option value="">—</flux:select.option>
                                 @foreach ($this->availableBackups as $availableBackup)
                                     <flux:select.option :value="$availableBackup->id">
-                                        #{{ $availableBackup->id }} · {{ $availableBackup->completed_at?->toDayDateTimeString() ?? '—' }} · {{ $availableBackup->destination->name }}
+                                        #{{ $availableBackup->id }} · {{ $availableBackup->completed_at?->toDayDateTimeString() ?? '—' }} · {{ $availableBackup->repository?->destination?->name ?? '—' }}
                                     </flux:select.option>
                                 @endforeach
                             </flux:select>
@@ -758,7 +764,7 @@ new #[Title('Migrate')] class extends Component {
 
                 <div class="mt-4 space-y-3 text-sm">
                     <div>
-                        {{ __('Backup #') }}{{ $backup->id }} · {{ $backup->completed_at?->toDayDateTimeString() ?? '—' }} · {{ $backup->destination?->name ?? '—' }}
+                        {{ __('Backup #') }}{{ $backup->id }} · {{ $backup->completed_at?->toDayDateTimeString() ?? '—' }} · {{ $backup->repository?->destination?->name ?? '—' }}
                     </div>
 
                     <div>

@@ -46,7 +46,7 @@ class BackupFailedNotification extends Notification implements ShouldQueue
         $message = (new MailMessage)
             ->subject('Backup Failed')
             ->greeting('Hello '.$notifiable->name.'!')
-            ->line('Your backup for plan "'.$this->backup->plan->name.'" on server "'.$this->backup->server->name.'" to destination "'.$this->backup->destination->name.'" failed.')
+            ->line('Your backup for plan "'.$this->backup->plan->name.'" on server "'.$this->backup->server->name.'" to destination "'.$this->backup->repository->destination->name.'" failed.')
             ->line('Error: '.$error)
             ->action('View Backup Plan', url('/plans/'.$this->backup->plan->id))
             ->line('Thank you for using Stratum!');

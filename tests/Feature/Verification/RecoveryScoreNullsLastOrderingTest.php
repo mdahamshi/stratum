@@ -248,8 +248,7 @@ describe('RecoveryScoreCalculator nulls-last ordering', function (): void {
             'bucket' => 'test-bucket',
             'access_key' => 'AKIA...',
             'secret_key' => 'secret...',
-            'repository' => 'test/repo',
-            'repository_password' => 'password123',
+            'path_prefix' => 'test/repo',
         ]);
         $application = Application::factory()->create([
             'server_id' => $server->id,
@@ -259,7 +258,7 @@ describe('RecoveryScoreCalculator nulls-last ordering', function (): void {
         // Older COMPLETED backup (should NOT be selected)
         $olderBackup = Backup::factory()->create([
             'server_id' => $server->id,
-            'destination_id' => $destination->id,
+            'repository_id' => backup_repository_for($server, $destination)->id,
             'status' => BackupStatus::COMPLETED,
             'completed_at' => now()->subMinutes(55),
             'snapshot_id' => 'snap-older',
@@ -269,7 +268,7 @@ describe('RecoveryScoreCalculator nulls-last ordering', function (): void {
         // Newer COMPLETED backup (should BE selected - nulls-last winner)
         $newerBackup = Backup::factory()->create([
             'server_id' => $server->id,
-            'destination_id' => $destination->id,
+            'repository_id' => backup_repository_for($server, $destination)->id,
             'status' => BackupStatus::COMPLETED,
             'completed_at' => now()->subMinutes(10),
             'snapshot_id' => 'snap-newer',
@@ -280,7 +279,7 @@ describe('RecoveryScoreCalculator nulls-last ordering', function (): void {
         // Without nulls-last, Postgres orders NULLs FIRST on DESC, so this would incorrectly win
         Backup::factory()->create([
             'server_id' => $server->id,
-            'destination_id' => $destination->id,
+            'repository_id' => backup_repository_for($server, $destination)->id,
             'status' => BackupStatus::COMPLETED,
             'started_at' => now()->subMinutes(5),
             'completed_at' => null,

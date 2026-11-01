@@ -17,7 +17,7 @@ interface BackupDriverDefinition
 
     public function defaultRegion(): ?string;
 
-    public function repositoryUrl(BackupDestination $destination, ?string $path = null): string;
+    public function repositoryUrl(BackupDestination $destination, string $path): string;
 
     /**
      * @return array<string, string>

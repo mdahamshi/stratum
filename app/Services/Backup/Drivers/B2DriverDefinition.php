@@ -43,10 +43,9 @@ final class B2DriverDefinition implements BackupDriverDefinition
         return null;
     }
 
-    public function repositoryUrl(BackupDestination $destination, ?string $path = null): string
+    public function repositoryUrl(BackupDestination $destination, string $path): string
     {
         $bucket = $destination->bucket;
-        $path = $path ?? $destination->repository ?? '';
 
         return "b2:{$bucket}:".($path !== '' ? $path : '');
     }
@@ -54,12 +53,8 @@ final class B2DriverDefinition implements BackupDriverDefinition
     public function environment(BackupDestination $destination): array
     {
         $env = [
-            'RESTIC_REPOSITORY' => $this->repositoryUrl($destination),
+            'RESTIC_REPOSITORY' => $this->repositoryUrl($destination, ''),
         ];
-
-        if ($destination->repository_password !== null && $destination->repository_password !== '') {
-            $env['RESTIC_PASSWORD'] = $destination->repository_password;
-        }
 
         if ($destination->access_key !== null && $destination->access_key !== '') {
             $env['B2_ACCOUNT_ID'] = $destination->access_key;

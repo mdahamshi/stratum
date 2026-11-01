@@ -636,12 +636,11 @@ describe('Cross-host restore (target_server_id set)', function (): void {
             'bucket' => 'test-bucket',
             'access_key' => 'AKIA...',
             'secret_key' => 'secret...',
-            'repository' => 'test/repo',
-            'repository_password' => 'password123',
+            'path_prefix' => 'test/repo',
         ]);
         $backup = Backup::factory()->create([
             'server_id' => $sourceServer->id,
-            'destination_id' => $destination->id,
+            'repository_id' => backup_repository_for($sourceServer, $destination)->id,
             'status' => BackupStatus::COMPLETED,
             'snapshot_id' => 'abc123',
             'manifest' => ['db_dumps' => [['status' => 'ok']]],
@@ -696,12 +695,11 @@ describe('Cross-host restore (target_server_id set)', function (): void {
             'bucket' => 'test-bucket',
             'access_key' => 'AKIA...',
             'secret_key' => 'secret...',
-            'repository' => 'test/repo',
-            'repository_password' => 'password123',
+            'path_prefix' => 'test/repo',
         ]);
         $backup = Backup::factory()->create([
             'server_id' => $sourceServer->id,
-            'destination_id' => $destination->id,
+            'repository_id' => backup_repository_for($sourceServer, $destination)->id,
             'status' => BackupStatus::COMPLETED,
             'snapshot_id' => 'abc123',
             'manifest' => ['db_dumps' => [['status' => 'ok']]],
@@ -741,12 +739,11 @@ describe('Cross-host restore (target_server_id set)', function (): void {
             'bucket' => 'test-bucket',
             'access_key' => 'AKIA...',
             'secret_key' => 'secret...',
-            'repository' => 'test/repo',
-            'repository_password' => 'password123',
+            'path_prefix' => 'test/repo',
         ]);
         $backup = Backup::factory()->create([
             'server_id' => $sourceServer->id,
-            'destination_id' => $destination->id,
+            'repository_id' => backup_repository_for($sourceServer, $destination)->id,
             'status' => BackupStatus::COMPLETED,
             'snapshot_id' => 'abc123',
             'manifest' => ['db_dumps' => [['status' => 'ok']]],
@@ -802,12 +799,11 @@ describe('Cross-host restore (target_server_id set)', function (): void {
             'bucket' => 'test-bucket',
             'access_key' => 'AKIA...',
             'secret_key' => 'secret...',
-            'repository' => 'test/repo',
-            'repository_password' => 'password123',
+            'path_prefix' => 'test/repo',
         ]);
         $backup = Backup::factory()->create([
             'server_id' => $sourceServer->id,
-            'destination_id' => $destination->id,
+            'repository_id' => backup_repository_for($sourceServer, $destination)->id,
             'status' => BackupStatus::COMPLETED,
             'snapshot_id' => 'abc123',
             'manifest' => ['db_dumps' => [['status' => 'ok']]],
@@ -1390,8 +1386,7 @@ it('restores from the backup\'s repository path after the destination path chang
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'path-b',
-        'repository_password' => 'pass-b',
+        'path_prefix' => 'path-b',
     ]);
     $repository = BackupRepository::factory()->create([
         'backup_destination_id' => $destination->id,
@@ -1401,7 +1396,6 @@ it('restores from the backup\'s repository path after the destination path chang
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
         'repository_id' => $repository->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'abc123',

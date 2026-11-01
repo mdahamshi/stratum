@@ -168,9 +168,9 @@ class DuePlanScheduler
         // the partial unique index rejects the new QUEUED row before the runner is
         // ever reached — and without this reap it would silently block this plan's
         // schedule forever (every tick catches the violation and skips).
-        app(StaleInFlightBackupReaper::class)->reap($server, $destination);
-
         $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+
+        app(StaleInFlightBackupReaper::class)->reap($server, $repository);
 
         // Create QUEUED row (GF-25c shape) and pass its id to RunBackupPlanJob.
         // Catch unique violation from the partial unique index — if a concurrent
@@ -180,7 +180,6 @@ class DuePlanScheduler
             $queued = Backup::create([
                 'server_id' => $server->id,
                 'plan_id' => $plan->id,
-                'destination_id' => $destination->id,
                 'repository_id' => $repository->getKey(),
                 'status' => BackupStatus::QUEUED,
                 'trigger' => BackupTrigger::SCHEDULED,
@@ -192,7 +191,7 @@ class DuePlanScheduler
         } catch (UniqueConstraintViolationException $e) {
             Log::info('CreateBackupJob: skipped - backup already in flight', [
                 'plan_id' => $plan->id,
-                'destination_id' => $destination->id,
+                'repository_id' => $repository->id,
                 'server_id' => $server->id,
             ]);
 
@@ -204,7 +203,7 @@ class DuePlanScheduler
 
         Log::info('CreateBackupJob: dispatched RunBackupPlanJob', [
             'plan_id' => $plan->id,
-            'destination_id' => $destination->id,
+            'repository_id' => $repository->id,
             'server_id' => $server->id,
             'backup_id' => $queued->id,
         ]);

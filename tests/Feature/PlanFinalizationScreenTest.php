@@ -409,7 +409,7 @@ test('run backup now: creates the row QUEUED before any worker runs, and hands i
     // Queue::fake() means no worker ever runs the job, so whatever is in the table
     // right now is exactly what the dispatch site wrote — one QUEUED row, unstarted.
     $rows = Backup::where('server_id', $this->server->id)
-        ->where('destination_id', $destination->id)
+        ->whereHas('repository', fn ($q) => $q->where('backup_destination_id', $destination->id))
         ->get();
 
     expect($rows)->toHaveCount(1);
@@ -464,7 +464,7 @@ test('run backup now: the one-in-flight unique index rejects a racing dispatch w
     $winner = Backup::create([
         'server_id' => $this->server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($this->server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'manifest' => ['db_dumps' => [], 'snapshot' => null],
@@ -481,7 +481,7 @@ test('run backup now: the one-in-flight unique index rejects a racing dispatch w
 
     // Still exactly one in-flight row — the winner, untouched.
     $rows = Backup::where('server_id', $this->server->id)
-        ->where('destination_id', $destination->id)
+        ->whereHas('repository', fn ($q) => $q->where('backup_destination_id', $destination->id))
         ->get();
 
     expect($rows)->toHaveCount(1)
@@ -545,7 +545,7 @@ test('run backup now: a queue that cannot be reached refuses before the QUEUED r
     // count against the one-in-flight guard and block this server/destination
     // pair from ever being queued again.
     expect(Backup::where('server_id', $this->server->id)
-        ->where('destination_id', $destination->id)
+        ->whereHas('repository', fn ($q) => $q->where('backup_destination_id', $destination->id))
         ->get())->toHaveCount(0);
 
     // Modal stays open (refused, not queued) so the user can retry once
@@ -584,7 +584,7 @@ test('run backup now: an already QUEUED backup for the same server/destination b
     $existing = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($this->server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'completed_at' => null,
@@ -602,7 +602,7 @@ test('run backup now: an already QUEUED backup for the same server/destination b
         Backup::create([
             'server_id' => $this->server->id,
             'plan_id' => $plan->id,
-            'destination_id' => $destination->id,
+            'repository_id' => backup_repository_for($this->server, $destination)->id,
             'status' => BackupStatus::QUEUED,
             'started_at' => null,
             'completed_at' => null,
@@ -619,7 +619,7 @@ test('run backup now: an already QUEUED backup for the same server/destination b
 
     // Exactly one QUEUED row survives — the pre-existing one.
     expect(Backup::where('server_id', $this->server->id)
-        ->where('destination_id', $destination->id)
+        ->whereHas('repository', fn ($q) => $q->where('backup_destination_id', $destination->id))
         ->get())->toHaveCount(1)
         ->and(Backup::find($existing->id)->status)->toBe(BackupStatus::QUEUED);
 
@@ -667,7 +667,7 @@ test('run backup now: a stale QUEUED row is reaped before the guard so the dispa
     $staleQueued = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($this->server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'snapshot_id' => null,
         'started_at' => null,
@@ -698,7 +698,7 @@ test('run backup now: a stale QUEUED row is reaped before the guard so the dispa
 
     // Exactly one surviving QUEUED row: the new dispatch's, not the stale one.
     $queued = Backup::where('server_id', $this->server->id)
-        ->where('destination_id', $destination->id)
+        ->whereHas('repository', fn ($q) => $q->where('backup_destination_id', $destination->id))
         ->where('status', BackupStatus::QUEUED)
         ->get();
 
@@ -749,7 +749,7 @@ test('run backup now: a YOUNG in-flight row still refuses — the reaper must no
     $youngQueued = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($this->server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'snapshot_id' => null,
         'started_at' => null,
@@ -770,7 +770,7 @@ test('run backup now: a YOUNG in-flight row still refuses — the reaper must no
         Backup::create([
             'server_id' => $this->server->id,
             'plan_id' => $plan->id,
-            'destination_id' => $destination->id,
+            'repository_id' => backup_repository_for($this->server, $destination)->id,
             'status' => BackupStatus::QUEUED,
             'started_at' => null,
             'completed_at' => null,
@@ -793,7 +793,7 @@ test('run backup now: a YOUNG in-flight row still refuses — the reaper must no
 
     // Exactly one QUEUED row exists.
     expect(Backup::where('server_id', $this->server->id)
-        ->where('destination_id', $destination->id)
+        ->whereHas('repository', fn ($q) => $q->where('backup_destination_id', $destination->id))
         ->get())->toHaveCount(1);
 
     // The component's catch block converts this exception to a friendly toast
@@ -924,7 +924,7 @@ test('run backup now: existing RUNNING backup for same server/destination blocks
     // Create a RUNNING backup for the same server/destination
     $existing = Backup::factory()->create([
         'server_id' => $this->server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($this->server, $destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now(),
     ]);
@@ -941,7 +941,7 @@ test('run backup now: existing RUNNING backup for same server/destination blocks
         Backup::create([
             'server_id' => $this->server->id,
             'plan_id' => $plan->id,
-            'destination_id' => $destination->id,
+            'repository_id' => backup_repository_for($this->server, $destination)->id,
             'status' => BackupStatus::QUEUED,
             'started_at' => null,
             'completed_at' => null,
@@ -961,7 +961,7 @@ test('run backup now: existing RUNNING backup for same server/destination blocks
 
     // Exactly one in-flight row exists.
     expect(Backup::where('server_id', $this->server->id)
-        ->where('destination_id', $destination->id)
+        ->whereHas('repository', fn ($q) => $q->where('backup_destination_id', $destination->id))
         ->get())->toHaveCount(1);
 
     // The component's catch block converts this exception to a friendly toast
@@ -1079,7 +1079,7 @@ test('in-flight indicator renders when a QUEUED backup exists for the user', fun
     $queuedBackup = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($this->server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'completed_at' => null,
@@ -1151,7 +1151,7 @@ test('one QUEUED in-flight backup renders the sticky bar with correct label and 
     $queuedBackup = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($this->server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'completed_at' => null,
@@ -1218,7 +1218,7 @@ test('two in-flight backups on two different servers render count and latest ser
     $firstBackup = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($this->server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'completed_at' => null,
@@ -1227,7 +1227,7 @@ test('two in-flight backups on two different servers render count and latest ser
     $secondBackup = Backup::factory()->create([
         'server_id' => $secondServer->id,
         'plan_id' => $secondPlan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($secondServer, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'completed_at' => null,
@@ -1299,7 +1299,7 @@ test('dismiss lifecycle: dismiss hides bar, new in-flight backup re-shows it', f
     $queuedBackup = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($this->server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'completed_at' => null,
@@ -1331,7 +1331,7 @@ test('dismiss lifecycle: dismiss hides bar, new in-flight backup re-shows it', f
     $newQueuedBackup = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($this->server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'completed_at' => null,

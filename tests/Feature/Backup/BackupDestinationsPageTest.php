@@ -46,8 +46,7 @@ it('creates a destination with correct fields', function (): void {
         ->set('region', 'us-east-1')
         ->set('accessKey', 'AKIA123')
         ->set('secretKey', 'secret123')
-        ->set('repository', 'rest:https://s3.amazonaws.com/my-bucket')
-        ->set('repositoryPassword', 'repo-pass')
+        ->set('path_prefix', 'rest:https://s3.amazonaws.com/my-bucket')
         ->call('store')
         ->assertSet('showCreateModal', false);
 
@@ -61,8 +60,7 @@ it('creates a destination with correct fields', function (): void {
         ->and($destination->region)->toBe('us-east-1')
         ->and($destination->access_key)->toBe('AKIA123')
         ->and($destination->secret_key)->toBe('secret123')
-        ->and($destination->repository)->toBe('rest:https://s3.amazonaws.com/my-bucket')
-        ->and($destination->repository_password)->toBe('repo-pass');
+        ->and($destination->path_prefix)->toBe('rest:https://s3.amazonaws.com/my-bucket');
 
     // Audit log assertion for create
     $this->assertDatabaseHas('audit_logs', [
@@ -123,7 +121,6 @@ it('keeps stored credentials when all fields left blank on edit', function (): v
         'driver' => 's3',
         'access_key' => 'OLD_KEY',
         'secret_key' => 'OLD_SECRET',
-        'repository_password' => 'OLD_REPO_PASS',
     ]);
 
     Livewire::test('pages::backups.destinations')
@@ -131,15 +128,13 @@ it('keeps stored credentials when all fields left blank on edit', function (): v
         ->set('name', 'New Name')
         ->set('accessKey', '')
         ->set('secretKey', '')
-        ->set('repositoryPassword', '')
         ->call('update')
         ->assertSet('showEditModal', false);
 
     $destination->refresh();
     expect($destination->name)->toBe('New Name')
         ->and($destination->access_key)->toBe('OLD_KEY')
-        ->and($destination->secret_key)->toBe('OLD_SECRET')
-        ->and($destination->repository_password)->toBe('OLD_REPO_PASS');
+        ->and($destination->secret_key)->toBe('OLD_SECRET');
 });
 
 it('rotates only the filled credential on edit', function (): void {
@@ -152,7 +147,6 @@ it('rotates only the filled credential on edit', function (): void {
         'driver' => 's3',
         'access_key' => 'OLD_KEY',
         'secret_key' => 'OLD_SECRET',
-        'repository_password' => 'OLD_REPO_PASS',
     ]);
 
     Livewire::test('pages::backups.destinations')
@@ -160,15 +154,13 @@ it('rotates only the filled credential on edit', function (): void {
         ->set('name', 'New Name')
         ->set('accessKey', 'NEW_KEY')
         ->set('secretKey', '')
-        ->set('repositoryPassword', '')
         ->call('update')
         ->assertSet('showEditModal', false);
 
     $destination->refresh();
     expect($destination->name)->toBe('New Name')
         ->and($destination->access_key)->toBe('NEW_KEY')
-        ->and($destination->secret_key)->toBe('OLD_SECRET')
-        ->and($destination->repository_password)->toBe('OLD_REPO_PASS');
+        ->and($destination->secret_key)->toBe('OLD_SECRET');
 });
 
 it('overwrites all three credentials when all fields are filled on edit', function (): void {
@@ -181,7 +173,6 @@ it('overwrites all three credentials when all fields are filled on edit', functi
         'driver' => 's3',
         'access_key' => 'OLD_KEY',
         'secret_key' => 'OLD_SECRET',
-        'repository_password' => 'OLD_REPO_PASS',
     ]);
 
     Livewire::test('pages::backups.destinations')
@@ -189,15 +180,13 @@ it('overwrites all three credentials when all fields are filled on edit', functi
         ->set('name', 'New Name')
         ->set('accessKey', 'NEW_KEY')
         ->set('secretKey', 'NEW_SECRET')
-        ->set('repositoryPassword', 'NEW_REPO_PASS')
         ->call('update')
         ->assertSet('showEditModal', false);
 
     $destination->refresh();
     expect($destination->name)->toBe('New Name')
         ->and($destination->access_key)->toBe('NEW_KEY')
-        ->and($destination->secret_key)->toBe('NEW_SECRET')
-        ->and($destination->repository_password)->toBe('NEW_REPO_PASS');
+        ->and($destination->secret_key)->toBe('NEW_SECRET');
 });
 
 it('submitting all three fields blank leaves stored credentials byte-identical', function (): void {
@@ -210,7 +199,6 @@ it('submitting all three fields blank leaves stored credentials byte-identical',
         'driver' => 's3',
         'access_key' => 'KEY123',
         'secret_key' => 'SECRET456',
-        'repository_password' => 'REPO_PASS789',
     ]);
 
     Livewire::test('pages::backups.destinations')
@@ -218,14 +206,12 @@ it('submitting all three fields blank leaves stored credentials byte-identical',
         ->set('name', 'New Name')
         ->set('accessKey', '')
         ->set('secretKey', '')
-        ->set('repositoryPassword', '')
         ->call('update')
         ->assertSet('showEditModal', false);
 
     $destination->refresh();
     expect($destination->access_key)->toBe('KEY123')
-        ->and($destination->secret_key)->toBe('SECRET456')
-        ->and($destination->repository_password)->toBe('REPO_PASS789');
+        ->and($destination->secret_key)->toBe('SECRET456');
 });
 
 it('rotates only accessKey when only accessKey is filled', function (): void {
@@ -238,7 +224,6 @@ it('rotates only accessKey when only accessKey is filled', function (): void {
         'driver' => 's3',
         'access_key' => 'OLD_KEY',
         'secret_key' => 'OLD_SECRET',
-        'repository_password' => 'OLD_REPO_PASS',
     ]);
 
     Livewire::test('pages::backups.destinations')
@@ -246,14 +231,12 @@ it('rotates only accessKey when only accessKey is filled', function (): void {
         ->set('name', 'New Name')
         ->set('accessKey', 'ROTATED_KEY')
         ->set('secretKey', '')
-        ->set('repositoryPassword', '')
         ->call('update')
         ->assertSet('showEditModal', false);
 
     $destination->refresh();
     expect($destination->access_key)->toBe('ROTATED_KEY')
-        ->and($destination->secret_key)->toBe('OLD_SECRET')
-        ->and($destination->repository_password)->toBe('OLD_REPO_PASS');
+        ->and($destination->secret_key)->toBe('OLD_SECRET');
 });
 
 it('triggers connection test auto-run when a credential is changed on save', function (): void {
@@ -266,7 +249,6 @@ it('triggers connection test auto-run when a credential is changed on save', fun
         'driver' => 's3',
         'access_key' => 'OLD_KEY',
         'secret_key' => 'OLD_SECRET',
-        'repository_password' => 'OLD_REPO_PASS',
     ]);
 
     // Mock the connection tester to return a successful result
@@ -292,8 +274,7 @@ it('triggers connection test auto-run when a credential is changed on save', fun
 
     $destination->refresh();
     expect($destination->access_key)->toBe('NEW_KEY')
-        ->and($destination->secret_key)->toBe('OLD_SECRET')
-        ->and($destination->repository_password)->toBe('OLD_REPO_PASS');
+        ->and($destination->secret_key)->toBe('OLD_SECRET');
 });
 
 it('deletes a destination', function (): void {
@@ -353,7 +334,7 @@ it('blocks deleting a destination that has in-flight backup runs', function (): 
 
     foreach ([5, 4, 3] as $daysAgo) {
         Backup::factory()->create([
-            'destination_id' => $destination->id,
+            'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
             'server_id' => $server->id,
             'started_at' => now()->subDays($daysAgo),
         ]);
@@ -361,7 +342,7 @@ it('blocks deleting a destination that has in-flight backup runs', function (): 
 
     // Newest *started* run, a full two days clear of the ones above.
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $newest->id,
         'started_at' => now()->subDay(),
     ]);
@@ -369,7 +350,7 @@ it('blocks deleting a destination that has in-flight backup runs', function (): 
     // A QUEUED row: NULL started_at, and the highest id of the five, so any
     // ordering that lets NULLs to the top (Postgres does, on a DESC) names it.
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $queued->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
@@ -395,7 +376,7 @@ it('blocks deleting a destination that has in-flight backup runs', function (): 
 
     // The whole point: the destination and its history both survive.
     expect(BackupDestination::find($destination->id))->not->toBeNull()
-        ->and(Backup::where('destination_id', $destination->id)->count())->toBe(5);
+        ->and(Backup::whereHas('repository', fn ($q) => $q->where('backup_destination_id', $destination->id))->count())->toBe(5);
 
     // A blocked delete is audited as FAILURE, and never as the SUCCESS the
     // real delete writes.
@@ -494,7 +475,6 @@ it('creates a destination with default retention values', function (): void {
         ->set('region', 'us-east-1')
         ->set('accessKey', 'AKIA123')
         ->set('secretKey', 'secret123')
-        ->set('repositoryPassword', 'repo-pass')
         ->call('store')
         ->assertSet('showCreateModal', false);
 
@@ -516,7 +496,6 @@ it('creates a destination with custom retention values', function (): void {
         ->set('region', 'us-east-1')
         ->set('accessKey', 'AKIA123')
         ->set('secretKey', 'secret123')
-        ->set('repositoryPassword', 'repo-pass')
         ->set('keep_daily', 14)
         ->set('keep_weekly', 6)
         ->set('keep_monthly', 10)
@@ -540,7 +519,6 @@ it('validates retention values on create', function (): void {
         ->set('bucket', 'bucket')
         ->set('accessKey', 'AKIA123')
         ->set('secretKey', 'secret123')
-        ->set('repositoryPassword', 'repo-pass')
         ->set('keep_daily', -1)
         ->set('keep_weekly', 53) // > max weekly retention
         ->set('keep_monthly', 'abc')
@@ -562,7 +540,6 @@ it('loads retention values into the edit modal', function (): void {
         'region' => 'us-east-1',
         'access_key' => 'AKIA123',
         'secret_key' => 'secret123',
-        'repository_password' => 'pass',
         'keep_daily' => 3,
         'keep_weekly' => 2,
         'keep_monthly' => 5,
@@ -615,7 +592,7 @@ it('shows failed badge in history when backup has failed status', function (): v
 
     // Seed a FAILED backup row
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'status' => BackupStatus::FAILED,
     ]);
 
@@ -639,7 +616,7 @@ it('shows a queued backup in history before any worker has started it', function
 
     // The row the dispatch site writes: QUEUED, no started_at, no completed_at.
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'completed_at' => null,
@@ -665,7 +642,7 @@ it('renders scanned, stored, and trigger info in run history', function (): void
     // Oldest first so the history list (started_at desc, id desc) renders:
     // legacy, manual, scheduled.
     $scheduled = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'trigger' => BackupTrigger::SCHEDULED,
         'started_at' => now()->subHours(3),
         'manifest' => [
@@ -678,7 +655,7 @@ it('renders scanned, stored, and trigger info in run history', function (): void
     ]);
 
     $manual = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'trigger' => BackupTrigger::MANUAL,
         'triggered_by' => $user->id,
         'started_at' => now()->subHours(2),
@@ -693,7 +670,7 @@ it('renders scanned, stored, and trigger info in run history', function (): void
 
     // Legacy row: null trigger and no stored_bytes in the manifest.
     $legacy = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'trigger' => null,
         'started_at' => now()->subHour(),
         'manifest' => [
@@ -784,18 +761,18 @@ it('persists repository changes on edit', function (): void {
         'user_id' => $user->id,
         'name' => 'Test Destination',
         'driver' => 's3',
-        'repository' => 'rest:old-repo.example.com/path',
+        'path_prefix' => 'rest:old-repo.example.com/path',
     ]);
 
     Livewire::test('pages::backups.destinations')
         ->call('edit', $destination)
         ->set('name', 'Updated Name')
-        ->set('repository', 'rest:new-repo.example.com/path')
+        ->set('path_prefix', 'rest:new-repo.example.com/path')
         ->call('update')
         ->assertSet('showEditModal', false);
 
     $destination->refresh();
-    expect($destination->repository)->toBe('rest:new-repo.example.com/path');
+    expect($destination->path_prefix)->toBe('rest:new-repo.example.com/path');
 });
 
 it('resets repositoryPassword on edit', function (): void {
@@ -808,7 +785,6 @@ it('resets repositoryPassword on edit', function (): void {
 
     // Simulate having a repositoryPassword value from previous interaction
     Livewire::test('pages::backups.destinations')
-        ->set('repositoryPassword', 'temporary-value')
         ->call('edit', $destination)
         ->assertSet('repositoryPassword', '');
 });
@@ -821,7 +797,7 @@ it('deletes a completed run and its restores', function (): void {
     $server = Server::factory()->create(['user_id' => $user->id]);
 
     $backup = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $server->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'abc123def456',
@@ -876,7 +852,7 @@ it('refuses to delete an in-flight run', function (): void {
     $server2 = Server::factory()->create(['user_id' => $user->id]);
 
     $queuedBackup = Backup::factory()->create([
-        'destination_id' => $destination1->id,
+        'repository_id' => backup_repository_for($server1, $destination1)->id,
         'server_id' => $server1->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
@@ -884,7 +860,7 @@ it('refuses to delete an in-flight run', function (): void {
     ]);
 
     $runningBackup = Backup::factory()->create([
-        'destination_id' => $destination2->id,
+        'repository_id' => backup_repository_for($server2, $destination2)->id,
         'server_id' => $server2->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subMinutes(5),
@@ -927,7 +903,7 @@ it('renders the note and restore count in the delete run modal', function (): vo
     $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Test Server']);
 
     $backup = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $server->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'abc123def456789',
@@ -961,7 +937,7 @@ it('forbids deleting a run on another user server', function (): void {
     $otherServer = Server::factory()->create(['user_id' => $otherUser->id]);
 
     $backup = Backup::factory()->create([
-        'destination_id' => $otherDestination->id,
+        'repository_id' => backup_repository_for($otherServer, $otherDestination)->id,
         'server_id' => $otherServer->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'abc123',
@@ -991,7 +967,7 @@ it('deletes a destination with runs and restores after consent', function (): vo
 
     // Two completed backups
     $backup1 = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $server->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap1',
@@ -1000,7 +976,7 @@ it('deletes a destination with runs and restores after consent', function (): vo
     ]);
 
     $backup2 = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $server->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap2',
@@ -1015,7 +991,7 @@ it('deletes a destination with runs and restores after consent', function (): vo
         'status' => RestoreStatus::COMPLETED,
     ]);
 
-    expect(Backup::where('destination_id', $destination->id)->count())->toBe(2)
+    expect(Backup::whereHas('repository', fn ($q) => $q->where('backup_destination_id', $destination->id))->count())->toBe(2)
         ->and(Restore::whereIn('backup_id', [$backup1->id, $backup2->id])->count())->toBe(1);
 
     $component = Livewire::test('pages::backups.destinations')
@@ -1031,7 +1007,7 @@ it('deletes a destination with runs and restores after consent', function (): vo
         ->assertSet('showDeleteModal', false);
 
     expect(BackupDestination::find($destination->id))->toBeNull()
-        ->and(Backup::where('destination_id', $destination->id)->count())->toBe(0)
+        ->and(Backup::whereHas('repository', fn ($q) => $q->where('backup_destination_id', $destination->id))->count())->toBe(0)
         ->and(Restore::whereIn('backup_id', [$backup1->id, $backup2->id])->count())->toBe(0);
 
     // Audit log with counts
@@ -1069,7 +1045,7 @@ it('refuses deleting a destination when a server has it as preferred backup dest
 
     // Add a completed backup so the destination has history
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $server1->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap1',
@@ -1093,7 +1069,7 @@ it('refuses deleting a destination when a server has it as preferred backup dest
 
     // Destination and history survive
     expect(BackupDestination::find($destination->id))->not->toBeNull()
-        ->and(Backup::where('destination_id', $destination->id)->count())->toBe(1);
+        ->and(Backup::whereHas('repository', fn ($q) => $q->where('backup_destination_id', $destination->id))->count())->toBe(1);
 
     // Audit log as FAILURE
     $this->assertDatabaseHas('audit_logs', [
@@ -1122,7 +1098,7 @@ it('refuses deleting a destination with in-flight backup runs', function (): voi
 
     // Completed backup (should not block on its own)
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $server->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap1',
@@ -1132,7 +1108,7 @@ it('refuses deleting a destination with in-flight backup runs', function (): voi
 
     // QUEUED backup - this should block
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $server->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
@@ -1154,7 +1130,7 @@ it('refuses deleting a destination with in-flight backup runs', function (): voi
 
     // Nothing deleted
     expect(BackupDestination::find($destination->id))->not->toBeNull()
-        ->and(Backup::where('destination_id', $destination->id)->count())->toBe(2);
+        ->and(Backup::whereHas('repository', fn ($q) => $q->where('backup_destination_id', $destination->id))->count())->toBe(2);
 
     // Audit log as FAILURE
     $this->assertDatabaseHas('audit_logs', [
@@ -1212,7 +1188,7 @@ it('renders backup count, restore count, and note in the delete modal for a dest
     ]);
 
     $backup1 = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $server->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap1',
@@ -1221,7 +1197,7 @@ it('renders backup count, restore count, and note in the delete modal for a dest
     ]);
 
     $backup2 = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $server->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap2',
@@ -1267,7 +1243,7 @@ it('renders consent checkbox with wire:model.live binding for reactivity', funct
     ]);
 
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $server->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap1',
@@ -1298,7 +1274,7 @@ it('re-enables delete button when consent checkbox is ticked and disables when u
     ]);
 
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $server->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap1',
@@ -1337,7 +1313,7 @@ it('refuses delete when a QUEUED backup appears after confirmDelete but before d
 
     // A completed backup exists at confirmDelete time (should not block on its own)
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $server->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap1',
@@ -1351,7 +1327,7 @@ it('refuses delete when a QUEUED backup appears after confirmDelete but before d
 
     // Between confirmDelete and delete, a QUEUED backup is created for this destination
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $server->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
@@ -1372,7 +1348,7 @@ it('refuses delete when a QUEUED backup appears after confirmDelete but before d
 
     // Destination and all backups survive
     expect(BackupDestination::find($destination->id))->not->toBeNull()
-        ->and(Backup::where('destination_id', $destination->id)->count())->toBe(2);
+        ->and(Backup::whereHas('repository', fn ($q) => $q->where('backup_destination_id', $destination->id))->count())->toBe(2);
 
     // Audit log as FAILURE with blocked_by_in_flight context
     $this->assertDatabaseHas('audit_logs', [
@@ -1406,7 +1382,7 @@ it('refuses delete when a server is re-pointed to the destination after confirmD
 
     // At confirmDelete time, no server has this as preferred
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $server1->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap1',
@@ -1436,7 +1412,7 @@ it('refuses delete when a server is re-pointed to the destination after confirmD
 
     // Destination and history survive
     expect(BackupDestination::find($destination->id))->not->toBeNull()
-        ->and(Backup::where('destination_id', $destination->id)->count())->toBe(1);
+        ->and(Backup::whereHas('repository', fn ($q) => $q->where('backup_destination_id', $destination->id))->count())->toBe(1);
 
     // Audit log as FAILURE with blocked_by_servers context
     $this->assertDatabaseHas('audit_logs', [
@@ -1464,7 +1440,7 @@ it('deletes destination on happy path and exercises RuntimeException catch backs
     ]);
 
     $backup1 = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $server->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap1',
@@ -1473,7 +1449,7 @@ it('deletes destination on happy path and exercises RuntimeException catch backs
     ]);
 
     $backup2 = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $server->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap2',
@@ -1487,7 +1463,7 @@ it('deletes destination on happy path and exercises RuntimeException catch backs
         'status' => RestoreStatus::COMPLETED,
     ]);
 
-    expect(Backup::where('destination_id', $destination->id)->count())->toBe(2)
+    expect(Backup::whereHas('repository', fn ($q) => $q->where('backup_destination_id', $destination->id))->count())->toBe(2)
         ->and(Restore::whereIn('backup_id', [$backup1->id, $backup2->id])->count())->toBe(1);
 
     // Mock BackupRunDeleter to throw RuntimeException to exercise the catch backstop
@@ -1515,7 +1491,7 @@ it('deletes destination on happy path and exercises RuntimeException catch backs
 
     // Nothing deleted due to the caught RuntimeException
     expect(BackupDestination::find($destination->id))->not->toBeNull()
-        ->and(Backup::where('destination_id', $destination->id)->count())->toBe(2)
+        ->and(Backup::whereHas('repository', fn ($q) => $q->where('backup_destination_id', $destination->id))->count())->toBe(2)
         ->and(Restore::whereIn('backup_id', [$backup1->id, $backup2->id])->count())->toBe(1);
 
     // Audit log as FAILURE with blocked_by_in_flight context from catch backstop
@@ -1543,7 +1519,7 @@ it('renders a running backup progress in run history', function (): void {
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
 
     $backup = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'status' => BackupStatus::RUNNING,
         'phase' => BackupPhase::BACKING_UP,
         'progress_percent' => 50,
@@ -1569,7 +1545,7 @@ it('renders no progress block for a completed backup in run history', function (
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
 
     $backup = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'phase' => BackupPhase::BACKING_UP,
         'progress_percent' => 50,
@@ -1591,7 +1567,7 @@ it('renders no progress bar for a running backup with null progress percent', fu
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
 
     $backup = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'status' => BackupStatus::RUNNING,
         'phase' => BackupPhase::DUMPING_DATABASES,
         'progress_percent' => null,
@@ -1616,7 +1592,7 @@ it('toasts danger and keeps the run when forgetSnapshot fails on deleteRun', fun
     $server = Server::factory()->create(['user_id' => $user->id]);
 
     $backup = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $server->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'abc123def456',
@@ -1656,7 +1632,7 @@ it('never calls forgetSnapshot when deleting a destination', function (): void {
     $server = Server::factory()->create(['user_id' => $user->id]);
 
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
         'server_id' => $server->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap1',

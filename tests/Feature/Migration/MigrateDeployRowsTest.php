@@ -97,7 +97,7 @@ beforeEach(function (): void {
 test('completed migration with two deployments renders both projects with status markers', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -145,7 +145,7 @@ test('completed migration with two deployments renders both projects with status
 test('failed deployment renders error text and retry button', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -182,7 +182,7 @@ test('failed deployment renders error text and retry button', function (): void 
 test('running deployment renders as row with in-flight indicator and no retry button', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -228,7 +228,7 @@ test('retry deployment resets failed deployment to pending and dispatches job', 
 
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -285,7 +285,7 @@ test('retry deployment preserves ownership signal for failed DUMPS row with star
 
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -346,7 +346,7 @@ test('retry deployment preserves ownership signal for failed START row with star
 
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -406,7 +406,7 @@ test('retry deployment clears phase for failed VOLUMES row with no started_at', 
 
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -466,7 +466,7 @@ test('retry deployment while running shows toast and dispatches nothing', functi
 
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -516,7 +516,7 @@ test('retry deployment while running shows toast and dispatches nothing', functi
 test('completed restore with deploy after restore false and no deployments renders not deployed', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -543,7 +543,7 @@ test('completed restore with deploy after restore false and no deployments rende
 test('mixed running and failed deployments render both rows with failed error and no retry button', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -593,7 +593,7 @@ test('mixed running and failed deployments render both rows with failed error an
 test('mixed failed and pending deployments render both rows and no retry button', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -644,7 +644,7 @@ test('mixed failed and pending deployments render both rows and no retry button'
 test('two failed deployments render both rows and one retry button', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -696,7 +696,7 @@ test('two failed deployments render both rows and one retry button', function ()
 test('zero deployments with deploy after restore true renders deployment empty state', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -725,7 +725,7 @@ test('zero deployments with deploy after restore true renders deployment empty s
 test('succeeded deployment renders deploy_path and hides relaunch command', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -765,7 +765,7 @@ test('succeeded deployment renders deploy_path and hides relaunch command', func
 test('succeeded deployment renders deploy_path with recovery-teal token and translated status label', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -815,7 +815,7 @@ test('succeeded deployment renders deploy_path with recovery-teal token and tran
 test('data-only restore renders relaunch command', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -845,7 +845,7 @@ test('data-only restore renders relaunch command', function (): void {
 test('partially failed deploy shows deploy path for succeeded and failed row', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -897,7 +897,7 @@ test('partially failed deploy shows deploy path for succeeded and failed row', f
 test('copy text shows remapped and imported when deploy after restore is true and compose projects exist', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
         'manifest' => [
@@ -939,7 +939,7 @@ test('copy text shows remapped and imported when deploy after restore is true an
 test('copy text shows manual when deploy after restore is false', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -996,7 +996,7 @@ test('migration started toast does not claim target_path when deploy is on', fun
 test('migration started toast for backup mode with deploy on shows correct text', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -1046,7 +1046,7 @@ test('migration started toast for fresh mode with deploy off shows data-only tex
 test('migration started toast for backup mode with deploy off shows data-only text', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -1072,7 +1072,7 @@ test('migration started toast for backup mode with deploy off shows data-only te
 test('failed deployment with non-retryable error hides retry button but plain failed shows it', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -1154,7 +1154,7 @@ test('failed deployment with non-retryable error hides retry button but plain fa
 test('whole-run failure renders as failure block and failed project row still shows retry button', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -1213,7 +1213,7 @@ test('whole-run failure renders as failure block and failed project row still sh
 test('__deployment__ with PENDING status does not render as in-flight project row', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -1250,7 +1250,7 @@ test('__deployment__ with PENDING status does not render as in-flight project ro
 test('only __deployment__ failure renders failure block with retry button', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -1293,7 +1293,7 @@ test('only __deployment__ failure renders failure block with retry button', func
 test('all-failed deployments render each row deploy_path and hide target_path', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -1341,7 +1341,7 @@ test('all-failed deployments render each row deploy_path and hide target_path', 
 test('in-progress deployment row root is a block element not p', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -1400,7 +1400,7 @@ test('in-progress deployment row root is a block element not p', function (): vo
 test('in-progress deployment row shows status only once', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -1443,7 +1443,7 @@ test('in-progress deployment row shows status only once', function (): void {
 test('in-progress deployment row live region contains project name', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -1486,7 +1486,7 @@ test('in-progress deployment row live region contains project name', function ()
 test('pending deployment row root is block element and live region contains project name', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -1530,7 +1530,7 @@ test('pending deployment row root is block element and live region contains proj
 test('in-flight row root has no label or badgeLabel attribute', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -1583,7 +1583,7 @@ test('in-flight row root has no label or badgeLabel attribute', function (): voi
 test('migration history header badge keeps restore status colour', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -1617,7 +1617,7 @@ test('migration history header badge keeps restore status colour', function (): 
 test('deploy on completed restore with zero deployments renders relaunch command', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -1652,7 +1652,7 @@ test('deploy on completed restore with zero deployments renders relaunch command
 test('deploy on restore with no compose projects shows manual hint in compose downloads', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
         // No compose_files in manifest means no compose projects
@@ -1689,7 +1689,7 @@ test('deploy on restore with no compose projects shows manual hint in compose do
 test('deploy on restore with compose projects shows remapped imported in compose downloads', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
         'manifest' => [
@@ -1731,7 +1731,7 @@ test('deploy on restore with compose projects shows remapped imported in compose
 test('only __deployment__ failure renders target_path and relaunch marker with sentinel failure block and retry', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -1787,7 +1787,7 @@ test('only __deployment__ failure renders target_path and relaunch marker with s
 test('failed project row with no started_at renders target_path not plan deploy_path', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -1845,7 +1845,7 @@ describe('RunDeploymentJob unique lock integration', function (): void {
 
         $backup = Backup::factory()->create([
             'server_id' => $this->source->id,
-            'destination_id' => $this->destination->id,
+            'repository_id' => backup_repository_for($this->source, $this->destination)->id,
             'status' => BackupStatus::COMPLETED,
             'snapshot_id' => 'snap-123',
         ]);
@@ -1900,7 +1900,7 @@ describe('RunDeploymentJob unique lock integration', function (): void {
 
         $backup = Backup::factory()->create([
             'server_id' => $this->source->id,
-            'destination_id' => $this->destination->id,
+            'repository_id' => backup_repository_for($this->source, $this->destination)->id,
             'status' => BackupStatus::COMPLETED,
             'snapshot_id' => 'snap-123',
         ]);
@@ -1960,7 +1960,7 @@ describe('RunDeploymentJob unique lock integration', function (): void {
 
         $backup = Backup::factory()->create([
             'server_id' => $this->source->id,
-            'destination_id' => $this->destination->id,
+            'repository_id' => backup_repository_for($this->source, $this->destination)->id,
             'status' => BackupStatus::COMPLETED,
             'snapshot_id' => 'snap-123',
         ]);
@@ -2018,7 +2018,7 @@ describe('RunDeploymentJob unique lock integration', function (): void {
 test('deployment deep link includes restore even when 10 newer migrations exist and renders highlight marker', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-123',
     ]);
@@ -2065,7 +2065,7 @@ test('deployment deep link includes restore even when 10 newer migrations exist 
 test('deployment deep link via query string sets deploymentId for an owned deployment and renders highlight marker', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-own',
     ]);
@@ -2103,7 +2103,7 @@ test('deployment belonging to another server is ignored and renders no marker', 
 
     $otherBackup = Backup::factory()->create([
         'server_id' => $otherServer->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-other',
     ]);

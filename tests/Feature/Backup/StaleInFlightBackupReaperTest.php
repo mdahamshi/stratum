@@ -3,6 +3,7 @@
 use App\Enums\BackupStatus;
 use App\Models\Backup;
 use App\Models\BackupDestination;
+use App\Models\BackupRepository;
 use App\Models\Server;
 use App\Services\Backup\StaleInFlightBackupReaper;
 use Carbon\Carbon;
@@ -24,12 +25,13 @@ afterEach(function (): void {
 it('force-fails a RUNNING row whose updated_at is older than the threshold', function (): void {
     $server = Server::factory()->create();
     $destination = BackupDestination::factory()->create();
+    $repository = BackupRepository::factory()->create(['backup_destination_id' => $destination->id, 'server_id' => $server->id]);
 
     $startedAt = now()->subSeconds(5);
 
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => $repository->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => $startedAt,
         'updated_at' => now()->subSeconds(5), // stale heartbeat
@@ -37,7 +39,7 @@ it('force-fails a RUNNING row whose updated_at is older than the threshold', fun
         'manifest' => ['existing' => 'kept'],
     ]);
 
-    $reaped = app(StaleInFlightBackupReaper::class)->reap($server, $destination);
+    $reaped = app(StaleInFlightBackupReaper::class)->reap($server, $repository);
 
     $backup->refresh();
 
@@ -55,20 +57,21 @@ it('force-fails a RUNNING row whose updated_at is older than the threshold', fun
 it('force-fails a QUEUED row whose created_at is older than the threshold', function (): void {
     $server = Server::factory()->create();
     $destination = BackupDestination::factory()->create();
+    $repository = BackupRepository::factory()->create(['backup_destination_id' => $destination->id, 'server_id' => $server->id]);
 
     // A QUEUED row is never adopted, so it has NO started_at — its age must be
     // read off created_at. Filtering on started_at would silently match nothing
     // and the row would strand the server/destination pair forever.
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => $repository->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'completed_at' => null,
     ]);
     $backup->forceFill(['created_at' => now()->subSeconds(5)])->saveQuietly();
 
-    $reaped = app(StaleInFlightBackupReaper::class)->reap($server, $destination);
+    $reaped = app(StaleInFlightBackupReaper::class)->reap($server, $repository);
 
     $backup->refresh();
 
@@ -81,17 +84,18 @@ it('force-fails a QUEUED row whose created_at is older than the threshold', func
 it('leaves a backup inside the threshold alone', function (): void {
     $server = Server::factory()->create();
     $destination = BackupDestination::factory()->create();
+    $repository = BackupRepository::factory()->create(['backup_destination_id' => $destination->id, 'server_id' => $server->id]);
 
     $running = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => $repository->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now(),
         'updated_at' => now(), // fresh heartbeat
         'completed_at' => null,
     ]);
 
-    $reaped = app(StaleInFlightBackupReaper::class)->reap($server, $destination);
+    $reaped = app(StaleInFlightBackupReaper::class)->reap($server, $repository);
 
     expect($reaped)->toBe(0)
         ->and($running->fresh()->status)->toBe(BackupStatus::RUNNING);
@@ -100,12 +104,14 @@ it('leaves a backup inside the threshold alone', function (): void {
 it('never touches another server, another destination, or a terminal row', function (): void {
     $server = Server::factory()->create();
     $destination = BackupDestination::factory()->create();
+    $repository = BackupRepository::factory()->create(['backup_destination_id' => $destination->id, 'server_id' => $server->id]);
     $otherServer = Server::factory()->create();
     $otherDestination = BackupDestination::factory()->create();
+    $otherRepository = BackupRepository::factory()->create(['backup_destination_id' => $otherDestination->id, 'server_id' => $otherServer->id]);
 
     $staleForSomeoneElse = Backup::factory()->create([
         'server_id' => $otherServer->id,
-        'destination_id' => $destination->id,
+        'repository_id' => $repository->id,
         'status' => BackupStatus::RUNNING,
         'updated_at' => now()->subSeconds(5),
         'completed_at' => null,
@@ -113,7 +119,7 @@ it('never touches another server, another destination, or a terminal row', funct
 
     $staleOtherDestination = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $otherDestination->id,
+        'repository_id' => $otherRepository->id,
         'status' => BackupStatus::RUNNING,
         'updated_at' => now()->subSeconds(5),
         'completed_at' => null,
@@ -121,12 +127,12 @@ it('never touches another server, another destination, or a terminal row', funct
 
     $alreadyTerminal = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => $repository->id,
         'status' => BackupStatus::COMPLETED,
         'updated_at' => now()->subSeconds(5),
     ]);
 
-    $reaped = app(StaleInFlightBackupReaper::class)->reap($server, $destination);
+    $reaped = app(StaleInFlightBackupReaper::class)->reap($server, $repository);
 
     expect($reaped)->toBe(0)
         ->and($staleForSomeoneElse->fresh()->status)->toBe(BackupStatus::RUNNING)
@@ -137,6 +143,7 @@ it('never touches another server, another destination, or a terminal row', funct
 it('follows backup.max_run_seconds only when reap_threshold_seconds is unset', function (): void {
     $server = Server::factory()->create();
     $destination = BackupDestination::factory()->create();
+    $repository = BackupRepository::factory()->create(['backup_destination_id' => $destination->id, 'server_id' => $server->id]);
 
     // The key EXISTS with a null value when the env var is absent, so the read
     // must be `config(key) ?? config(other)`. A two-argument
@@ -147,7 +154,7 @@ it('follows backup.max_run_seconds only when reap_threshold_seconds is unset', f
 
     $live = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => $repository->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subSeconds(5),
         'updated_at' => now()->subSeconds(5),
@@ -155,13 +162,13 @@ it('follows backup.max_run_seconds only when reap_threshold_seconds is unset', f
     ]);
 
     // 5s old, 10s budget → not stale yet.
-    expect(app(StaleInFlightBackupReaper::class)->reap($server, $destination))->toBe(0)
+    expect(app(StaleInFlightBackupReaper::class)->reap($server, $repository))->toBe(0)
         ->and($live->fresh()->status)->toBe(BackupStatus::RUNNING);
 
     // Past the 10s budget → stale, proving the fallback is read at all.
     Carbon::setTestNow(now()->addSeconds(6));
 
-    $reaped = app(StaleInFlightBackupReaper::class)->reap($server, $destination);
+    $reaped = app(StaleInFlightBackupReaper::class)->reap($server, $repository);
 
     expect($reaped)->toBe(1)
         ->and($live->fresh()->status)->toBe(BackupStatus::FAILED);

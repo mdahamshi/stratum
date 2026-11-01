@@ -52,8 +52,8 @@
 
     <flux:field>
         <flux:label>{{ __('Path prefix') }}</flux:label>
-        <flux:input wire:model="repository" placeholder="rest:https://s3.example.com/bucket/path" />
-        <flux:error name="repository" />
+        <flux:input wire:model="path_prefix" placeholder="rest:https://s3.example.com/bucket/path" />
+        <flux:error name="path_prefix" />
     </flux:field>
 
     <hr class="border-zinc-200 dark:border-zinc-700" />
@@ -70,12 +70,6 @@
         <flux:label>{{ __('Secret Key') }}</flux:label>
         <flux:input wire:model="secretKey" type="password" autocomplete="new-password" placeholder="Leave blank to keep current" />
         <flux:error name="secretKey" />
-    </flux:field>
-
-    <flux:field>
-        <flux:label>{{ __('Repository Password') }}</flux:label>
-        <flux:input wire:model="repositoryPassword" type="password" autocomplete="new-password" placeholder="Leave blank to keep current" />
-        <flux:error name="repositoryPassword" />
     </flux:field>
 
     <hr class="border-zinc-200 dark:border-zinc-700" />

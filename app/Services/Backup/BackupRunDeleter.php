@@ -34,7 +34,7 @@ class BackupRunDeleter
         $backupId = $backup->id;
 
         if ($backup->snapshot_id !== null) {
-            $this->restic->forgetSnapshot($backup->server, $this->repository->build($backup->destination)['env'], $backup->snapshot_id);
+            $this->restic->forgetSnapshot($backup->server, $this->repository->build($backup->repository->destination, $backup->repository)['env'], $backup->snapshot_id);
         }
 
         DB::transaction(function () use ($backup, $backupId, $serverId, $snapshotId): void {

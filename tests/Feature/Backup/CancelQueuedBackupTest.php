@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
+use App\Models\BackupRepository;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\AuditLogger;
@@ -36,16 +37,20 @@ it('cancels a queued run and frees the pair for a new backup', function (): void
     $queuedBackup = Backup::create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'manifest' => ['db_dumps' => [], 'snapshot' => null],
     ]);
 
+    $repository = BackupRepository::where('server_id', $server->id)
+        ->where('backup_destination_id', $destination->id)
+        ->first();
+
     // Verify the pair is blocked (one-in-flight guard)
     expect(
         Backup::where('server_id', $server->id)
-            ->where('destination_id', $destination->id)
+            ->where('repository_id', $repository->id)
             ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
             ->exists()
     )->toBeTrue();
@@ -71,7 +76,7 @@ it('cancels a queued run and frees the pair for a new backup', function (): void
     // Verify the pair is now free - a new QUEUED row can be created
     expect(
         Backup::where('server_id', $server->id)
-            ->where('destination_id', $destination->id)
+            ->where('repository_id', backup_repository_for($server, $destination)->id)
             ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
             ->exists()
     )->toBeFalse();
@@ -80,7 +85,7 @@ it('cancels a queued run and frees the pair for a new backup', function (): void
     $newBackup = Backup::create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'manifest' => ['db_dumps' => [], 'snapshot' => null],
@@ -107,7 +112,7 @@ it('throws when canceling a running backup and leaves row untouched', function (
     $runningBackup = Backup::create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subMinutes(5),
         'manifest' => ['db_dumps' => [], 'snapshot' => null],
@@ -132,7 +137,7 @@ it('leaves running backup untouched after failed cancel', function (): void {
     $runningBackup = Backup::create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subMinutes(5),
         'manifest' => ['db_dumps' => [], 'snapshot' => null],
@@ -167,7 +172,7 @@ it('throws when canceling a completed backup and leaves row untouched', function
     $completedBackup = Backup::create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'started_at' => now()->subMinutes(10),
         'completed_at' => now()->subMinutes(5),
@@ -202,7 +207,7 @@ it('throws when canceling a failed backup and leaves row untouched', function ()
     $failedBackup = Backup::create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::FAILED,
         'started_at' => now()->subMinutes(10),
         'completed_at' => now()->subMinutes(5),
@@ -237,7 +242,7 @@ it('throws when canceling an already canceled backup and leaves row untouched', 
     $canceledBackup = Backup::create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::CANCELED,
         'started_at' => null,
         'completed_at' => now()->subMinutes(5),
@@ -272,7 +277,7 @@ it('renders cancel button only for queued rows', function (): void {
     $queuedBackup = Backup::create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'manifest' => ['db_dumps' => [], 'snapshot' => null],
@@ -283,7 +288,7 @@ it('renders cancel button only for queued rows', function (): void {
     $runningBackup = Backup::create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination2->id,
+        'repository_id' => backup_repository_for($server, $destination2)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subMinutes(5),
         'manifest' => ['db_dumps' => [], 'snapshot' => null],
@@ -292,7 +297,7 @@ it('renders cancel button only for queued rows', function (): void {
     $completedBackup = Backup::create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'started_at' => now()->subMinutes(10),
         'completed_at' => now()->subMinutes(5),
@@ -329,7 +334,7 @@ it('shows warning toast and leaves row unchanged when backup is no longer queued
     $queuedBackup = Backup::create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'manifest' => ['db_dumps' => [], 'snapshot' => null],
@@ -378,7 +383,7 @@ it('writes audit log with correct action/result/context on successful cancel', f
     $queuedBackup = Backup::create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'manifest' => ['db_dumps' => [], 'snapshot' => null],
@@ -396,5 +401,10 @@ it('writes audit log with correct action/result/context on successful cancel', f
         ->and($auditLog->resource_label)->toBe("Backup run #{$queuedBackup->id} canceled by operator")
         ->and($auditLog->context['server_id'])->toBe($server->id)
         ->and($auditLog->context['plan_id'])->toBe($plan->id)
-        ->and($auditLog->context['destination_id'])->toBe($destination->id);
+        ->and($auditLog->context['repository_id'])->toBe(
+            BackupRepository::where('server_id', $server->id)
+                ->where('backup_destination_id', $destination->id)
+                ->first()
+                ->id
+        );
 });

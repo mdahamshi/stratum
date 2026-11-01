@@ -11,7 +11,7 @@ class BackupRepositoryProvisioner
 {
     public function pathFor(Server $server, BackupDestination $destination): string
     {
-        $prefix = trim((string) $destination->repository, '/');
+        $prefix = trim((string) $destination->path_prefix, '/');
 
         if ($prefix === '') {
             return 'server-'.$server->getKey();

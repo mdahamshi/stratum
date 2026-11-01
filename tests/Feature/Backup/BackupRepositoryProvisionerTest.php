@@ -15,7 +15,7 @@ test('creates one repository with the derived path and account retention default
     $user = User::factory()->create();
     $destination = BackupDestination::factory()->create([
         'user_id' => $user->id,
-        'repository' => 'acme/backups/',
+        'path_prefix' => 'acme/backups/',
         'keep_daily' => 10,
         'keep_weekly' => 5,
         'keep_monthly' => 3,

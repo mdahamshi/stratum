@@ -36,8 +36,7 @@ beforeEach(function (): void {
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $this->plan = BackupPlan::factory()->create([
         'server_id' => $this->server->id,
@@ -182,7 +181,7 @@ function cannedFailingBackupExecutor(Server $server, array &$executed): array
 it('delegates to BackupRunner via handle', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->server->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now(),
     ]);
@@ -198,7 +197,7 @@ it('delegates to BackupRunner via handle', function (): void {
 it('marks RUNNING backup as FAILED on throwable', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->server->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now(),
     ]);
@@ -214,7 +213,7 @@ it('marks RUNNING backup as FAILED on throwable', function (): void {
 it('can be dispatched with Queue::fake', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->server->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now(),
     ]);
@@ -241,7 +240,7 @@ it('a re-delivered RunBackupPlanJob is refused fail-closed without touching the 
     $completed = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $this->plan->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'started_at' => now(),
         'completed_at' => now(),
@@ -279,7 +278,7 @@ it('routes onto the redis-long connection and backup queue', function (): void {
 
     $backup = Backup::factory()->create([
         'server_id' => $this->server->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
     ]);
@@ -305,7 +304,7 @@ it('sends BackupFailedNotification on real runner failure (manual path with back
     $queued = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $this->plan->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
     ]);
@@ -356,7 +355,7 @@ it('flips ONLY its own row to FAILED, never a sibling in-flight row of the same 
     $handed = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $this->plan->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'completed_at' => null,
@@ -365,7 +364,7 @@ it('flips ONLY its own row to FAILED, never a sibling in-flight row of the same 
     $other = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $this->plan->id,
-        'destination_id' => $otherDestination->id,
+        'repository_id' => backup_repository_for($this->server, $otherDestination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now(),
         'completed_at' => null,
@@ -439,7 +438,7 @@ it('sends BackupFailedNotification on real runner failure (scheduled path - Crea
 
     expect($queuedBackup)->not->toBeNull()
         ->and($queuedBackup->started_at)->toBeNull()
-        ->and($queuedBackup->destination_id)->toBe($destination->id);
+        ->and($queuedBackup->repository->backup_destination_id)->toBe($destination->id);
 
     Queue::assertPushed(RunBackupPlanJob::class, function ($job) use ($queuedBackup, $plan, $destination): bool {
         return $job->planId === $plan->id
@@ -487,7 +486,7 @@ it('exactly one notification per failed run (runner flips to FAILED, job catch r
     $queued = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $this->plan->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
     ]);
@@ -543,7 +542,7 @@ it('alreadyRanToday guard blocks dispatch when QUEUED row created today (started
     Backup::factory()->create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'created_at' => Carbon::create(2026, 9, 11, 3, 0, 0, 'UTC'),
@@ -581,7 +580,7 @@ it('alreadyRanToday guard allows dispatch when QUEUED row was created yesterday'
     Backup::factory()->create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'created_at' => Carbon::create(2026, 9, 10, 3, 0, 0, 'UTC'),
@@ -617,7 +616,7 @@ it('a FAILED backup writes one FAILURE audit row, attributed to the server owner
     $queued = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $this->plan->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
     ]);
@@ -652,7 +651,7 @@ it('a FAILED backup writes one FAILURE audit row, attributed to the server owner
         ->and($log->resource_label)->toBe("Backup #{$queued->id} for {$this->server->name}")
         ->and($log->context['server_id'])->toBe($this->server->id)
         ->and($log->context['plan_id'])->toBe($this->plan->id)
-        ->and($log->context['destination_id'])->toBe($this->destination->id)
+        ->and($log->context['repository_id'])->toBe($queued->repository_id)
         // The same redacted tail the FAILED row carries, not the raw throwable.
         ->and($log->context['error'])->toBe($queued->fresh()->manifest['error'])
         ->and($log->context['error'])->toContain('repository does not exist');
@@ -672,7 +671,7 @@ it('a run blocked before adoption is not audited — nothing ran, nothing failed
     $completed = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $this->plan->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'started_at' => now(),
         'completed_at' => now(),
@@ -716,7 +715,7 @@ it('sends at most one BackupFailedNotification per plan per calendar day despite
     $queued1 = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $this->plan->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
     ]);
@@ -750,7 +749,7 @@ it('sends at most one BackupFailedNotification per plan per calendar day despite
     $queued2 = Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $this->plan->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
     ]);

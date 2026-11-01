@@ -21,7 +21,7 @@ it('forgets before delete and records snapshot_forgotten true', function (): voi
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-xyz',
     ]);
@@ -49,7 +49,7 @@ it('keeps the run when forget fails', function (): void {
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-xyz',
     ]);
@@ -84,7 +84,7 @@ it('refuses when a restore is queued or running', function (): void {
         $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
         $b = Backup::factory()->create([
             'server_id' => $server->id,
-            'destination_id' => $destination->id,
+            'repository_id' => backup_repository_for($server, $destination)->id,
             'status' => BackupStatus::COMPLETED,
             'snapshot_id' => 'snap-xyz2',
         ]);
@@ -114,7 +114,7 @@ it('never calls forgetSnapshot for a null snapshot', function (): void {
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => null,
     ]);
@@ -137,7 +137,7 @@ it('deleteRecordOnly never calls restic', function (): void {
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-xyz',
     ]);

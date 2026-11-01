@@ -128,7 +128,7 @@ it('blocks deleting the preferred repository and deletes a historical one', func
 
     // Backup + restore on historical repo to exercise counts
     $backup = Backup::factory()->create([
-        'destination_id' => $histDestination->id,
+        'repository_id' => $histDestination->id,
         'server_id' => $histServer->id,
         'repository_id' => $histRepo->id,
         'status' => BackupStatus::COMPLETED,

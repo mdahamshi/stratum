@@ -137,8 +137,7 @@ it('stages compose files and .env for a single application', function (): void {
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
@@ -147,7 +146,7 @@ it('stages compose files and .env for a single application', function (): void {
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
         'status' => BackupStatus::RUNNING,
     ]);
@@ -200,8 +199,7 @@ it('handles missing .env file gracefully', function (): void {
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
@@ -210,7 +208,7 @@ it('handles missing .env file gracefully', function (): void {
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
         'status' => BackupStatus::RUNNING,
     ]);
@@ -249,8 +247,7 @@ it('marks status failed when a compose file cannot be read', function (): void {
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
@@ -259,7 +256,7 @@ it('marks status failed when a compose file cannot be read', function (): void {
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
         'status' => BackupStatus::RUNNING,
     ]);
@@ -338,8 +335,7 @@ it('skips applications without compose_config_files', function (): void {
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
@@ -348,7 +344,7 @@ it('skips applications without compose_config_files', function (): void {
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
         'status' => BackupStatus::RUNNING,
     ]);
@@ -379,8 +375,7 @@ it('handles multiple applications with different compose projects', function ():
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
@@ -389,7 +384,7 @@ it('handles multiple applications with different compose projects', function ():
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
         'status' => BackupStatus::RUNNING,
     ]);
@@ -446,8 +441,7 @@ it('sanitizes project names for filesystem safety', function (): void {
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
@@ -456,7 +450,7 @@ it('sanitizes project names for filesystem safety', function (): void {
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
         'status' => BackupStatus::RUNNING,
     ]);
@@ -491,8 +485,7 @@ it('creates compose base directory even when no applications have compose data',
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
@@ -501,7 +494,7 @@ it('creates compose base directory even when no applications have compose data',
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
         'status' => BackupStatus::RUNNING,
     ]);
@@ -537,8 +530,7 @@ it('stages present-but-unreadable compose config file via docker sidecar read', 
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
@@ -547,7 +539,7 @@ it('stages present-but-unreadable compose config file via docker sidecar read', 
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
         'status' => BackupStatus::RUNNING,
     ]);
@@ -652,8 +644,7 @@ it('stages present-but-unreadable .env file via docker sidecar read', function (
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
@@ -662,7 +653,7 @@ it('stages present-but-unreadable .env file via docker sidecar read', function (
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
         'status' => BackupStatus::RUNNING,
     ]);
@@ -767,8 +758,7 @@ it('fails staging when sidecar read also fails for compose file', function (): v
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
@@ -777,7 +767,7 @@ it('fails staging when sidecar read also fails for compose file', function (): v
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
         'status' => BackupStatus::RUNNING,
     ]);
@@ -875,8 +865,7 @@ it('aggregates one manifest entry per compose project', function (): void {
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
@@ -885,7 +874,7 @@ it('aggregates one manifest entry per compose project', function (): void {
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
         'status' => BackupStatus::RUNNING,
     ]);
@@ -940,8 +929,7 @@ it('stages compose file when direct cat is denied with permission error and side
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
@@ -950,7 +938,7 @@ it('stages compose file when direct cat is denied with permission error and side
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
         'status' => BackupStatus::RUNNING,
     ]);
@@ -1036,8 +1024,7 @@ it('stages .env when direct cat is denied with permission error and sidecar succ
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
@@ -1046,7 +1033,7 @@ it('stages .env when direct cat is denied with permission error and sidecar succ
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
         'status' => BackupStatus::RUNNING,
     ]);
@@ -1131,8 +1118,7 @@ it('does not use docker sidecar when test -f fails and stat reports No such file
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
@@ -1141,7 +1127,7 @@ it('does not use docker sidecar when test -f fails and stat reports No such file
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
         'status' => BackupStatus::RUNNING,
     ]);
@@ -1219,8 +1205,7 @@ it('fails when .env is unreadable directly and docker sidecar also fails', funct
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
@@ -1229,7 +1214,7 @@ it('fails when .env is unreadable directly and docker sidecar also fails', funct
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
         'status' => BackupStatus::RUNNING,
     ]);
@@ -1312,8 +1297,7 @@ it('staging mkdir failure: base-directory permission denied', function (): void 
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
@@ -1322,7 +1306,7 @@ it('staging mkdir failure: base-directory permission denied', function (): void 
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
         'status' => BackupStatus::RUNNING,
     ]);
@@ -1359,8 +1343,7 @@ it('staging mkdir failure: per-project permission denied', function (): void {
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
@@ -1369,7 +1352,7 @@ it('staging mkdir failure: per-project permission denied', function (): void {
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
         'status' => BackupStatus::RUNNING,
     ]);
@@ -1418,8 +1401,7 @@ it('staging mkdir failure: non-permission stderr', function (): void {
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
@@ -1428,7 +1410,7 @@ it('staging mkdir failure: non-permission stderr', function (): void {
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
         'status' => BackupStatus::RUNNING,
     ]);

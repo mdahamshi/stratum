@@ -26,7 +26,7 @@ it('returns all four types ordered newest first', function (): void {
 
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'started_at' => now()->subMinutes(40),
     ]);
@@ -64,8 +64,8 @@ it('hides another user runs across all four types', function (): void {
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
     $otherDestination = BackupDestination::factory()->create(['user_id' => $other->id]);
 
-    Backup::factory()->create(['server_id' => $server->id, 'destination_id' => $destination->id]);
-    Backup::factory()->create(['server_id' => $otherServer->id, 'destination_id' => $otherDestination->id]);
+    Backup::factory()->create(['server_id' => $server->id, 'repository_id' => backup_repository_for($otherServer, $destination)->id]);
+    Backup::factory()->create(['server_id' => $otherServer->id, 'repository_id' => backup_repository_for($otherServer, $otherDestination)->id]);
 
     $restore = Restore::factory()->create(['server_id' => $server->id, 'target_server_id' => $server->id]);
     Restore::factory()->create(['server_id' => $otherServer->id]);
@@ -87,8 +87,8 @@ it('filters by type and state', function (): void {
     $server = Server::factory()->create(['user_id' => $user->id]);
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
 
-    Backup::factory()->create(['server_id' => $server->id, 'destination_id' => $destination->id, 'status' => BackupStatus::COMPLETED]);
-    Backup::factory()->create(['server_id' => $server->id, 'destination_id' => $destination->id, 'status' => BackupStatus::FAILED]);
+    Backup::factory()->create(['server_id' => $server->id, 'repository_id' => backup_repository_for($server, $destination)->id, 'status' => BackupStatus::COMPLETED]);
+    Backup::factory()->create(['server_id' => $server->id, 'repository_id' => backup_repository_for($server, $destination)->id, 'status' => BackupStatus::FAILED]);
 
     Restore::factory()->create([
         'server_id' => $server->id,
@@ -114,7 +114,7 @@ it('paginates and counts in-flight', function (): void {
     foreach (range(1, 3) as $i) {
         Backup::factory()->create([
             'server_id' => $server->id,
-            'destination_id' => $destination->id,
+            'repository_id' => backup_repository_for($server, $destination)->id,
             'status' => $i === 1 ? BackupStatus::RUNNING : BackupStatus::COMPLETED,
             'started_at' => now()->subMinutes($i),
         ]);
@@ -135,7 +135,7 @@ it('exposes progress and deep-link urls', function (): void {
 
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'progress_percent' => 42.5,
         'progress_bytes_done' => 100,
@@ -305,14 +305,14 @@ it('orders equal sort_at rows by type ascending and same-type by id descending',
 
     $backupLow = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($targetServer, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'started_at' => $sortAt,
     ]);
 
     $backupHigh = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($targetServer, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'started_at' => $sortAt,
     ]);

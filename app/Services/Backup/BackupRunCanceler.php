@@ -23,9 +23,9 @@ class BackupRunCanceler
         $backupId = $backup->id;
         $serverId = $backup->server_id;
         $planId = $backup->plan_id;
-        $destinationId = $backup->destination_id;
+        $repositoryId = $backup->repository_id;
 
-        DB::transaction(function () use ($backup, $backupId, $serverId, $planId, $destinationId): void {
+        DB::transaction(function () use ($backup, $backupId, $serverId, $planId, $repositoryId): void {
             $manifest = $backup->manifest ?? [];
             $manifest['canceled_note'] = 'Canceled by operator';
 
@@ -44,7 +44,7 @@ class BackupRunCanceler
                 [
                     'server_id' => $serverId,
                     'plan_id' => $planId,
-                    'destination_id' => $destinationId,
+                    'repository_id' => $repositoryId,
                 ]
             );
         });

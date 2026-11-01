@@ -372,7 +372,7 @@ test('provisions the repository after the preferred destination is saved', funct
     $key = UserSshKey::factory()->create(['user_id' => $user->id]);
     $destination = BackupDestination::factory()->create([
         'user_id' => $user->id,
-        'repository' => 'backups',
+        'path_prefix' => 'backups',
     ]);
     $server = Server::factory()->create([
         'user_id' => $user->id,

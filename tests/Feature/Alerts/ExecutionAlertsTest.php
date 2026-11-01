@@ -437,7 +437,7 @@ it('a FAILED backup run writes exactly one BACKUP_FAILED alert with the scrubbed
         ->and($alert->context['run_id'])->toBe($backup->id)
         ->and($alert->context['run_class'])->toBe(Backup::class)
         ->and($alert->context['plan_id'])->toBe($plan->id)
-        ->and($alert->context['destination_id'])->toBe($destination->id)
+        ->and($alert->context['repository_id'])->toBe($backup->repository_id)
         ->and($alert->context['error'])->toContain('exit code 1')
         ->and($alert->context['error'])->toContain('Fatal: repository does not exist');
 });
@@ -455,12 +455,11 @@ it('a DAMAGED integrity check writes one VERIFICATION_FAILED alert with the dama
         'bucket' => 'test-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
-        'repository' => 'test/repo',
-        'repository_password' => 'password123',
+        'path_prefix' => 'test/repo',
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'abc123',
     ]);

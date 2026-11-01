@@ -29,7 +29,7 @@ test('owner sees all four run types with deep-link urls', function (): void {
 
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($targetServer, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'started_at' => now()->subMinutes(40),
     ]);
@@ -79,8 +79,8 @@ test('another user runs are invisible on activity', function (): void {
     $destination = BackupDestination::factory()->create(['user_id' => $owner->id]);
     $otherDestination = BackupDestination::factory()->create(['user_id' => $other->id]);
 
-    $backup = Backup::factory()->create(['server_id' => $server->id, 'destination_id' => $destination->id]);
-    Backup::factory()->create(['server_id' => $otherServer->id, 'destination_id' => $otherDestination->id]);
+    $backup = Backup::factory()->create(['server_id' => $server->id, 'repository_id' => backup_repository_for($otherServer, $destination)->id]);
+    Backup::factory()->create(['server_id' => $otherServer->id, 'repository_id' => backup_repository_for($otherServer, $otherDestination)->id]);
 
     $restore = Restore::factory()->create(['server_id' => $server->id]);
     Restore::factory()->create(['server_id' => $otherServer->id]);
@@ -103,12 +103,12 @@ test('type and state url filters narrow the activity table', function (): void {
 
     $completedBackup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
     ]);
     $failedBackup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::FAILED,
     ]);
 
@@ -144,7 +144,7 @@ test('in-flight bar and wire:poll.3s render only when a run is in flight', funct
 
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::RUNNING,
     ]);
 
@@ -162,7 +162,7 @@ test('in-flight bar and wire:poll.3s render only when a run is in flight', funct
     $dest2 = BackupDestination::factory()->create(['user_id' => $user2->id]);
     Backup::factory()->create([
         'server_id' => $server2->id,
-        'destination_id' => $dest2->id,
+        'repository_id' => backup_repository_for($server2, $dest2)->id,
         'status' => BackupStatus::COMPLETED,
     ]);
 
@@ -177,7 +177,7 @@ test('a running backup or restore shows a progress bar while a terminal run show
 
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::RUNNING,
         'progress_percent' => 42.5,
         'progress_bytes_done' => 100,
@@ -204,7 +204,7 @@ test('a running backup or restore shows a progress bar while a terminal run show
     $dest2 = BackupDestination::factory()->create(['user_id' => $user2->id]);
     Backup::factory()->create([
         'server_id' => $server2->id,
-        'destination_id' => $dest2->id,
+        'repository_id' => backup_repository_for($server2, $dest2)->id,
         'status' => BackupStatus::COMPLETED,
     ]);
 
@@ -231,7 +231,7 @@ test('non-empty feed at out-of-range page does not show No runs yet', function (
 
     Backup::factory()->count(26)->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
     ]);
 
     $this->actingAs($user)

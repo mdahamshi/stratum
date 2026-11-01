@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Support\Carbon;
 
 /**
@@ -22,8 +23,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $region
  * @property string|null $access_key
  * @property string|null $secret_key
- * @property string|null $repository
- * @property string|null $repository_password
+ * @property string|null $path_prefix
  * @property int $keep_daily
  * @property int $keep_weekly
  * @property int $keep_monthly
@@ -39,13 +39,12 @@ use Illuminate\Support\Carbon;
     'region',
     'access_key',
     'secret_key',
-    'repository',
-    'repository_password',
+    'path_prefix',
     'keep_daily',
     'keep_weekly',
     'keep_monthly',
 ])]
-#[Hidden(['access_key', 'secret_key', 'repository_password'])]
+#[Hidden(['access_key', 'secret_key'])]
 class BackupDestination extends Model
 {
     /** @use HasFactory<BackupDestinationFactory> */
@@ -57,13 +56,10 @@ class BackupDestination extends Model
         return $this->belongsTo(User::class);
     }
 
-    /** @return HasMany<Backup, $this> */
-    public function backups(): HasMany
+    /** @return HasManyThrough<Backup, BackupRepository, $this> */
+    public function backups(): HasManyThrough
     {
-        // Explicit FK: the guess would be `backup_destination_id`, but the
-        // column is `destination_id` (2026_09_01_000010) — same shape as
-        // UserSshKey::servers().
-        return $this->hasMany(Backup::class, 'destination_id');
+        return $this->hasManyThrough(Backup::class, BackupRepository::class, 'backup_destination_id', 'repository_id');
     }
 
     /** @return HasMany<BackupRepository, $this> */
@@ -87,7 +83,6 @@ class BackupDestination extends Model
         return [
             'access_key' => 'encrypted',
             'secret_key' => 'encrypted',
-            'repository_password' => 'encrypted',
             'keep_daily' => 'integer',
             'keep_weekly' => 'integer',
             'keep_monthly' => 'integer',

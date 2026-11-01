@@ -3,6 +3,7 @@
 use App\Enums\BackupStatus;
 use App\Models\Backup;
 use App\Models\BackupDestination;
+use App\Models\Server;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -23,7 +24,7 @@ it('emits a client-side wire:show expression for the expandable details row', fu
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
 
     $backup = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
         'status' => BackupStatus::COMPLETED,
     ]);
 
@@ -43,7 +44,7 @@ it('renders an explicit details button that cannot double-toggle the row', funct
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
 
     $backup = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
         'status' => BackupStatus::COMPLETED,
     ]);
 
@@ -64,7 +65,7 @@ it('reuses the existing toggleDetails action to expand a row', function (): void
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
 
     $backup = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
         'status' => BackupStatus::COMPLETED,
     ]);
 
@@ -86,7 +87,7 @@ it('tells the user nothing was recorded when a queued run has no manifest detail
     // The row the dispatch site writes: QUEUED, no worker has run yet, so the
     // manifest carries neither a 'snapshot' block nor 'db_dumps'.
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'completed_at' => null,
@@ -106,7 +107,7 @@ it('renders the empty state only when there is genuinely nothing to show', funct
 
     // A real run: the snapshot block is present, so the placeholder must not appear.
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'manifest' => [
             'snapshot' => [
@@ -121,7 +122,7 @@ it('renders the empty state only when there is genuinely nothing to show', funct
 
     // No 'snapshot' key, but db_dumps did record something — still not empty.
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'manifest' => [
             'db_dumps' => [
@@ -149,7 +150,7 @@ it('shows the failure section for a FAILED run whose error tail was persisted bu
     // The details row used to gate the error behind the snapshot block, so the
     // FAILED row expanded to "No details recorded for this run".
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
         'status' => BackupStatus::FAILED,
         'manifest' => [
             'error' => 'unable to create lock in backend: client.PutObject: Cannot upload files, storage cap exceeded.',
@@ -169,7 +170,7 @@ it('tells the user no error output was captured when a FAILED run has an empty e
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
 
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
         'status' => BackupStatus::FAILED,
         'manifest' => ['error' => '   '],
     ]);
@@ -187,7 +188,7 @@ it('keeps the failure section visible for a FAILED run that also has no manifest
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
 
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
         'status' => BackupStatus::FAILED,
         'manifest' => null,
     ]);
@@ -206,7 +207,7 @@ it('truncates snapshot_id to 12 chars with copy affordance in manifest summary',
     $fullId = 'abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890';
 
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'manifest' => [
             'snapshot' => [
@@ -238,7 +239,7 @@ it('renders the details container with dark-mode text color for readability', fu
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
 
     $backup = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'manifest' => [
             'snapshot' => [
@@ -263,7 +264,7 @@ it('renders the history tab with the expanded marker for a deep-linked backup ru
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
 
     $backup = Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
         'status' => BackupStatus::COMPLETED,
     ]);
 
@@ -284,7 +285,7 @@ it('makes a page-2 backup visible when deep-linking', function (): void {
     $target = null;
     for ($i = 0; $i < 16; $i++) {
         $backup = Backup::factory()->create([
-            'destination_id' => $destination->id,
+            'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
             'status' => BackupStatus::COMPLETED,
             'started_at' => now()->subHour(),
         ]);
@@ -303,9 +304,11 @@ it('leaves the default destinations tab for a foreign or unknown backup id', fun
     $this->actingAs($user);
 
     $otherUser = User::factory()->create();
+    $foreignServer = Server::factory()->create(['user_id' => $otherUser->id]);
     $foreignDestination = BackupDestination::factory()->create(['user_id' => $otherUser->id]);
     $foreignBackup = Backup::factory()->create([
-        'destination_id' => $foreignDestination->id,
+        'server_id' => $foreignServer->id,
+        'repository_id' => backup_repository_for($foreignServer, $foreignDestination)->id,
         'status' => BackupStatus::COMPLETED,
     ]);
 

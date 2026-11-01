@@ -60,8 +60,7 @@ function backupDestinationPayload(string $driver): array
         'region' => '',
         'access_key' => 'AKIA123',
         'secret_key' => 'secret123',
-        'repository' => '',
-        'repository_password' => 'repo-pass',
+        'path_prefix' => '',
     ];
 }
 
@@ -87,7 +86,7 @@ it('accepts a minimal valid payload for every driver', function (string $driver)
 ]);
 
 it('rejects a payload missing a field the driver needs', function (string $driver): void {
-    $required = ['access_key', 'secret_key', 'repository_password', 'bucket'];
+    $required = ['access_key', 'secret_key', 'bucket'];
 
     foreach ($required as $field) {
         $payload = backupDestinationPayload($driver);
@@ -149,7 +148,6 @@ it('creates a destination for every driver through the live form', function (str
         ->set('bucket', $payload['bucket'])
         ->set('accessKey', $payload['access_key'])
         ->set('secretKey', $payload['secret_key'])
-        ->set('repositoryPassword', $payload['repository_password'])
         ->call('store')
         ->assertHasNoErrors()
         ->assertSet('showCreateModal', false);
@@ -178,10 +176,9 @@ it('blocks a live create when a field the driver needs is blank', function (stri
         ->set('endpoint', $payload['endpoint'])
         ->set('bucket', $payload['bucket'])
         ->set('accessKey', $payload['access_key'])
-        ->set('secretKey', $payload['secret_key'])
-        ->set('repositoryPassword', $payload['repository_password']);
+        ->set('secretKey', $payload['secret_key']);
 
-    foreach (['accessKey', 'secretKey', 'repositoryPassword', 'bucket'] as $field) {
+    foreach (['accessKey', 'secretKey', 'bucket'] as $field) {
         $component->set($field, '')
             ->call('store')
             ->assertHasErrors([$field]);
@@ -213,7 +210,6 @@ it('blocks a live create without an endpoint for the drivers that need one', fun
         ->set('bucket', $payload['bucket'])
         ->set('accessKey', $payload['access_key'])
         ->set('secretKey', $payload['secret_key'])
-        ->set('repositoryPassword', $payload['repository_password'])
         ->call('store')
         ->assertHasErrors(['endpoint']);
 
@@ -241,7 +237,6 @@ it('blocks a live create without an endpoint for s3 and b2 only when the driver 
         ->set('bucket', $payload['bucket'])
         ->set('accessKey', $payload['access_key'])
         ->set('secretKey', $payload['secret_key'])
-        ->set('repositoryPassword', $payload['repository_password'])
         ->call('store')
         ->assertHasNoErrors();
 
@@ -305,7 +300,6 @@ it('allows edit without changing credentials (per-field blank=keep)', function (
         'driver' => BackupDriver::S3->value,
         'access_key' => 'OLD_KEY',
         'secret_key' => 'OLD_SECRET',
-        'repository_password' => 'OLD_REPO_PASS',
     ]);
 
     // On edit, credentials are nullable: blank = keep current, non-blank = rotate.
@@ -315,15 +309,13 @@ it('allows edit without changing credentials (per-field blank=keep)', function (
         ->set('name', 'Kept Secrets')
         ->set('accessKey', '')
         ->set('secretKey', '')
-        ->set('repositoryPassword', '')
         ->call('update')
         ->assertHasNoErrors()
         ->assertSet('showEditModal', false);
 
     $destination->refresh();
     expect($destination->access_key)->toBe('OLD_KEY')
-        ->and($destination->secret_key)->toBe('OLD_SECRET')
-        ->and($destination->repository_password)->toBe('OLD_REPO_PASS');
+        ->and($destination->secret_key)->toBe('OLD_SECRET');
 });
 
 it('rotates only the filled credential(s) on edit (per-field matrix)', function (): void {
@@ -335,7 +327,6 @@ it('rotates only the filled credential(s) on edit (per-field matrix)', function 
         'driver' => BackupDriver::S3->value,
         'access_key' => 'OLD_KEY',
         'secret_key' => 'OLD_SECRET',
-        'repository_password' => 'OLD_REPO_PASS',
     ]);
 
     // Fill only accessKey - should rotate only access_key
@@ -344,31 +335,27 @@ it('rotates only the filled credential(s) on edit (per-field matrix)', function 
         ->set('name', 'Rotated Key')
         ->set('accessKey', 'NEW_KEY')
         ->set('secretKey', '')
-        ->set('repositoryPassword', '')
         ->call('update')
         ->assertHasNoErrors()
         ->assertSet('showEditModal', false);
 
     $destination->refresh();
     expect($destination->access_key)->toBe('NEW_KEY')
-        ->and($destination->secret_key)->toBe('OLD_SECRET')
-        ->and($destination->repository_password)->toBe('OLD_REPO_PASS');
+        ->and($destination->secret_key)->toBe('OLD_SECRET');
 
-    // Fill accessKey and repositoryPassword - should rotate only those two
+    // Fill accessKey - should rotate only that one
     Livewire::test('pages::backups.destinations')
         ->call('edit', $destination)
         ->set('name', 'Rotated Two')
         ->set('accessKey', 'KEY2')
         ->set('secretKey', '')
-        ->set('repositoryPassword', 'PASS2')
         ->call('update')
         ->assertHasNoErrors()
         ->assertSet('showEditModal', false);
 
     $destination->refresh();
     expect($destination->access_key)->toBe('KEY2')
-        ->and($destination->secret_key)->toBe('OLD_SECRET')
-        ->and($destination->repository_password)->toBe('PASS2');
+        ->and($destination->secret_key)->toBe('OLD_SECRET');
 });
 
 it('requires all three credentials on create (still required)', function (string $driver): void {
@@ -385,7 +372,6 @@ it('requires all three credentials on create (still required)', function (string
         ->set('bucket', $payload['bucket'])
         ->set('accessKey', $payload['access_key'])
         ->set('secretKey', $payload['secret_key'])
-        ->set('repositoryPassword', $payload['repository_password'])
         ->call('store')
         ->assertHasNoErrors()
         ->assertSet('showCreateModal', false);
@@ -414,10 +400,9 @@ it('blocks a live create when a credential field is blank', function (string $dr
         ->set('endpoint', $payload['endpoint'])
         ->set('bucket', $payload['bucket'])
         ->set('accessKey', $payload['access_key'])
-        ->set('secretKey', $payload['secret_key'])
-        ->set('repositoryPassword', '');  // blank password should fail
+        ->set('secretKey', $payload['secret_key']);
 
-    foreach (['accessKey', 'secretKey', 'repositoryPassword', 'bucket'] as $field) {
+    foreach (['accessKey', 'secretKey', 'bucket'] as $field) {
         $component->set($field, '')
             ->call('store')
             ->assertHasErrors([$field]);

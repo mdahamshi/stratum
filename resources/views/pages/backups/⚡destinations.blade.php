@@ -123,9 +123,7 @@ new #[Title('Backup Destinations')] class extends Component {
 
     public $secretKey = '';
 
-    public $repository = '';
-
-    public $repositoryPassword = '';
+    public $path_prefix = '';
 
     public $keep_daily = 7;
 
@@ -163,7 +161,6 @@ new #[Title('Backup Destinations')] class extends Component {
             [
                 'accessKey' => 'access key',
                 'secretKey' => 'secret key',
-                'repositoryPassword' => 'repository password',
             ],
         );
     }
@@ -223,7 +220,7 @@ new #[Title('Backup Destinations')] class extends Component {
     public function hasInFlightBackupHistory(): bool
     {
         return Backup::query()
-            ->whereHas('destination', fn($q) => $q->where('user_id', Auth::id()))
+            ->whereHas('repository.destination', fn($q) => $q->where('user_id', Auth::id()))
             ->whereIn('status', [BackupStatus::QUEUED->value, BackupStatus::RUNNING->value])
             ->exists();
     }
@@ -232,13 +229,13 @@ new #[Title('Backup Destinations')] class extends Component {
     public function backupHistory()
     {
         $query = Backup::query()
-            ->whereHas('destination', fn($q) => $q->where('user_id', Auth::id()))
-            ->with(['server', 'destination', 'plan', 'triggeredBy'])
+            ->whereHas('repository.destination', fn($q) => $q->where('user_id', Auth::id()))
+            ->with(['server', 'repository.destination', 'plan', 'triggeredBy'])
             ->when($this->historySearch, function ($q) {
                 $q->where(function ($query) {
                     $query
                         ->whereHas('server', fn($sq) => $sq->where('name', 'like', "%{$this->historySearch}%"))
-                        ->orWhereHas('destination', fn($dq) => $dq->where('name', 'like', "%{$this->historySearch}%"))
+                        ->orWhereHas('repository.destination', fn($dq) => $dq->where('name', 'like', "%{$this->historySearch}%"))
                         ->orWhere('snapshot_id', 'like', "%{$this->historySearch}%");
                 });
             })
@@ -287,8 +284,7 @@ new #[Title('Backup Destinations')] class extends Component {
             'region' => $validated['region'] ?? null,
             'access_key' => $validated['accessKey'] ?? null,
             'secret_key' => $validated['secretKey'] ?? null,
-            'repository' => $validated['repository'] ?? null,
-            'repository_password' => $validated['repositoryPassword'] ?? null,
+            'path_prefix' => $validated['path_prefix'] ?? null,
             'keep_daily' => $validated['keep_daily'] ?? 7,
             'keep_weekly' => $validated['keep_weekly'] ?? 4,
             'keep_monthly' => $validated['keep_monthly'] ?? 12,
@@ -312,8 +308,7 @@ new #[Title('Backup Destinations')] class extends Component {
         $this->region = $destination->region ?? '';
         $this->accessKey = '';
         $this->secretKey = '';
-        $this->repository = $destination->repository ?? '';
-        $this->repositoryPassword = '';
+        $this->path_prefix = $destination->path_prefix ?? '';
         $this->keep_daily = $destination->keep_daily ?? 7;
         $this->keep_weekly = $destination->keep_weekly ?? 4;
         $this->keep_monthly = $destination->keep_monthly ?? 12;
@@ -333,7 +328,7 @@ new #[Title('Backup Destinations')] class extends Component {
             'endpoint' => $validated['endpoint'] ?? null,
             'bucket' => $validated['bucket'] ?? null,
             'region' => $validated['region'] ?? null,
-            'repository' => $validated['repository'] ?? null,
+            'path_prefix' => $validated['path_prefix'] ?? null,
             'keep_daily' => $validated['keep_daily'] ?? 7,
             'keep_weekly' => $validated['keep_weekly'] ?? 4,
             'keep_monthly' => $validated['keep_monthly'] ?? 12,
@@ -346,9 +341,6 @@ new #[Title('Backup Destinations')] class extends Component {
         if (($validated['secretKey'] ?? '') !== '') {
             $updateData['secret_key'] = $validated['secretKey'] ?? null;
         }
-        if (($validated['repositoryPassword'] ?? '') !== '') {
-            $updateData['repository_password'] = $validated['repositoryPassword'] ?? null;
-        }
 
         $this->editingDestination->update($updateData);
 
@@ -359,9 +351,6 @@ new #[Title('Backup Destinations')] class extends Component {
         }
         if (($validated['secretKey'] ?? '') !== '') {
             $changedCredentials[] = 'secret_key';
-        }
-        if (($validated['repositoryPassword'] ?? '') !== '') {
-            $changedCredentials[] = 'repository_password';
         }
 
         $autoRanTest = false;
@@ -479,7 +468,7 @@ new #[Title('Backup Destinations')] class extends Component {
 
         try {
             DB::transaction(function () use ($destination, $audit): void {
-                $backupIds = $destination->backups()->pluck('id')->all();
+                $backupIds = $destination->backups()->pluck('backups.id')->all();
 
                 foreach ($backupIds as $backupId) {
                     $backup = Backup::find($backupId);
@@ -614,7 +603,12 @@ new #[Title('Backup Destinations')] class extends Component {
             return;
         }
 
-        $result = $tester->test($server, $this->probeDestination());
+        $repository = new \App\Models\BackupRepository([
+            'path' => $this->path_prefix !== '' ? $this->path_prefix : 'probe',
+            'repository_password' => '',
+        ]);
+
+        $result = $tester->test($server, $this->probeDestination(), $repository);
 
         $this->testStatus = $result->status->value;
         $this->testMessage = $result->status === DestinationCheckStatus::FAILED ? $result->message() : null;
@@ -853,7 +847,7 @@ new #[Title('Backup Destinations')] class extends Component {
             return;
         }
 
-        $backup = Backup::query()->whereHas('destination', fn($q) => $q->where('user_id', Auth::id()))->whereKey($this->backupId)->first();
+        $backup = Backup::query()->whereHas('repository.destination', fn($q) => $q->where('user_id', Auth::id()))->whereKey($this->backupId)->first();
 
         if (!$backup instanceof Backup) {
             // Unknown or foreign id: ignore and leave the default destinations tab.
@@ -868,7 +862,7 @@ new #[Title('Backup Destinations')] class extends Component {
 
         // Compute the page that contains this backup under the history query's
         // ordering (started_at desc nulls last, id desc) and historyPerPage.
-        $orderedIds = Backup::query()->whereHas('destination', fn($q) => $q->where('user_id', Auth::id()))->orderByRaw('started_at desc nulls last, id desc')->pluck('id')->all();
+        $orderedIds = Backup::query()->whereHas('repository.destination', fn($q) => $q->where('user_id', Auth::id()))->orderByRaw('started_at desc nulls last, id desc')->pluck('id')->all();
 
         $index = array_search($this->backupId, $orderedIds, true);
 
@@ -917,8 +911,7 @@ new #[Title('Backup Destinations')] class extends Component {
         $this->region = '';
         $this->accessKey = '';
         $this->secretKey = '';
-        $this->repository = '';
-        $this->repositoryPassword = '';
+        $this->path_prefix = '';
         $this->keep_daily = 7;
         $this->keep_weekly = 4;
         $this->keep_monthly = 12;
@@ -949,8 +942,7 @@ new #[Title('Backup Destinations')] class extends Component {
             'region' => $this->region !== '' ? $this->region : null,
             'access_key' => $this->probeCredential($this->accessKey, $saved?->access_key),
             'secret_key' => $this->probeCredential($this->secretKey, $saved?->secret_key),
-            'repository' => $this->repository !== '' ? $this->repository : null,
-            'repository_password' => $this->probeCredential($this->repositoryPassword, $saved?->repository_password),
+            'path_prefix' => $this->path_prefix !== '' ? $this->path_prefix : null,
         ]);
     }
 
@@ -1485,7 +1477,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                     @endif
                                 </flux:table.cell>
                                 <flux:table.cell>{{ $backup->server?->name ?? '—' }}</flux:table.cell>
-                                <flux:table.cell>{{ $backup->destination?->name ?? '—' }}</flux:table.cell>
+                                <flux:table.cell>{{ $backup->repository?->destination?->name ?? '—' }}</flux:table.cell>
                                 <flux:table.cell>
                                     <span class="font-mono text-xs text-zinc-500 dark:text-zinc-400">
                                         {{ $backup->plan?->id ? 'Plan #' . $backup->plan->id : '—' }}
@@ -1760,7 +1752,7 @@ new #[Title('Backup Destinations')] class extends Component {
                     </div>
                     <div>
                         <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Destination') }}: </span>
-                        <span>{{ $deletingBackup->destination?->name ?? '—' }}</span>
+                        <span>{{ $deletingBackup->repository?->destination?->name ?? '—' }}</span>
                     </div>
                     <div>
                         <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Snapshot ID') }}: </span>
@@ -1821,7 +1813,7 @@ new #[Title('Backup Destinations')] class extends Component {
                     </div>
                     <div>
                         <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Destination') }}: </span>
-                        <span>{{ $cancelingBackup->destination?->name ?? '—' }}</span>
+                        <span>{{ $cancelingBackup->repository?->destination?->name ?? '—' }}</span>
                     </div>
                     <div>
                         <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Plan') }}: </span>

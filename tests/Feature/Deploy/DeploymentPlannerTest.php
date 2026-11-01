@@ -25,7 +25,7 @@ beforeEach(function (): void {
 
     $this->backup = Backup::factory()->create([
         'server_id' => $this->server->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap123',
     ]);

@@ -80,7 +80,7 @@ new #[Title('Restore')] class extends Component {
             return collect();
         }
 
-        return Backup::query()->where('server_id', $this->selectedServer->id)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('destination', fn($query) => $query->where('user_id', Auth::id()))->with('destination')->orderByDesc('id')->get();
+        return Backup::query()->where('server_id', $this->selectedServer->id)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('repository.destination', fn($query) => $query->where('user_id', Auth::id()))->with('repository.destination')->orderByDesc('id')->get();
     }
 
     #[Computed]
@@ -153,7 +153,7 @@ new #[Title('Restore')] class extends Component {
             return;
         }
 
-        $restore = Restore::query()->whereKey($this->restoreId)->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))->first();
+        $restore = Restore::query()->whereKey($this->restoreId)->whereHas('backup', fn($query) => $query->whereHas('repository.destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))->first();
 
         if (!$restore instanceof Restore) {
             $this->restoreId = null;
@@ -185,7 +185,7 @@ new #[Title('Restore')] class extends Component {
         }
 
         return Restore::executingOn($this->selectedServer)
-            ->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))
+            ->whereHas('backup', fn($query) => $query->whereHas('repository.destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))
             ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
             ->exists();
     }
@@ -203,7 +203,7 @@ new #[Title('Restore')] class extends Component {
         }
 
         $restores = Restore::where('server_id', $this->selectedServer->id)
-            ->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))
+            ->whereHas('backup', fn($query) => $query->whereHas('repository.destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))
             ->with(['backup', 'deployments'])
             ->orderByDesc('id')
             ->limit(10)
@@ -213,7 +213,7 @@ new #[Title('Restore')] class extends Component {
             $deepLinked = Restore::query()
                 ->whereKey($this->restoreId)
                 ->where('server_id', $this->selectedServer->id)
-                ->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))
+                ->whereHas('backup', fn($query) => $query->whereHas('repository.destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))
                 ->with(['backup', 'deployments'])
                 ->first();
 
@@ -233,7 +233,7 @@ new #[Title('Restore')] class extends Component {
         }
 
         $exists = Restore::executingOn($this->selectedServer)
-            ->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))
+            ->whereHas('backup', fn($query) => $query->whereHas('repository.destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))
             ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
             ->exists();
 
@@ -257,7 +257,7 @@ new #[Title('Restore')] class extends Component {
         }
 
         return Restore::executingOn($this->selectedServer)
-            ->whereHas('backup', fn($query) => $query->whereHas('destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))
+            ->whereHas('backup', fn($query) => $query->whereHas('repository.destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))
             ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
             ->latest('id')
             ->first();
@@ -409,7 +409,7 @@ new #[Title('Restore')] class extends Component {
 
         $backup = null;
         if ($server !== null) {
-            $backup = Backup::query()->where('server_id', $server->id)->where('id', $this->backupId)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('destination', fn($query) => $query->where('user_id', Auth::id()))->with('destination')->first();
+            $backup = Backup::query()->where('server_id', $server->id)->where('id', $this->backupId)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('repository.destination', fn($query) => $query->where('user_id', Auth::id()))->with('repository.destination')->first();
         }
 
         // Authorize FIRST (16c) — even if null, the policy will deny
@@ -437,7 +437,7 @@ new #[Title('Restore')] class extends Component {
 
         $backup = null;
         if ($server !== null) {
-            $backup = Backup::query()->where('server_id', $server->id)->where('id', $this->backupId)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('destination', fn($query) => $query->where('user_id', Auth::id()))->with('destination')->first();
+            $backup = Backup::query()->where('server_id', $server->id)->where('id', $this->backupId)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('repository.destination', fn($query) => $query->where('user_id', Auth::id()))->with('repository.destination')->first();
         }
 
         $this->authorize('view', $server);

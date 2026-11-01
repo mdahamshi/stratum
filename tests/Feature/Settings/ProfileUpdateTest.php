@@ -86,7 +86,7 @@ test('user with restore history cannot delete account and gets friendly error', 
     $plan = BackupPlan::factory()->create(['server_id' => $server->id]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
     ]);
     Restore::factory()->create([
@@ -116,7 +116,7 @@ test('user without restore history deletes account and cascades owned resources'
     $plan = BackupPlan::factory()->create(['server_id' => $server->id]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
     ]);
     // No restore history
@@ -146,7 +146,7 @@ test('user with backup but no restore history deletes account and cascades', fun
     $plan = BackupPlan::factory()->create(['server_id' => $server->id]);
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'plan_id' => $plan->id,
     ]);
     // No restore history

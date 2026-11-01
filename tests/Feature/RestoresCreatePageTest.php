@@ -64,7 +64,7 @@ beforeEach(function (): void {
     ]);
     $this->backup = Backup::factory()->create([
         'server_id' => $this->server->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'abc123',
         'manifest' => ['db_dumps' => [['status' => 'ok']]],
@@ -89,7 +89,7 @@ test('server exists with no restorable backups → No restorable backups yet + V
 
     Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => null,
     ]);
@@ -120,7 +120,7 @@ test('page lists only restorable servers owned by the user', function (): void {
     ]);
     $foreignBackup = Backup::factory()->create([
         'server_id' => $foreignServer->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'zzz999',
     ]);
@@ -138,13 +138,13 @@ test('page lists only restorable servers owned by the user', function (): void {
 test('selecting a server shows only completed backups with snapshots', function (): void {
     $failed = Backup::factory()->create([
         'server_id' => $this->server->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::FAILED,
         'snapshot_id' => null,
     ]);
     $noSnapshot = Backup::factory()->create([
         'server_id' => $this->server->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => null,
     ]);
@@ -169,7 +169,7 @@ test('component selection: database enabled only when the snapshot holds dumps',
 
     $noDumpBackup = Backup::factory()->create([
         'server_id' => $this->server->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'no-dump-snap',
         'manifest' => [],
@@ -230,7 +230,7 @@ test('openConfirm: database selected but snapshot has no dumps errors', function
 
     $noDumpBackup = Backup::factory()->create([
         'server_id' => $this->server->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'no-dump-snap',
         'manifest' => [],
@@ -467,7 +467,7 @@ test("IDOR: non-owner passing another user's serverId gets empty results", funct
     ]);
     $foreignBackup = Backup::factory()->create([
         'server_id' => $foreignServer->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'zzz999',
     ]);
@@ -1001,7 +1001,7 @@ test('COMPLETED migration restore shows source app relaunch command and omits ta
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $source->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($target, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap123',
     ]);
@@ -1572,7 +1572,7 @@ test('COMPLETED migration restore with SUCCEEDED deployment renders deploy_path 
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $source->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($target, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap123',
         'manifest' => ['compose_files' => [['project' => 'myproject', 'files' => ['/docker-compose.yml', '/.env']]]],
@@ -1637,7 +1637,7 @@ test('COMPLETED migration restore with zero project deployments renders target_p
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $source->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($target, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap123',
         'manifest' => ['compose_files' => [['project' => 'myproject', 'files' => ['/docker-compose.yml', '/.env']]]],
@@ -1958,7 +1958,7 @@ test('foreign or unknown restore id changes neither serverId nor highlight', fun
     $foreignDestination = BackupDestination::factory()->create(['user_id' => $otherUser->id]);
     $foreignBackup = Backup::factory()->create([
         'server_id' => $foreignServer->id,
-        'destination_id' => $foreignDestination->id,
+        'repository_id' => backup_repository_for($foreignServer, $foreignDestination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'zzz',
     ]);
@@ -1992,7 +1992,7 @@ test('policy-denied deep link leaves serverId and backupId null', function (): v
     // ownership query, fails RestorePolicy::view.
     $backup = Backup::factory()->create([
         'server_id' => $this->server->id,
-        'destination_id' => $this->destination->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'abc123',
     ]);

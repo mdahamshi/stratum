@@ -811,7 +811,7 @@ test('shows repository, backup, and restore counts in the delete confirmation', 
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
     ]);
     Restore::factory()->create([
         'server_id' => $server->id,
@@ -852,7 +852,7 @@ test('deleting a server removes its repositories, backups, and restores', functi
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
     ]);
     $restore = Restore::factory()->create([
         'server_id' => $server->id,
@@ -884,7 +884,7 @@ test('the server delete audit context records the counts', function (): void {
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
     ]);
     Restore::factory()->create([
         'server_id' => $server->id,

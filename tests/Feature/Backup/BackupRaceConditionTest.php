@@ -5,6 +5,7 @@ use App\Jobs\RunBackupPlanJob;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
+use App\Models\BackupRepository;
 use App\Models\Server;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -29,6 +30,15 @@ function backupRaceAttributes(): array
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $repository = BackupRepository::create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'path' => 'server-'.$server->id,
+        'repository_password' => 'secret',
+        'keep_daily' => 7,
+        'keep_weekly' => 4,
+        'keep_monthly' => 12,
+    ]);
     $plan = BackupPlan::factory()->create([
         'server_id' => $server->id,
         'finalized_at' => now(),
@@ -38,7 +48,7 @@ function backupRaceAttributes(): array
     return [
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => $repository->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'manifest' => ['db_dumps' => [], 'snapshot' => null],
@@ -68,7 +78,7 @@ it('blocks a second in-flight backup row for the same (server, destination) at t
 
     // Exactly one in-flight row survives — the winner.
     $inFlight = Backup::where('server_id', $first->server_id)
-        ->where('destination_id', $first->destination_id)
+        ->where('repository_id', $first->repository_id)
         ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
         ->get();
 
@@ -86,7 +96,7 @@ it('does not constrain a backup pair whose rows are no longer in flight (the ind
     $second = Backup::create($attributes);
 
     expect(Backup::where('server_id', $attributes['server_id'])
-        ->where('destination_id', $attributes['destination_id'])
+        ->where('repository_id', $attributes['repository_id'])
         ->count())->toBe(2);
 });
 
@@ -119,9 +129,13 @@ it('runBackupNow at transaction level 0: happy path queues backup and dispatches
         ->call('runBackupNow')
         ->assertDispatched('toast', text: 'Backup queued', variant: 'success');
 
-    // Exactly one QUEUED row for the (server_id, destination_id)
+    $repository = BackupRepository::where('server_id', $server->id)
+        ->where('backup_destination_id', $destination->id)
+        ->first();
+
+    // Exactly one QUEUED row for the (server_id, repository_id)
     $rows = Backup::where('server_id', $server->id)
-        ->where('destination_id', $destination->id)
+        ->where('repository_id', $repository->id)
         ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
         ->get();
 
@@ -152,11 +166,21 @@ it('runBackupNow at transaction level 0: duplicate in-flight row shows friendly 
         'blocked_reason' => null,
     ]);
 
+    $repository = BackupRepository::create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'path' => 'server-'.$server->id,
+        'repository_password' => 'secret',
+        'keep_daily' => 7,
+        'keep_weekly' => 4,
+        'keep_monthly' => 12,
+    ]);
+
     // Pre-insert the winning QUEUED row (simulates a concurrent request that won)
     $winner = Backup::create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => $repository->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'manifest' => ['db_dumps' => [], 'snapshot' => null],
@@ -177,7 +201,7 @@ it('runBackupNow at transaction level 0: duplicate in-flight row shows friendly 
 
     // Still exactly one in-flight row — the winner, untouched
     $rows = Backup::where('server_id', $server->id)
-        ->where('destination_id', $destination->id)
+        ->where('repository_id', $repository->id)
         ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
         ->get();
 

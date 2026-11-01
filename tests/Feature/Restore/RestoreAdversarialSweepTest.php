@@ -313,7 +313,7 @@ it('(2) a foreign backupId/serverId on the browse action is forbidden before any
     $server = Server::factory()->create(['user_id' => $owner->id]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => BackupDestination::factory()->create(['user_id' => $owner->id]),
+        'repository_id' => backup_repository_for($server, BackupDestination::factory()->create(['user_id' => $owner->id]))->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => ADV_SNAPSHOT,
     ]);
@@ -342,7 +342,7 @@ it('(2) a foreign backupId/serverId on the wizard confirmRestore fails closed wi
     $server = Server::factory()->create(['user_id' => $owner->id]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => BackupDestination::factory()->create(['user_id' => $owner->id]),
+        'repository_id' => backup_repository_for($server, BackupDestination::factory()->create(['user_id' => $owner->id]))->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => ADV_SNAPSHOT,
     ]);
@@ -378,7 +378,7 @@ it('(3) refuses a browse selection forced above the cap through direct component
     $server = Server::factory()->create(['user_id' => $user->id]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => BackupDestination::factory()->create(['user_id' => $user->id]),
+        'repository_id' => backup_repository_for($server, BackupDestination::factory()->create(['user_id' => $user->id]))->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => ADV_SNAPSHOT,
     ]);
@@ -403,7 +403,7 @@ it('(3) refuses a forged over-cap selection at the wizard carry step', function 
     $server = Server::factory()->create(['user_id' => $user->id]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => BackupDestination::factory()->create(['user_id' => $user->id]),
+        'repository_id' => backup_repository_for($server, BackupDestination::factory()->create(['user_id' => $user->id]))->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => ADV_SNAPSHOT,
     ]);
@@ -461,11 +461,10 @@ it('(4) never leaks a fixture credential into a browse exception or a non-env co
         'bucket' => 'test-bucket',
         'access_key' => 'AKIAFIXTUREACCESSKEY',
         'secret_key' => ADV_B2_KEY,
-        'repository_password' => ADV_RESTIC_PW,
     ]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => ADV_SNAPSHOT,
     ]);
@@ -502,7 +501,7 @@ it('(4) never leaks a fixture credential into a restore exception, row error, or
     advBrowseConfiguration();
 
     [$server, $destination, $backup, $restore] = createRestorableFixtures();
-    $destination->update(['repository_password' => ADV_RESTIC_PW, 'secret_key' => ADV_AWS_SECRET]);
+    $destination->update(['secret_key' => ADV_AWS_SECRET]);
 
     $executed = [];
     $executor = advRestoreExecutor($executed, ['/srv/jellyfin'], [
@@ -543,7 +542,7 @@ it('(5) a browse timeout removes the ls container and leaves no restore row', fu
     $server = Server::factory()->create(['user_id' => $user->id]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => BackupDestination::factory()->create(['user_id' => $user->id]),
+        'repository_id' => backup_repository_for($server, BackupDestination::factory()->create(['user_id' => $user->id]))->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => ADV_SNAPSHOT,
     ]);
@@ -581,7 +580,7 @@ it('(6) malformed ls output throws a RuntimeException and leaves no row or stale
     $server = Server::factory()->create(['user_id' => $user->id]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'destination_id' => BackupDestination::factory()->create(['user_id' => $user->id]),
+        'repository_id' => backup_repository_for($server, BackupDestination::factory()->create(['user_id' => $user->id]))->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => ADV_SNAPSHOT,
     ]);

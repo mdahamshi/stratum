@@ -49,10 +49,9 @@ function probeTesterDestination(array $overrides = []): BackupDestination
         'driver' => 's3',
         'endpoint' => 'acct.example.com',
         'bucket' => 'stratum-backups',
-        'repository' => 'hosts/web',
+        'path_prefix' => 'hosts/web',
         'access_key' => 'AKIAEXAMPLE',
         'secret_key' => 's3cr3t-key',
-        'repository_password' => 'restic-passphrase',
     ], $overrides));
 }
 
@@ -124,7 +123,7 @@ it('reports INITIALIZED when restic cat config exits 0', function (): void {
     $executor = probeTesterExecutor(new CommandResult(0, '{"version":2,"id":"a1b2c3"}'), $executed, $disconnected);
 
     $result = (new DestinationConnectionTester($executor, new ResticRepository))
-        ->test(probeTesterServer(), probeTesterDestination());
+        ->test(probeTesterServer(), probeTesterDestination(), new BackupRepository(['path' => 'probe']));
 
     expect($result->status)->toBe(DestinationCheckStatus::INITIALIZED)
         ->and($result->status !== DestinationCheckStatus::FAILED)->toBeTrue()
@@ -138,7 +137,7 @@ it('reports UNINITIALIZED when restic cannot open the config file', function ():
     $executor = probeTesterExecutor(new CommandResult(1, '', $stderr), $executed, $disconnected);
 
     $result = (new DestinationConnectionTester($executor, new ResticRepository))
-        ->test(probeTesterServer(), probeTesterDestination());
+        ->test(probeTesterServer(), probeTesterDestination(), new BackupRepository(['path' => 'probe']));
 
     expect($result->status)->toBe(DestinationCheckStatus::UNINITIALIZED)
         ->and($result->status !== DestinationCheckStatus::FAILED)->toBeTrue()
@@ -152,7 +151,7 @@ it('reports FAILED, not UNINITIALIZED, when restic fails for any other reason', 
     $executor = probeTesterExecutor(new CommandResult(1, '', $stderr), $executed, $disconnected);
 
     $result = (new DestinationConnectionTester($executor, new ResticRepository))
-        ->test(probeTesterServer(), probeTesterDestination());
+        ->test(probeTesterServer(), probeTesterDestination(), new BackupRepository(['path' => 'probe']));
 
     expect($result->status)->toBe(DestinationCheckStatus::FAILED)
         ->and($result->status !== DestinationCheckStatus::FAILED)->toBeFalse()
@@ -170,7 +169,7 @@ it('reports FAILED with our own wording when the host cannot be reached', functi
     $executor->shouldReceive('disconnectAll');
 
     $result = (new DestinationConnectionTester($executor, new ResticRepository))
-        ->test(probeTesterServer(), probeTesterDestination());
+        ->test(probeTesterServer(), probeTesterDestination(), new BackupRepository(['path' => 'probe']));
 
     // Not the raw exception text: SshConnection folds the command — credentials
     // included — into this message, and it is headed for a form. The curated
@@ -187,7 +186,7 @@ it('reports FAILED and still cleans up when the driver is unknown', function ():
     $executor = probeTesterExecutor(new CommandResult(0, ''), $executed, $disconnected);
 
     $result = (new DestinationConnectionTester($executor, new ResticRepository))
-        ->test(probeTesterServer(), probeTesterDestination(['driver' => 'floppy']));
+        ->test(probeTesterServer(), probeTesterDestination(['driver' => 'floppy']), new BackupRepository(['path' => 'probe']));
 
     expect($result->status)->toBe(DestinationCheckStatus::FAILED)
         ->and($result->message())->toContain('Unknown backup driver: floppy')
@@ -201,7 +200,7 @@ it('removes the throwaway container and disconnects on every probe outcome', fun
     $server = probeTesterServer();
     $executor = probeTesterExecutor($probe, $executed, $disconnected);
 
-    (new DestinationConnectionTester($executor, new ResticRepository))->test($server, probeTesterDestination());
+    (new DestinationConnectionTester($executor, new ResticRepository))->test($server, probeTesterDestination(), new BackupRepository(['path' => 'probe']));
 
     preg_match('/--name (\S+)/', probeTesterProbeCall($executed)['command'], $matches);
     $container = $matches[1] ?? '';
@@ -230,7 +229,7 @@ it('runs the probe with a 60 second executor window', function (): void {
     $disconnected = [];
     $executor = probeTesterExecutor(new CommandResult(0, ''), $executed, $disconnected);
 
-    (new DestinationConnectionTester($executor, new ResticRepository))->test(probeTesterServer(), probeTesterDestination());
+    (new DestinationConnectionTester($executor, new ResticRepository))->test(probeTesterServer(), probeTesterDestination(), new BackupRepository(['path' => 'probe']));
 
     $preflight = collect($executed)->first(fn (array $call) => str_contains($call['command'], 'docker version'));
     $restic = probeTesterProbeCall($executed);
@@ -247,11 +246,11 @@ it('takes the repository URL and credentials from ResticRepository', function ()
         'driver' => 'b2',
         'endpoint' => 'https://f000.backblazeb2.com',
         'bucket' => 'stratum-b2',
-        'repository' => 'vault/hosts',
+        'path_prefix' => 'vault/hosts',
     ]);
-    $expected = app(ResticRepository::class)->build($destination);
+    $expected = app(ResticRepository::class)->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'restic-passphrase']));
 
-    (new DestinationConnectionTester($executor, new ResticRepository))->test(probeTesterServer(), $destination);
+    (new DestinationConnectionTester($executor, new ResticRepository))->test(probeTesterServer(), $destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'restic-passphrase']));
 
     $command = probeTesterProbeCall($executed)['command'];
 
@@ -259,7 +258,7 @@ it('takes the repository URL and credentials from ResticRepository', function ()
     // configured value rather than pinning the tag literal.
     expect($command)->toEndWith(config('backup.restic_image').' cat config')
         ->and($command)->toContain("-e RESTIC_REPOSITORY='{$expected['repository']}'")
-        ->and($command)->toContain("-e RESTIC_PASSWORD='{$destination->repository_password}'")
+        ->and($command)->toContain("-e RESTIC_PASSWORD='restic-passphrase'")
         ->and($command)->toContain("-e B2_ACCOUNT_ID='{$destination->access_key}'")
         ->and($command)->toContain("-e B2_ACCOUNT_KEY='{$destination->secret_key}'");
 });
@@ -270,8 +269,7 @@ it('builds the env from the repository row when one is supplied', function (): v
     $executor = probeTesterExecutor(new CommandResult(0, ''), $executed, $disconnected);
     $destination = probeTesterDestination([
         'driver' => 's3',
-        'repository' => 'ignored/prefix',
-        'repository_password' => 'destination-pass',
+        'path_prefix' => 'ignored/prefix',
     ]);
     $repository = new BackupRepository([
         'path' => 'server-42/custom',
@@ -295,7 +293,7 @@ it('falls back to stdout when a failing probe wrote its reason to the wrong chan
     $executor = probeTesterExecutor(new CommandResult(1, 'Fatal: repository does not exist'), $executed, $disconnected);
 
     $result = (new DestinationConnectionTester($executor, new ResticRepository))
-        ->test(probeTesterServer(), probeTesterDestination());
+        ->test(probeTesterServer(), probeTesterDestination(), new BackupRepository(['path' => 'probe']));
 
     expect($result->status)->toBe(DestinationCheckStatus::FAILED)
         ->and($result->message())->toContain('repository does not exist');
@@ -305,9 +303,9 @@ it('quotes a passphrase containing a shell metacharacter so it cannot break the 
     $executed = [];
     $disconnected = [];
     $executor = probeTesterExecutor(new CommandResult(0, ''), $executed, $disconnected);
-    $destination = probeTesterDestination(['repository_password' => "pas'word with spaces"]);
+    $destination = probeTesterDestination([]);
 
-    (new DestinationConnectionTester($executor, new ResticRepository))->test(probeTesterServer(), $destination);
+    (new DestinationConnectionTester($executor, new ResticRepository))->test(probeTesterServer(), $destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => "pas'word with spaces"]));
 
     // A single quote is closed, escaped and reopened: 'pas'\''word with spaces'
     expect(probeTesterProbeCall($executed)['command'])
@@ -320,7 +318,7 @@ it('gives a result with no error text a generic message rather than an empty one
     $executor = probeTesterExecutor(new CommandResult(0, ''), $executed, $disconnected);
 
     $result = (new DestinationConnectionTester($executor, new ResticRepository))
-        ->test(probeTesterServer(), probeTesterDestination());
+        ->test(probeTesterServer(), probeTesterDestination(), new BackupRepository(['path' => 'probe']));
 
     expect($result->message())->not->toBeEmpty();
 });
@@ -329,7 +327,6 @@ it('keeps the command — and the credentials inside it — out of a FAILED mess
     $passphrase = 'corr3ct-h0rse-battery-staple';
     $secretKey = 'wJalrXUtnFEMI/K7MDENG+bPxRfiCYzample';
     $destination = probeTesterDestination([
-        'repository_password' => $passphrase,
         'secret_key' => $secretKey,
     ]);
 
@@ -357,7 +354,7 @@ it('keeps the command — and the credentials inside it — out of a FAILED mess
     $executor->shouldReceive('disconnectAll');
 
     $result = (new DestinationConnectionTester($executor, new ResticRepository))
-        ->test(probeTesterServer(), $destination);
+        ->test(probeTesterServer(), $destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => $passphrase]));
 
     // First prove the command really did carry the secrets — otherwise the
     // not-toContain assertions below would pass for the wrong reason.
@@ -389,7 +386,7 @@ it('reads a config-not-found fatal that also names a backend error as FAILED, no
     $executor = probeTesterExecutor(new CommandResult(1, '', $stderr), $executed, $disconnected);
 
     $result = (new DestinationConnectionTester($executor, new ResticRepository))
-        ->test(probeTesterServer(), probeTesterDestination());
+        ->test(probeTesterServer(), probeTesterDestination(), new BackupRepository(['path' => 'probe']));
 
     expect($result->status)->toBe(DestinationCheckStatus::FAILED)
         ->and($result->status !== DestinationCheckStatus::FAILED)->toBeFalse()
@@ -423,7 +420,7 @@ it('reads a backend not-found reason as a brand-new destination', function (stri
     $executor = probeTesterExecutor(new CommandResult(1, '', $stderr), $executed, $disconnected);
 
     $result = (new DestinationConnectionTester($executor, new ResticRepository))
-        ->test(probeTesterServer(), probeTesterDestination());
+        ->test(probeTesterServer(), probeTesterDestination(), new BackupRepository(['path' => 'probe']));
 
     expect($result->status)->toBe(DestinationCheckStatus::UNINITIALIZED)
         ->and($result->status !== DestinationCheckStatus::FAILED)->toBeTrue()
@@ -457,14 +454,14 @@ it('does not read an auth error out of the repository URL', function (): void {
     // "…/forbidden…" arrives carrying the very words an auth error would.
     $destination = probeTesterDestination([
         'bucket' => 'stratum-forbidden-archive',
-        'repository' => 'hosts/unauthorized-logs',
+        'path_prefix' => 'hosts/unauthorized-logs',
     ]);
-    $url = app(ResticRepository::class)->build($destination)['repository'];
+    $url = app(ResticRepository::class)->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'restic-passphrase']))['repository'];
     $stderr = "Fatal: unable to open config file: {$url}/config: The specified key does not exist.";
     $executor = probeTesterExecutor(new CommandResult(1, '', $stderr), $executed, $disconnected);
 
     $result = (new DestinationConnectionTester($executor, new ResticRepository))
-        ->test(probeTesterServer(), $destination);
+        ->test(probeTesterServer(), $destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'restic-passphrase']));
 
     // Prove the fixture really is contaminated before asserting on it, so the
     // test cannot pass for the wrong reason if the names stop carrying it.
@@ -484,7 +481,7 @@ it('fails closed on a config-not-found fatal that carries no known not-found rea
     $executor = probeTesterExecutor(new CommandResult(1, '', $stderr), $executed, $disconnected);
 
     $result = (new DestinationConnectionTester($executor, new ResticRepository))
-        ->test(probeTesterServer(), probeTesterDestination());
+        ->test(probeTesterServer(), probeTesterDestination(), new BackupRepository(['path' => 'probe']));
 
     expect($result->status)->toBe(DestinationCheckStatus::FAILED)
         ->and($result->status !== DestinationCheckStatus::FAILED)->toBeFalse()
@@ -511,7 +508,7 @@ it('probes only — it never initialises the repository and never persists anyth
     $server = probeTesterServer();
     $destination = probeTesterDestination();
 
-    (new DestinationConnectionTester($executor, new ResticRepository))->test($server, $destination);
+    (new DestinationConnectionTester($executor, new ResticRepository))->test($server, $destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'restic-passphrase']));
 
     // Anchored on the restic SUB-COMMAND, not on a regex for the word `init`:
     // the command this codebase actually emits names the image with its tag
@@ -552,7 +549,7 @@ it('returns phase DOCKER when the docker preflight exits non-zero', function ():
     $executor->shouldReceive('disconnectAll');
 
     $result = (new DestinationConnectionTester($executor, new ResticRepository))
-        ->test(probeTesterServer(), probeTesterDestination());
+        ->test(probeTesterServer(), probeTesterDestination(), new BackupRepository(['path' => 'probe']));
 
     expect($result->status)->toBe(DestinationCheckStatus::FAILED)
         ->and($result->phase)->toBe(DestinationProbePhase::DOCKER)
@@ -580,7 +577,7 @@ it('returns phase SSH with elapsedMs greater than zero when the preflight times 
     $executor->shouldReceive('disconnectAll');
 
     $result = (new DestinationConnectionTester($executor, new ResticRepository))
-        ->test(probeTesterServer(), probeTesterDestination());
+        ->test(probeTesterServer(), probeTesterDestination(), new BackupRepository(['path' => 'probe']));
 
     expect($result->status)->toBe(DestinationCheckStatus::FAILED)
         ->and($result->phase)->toBe(DestinationProbePhase::SSH)
@@ -612,7 +609,7 @@ it('returns phase RESTIC with elapsedMs greater than zero when the restic probe 
     $executor->shouldReceive('disconnectAll');
 
     $result = (new DestinationConnectionTester($executor, new ResticRepository))
-        ->test(probeTesterServer(), probeTesterDestination());
+        ->test(probeTesterServer(), probeTesterDestination(), new BackupRepository(['path' => 'probe']));
 
     expect($result->status)->toBe(DestinationCheckStatus::FAILED)
         ->and($result->phase)->toBe(DestinationProbePhase::RESTIC)
@@ -625,7 +622,6 @@ it('calls Log::warning with backup_destination.probe_failed and redacted context
     $passphrase = 'corr3ct-h0rse-battery-staple';
     $secretKey = 'wJalrXUtnFEMI/K7MDENG+bPxRfiCYzample';
     $destination = probeTesterDestination([
-        'repository_password' => $passphrase,
         'secret_key' => $secretKey,
     ]);
 
@@ -645,7 +641,7 @@ it('calls Log::warning with backup_destination.probe_failed and redacted context
     $executor->shouldReceive('disconnectAll');
 
     $result = (new DestinationConnectionTester($executor, new ResticRepository))
-        ->test(probeTesterServer(), $destination);
+        ->test(probeTesterServer(), $destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'restic-passphrase']));
 
     $contexts = [];
     Log::shouldHaveReceived('warning')->withArgs(function (string $message, array $context) use (&$contexts): bool {

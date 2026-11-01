@@ -172,7 +172,7 @@ trait ProvidesRestoreArtifacts
     public function authorizeDownload(int $restoreId): Restore
     {
         $restore = Restore::findOrFail($restoreId);
-        abort_unless($restore->backup?->destination?->user_id === Auth::id(), 403);
+        abort_unless($restore->backup?->repository?->destination?->user_id === Auth::id(), 403);
         abort_unless($restore->status === RestoreStatus::COMPLETED, 403);
 
         return $restore;

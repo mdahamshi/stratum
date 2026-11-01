@@ -3,6 +3,7 @@
 use App\Enums\BackupStatus;
 use App\Models\Backup;
 use App\Models\BackupDestination;
+use App\Models\Server;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -16,7 +17,7 @@ it('renders a row per compose_files entry', function (): void {
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
 
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'manifest' => [
             'compose_files' => [
@@ -46,7 +47,7 @@ it('omits the section when no compose_files key', function (): void {
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
 
     Backup::factory()->create([
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
         'status' => BackupStatus::COMPLETED,
         'manifest' => ['snapshot' => ['snapshot_id' => 'x']],
     ]);

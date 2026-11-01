@@ -134,7 +134,7 @@ class RestoreTestRunner
             }
 
             // Step 1: restore data from backup into scratch target
-            $env = $this->resticRepository->build($backup->destination)['env'];
+            $env = $this->resticRepository->build($backup->repository->destination, $backup->repository)['env'];
             $snapshotPaths = $this->resticWrapper->snapshotPaths($server, $backup->snapshot_id, $env);
             $this->resticWrapper->restore($server, $backup->snapshot_id, $target, $env);
 

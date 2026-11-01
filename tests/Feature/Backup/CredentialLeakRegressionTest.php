@@ -59,7 +59,6 @@ const LEAK_CANARY = 'LEAKCANARY-7f3a91';
 function leakCanaryCredentials(BackupDestination $destination): BackupDestination
 {
     $destination->update([
-        'repository_password' => LEAK_CANARY.'-restic-pw',
         'access_key' => LEAK_CANARY.'-aws-key',
         'secret_key' => LEAK_CANARY.'-aws-secret',
     ]);
@@ -166,7 +165,6 @@ it('keeps restic + S3 credentials out of Backup.manifest when the channel times 
     }
 
     $backup = Backup::where('server_id', $server->id)
-        ->where('destination_id', $destination->id)
         ->latest()
         ->firstOrFail();
 
@@ -223,7 +221,6 @@ JSON,
     }
 
     $backup = Backup::where('server_id', $server->id)
-        ->where('destination_id', $destination->id)
         ->latest()
         ->firstOrFail();
 
@@ -329,7 +326,7 @@ it('keeps credentials out of the backup failure log written by the job', functio
     $queued = Backup::factory()->create([
         'server_id' => $server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $destination->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'completed_at' => null,

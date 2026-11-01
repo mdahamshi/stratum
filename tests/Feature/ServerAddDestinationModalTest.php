@@ -78,8 +78,7 @@ it('creates a destination from the create page and auto-selects it as the prefer
         ->set('bucket', 'my-bucket')
         ->set('accessKey', 'AKIA123')
         ->set('secretKey', 'secret123')
-        ->set('repositoryPassword', 'password123')
-        ->set('repository', 'rest:https://s3.example.com/bucket/path')
+        ->set('path_prefix', 'rest:https://s3.example.com/bucket/path')
         ->call('store')
         ->assertHasNoErrors();
 
@@ -138,8 +137,7 @@ it('creates a destination from the edit page and auto-selects it as the preferre
         ->set('bucket', 'my-bucket')
         ->set('accessKey', 'AKIA123')
         ->set('secretKey', 'secret123')
-        ->set('repositoryPassword', 'password123')
-        ->set('repository', 'rest:https://s3.example.com/bucket/path')
+        ->set('path_prefix', 'rest:https://s3.example.com/bucket/path')
         ->call('store')
         ->assertHasNoErrors();
 
@@ -221,7 +219,6 @@ it('rejects a RustFS destination with a blank endpoint from the server create mo
         ->set('bucket', 'stratum')
         ->set('accessKey', 'AKIA123')
         ->set('secretKey', 'secret123')
-        ->set('repositoryPassword', 'password123')
         ->call('store');
 
     $component->assertHasErrors(['endpoint']);
@@ -248,7 +245,6 @@ it('accepts a complete RustFS destination from the server create modal', functio
         ->set('bucket', 'stratum')
         ->set('accessKey', 'AKIA123')
         ->set('secretKey', 'secret123')
-        ->set('repositoryPassword', 'password123')
         ->call('store')
         ->assertHasNoErrors();
 

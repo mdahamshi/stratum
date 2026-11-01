@@ -7,6 +7,7 @@ use App\Enums\RestoreStatus;
 use App\Enums\ServerConnectionStatus;
 use App\Models\Backup;
 use App\Models\BackupPlan;
+use App\Models\BackupRepository;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Services\Backup\BackupRunner;
@@ -117,8 +118,12 @@ class RunMigrationJob implements ShouldQueue
                 );
             }
 
+            $repository = BackupRepository::where('server_id', $source->getKey())
+                ->where('backup_destination_id', $destination->getKey())
+                ->first();
+
             $runningBackup = Backup::where('server_id', $source->getKey())
-                ->where('destination_id', $destination->getKey())
+                ->where('repository_id', $repository?->getKey())
                 ->where('status', BackupStatus::RUNNING)
                 ->exists();
 
@@ -130,7 +135,7 @@ class RunMigrationJob implements ShouldQueue
         } else {
             // Backup mode: migrate from an existing completed backup. The source
             // server is never contacted.
-            $backup = Backup::with(['destination', 'repository'])->findOrFail($this->backupId);
+            $backup = Backup::with(['repository.destination'])->findOrFail($this->backupId);
 
             if ($backup->server_id !== $source->getKey()) {
                 throw new \InvalidArgumentException(

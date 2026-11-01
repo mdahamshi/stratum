@@ -54,7 +54,8 @@ class RunFeed
     {
         $backup = DB::table('backups as b')
             ->join('servers as s', 's.id', '=', 'b.server_id')
-            ->join('backup_destinations as d', 'd.id', '=', 'b.destination_id')
+            ->join('backup_repositories as r', 'r.id', '=', 'b.repository_id')
+            ->join('backup_destinations as d', 'd.id', '=', 'r.backup_destination_id')
             ->where('s.user_id', $user->id)
             ->select([
                 DB::raw("'backup' as type"),

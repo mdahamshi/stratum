@@ -61,7 +61,7 @@ it('S10 reaps a RUNNING row with a stale heartbeat so the new run proceeds', fun
     $orphan = Backup::create([
         'server_id' => $fixture->server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $fixture->destination->id,
+        'repository_id' => backup_repository_for($fixture->server, $fixture->destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subHour(),
         'completed_at' => null,
@@ -92,7 +92,7 @@ it('S10 does not reap a live RUNNING row even when it started long ago', functio
     $live = Backup::create([
         'server_id' => $fixture->server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $fixture->destination->id,
+        'repository_id' => backup_repository_for($fixture->server, $fixture->destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subHours(2),
         'completed_at' => null,
@@ -125,7 +125,7 @@ it('S10 reaps a stale QUEUED row whose job was lost', function (): void {
     $stranded = Backup::create([
         'server_id' => $fixture->server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $fixture->destination->id,
+        'repository_id' => backup_repository_for($fixture->server, $fixture->destination)->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'completed_at' => null,
@@ -278,7 +278,7 @@ it('S12 runs a FAILED plan again on the same day', function (): void {
     Backup::create([
         'server_id' => $fixture->server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $fixture->destination->id,
+        'repository_id' => backup_repository_for($fixture->server, $fixture->destination)->id,
         'status' => BackupStatus::FAILED,
         'started_at' => now()->subHour(),
         'completed_at' => now()->subHour(),
@@ -297,7 +297,7 @@ it('S12 does not dispatch a second run for a COMPLETED plan on the same day', fu
     Backup::create([
         'server_id' => $fixture->server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $fixture->destination->id,
+        'repository_id' => backup_repository_for($fixture->server, $fixture->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'started_at' => now()->subHour(),
         'completed_at' => now()->subHour(),
@@ -316,7 +316,7 @@ it('S12 does not dispatch a second run while one is still RUNNING', function ():
     Backup::create([
         'server_id' => $fixture->server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $fixture->destination->id,
+        'repository_id' => backup_repository_for($fixture->server, $fixture->destination)->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now()->subMinute(),
         'completed_at' => null,
@@ -368,7 +368,7 @@ it('S12 counts today in the plan timezone, not in UTC', function (string $timezo
     Backup::create([
         'server_id' => $fixture->server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $fixture->destination->id,
+        'repository_id' => backup_repository_for($fixture->server, $fixture->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'started_at' => $startedToday,
         'completed_at' => $startedToday,
@@ -400,7 +400,7 @@ it('S12 dispatches again the next local day', function (): void {
     Backup::create([
         'server_id' => $fixture->server->id,
         'plan_id' => $plan->id,
-        'destination_id' => $fixture->destination->id,
+        'repository_id' => backup_repository_for($fixture->server, $fixture->destination)->id,
         'status' => BackupStatus::COMPLETED,
         'started_at' => Carbon::parse('2026-10-02 10:00:00', 'UTC'),
         'completed_at' => Carbon::parse('2026-10-02 10:30:00', 'UTC'),

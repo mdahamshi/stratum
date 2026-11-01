@@ -206,7 +206,6 @@ it('guard 6: fails when RUNNING backup exists for source/destination', function 
 
     Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
         'repository_id' => $this->repository->id,
         'status' => BackupStatus::RUNNING,
         'started_at' => now(),
@@ -232,7 +231,6 @@ it('guard 7: fails when QUEUED restore exists executing on target', function ():
 
     $existingBackup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
         'repository_id' => $this->repository->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap123',
@@ -265,7 +263,6 @@ it('guard 7: fails when RUNNING restore exists executing on target', function ()
 
     $existingBackup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
         'repository_id' => $this->repository->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap123',
@@ -299,7 +296,6 @@ it('happy path: creates Restore row with all fields and dispatches RunRestoreJob
     $runner = Mockery::mock(BackupRunner::class);
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
         'repository_id' => $this->repository->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap456',
@@ -342,7 +338,6 @@ it('failure after Restore row creation: marks Restore FAILED with error tail', f
     $runner = Mockery::mock(BackupRunner::class);
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
         'repository_id' => $this->repository->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap456',
@@ -426,7 +421,6 @@ it('reaps a stale in-flight restore on the target before the guard, unblocking t
 
     $existingBackup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
         'repository_id' => $this->repository->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap123',
@@ -484,7 +478,6 @@ it('reaps exactly once for the target server before dispatching', function (): v
     $runner = Mockery::mock(BackupRunner::class);
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
         'repository_id' => $this->repository->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap789',
@@ -506,7 +499,6 @@ it('backup mode: migrates from an existing completed backup without contacting t
 
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
         'repository_id' => $this->repository->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-happy',
@@ -542,7 +534,6 @@ it('backup mode: source may be down — FAILED source is never contacted', funct
 
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
         'repository_id' => $this->repository->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-disconnected',
@@ -572,7 +563,6 @@ it('backup mode: guard 7 refuses when QUEUED restore exists executing on target'
 
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
         'repository_id' => $this->repository->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-guard-7',
@@ -614,7 +604,6 @@ it('backup mode: rejects invalid backups without creating a Restore row', functi
 
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
         'repository_id' => $this->repository->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-reject',
@@ -662,7 +651,6 @@ describe('deployAfterRestore parameter', function (): void {
 
         $backup = Backup::factory()->create([
             'server_id' => $this->source->id,
-            'destination_id' => $this->destination->id,
             'repository_id' => $this->repository->id,
             'status' => BackupStatus::COMPLETED,
             'snapshot_id' => 'snap-deploy-false',
@@ -687,7 +675,6 @@ describe('deployAfterRestore parameter', function (): void {
 
         $backup = Backup::factory()->create([
             'server_id' => $this->source->id,
-            'destination_id' => $this->destination->id,
             'repository_id' => $this->repository->id,
             'status' => BackupStatus::COMPLETED,
             'snapshot_id' => 'snap-deploy-true',
@@ -713,7 +700,6 @@ describe('deployAfterRestore parameter', function (): void {
         $runner = Mockery::mock(BackupRunner::class);
         $backup = Backup::factory()->create([
             'server_id' => $this->source->id,
-            'destination_id' => $this->destination->id,
             'repository_id' => $this->repository->id,
             'status' => BackupStatus::COMPLETED,
             'snapshot_id' => 'snap-fresh-deploy-false',
@@ -745,7 +731,6 @@ describe('deployAfterRestore parameter', function (): void {
         $runner = Mockery::mock(BackupRunner::class);
         $backup = Backup::factory()->create([
             'server_id' => $this->source->id,
-            'destination_id' => $this->destination->id,
             'repository_id' => $this->repository->id,
             'status' => BackupStatus::COMPLETED,
             'snapshot_id' => 'snap-fresh-deploy-true',
@@ -777,11 +762,10 @@ it('existing-backup mode uses the backup\'s repository', function (): void {
 
     $this->repository->update(['path' => 'repo-path-a', 'repository_password' => 'repo-pass-a']);
 
-    $this->destination->update(['repository' => 'repo-path-b', 'repository_password' => 'repo-pass-b']);
+    $this->destination->update(['path_prefix' => 'repo-path-b']);
 
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'destination_id' => $this->destination->id,
         'repository_id' => $this->repository->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap-repo',

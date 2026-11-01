@@ -70,7 +70,7 @@ new #[Title('Backup Plans')] class extends Component {
     {
         $backups = Backup::whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
             ->whereHas('plan.server', fn($q) => $q->where('user_id', Auth::id()))
-            ->with('plan.server', 'destination')
+            ->with('plan.server', 'repository.destination')
             ->orderByDesc('id')
             ->get();
 
@@ -165,12 +165,12 @@ new #[Title('Backup Plans')] class extends Component {
                     $count === 1
                         ? __('1 backup running for :server → :destination', [
                             'server' => $latest->plan->server->name,
-                            'destination' => $latest->destination->name,
+                            'destination' => $latest->repository?->destination?->name ?? '—',
                         ])
                         : __(':count backups running — latest: :server → :destination', [
                             'count' => $count,
                             'server' => $latest->plan->server->name,
-                            'destination' => $latest->destination->name,
+                            'destination' => $latest->repository?->destination?->name ?? '—',
                         ]);
                 $badgeLabel = $latest->status->label();
                 $badgeColor = $latest->status->badgeColor();

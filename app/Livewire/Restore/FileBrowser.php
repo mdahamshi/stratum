@@ -120,8 +120,8 @@ final class FileBrowser extends Component
             ->where('id', $this->backupId)
             ->where('status', BackupStatus::COMPLETED)
             ->whereNotNull('snapshot_id')
-            ->whereHas('destination', fn ($query) => $query->where('user_id', Auth::id()))
-            ->with('destination')
+            ->whereHas('repository.destination', fn ($query) => $query->where('user_id', Auth::id()))
+            ->with('repository.destination')
             ->first();
     }
 
@@ -143,9 +143,9 @@ final class FileBrowser extends Component
             return [];
         }
 
-        $this->authorize('view', $backup->destination);
+        $this->authorize('view', $backup->repository);
 
-        return app(ResticRepository::class)->build($backup->destination)['env'];
+        return app(ResticRepository::class)->build($backup->repository->destination, $backup->repository)['env'];
     }
 
     /**
