@@ -13,6 +13,8 @@ use App\Models\BackupRepository;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Models\User;
+use App\Services\Backup\DestinationCheckResult;
+use App\Services\Backup\DestinationConnectionTester;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Js;
@@ -426,9 +428,6 @@ it('renders the reveal copy handler with a JSON-encoded password', function (): 
     expect($html)->toContain('navigator.clipboard.writeText('.$expected)
         ->and($html)->not->toContain("navigator.clipboard.writeText('seg\\ment')");
 });
-
-use App\Services\Backup\DestinationCheckResult;
-use App\Services\Backup\DestinationConnectionTester;
 
 it('a probe that finds no repository does not stamp initialized_at', function (): void {
     $this->actingAs($this->user);

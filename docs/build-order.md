@@ -515,3 +515,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-01 task-478 Fix the Wave B docblock drift
 - 2026-11-01 task-479 Scope the disabled-button assertions to the delete buttons
 - 2026-11-01 task-480 Move the purge refusal rule onto the repository model
+- 2026-11-01 task-481 Move the stray test imports and delete the dead probe helper

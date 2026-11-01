@@ -50,26 +50,6 @@ function probeButtonTags(string $html): array
 
     return $matches[0];
 }
-
-/**
- * A create-modal form filled with plausible values, server chosen.
- */
-function fillProbeForm(string $serverId): array
-{
-    return [
-        'name' => 'Offsite',
-        'driver' => BackupDriver::S3->value,
-        'endpoint' => 'acct.example.com',
-        'bucket' => 'stratum-backups',
-        'region' => 'us-east-1',
-        'accessKey' => 'AKIATYPED',
-        'secretKey' => 'typed-secret',
-        'path_prefix' => 'rest:https://acct.example.com/stratum-backups',
-        'repositoryPassword' => 'typed-passphrase',
-        'testServerId' => $serverId,
-    ];
-}
-
 it('renders each verdict verbatim, persisting and queueing nothing', function (
     DestinationCheckResult $result,
     string $expected,
