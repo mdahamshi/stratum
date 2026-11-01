@@ -2,6 +2,7 @@
 
 use App\Enums\BackupDriver;
 use App\Models\BackupDestination;
+use App\Models\BackupRepository;
 use App\Models\User;
 use App\Services\Backup\Drivers\DriverRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -62,14 +63,18 @@ it('defines each backup driver consistently', function (
     expect($definition->defaultRegion())->toBe($defaultRegion);
     expect($definition->label())->toBe($label);
     expect($definition->badgeColor())->toBe($badgeColor);
-    expect($definition->repositoryUrl($destination, $destination->path_prefix))->toBe($repositoryUrl);
+    expect((function () use ($destination, $definition) {
+        $r = new BackupRepository(['driver' => $destination->driver, 'endpoint' => $destination->endpoint, 'bucket' => $destination->bucket, 'region' => $destination->region, 'path' => $destination->path_prefix]);
+        $r->setRelation('destination', $destination);
+
+        return $definition->repositoryUrl($r);
+    })())->toBe($repositoryUrl);
     expect($definition->environment($destination))->toBe($env);
 })->with([
     's3' => [
         BackupDriver::S3->value, 's3', false, true, 'us-east-1', 'Amazon S3', 'orange',
         's3:my-bucket',
         [
-            'RESTIC_REPOSITORY' => 's3:my-bucket',
             'AWS_ACCESS_KEY_ID' => 'AKIA123',
             'AWS_SECRET_ACCESS_KEY' => 'secret123',
             'AWS_DEFAULT_REGION' => 'us-east-1',
@@ -79,7 +84,6 @@ it('defines each backup driver consistently', function (
         BackupDriver::R2->value, 's3', true, true, 'auto', 'Cloudflare R2', 'blue',
         's3:https://accountid.r2.cloudflarestorage.com/my-bucket',
         [
-            'RESTIC_REPOSITORY' => 's3:https://accountid.r2.cloudflarestorage.com/my-bucket',
             'AWS_ACCESS_KEY_ID' => 'AKIA123',
             'AWS_SECRET_ACCESS_KEY' => 'secret123',
             'AWS_DEFAULT_REGION' => 'auto',
@@ -89,7 +93,6 @@ it('defines each backup driver consistently', function (
         BackupDriver::WASABI->value, 's3', true, true, null, 'Wasabi', 'green',
         's3:https://s3.wasabisys.com/my-bucket/backups',
         [
-            'RESTIC_REPOSITORY' => 's3:https://s3.wasabisys.com/my-bucket',
             'AWS_ACCESS_KEY_ID' => 'AKIA123',
             'AWS_SECRET_ACCESS_KEY' => 'secret123',
         ],
@@ -98,7 +101,6 @@ it('defines each backup driver consistently', function (
         BackupDriver::MINIO->value, 's3', true, true, null, 'MinIO', 'purple',
         's3:https://minio.example.com/my-bucket',
         [
-            'RESTIC_REPOSITORY' => 's3:https://minio.example.com/my-bucket',
             'AWS_ACCESS_KEY_ID' => 'AKIA123',
             'AWS_SECRET_ACCESS_KEY' => 'secret123',
         ],
@@ -107,7 +109,6 @@ it('defines each backup driver consistently', function (
         BackupDriver::HETZNER->value, 's3', true, true, null, 'Hetzner', 'gray',
         's3:https://fsn1.your-objectstorage.com/my-bucket',
         [
-            'RESTIC_REPOSITORY' => 's3:https://fsn1.your-objectstorage.com/my-bucket',
             'AWS_ACCESS_KEY_ID' => 'AKIA123',
             'AWS_SECRET_ACCESS_KEY' => 'secret123',
         ],
@@ -116,7 +117,6 @@ it('defines each backup driver consistently', function (
         BackupDriver::RUSTFS->value, 's3', true, true, 'us-east-1', 'RustFS', 'teal',
         's3:https://rustfs.example.com/my-bucket',
         [
-            'RESTIC_REPOSITORY' => 's3:https://rustfs.example.com/my-bucket',
             'AWS_ACCESS_KEY_ID' => 'AKIA123',
             'AWS_SECRET_ACCESS_KEY' => 'secret123',
             'AWS_DEFAULT_REGION' => 'us-east-1',
@@ -126,7 +126,6 @@ it('defines each backup driver consistently', function (
         BackupDriver::B2->value, 'b2', false, false, null, 'Backblaze B2', 'red',
         'b2:my-b2-bucket:',
         [
-            'RESTIC_REPOSITORY' => 'b2:my-b2-bucket:',
             'B2_ACCOUNT_ID' => 'AKIA123',
             'B2_ACCOUNT_KEY' => 'secret123',
         ],
@@ -146,5 +145,10 @@ it('ignores the endpoint for the B2 definition', function (): void {
     $definition = DriverRegistry::for(BackupDriver::B2);
 
     expect($definition->requiresEndpoint())->toBeFalse();
-    expect($definition->repositoryUrl($destination, $destination->path_prefix))->toBe('b2:my-b2-bucket:');
+    expect((function () use ($destination, $definition) {
+        $r = new BackupRepository(['driver' => $destination->driver, 'endpoint' => $destination->endpoint, 'bucket' => $destination->bucket, 'region' => $destination->region, 'path' => $destination->path_prefix]);
+        $r->setRelation('destination', $destination);
+
+        return $definition->repositoryUrl($r);
+    })())->toBe('b2:my-b2-bucket:');
 });

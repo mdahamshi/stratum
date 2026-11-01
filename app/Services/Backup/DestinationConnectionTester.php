@@ -140,7 +140,7 @@ class DestinationConnectionTester
     private function probe(Server $server, BackupDestination $destination, string $container, BackupRepository $repositoryRow): DestinationCheckResult
     {
         try {
-            $repository = $this->resticRepository->build($destination, $repositoryRow);
+            $repository = $this->resticRepository->build($repositoryRow);
         } catch (RuntimeException|InvalidArgumentException $e) {
             $result = DestinationCheckResult::failed($e->getMessage());
             $this->logProbeFailure($destination, null, 0, $e::class);

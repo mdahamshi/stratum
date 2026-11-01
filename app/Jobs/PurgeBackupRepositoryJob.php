@@ -80,7 +80,7 @@ class PurgeBackupRepositoryJob implements ShouldBeUnique, ShouldQueue
                 throw new RuntimeException($refusal);
             }
 
-            $env = $resticRepository->build($repository->destination, $repository)['env'];
+            $env = $resticRepository->build($repository)['env'];
 
             try {
                 $wrapper->purgeRepository($repository->server, $env);

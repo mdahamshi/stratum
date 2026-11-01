@@ -33,7 +33,7 @@ it('builds the repository url and password from the repository row', function ()
 
     $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
 
-    $result = (new ResticRepository)->build($destination, $repository);
+    $result = (new ResticRepository)->build($repository);
 
     expect($result['repository'])->toBe('s3:test-bucket/'.$repository->path)
         ->and($result['env']['RESTIC_REPOSITORY'])->toBe('s3:test-bucket/'.$repository->path)

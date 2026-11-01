@@ -381,8 +381,9 @@ it('T-B5 retention runs forget --prune against the real repository and keeps a f
 function localResticSnapshots(int $destinationId): array
 {
     $destination = BackupDestination::findOrFail($destinationId);
+    $repository = BackupRepository::where('backup_destination_id', $destinationId)->firstOrFail();
 
-    $env = (new ResticRepository)->build($destination)['env'];
+    $env = (new ResticRepository)->build($repository)['env'];
 
     $envString = implode(' ', array_map(
         fn (string $key, string $value): string => '-e '.$key.'='.escapeshellarg($value),

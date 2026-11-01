@@ -4,6 +4,7 @@ namespace App\Services\Backup\Drivers;
 
 use App\Enums\BackupDriver;
 use App\Models\BackupDestination;
+use App\Models\BackupRepository;
 
 final class B2DriverDefinition implements BackupDriverDefinition
 {
@@ -43,18 +44,17 @@ final class B2DriverDefinition implements BackupDriverDefinition
         return null;
     }
 
-    public function repositoryUrl(BackupDestination $destination, string $path): string
+    public function repositoryUrl(BackupRepository $repository): string
     {
-        $bucket = $destination->bucket;
+        $bucket = $repository->bucket;
+        $path = $repository->path;
 
         return "b2:{$bucket}:".($path !== '' ? $path : '');
     }
 
     public function environment(BackupDestination $destination): array
     {
-        $env = [
-            'RESTIC_REPOSITORY' => $this->repositoryUrl($destination, ''),
-        ];
+        $env = [];
 
         if ($destination->access_key !== null && $destination->access_key !== '') {
             $env['B2_ACCOUNT_ID'] = $destination->access_key;

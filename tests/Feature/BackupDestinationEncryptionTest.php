@@ -48,7 +48,7 @@ it('factory-created destinations work with ResticRepository credential assembly'
     ]);
 
     $repository = new ResticRepository;
-    $result = $repository->build($destination, new BackupRepository(['path' => 'test', 'repository_password' => 'test-restic-password']));
+    $result = $repository->build(tap(new BackupRepository(['driver' => $destination->driver, 'endpoint' => $destination->endpoint, 'bucket' => $destination->bucket, 'region' => $destination->region, 'path' => 'test', 'repository_password' => 'test-restic-password']), fn ($r) => $r->setRelation('destination', $destination)));
 
     expect($result['env'])->toHaveKey('AWS_ACCESS_KEY_ID', 'TEST-ACCESS-KEY')
         ->and($result['env'])->toHaveKey('AWS_SECRET_ACCESS_KEY', 'TEST-SECRET-KEY')
@@ -65,7 +65,7 @@ it('factory-created B2 destinations work with ResticRepository credential assemb
     ]);
 
     $repository = new ResticRepository;
-    $result = $repository->build($destination, new BackupRepository(['path' => 'test', 'repository_password' => 'b2-restic-password']));
+    $result = $repository->build(tap(new BackupRepository(['driver' => $destination->driver, 'endpoint' => $destination->endpoint, 'bucket' => $destination->bucket, 'region' => $destination->region, 'path' => 'test', 'repository_password' => 'b2-restic-password']), fn ($r) => $r->setRelation('destination', $destination)));
 
     expect($result['env'])->toHaveKey('B2_ACCOUNT_ID', 'B2-ACCOUNT-ID')
         ->and($result['env'])->toHaveKey('B2_ACCOUNT_KEY', 'B2-ACCOUNT-KEY')
@@ -87,7 +87,7 @@ it('handles null credentials gracefully', function (): void {
     expect($raw->secret_key)->toBeNull();
 
     $repository = new ResticRepository;
-    $result = $repository->build($destination, new BackupRepository(['path' => 'test', 'repository_password' => '']));
+    $result = $repository->build(tap(new BackupRepository(['driver' => $destination->driver, 'endpoint' => $destination->endpoint, 'bucket' => $destination->bucket, 'region' => $destination->region, 'path' => 'test', 'repository_password' => '']), fn ($r) => $r->setRelation('destination', $destination)));
 
     expect($result['env'])->not->toHaveKey('AWS_ACCESS_KEY_ID')
         ->and($result['env'])->not->toHaveKey('AWS_SECRET_ACCESS_KEY');

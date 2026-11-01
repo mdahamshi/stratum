@@ -2237,7 +2237,7 @@ JSON,
     $backupPhase = false;
     $executed = [];
 
-    $runner->forget($server, $destination, 7, 4, 12, BackupRepository::firstOrCreate(['backup_destination_id' => $destination->id, 'server_id' => $server->id], ['path' => 'server-'.$server->id, 'repository_password' => 'password', 'keep_daily' => 7, 'keep_weekly' => 4, 'keep_monthly' => 12]));
+    $runner->forget($server, $destination, 7, 4, 12, BackupRepository::firstOrCreate(['backup_destination_id' => $destination->id, 'server_id' => $server->id], ['driver' => $destination->driver, 'endpoint' => $destination->endpoint, 'bucket' => $destination->bucket, 'region' => $destination->region, 'path' => 'server-'.$server->id, 'repository_password' => 'password', 'keep_daily' => 7, 'keep_weekly' => 4, 'keep_monthly' => 12]));
 
     // forget does not filter by host in v1 (host arg is null)
     $forgetCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'forget --keep-daily'));
@@ -2249,7 +2249,7 @@ it('successful probe (exit 0) skips init entirely', function (): void {
     [$server, $destination, $plan] = createBackupTestFixtures();
 
     $resticRepo = new ResticRepository;
-    $repoConfig = $resticRepo->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password']));
+    $repoConfig = $resticRepo->build(tap(new BackupRepository(['driver' => $destination->driver, 'endpoint' => $destination->endpoint, 'bucket' => $destination->bucket, 'region' => $destination->region, 'path' => $destination->path_prefix, 'repository_password' => 'password']), fn ($r) => $r->setRelation('destination', $destination)));
 
     $executed = [];
     $executor = Mockery::mock(ServerExecutor::class);
@@ -2312,7 +2312,7 @@ it('failed probe (non-zero) triggers init', function (): void {
     [$server, $destination, $plan] = createBackupTestFixtures();
 
     $resticRepo = new ResticRepository;
-    $repoConfig = $resticRepo->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password']));
+    $repoConfig = $resticRepo->build(tap(new BackupRepository(['driver' => $destination->driver, 'endpoint' => $destination->endpoint, 'bucket' => $destination->bucket, 'region' => $destination->region, 'path' => $destination->path_prefix, 'repository_password' => 'password']), fn ($r) => $r->setRelation('destination', $destination)));
 
     $executed = [];
     $executor = Mockery::mock(ServerExecutor::class);
@@ -2398,7 +2398,7 @@ it('failed init throws immediately with captured error', function (): void {
     [$server, $destination, $plan] = createBackupTestFixtures();
 
     $resticRepo = new ResticRepository;
-    $repoConfig = $resticRepo->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password']));
+    $repoConfig = $resticRepo->build(tap(new BackupRepository(['driver' => $destination->driver, 'endpoint' => $destination->endpoint, 'bucket' => $destination->bucket, 'region' => $destination->region, 'path' => $destination->path_prefix, 'repository_password' => 'password']), fn ($r) => $r->setRelation('destination', $destination)));
 
     $executed = [];
     $executor = Mockery::mock(ServerExecutor::class);

@@ -3,12 +3,16 @@
 namespace App\Services\Backup;
 
 use App\Enums\BackupDriver;
-use App\Models\BackupDestination;
 use App\Models\BackupRepository;
 use App\Services\Backup\Drivers\DriverRegistry;
 
 /**
- * Builds the restic repository URL and environment variables for a given destination.
+ * Builds the restic repository URL and environment variables for a given repository.
+ *
+ * The URL is assembled exclusively from the repository's pinned location
+ * (driver, endpoint, bucket, region) — never the account's current values —
+ * so an edited destination can never redirect an existing repository.
+ * Credentials are derived from `$repository->destination`.
  *
  * This is a pure, side-effect-free value object — no I/O, no executor calls.
  * Credentials are only assembled into environment variable arrays; they are never
@@ -23,19 +27,19 @@ class ResticRepository
      *     backend: string,
      * }
      */
-    public function build(BackupDestination $destination, BackupRepository $repository): array
+    public function build(BackupRepository $repository): array
     {
-        $driver = BackupDriver::tryFrom($destination->driver);
+        $driver = BackupDriver::tryFrom($repository->driver);
 
         if ($driver === null) {
-            throw new \InvalidArgumentException("Unknown backup driver: {$destination->driver}");
+            throw new \InvalidArgumentException("Unknown backup driver: {$repository->driver}");
         }
 
         $definition = DriverRegistry::for($driver);
 
-        $repositoryUrl = $definition->repositoryUrl($destination, $repository->path);
+        $repositoryUrl = $definition->repositoryUrl($repository);
 
-        $baseEnv = $definition->environment($destination);
+        $baseEnv = $definition->environment($repository->destination);
         $env = [
             'RESTIC_REPOSITORY' => $repositoryUrl,
         ];

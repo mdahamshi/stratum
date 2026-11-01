@@ -145,7 +145,7 @@ final class FileBrowser extends Component
 
         $this->authorize('view', $backup->repository);
 
-        return app(ResticRepository::class)->build($backup->repository->destination, $backup->repository)['env'];
+        return app(ResticRepository::class)->build($backup->repository)['env'];
     }
 
     /**

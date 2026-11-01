@@ -8,6 +8,21 @@ use App\Services\Backup\ResticRepository;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
+function pinnedRepository(BackupDestination $destination, string $path, ?string $password = 'password123'): BackupRepository
+{
+    $repository = new BackupRepository([
+        'driver' => $destination->driver,
+        'endpoint' => $destination->endpoint,
+        'bucket' => $destination->bucket,
+        'region' => $destination->region,
+        'path' => $path,
+        'repository_password' => $password,
+    ]);
+    $repository->setRelation('destination', $destination);
+
+    return $repository;
+}
+
 uses(TestCase::class);
 uses(RefreshDatabase::class);
 
@@ -32,7 +47,7 @@ it('builds s3 URL for AWS S3 without path', function (): void {
         'path_prefix' => '',
         'bucket' => 'my-bucket',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['repository'])->toBe('s3:my-bucket');
 });
 
@@ -44,7 +59,7 @@ it('builds s3 URL for AWS S3 with path', function (): void {
         'path_prefix' => 'my/prefix',
         'bucket' => 'my-bucket',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['repository'])->toBe('s3:my-bucket/my/prefix');
 });
 
@@ -56,7 +71,7 @@ it('builds s3 URL for R2 without path', function (): void {
         'path_prefix' => '',
         'bucket' => 'my-bucket',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['repository'])->toBe('s3:https://accountid.r2.cloudflarestorage.com/my-bucket');
 });
 
@@ -68,7 +83,7 @@ it('builds s3 URL for R2 with path', function (): void {
         'path_prefix' => 'backups/server1',
         'bucket' => 'my-bucket',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['repository'])->toBe('s3:https://accountid.r2.cloudflarestorage.com/my-bucket/backups/server1');
 });
 
@@ -80,7 +95,7 @@ it('builds s3 URL for Wasabi', function (): void {
         'path_prefix' => 'backups',
         'bucket' => 'my-bucket',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['repository'])->toBe('s3:https://s3.wasabisys.com/my-bucket/backups');
 });
 
@@ -92,7 +107,7 @@ it('builds s3 URL for MinIO', function (): void {
         'path_prefix' => '',
         'bucket' => 'my-bucket',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['repository'])->toBe('s3:https://minio.example.com/my-bucket');
 });
 
@@ -104,7 +119,7 @@ it('builds s3 URL for Hetzner', function (): void {
         'path_prefix' => '',
         'bucket' => 'my-bucket',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['repository'])->toBe('s3:https://fsn1.your-objectstorage.com/my-bucket');
 });
 
@@ -116,7 +131,7 @@ it('builds s3 URL for S3 with http endpoint (scheme preserved)', function (): vo
         'path_prefix' => '',
         'bucket' => 'stratum',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['repository'])->toBe('s3:http://mmd.l:9000/stratum');
 });
 
@@ -128,7 +143,7 @@ it('builds s3 URL for MinIO with http endpoint (scheme preserved)', function ():
         'path_prefix' => '',
         'bucket' => 'my-bucket',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['repository'])->toBe('s3:http://minio.example.com:9000/my-bucket');
 });
 
@@ -140,7 +155,7 @@ it('builds s3 URL for https endpoint (scheme preserved)', function (): void {
         'path_prefix' => '',
         'bucket' => 'b',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['repository'])->toBe('s3:https://s3.example.com/b');
 });
 
@@ -152,7 +167,7 @@ it('builds s3 URL for schemeless endpoint (legacy form)', function (): void {
         'path_prefix' => '',
         'bucket' => 'b',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['repository'])->toBe('s3:s3.example.com/b');
 });
 
@@ -163,7 +178,7 @@ it('builds b2 URL without path', function (): void {
         'bucket' => 'my-b2-bucket',
         'path_prefix' => '',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['repository'])->toBe('b2:my-b2-bucket:');
 });
 
@@ -174,7 +189,7 @@ it('builds b2 URL with path', function (): void {
         'bucket' => 'my-b2-bucket',
         'path_prefix' => 'backups/server1',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['repository'])->toBe('b2:my-b2-bucket:backups/server1');
 });
 
@@ -186,7 +201,7 @@ it('builds S3 env vars with access key and secret', function (): void {
         'driver' => BackupDriver::S3->value,
         'repository_password' => 'password123',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['env'])->toHaveKey('AWS_ACCESS_KEY_ID')
         ->and($result['env'])->toHaveKey('AWS_SECRET_ACCESS_KEY')
         ->and($result['env'])->toHaveKey('RESTIC_PASSWORD', 'password123')
@@ -198,7 +213,7 @@ it('builds R2 env vars with access key and secret', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::R2->value,
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['env'])->toHaveKey('AWS_ACCESS_KEY_ID')
         ->and($result['env'])->toHaveKey('AWS_SECRET_ACCESS_KEY');
 });
@@ -208,7 +223,7 @@ it('builds Wasabi env vars with access key and secret', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::WASABI->value,
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['env'])->toHaveKey('AWS_ACCESS_KEY_ID')
         ->and($result['env'])->toHaveKey('AWS_SECRET_ACCESS_KEY');
 });
@@ -218,7 +233,7 @@ it('builds MinIO env vars with access key and secret', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::MINIO->value,
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['env'])->toHaveKey('AWS_ACCESS_KEY_ID')
         ->and($result['env'])->toHaveKey('AWS_SECRET_ACCESS_KEY');
 });
@@ -228,7 +243,7 @@ it('builds Hetzner env vars with access key and secret', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::HETZNER->value,
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['env'])->toHaveKey('AWS_ACCESS_KEY_ID')
         ->and($result['env'])->toHaveKey('AWS_SECRET_ACCESS_KEY');
 });
@@ -238,7 +253,7 @@ it('builds B2 env vars with account ID and key', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::B2->value,
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['env'])->toHaveKey('B2_ACCOUNT_ID')
         ->and($result['env'])->toHaveKey('B2_ACCOUNT_KEY');
 });
@@ -249,7 +264,7 @@ it('throws on unknown driver', function (): void {
         'driver' => 'unknown',
     ]);
 
-    $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
 })->throws(InvalidArgumentException::class, 'Unknown backup driver: unknown');
 
 it('excludes RESTIC_PASSWORD when not set', function (): void {
@@ -257,7 +272,7 @@ it('excludes RESTIC_PASSWORD when not set', function (): void {
         'user_id' => $this->user->id,
         'driver' => BackupDriver::S3->value,
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => null]));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix, null));
     expect($result['env'])->not->toHaveKey('RESTIC_PASSWORD');
 });
 
@@ -269,7 +284,7 @@ it('S3 with region eu-central-1 includes AWS_DEFAULT_REGION=eu-central-1', funct
         'driver' => BackupDriver::S3->value,
         'region' => 'eu-central-1',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'eu-central-1');
 });
 
@@ -279,7 +294,7 @@ it('S3 with blank region includes AWS_DEFAULT_REGION=us-east-1', function (): vo
         'driver' => BackupDriver::S3->value,
         'region' => '',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'us-east-1');
 });
 
@@ -290,7 +305,7 @@ it('R2 with blank region includes AWS_DEFAULT_REGION=auto', function (): void {
         'endpoint' => 'https://accountid.r2.cloudflarestorage.com',
         'region' => '',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'auto');
 });
 
@@ -301,7 +316,7 @@ it('Wasabi with blank region omits AWS_DEFAULT_REGION', function (): void {
         'endpoint' => 'https://s3.wasabisys.com',
         'region' => '',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['env'])->not->toHaveKey('AWS_DEFAULT_REGION');
 });
 
@@ -312,7 +327,7 @@ it('Wasabi with region eu-central-1 includes AWS_DEFAULT_REGION', function (): v
         'endpoint' => 'https://s3.wasabisys.com',
         'region' => 'eu-central-1',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'eu-central-1');
 });
 
@@ -322,7 +337,7 @@ it('B2 omits AWS_DEFAULT_REGION', function (): void {
         'driver' => BackupDriver::B2->value,
         'region' => '',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['env'])->not->toHaveKey('AWS_DEFAULT_REGION');
 });
 
@@ -336,7 +351,7 @@ it('builds s3 URL for RustFS with http endpoint', function (): void {
         'path_prefix' => '',
         'bucket' => 'stratum',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['repository'])->toBe('s3:http://mmd.l:9000/stratum');
 });
 
@@ -348,7 +363,7 @@ it('builds s3 URL for RustFS with https endpoint', function (): void {
         'path_prefix' => '',
         'bucket' => 'stratum',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['repository'])->toBe('s3:https://rustfs.example.com/stratum');
 });
 
@@ -360,7 +375,7 @@ it('builds s3 URL for RustFS appending repository path', function (): void {
         'path_prefix' => 'backups/hosts',
         'bucket' => 'stratum',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['repository'])->toBe('s3:https://rustfs.example.com/stratum/backups/hosts');
 });
 
@@ -372,7 +387,7 @@ it('builds RustFS env vars with access key and secret', function (): void {
         'region' => '',
         'repository_password' => 'password123',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['env'])->toHaveKey('AWS_ACCESS_KEY_ID')
         ->and($result['env'])->toHaveKey('AWS_SECRET_ACCESS_KEY')
         ->and($result['env'])->toHaveKey('RESTIC_REPOSITORY')
@@ -387,7 +402,7 @@ it('RustFS with blank region includes AWS_DEFAULT_REGION=us-east-1', function ()
         'endpoint' => 'https://rustfs.example.com',
         'region' => '',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'us-east-1');
 });
 
@@ -398,6 +413,47 @@ it('RustFS with region eu-central-1 includes AWS_DEFAULT_REGION=eu-central-1', f
         'endpoint' => 'https://rustfs.example.com',
         'region' => 'eu-central-1',
     ]);
-    $result = $this->repository->build($destination, new BackupRepository(['path' => $destination->path_prefix, 'repository_password' => 'password123']));
+    $result = $this->repository->build(pinnedRepository($destination, $destination->path_prefix));
     expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'eu-central-1');
+});
+
+it('builds the s3 url from the pinned repository location after the account changes', function (): void {
+    // Create destination at location A
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::S3->value,
+        'endpoint' => 'https://a.example.com',
+        'bucket' => 'location-a-bucket',
+        'region' => 'us-east-1',
+        'path_prefix' => 'server-1',
+    ]);
+    $repository = pinnedRepository($destination, 'server-1');
+
+    // Mutate the destination to location B
+    $destination->endpoint = 'https://b.example.com';
+    $destination->bucket = 'location-b-bucket';
+
+    // Assert the URL keeps location A
+    $result = $this->repository->build($repository);
+    expect($result['repository'])->toBe('s3:https://a.example.com/location-a-bucket/server-1')
+        ->and($result['env']['RESTIC_REPOSITORY'])->toBe('s3:https://a.example.com/location-a-bucket/server-1');
+});
+
+it('builds the b2 url from the pinned repository location', function (): void {
+    // Create destination at location A
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::B2->value,
+        'bucket' => 'location-a-bucket',
+        'path_prefix' => 'server-1',
+    ]);
+    $repository = pinnedRepository($destination, 'server-1');
+
+    // Mutate the destination to location B
+    $destination->bucket = 'location-b-bucket';
+
+    // Assert the URL keeps location A
+    $result = $this->repository->build($repository);
+    expect($result['repository'])->toBe('b2:location-a-bucket:server-1')
+        ->and($result['env']['RESTIC_REPOSITORY'])->toBe('b2:location-a-bucket:server-1');
 });

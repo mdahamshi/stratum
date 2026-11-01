@@ -4,6 +4,7 @@ namespace App\Services\Backup\Drivers;
 
 use App\Enums\BackupDriver;
 use App\Models\BackupDestination;
+use App\Models\BackupRepository;
 
 final class S3CompatibleDriverDefinition implements BackupDriverDefinition
 {
@@ -40,10 +41,11 @@ final class S3CompatibleDriverDefinition implements BackupDriverDefinition
         return $this->defaultRegion;
     }
 
-    public function repositoryUrl(BackupDestination $destination, string $path): string
+    public function repositoryUrl(BackupRepository $repository): string
     {
-        $endpoint = $destination->endpoint;
-        $bucket = $destination->bucket;
+        $endpoint = $repository->endpoint;
+        $bucket = $repository->bucket;
+        $path = $repository->path;
 
         if ($endpoint === null || $endpoint === '') {
             return "s3:{$bucket}".($path !== '' ? "/{$path}" : '');
@@ -54,9 +56,7 @@ final class S3CompatibleDriverDefinition implements BackupDriverDefinition
 
     public function environment(BackupDestination $destination): array
     {
-        $env = [
-            'RESTIC_REPOSITORY' => $this->repositoryUrl($destination, ''),
-        ];
+        $env = [];
 
         if ($destination->access_key !== null && $destination->access_key !== '') {
             $env['AWS_ACCESS_KEY_ID'] = $destination->access_key;

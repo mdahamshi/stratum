@@ -4,6 +4,7 @@ namespace App\Services\Backup\Drivers;
 
 use App\Enums\BackupDriver;
 use App\Models\BackupDestination;
+use App\Models\BackupRepository;
 
 interface BackupDriverDefinition
 {
@@ -17,7 +18,7 @@ interface BackupDriverDefinition
 
     public function defaultRegion(): ?string;
 
-    public function repositoryUrl(BackupDestination $destination, string $path): string;
+    public function repositoryUrl(BackupRepository $repository): string;
 
     /**
      * @return array<string, string>

@@ -156,7 +156,7 @@ class BackupRunner
             $composeFileResults = $this->composeStagingEngine->runStaging($server, $backup->getKey(), $composeStagingDir);
 
             // Initialize restic repository
-            $repoConfig = $this->resticRepository->build($destination, $repository);
+            $repoConfig = $this->resticRepository->build($repository);
             $backup->update(['phase' => BackupPhase::BACKING_UP]);
 
             try {
@@ -319,7 +319,7 @@ class BackupRunner
         int $keepMonthly,
         BackupRepository $repository,
     ): array {
-        $repoConfig = $this->resticRepository->build($destination, $repository);
+        $repoConfig = $this->resticRepository->build($repository);
 
         return $this->resticWrapper->forget(
             $server,

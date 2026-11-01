@@ -1382,8 +1382,8 @@ it('restores from the backup\'s repository path after the destination path chang
     $server = Server::factory()->create();
     $destination = BackupDestination::factory()->create([
         'driver' => 's3',
-        'endpoint' => null,
-        'bucket' => 'test-bucket',
+        'endpoint' => 'https://a.example.com',
+        'bucket' => 'location-a-bucket',
         'access_key' => 'AKIA...',
         'secret_key' => 'secret...',
         'path_prefix' => 'path-b',
@@ -1410,6 +1410,12 @@ it('restores from the backup\'s repository path after the destination path chang
         'target_path' => null,
     ]);
 
+    // Change the account's endpoint and bucket to location B
+    $destination->update([
+        'endpoint' => 'https://b.example.com',
+        'bucket' => 'location-b-bucket',
+    ]);
+
     $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
     $executed = [];
     [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
@@ -1422,5 +1428,10 @@ it('restores from the backup\'s repository path after the destination path chang
     expect($allCommands)->toContain('path-a')
         ->and($allCommands)->toContain('pass-a')
         ->and($allCommands)->not->toContain('path-b')
-        ->and($allCommands)->not->toContain('pass-b');
+        ->and($allCommands)->not->toContain('pass-b')
+        // Assert the restore env keeps the pinned URL (location A)
+        ->and($allCommands)->toContain('https://a.example.com')
+        ->and($allCommands)->toContain('location-a-bucket')
+        ->and($allCommands)->not->toContain('https://b.example.com')
+        ->and($allCommands)->not->toContain('location-b-bucket');
 });

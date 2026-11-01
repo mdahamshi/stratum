@@ -82,7 +82,7 @@ class IntegrityRunner
 
         try {
             // Load destination credentials exactly as RestoreTestRunner does.
-            $env = $this->resticRepository->build($backup->repository->destination, $backup->repository)['env'];
+            $env = $this->resticRepository->build($backup->repository)['env'];
 
             // Full --read-data check: no subset percent, so every pack is read.
             $result = $this->resticWrapper->check($server, $env);
