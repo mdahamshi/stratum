@@ -4,7 +4,6 @@ namespace App\Services\Backup;
 
 use App\Enums\BackupStatus;
 use App\Models\Backup;
-use App\Models\BackupDestination;
 use App\Models\BackupRepository;
 use App\Models\Server;
 use App\Services\Reaping\InFlightReaper;
@@ -42,17 +41,8 @@ class StaleInFlightBackupReaper
      *
      * @return int The number of rows flipped to FAILED
      */
-    public function reap(Server $server, BackupRepository|BackupDestination $repositoryOrDestination): int
+    public function reap(Server $server, BackupRepository $repository): int
     {
-        if ($repositoryOrDestination instanceof BackupDestination) {
-            $repository = BackupRepository::firstOrCreate(
-                ['backup_destination_id' => $repositoryOrDestination->getKey(), 'server_id' => $server->getKey()],
-                ['path' => 'server-'.$server->getKey(), 'repository_password' => 'password', 'keep_daily' => 7, 'keep_weekly' => 4, 'keep_monthly' => 12]
-            );
-        } else {
-            $repository = $repositoryOrDestination;
-        }
-
         return $this->reaper->reap(
             scope: fn () => Backup::query()
                 ->where('server_id', $server->getKey())

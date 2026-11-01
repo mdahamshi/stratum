@@ -114,7 +114,7 @@ class RunBackupPlanJob implements ShouldQueue
             }
             Log::error('Backup run failed', [
                 'plan_id' => $this->planId,
-                'repository_id' => $this->destinationId,
+                'destination_id' => $this->destinationId,
                 'backup_id' => $this->backupId,
                 'error' => $e->getMessage(),
             ]);

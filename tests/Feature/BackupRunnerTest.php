@@ -2654,7 +2654,7 @@ it('reap threshold follows the poll budget when backup.reap_threshold_seconds is
         'started_at' => now()->subSeconds(5), // young vs the 5s budget
     ]);
 
-    $reaped = (new StaleInFlightBackupReaper)->reap($server, $youngDest);
+    $reaped = (new StaleInFlightBackupReaper)->reap($server, backup_repository_for($server, $youngDest));
     expect($reaped)->toBe(0)
         ->and(Backup::find($youngRow->id)->status)->toBe(BackupStatus::RUNNING);
 
@@ -2667,7 +2667,7 @@ it('reap threshold follows the poll budget when backup.reap_threshold_seconds is
         'started_at' => now()->subSeconds(30), // 30s ago (> 5s budget)
         'updated_at' => now()->subSeconds(30), // stale heartbeat
     ]);
-    expect((new StaleInFlightBackupReaper)->reap($server, $staleDest))->toBe(1)
+    expect((new StaleInFlightBackupReaper)->reap($server, backup_repository_for($server, $staleDest)))->toBe(1)
         ->and(Backup::find($stranded->id)->status)->toBe(BackupStatus::FAILED);
 
     // Raising the budget while the threshold stays unset raises what counts as
@@ -2681,7 +2681,7 @@ it('reap threshold follows the poll budget when backup.reap_threshold_seconds is
         'started_at' => now()->subSeconds(30), // 30s ago, now well inside 1h
         'updated_at' => now()->subSeconds(30), // stale heartbeat but within new threshold
     ]);
-    expect((new StaleInFlightBackupReaper)->reap($server, $raisedDest))->toBe(0)
+    expect((new StaleInFlightBackupReaper)->reap($server, backup_repository_for($server, $raisedDest)))->toBe(0)
         ->and(Backup::find($wouldHaveBeenReaped->id)->status)->toBe(BackupStatus::RUNNING);
 });
 
@@ -2913,7 +2913,7 @@ it('fresh heartbeat RUNNING backup survives reap even with old started_at', func
     ]);
 
     // With the NEW reaper (keying on updated_at), this row should SURVIVE
-    $reaped = (new StaleInFlightBackupReaper)->reap($server, $destination);
+    $reaped = (new StaleInFlightBackupReaper)->reap($server, backup_repository_for($server, $destination));
     expect($reaped)->toBe(0)
         ->and(Backup::find($freshHeartbeat->id)->status)->toBe(BackupStatus::RUNNING);
 });
@@ -2943,7 +2943,7 @@ it('stale heartbeat RUNNING backup is reaped and re-dispatch is admitted', funct
     ]);
 
     // The reaper should reap this row
-    $reaped = (new StaleInFlightBackupReaper)->reap($server, $destination);
+    $reaped = (new StaleInFlightBackupReaper)->reap($server, backup_repository_for($server, $destination));
     expect($reaped)->toBe(1)
         ->and(Backup::find($staleHeartbeat->id)->status)->toBe(BackupStatus::FAILED);
 
@@ -2989,7 +2989,7 @@ it('QUEUED handling unchanged — still keys on created_at', function (): void {
     ]);
 
     // The reaper should reap this QUEUED row based on created_at
-    $reaped = (new StaleInFlightBackupReaper)->reap($server, $destination);
+    $reaped = (new StaleInFlightBackupReaper)->reap($server, backup_repository_for($server, $destination));
     expect($reaped)->toBe(1)
         ->and(Backup::find($staleQueued->id)->status)->toBe(BackupStatus::FAILED)
         ->and(Backup::find($staleQueued->id)->manifest['error'])->toBe('queued run never picked up — reaped');
@@ -3021,7 +3021,7 @@ it('fresh QUEUED backup with fresh created_at survives reap', function (): void 
         'updated_at' => now()->subSeconds(5), // 5s ago — stale but IGNORED for QUEUED
     ]);
 
-    $reaped = (new StaleInFlightBackupReaper)->reap($server, $destination);
+    $reaped = (new StaleInFlightBackupReaper)->reap($server, backup_repository_for($server, $destination));
     expect($reaped)->toBe(0)
         ->and(Backup::find($freshQueued->id)->status)->toBe(BackupStatus::QUEUED);
 });

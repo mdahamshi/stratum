@@ -81,6 +81,10 @@ class BackupRunner
         BackupPlan $plan,
         ?Backup $queuedBackup = null,
     ): Backup {
+        // Resolve the repository row for this (server, destination) pair
+        // before the reaper/guard so the run uses the server's own repo.
+        $repository = $this->provisioner()->forServerAndDestination($server, $destination);
+
         try {
             // D7: Plan must be finalized
             if ($plan->finalized_at === null || $plan->blocked_reason !== null) {
@@ -88,10 +92,6 @@ class BackupRunner
                     "Backup plan {$plan->id} is not finalized: ".($plan->blocked_reason ?? 'no finalized_at')
                 );
             }
-
-            // Resolve the repository row for this (server, destination) pair
-            // before the reaper/guard so the run uses the server's own repo.
-            $repository = $this->provisioner()->forServerAndDestination($server, $destination);
 
             // D6: The orphan sweep (RUNNING rows whose heartbeat went stale past
             // the reap threshold, and QUEUED rows whose job was lost) runs
@@ -275,7 +275,7 @@ class BackupRunner
                     [
                         'server_id' => $server->getKey(),
                         'plan_id' => $plan->getKey(),
-                        'repository_id' => isset($repository) ? $repository->getKey() : null,
+                        'repository_id' => $repository->getKey(),
                         'error' => $error,
                     ],
                     $server->user_id,
@@ -286,7 +286,7 @@ class BackupRunner
                 $this->alerts->failure(AlertType::BACKUP_FAILED, $backup, 'Backup failed', [
                     'error' => $error,
                     'plan_id' => $plan->getKey(),
-                    'repository_id' => isset($repository) ? $repository->getKey() : null,
+                    'repository_id' => $repository->getKey(),
                 ]);
             }
 
@@ -359,7 +359,7 @@ class BackupRunner
         Server $server,
         BackupDestination $destination,
         BackupPlan $plan,
-        ?BackupRepository $repository = null,
+        BackupRepository $repository,
     ): Backup {
         if ($queuedBackup->status !== BackupStatus::QUEUED) {
             throw new \InvalidArgumentException(
@@ -378,7 +378,6 @@ class BackupRunner
         $queuedBackup->update([
             'status' => BackupStatus::RUNNING,
             'started_at' => now(),
-            'repository_id' => $repository?->getKey(),
         ]);
 
         return $queuedBackup;
@@ -396,13 +395,13 @@ class BackupRunner
         Server $server,
         BackupDestination $destination,
         BackupPlan $plan,
-        ?BackupRepository $repository = null,
+        BackupRepository $repository,
     ): Backup {
         try {
             return Backup::create([
                 'server_id' => $server->getKey(),
                 'plan_id' => $plan->getKey(),
-                'repository_id' => $repository?->getKey(),
+                'repository_id' => $repository->getKey(),
                 'status' => BackupStatus::RUNNING,
                 'started_at' => now(),
                 'manifest' => [

@@ -119,7 +119,7 @@ it('StaleInFlightBackupReaper leaves a CANCELED row older than the reap threshol
     // Force created_at to be old enough to be "stale" if it were QUEUED/RUNNING
     $canceled->forceFill(['created_at' => now()->subMinutes(10)])->saveQuietly();
 
-    $reaped = app(StaleInFlightBackupReaper::class)->reap($server, $destination);
+    $reaped = app(StaleInFlightBackupReaper::class)->reap($server, backup_repository_for($server, $destination));
 
     expect($reaped)->toBe(0)
         ->and($canceled->fresh()->status)->toBe(BackupStatus::CANCELED)

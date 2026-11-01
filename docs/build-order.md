@@ -504,3 +504,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-01 task-476 Refuse the repository delete while a backup is in flight
 - 2026-11-01 task-458 Make repository init/check status truthful in both directions
 - 2026-11-01 task-459 Probe a real repository from the account Test Connection
+- 2026-11-01 task-460 Remove the post-contract shims and fix the run-failure log key
