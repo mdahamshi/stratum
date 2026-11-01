@@ -721,6 +721,46 @@ class ResticWrapper
     }
 
     /**
+     * Purge every snapshot from a repository (forget --keep-last 0 --prune).
+     *
+     * @param  array<string, string>  $env  Environment variables from ResticRepository
+     *
+     * @throws \RuntimeException If purge fails to launch, times out, or exits non-zero
+     */
+    public function purgeRepository(Server $server, array $env): void
+    {
+        $resticImage = Config::get('backup.restic_image');
+        $containerName = 'stratum-restic-purge-'.uniqid();
+
+        $resticCmd = 'forget --keep-last 0 --prune --json';
+
+        $cmd = $this->buildResticCommand($containerName, $env, $resticCmd, $resticImage);
+
+        try {
+            $pollResult = $this->probe->runAndPoll($server, $containerName, $cmd, PollOptions::simple((int) Config::get('backup.purge_timeout_seconds', 7200)));
+
+            if ($pollResult->health_status === 'launch_failed') {
+                throw new \RuntimeException("Failed to launch restic purge container: {$pollResult->launch_error}");
+            }
+
+            $logsResult = $this->executor->execute($server, "docker logs {$containerName} 2>&1");
+            $rawLogs = $logsResult->stdout;
+
+            if ($pollResult->timed_out) {
+                throw new \RuntimeException('Restic purge timed out after max run time');
+            }
+
+            if ($pollResult->exit_code !== 0) {
+                $tail = ResticJsonParser::tailErrorOutput($rawLogs);
+
+                throw new \RuntimeException("Restic purge failed with exit code {$pollResult->exit_code}: {$tail}");
+            }
+        } finally {
+            $this->probe->cleanupContainer($server, $containerName);
+        }
+    }
+
+    /**
      * Run restic check --read-data to verify repository integrity.
      *
      * @param  array<string, string>  $env  Environment variables from ResticRepository

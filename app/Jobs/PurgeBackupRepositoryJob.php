@@ -1,0 +1,99 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
+use App\Enums\BackupStatus;
+use App\Enums\RestoreStatus;
+use App\Enums\ServerConnectionStatus;
+use App\Models\Backup;
+use App\Models\BackupRepository;
+use App\Models\Restore;
+use App\Services\AuditLogger;
+use App\Services\Backup\BackupRunner;
+use App\Services\Backup\ResticRepository;
+use App\Services\Backup\ResticWrapper;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Log;
+use RuntimeException;
+
+class PurgeBackupRepositoryJob implements ShouldQueue
+{
+    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    /** Wall-clock ceiling; matches the `cleanup` Horizon supervisor. */
+    public int $timeout = 7200;
+
+    /** One attempt: purge is destructive and not idempotent in intent. */
+    public int $tries = 1;
+
+    public function __construct(
+        public int $backupRepositoryId,
+        public int $userId,
+    ) {
+        $this->onConnection('redis-long');
+        $this->onQueue('cleanup');
+    }
+
+    public function handle(BackupRunner $runner, ResticRepository $resticRepository, ResticWrapper $wrapper, AuditLogger $audit): void
+    {
+        $repository = BackupRepository::with(['server', 'destination'])->find($this->backupRepositoryId);
+
+        if ($repository === null) {
+            Log::info('PurgeBackupRepositoryJob: repository not found, skipping', [
+                'backup_repository_id' => $this->backupRepositoryId,
+            ]);
+
+            return;
+        }
+
+        if ($repository->server->connection_status !== ServerConnectionStatus::CONNECTED) {
+            throw new RuntimeException('The repository server is not connected; reconnect the server before purging.');
+        }
+
+        if (Backup::where('repository_id', $repository->id)
+            ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
+            ->exists()) {
+            throw new RuntimeException('A backup is queued or running for this repository; wait for it to finish before purging.');
+        }
+
+        if (Restore::whereHas('backup', fn ($q) => $q->where('repository_id', $repository->id))
+            ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
+            ->exists()) {
+            throw new RuntimeException('A restore is queued or running for this repository; wait for it to finish before purging.');
+        }
+
+        $env = $resticRepository->build($repository->destination, $repository)['env'];
+
+        try {
+            $wrapper->purgeRepository($repository->server, $env);
+        } catch (\Throwable $e) {
+            $audit->record(
+                AuditAction::REPOSITORY_PURGE,
+                AuditResult::FAILURE,
+                BackupRepository::class,
+                $repository->id,
+                $repository->path,
+                ['error' => $e->getMessage()],
+                $this->userId,
+            );
+
+            throw $e;
+        }
+
+        $audit->record(
+            AuditAction::REPOSITORY_PURGE,
+            AuditResult::SUCCESS,
+            BackupRepository::class,
+            $repository->id,
+            $repository->path,
+            ['snapshot_scope' => 'all', 'repository_id' => $repository->id],
+            $this->userId,
+        );
+    }
+}

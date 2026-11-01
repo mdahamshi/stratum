@@ -68,4 +68,11 @@ return [
      * here (space is reclaimed by the daily 03:30 CleanupOldBackupsJob prune).
      */
     'forget_snapshot_timeout_seconds' => env('BACKUP_FORGET_SNAPSHOT_TIMEOUT_SECONDS', 60),
+
+    /**
+     * Maximum wall-clock time in seconds for a per-repository purge
+     * (forget --keep-last 0 --prune). Bounded because the action is
+     * synchronous and reclaims all repository space.
+     */
+    'purge_timeout_seconds' => env('BACKUP_PURGE_TIMEOUT_SECONDS', 7200),
 ];
