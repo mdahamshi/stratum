@@ -605,7 +605,7 @@ new #[Title('Backup Destinations')] class extends Component {
             return;
         }
 
-        $repository = new \App\Models\BackupRepository([
+        $repository = new BackupRepository([
             'path' => $this->path_prefix !== '' ? $this->path_prefix : 'probe',
             'repository_password' => '',
         ]);
@@ -820,6 +820,12 @@ new #[Title('Backup Destinations')] class extends Component {
 
         if ($repository->backup_destination_id === $repository->server->preferred_backup_destination_id) {
             Flux::toast(variant: 'danger', text: __('This repository cannot be deleted: it is the preferred backup repository for this server.'));
+
+            return;
+        }
+
+        if (!$this->consentDeleteRepository) {
+            Flux::toast(variant: 'danger', text: __('You must confirm that you understand this deletes Storvanta records only.'));
 
             return;
         }
@@ -1424,7 +1430,7 @@ new #[Title('Backup Destinations')] class extends Component {
                     <flux:modal.close>
                         <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
                     </flux:modal.close>
-                    <flux:button variant="danger" type="submit" loading="deleteRepository" data-test="confirm-delete-repository" :disabled="$deletingRepository !== null && $deletingRepository->backup_destination_id === $deletingRepository->server->preferred_backup_destination_id">
+                    <flux:button variant="danger" type="submit" loading="deleteRepository" data-test="confirm-delete-repository" :disabled="$deletingRepository !== null && $deletingRepository->backup_destination_id === $deletingRepository->server->preferred_backup_destination_id || !$consentDeleteRepository">
                         {{ __('Delete') }}
                     </flux:button>
                 </div>

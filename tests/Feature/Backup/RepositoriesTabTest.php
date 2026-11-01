@@ -162,12 +162,38 @@ it('blocks deleting the preferred repository and deletes a historical one', func
         ->call('confirmDeleteRepository', $histRepo)
         ->assertSet('showDeleteRepositoryModal', true)
         ->assertSee('1') // backup count
+        ->set('consentDeleteRepository', true)
         ->call('deleteRepository')
         ->assertSet('showDeleteRepositoryModal', false);
 
     expect(BackupRepository::find($histRepo->id))->toBeNull()
         ->and(Backup::where('repository_id', $histRepo->id)->count())->toBe(0)
         ->and(Restore::where('backup_id', $backup->id)->count())->toBe(0);
+});
+
+it('refuses to delete a repository without consent', function (): void {
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmDeleteRepository', $this->repository)
+        ->assertSet('showDeleteRepositoryModal', true)
+        ->call('deleteRepository')
+        ->assertDispatched('toast-show', function ($name, $params) {
+            $text = $params['slots']['text'] ?? '';
+
+            return ($params['dataset']['variant'] ?? null) === 'danger'
+                && str_contains($text, 'Storvanta records only');
+        })
+        ->assertSet('showDeleteRepositoryModal', true);
+
+    expect(BackupRepository::find($this->repository->id))->not->toBeNull();
+
+    $component->set('consentDeleteRepository', true)
+        ->call('deleteRepository')
+        ->assertSet('showDeleteRepositoryModal', false);
+
+    expect(BackupRepository::find($this->repository->id))->toBeNull();
 });
 
 it('purge requires the typed path and dispatches the job', function (): void {
