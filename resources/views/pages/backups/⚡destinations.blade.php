@@ -1333,8 +1333,8 @@ new #[Title('Backup Destinations')] class extends Component {
                                         <flux:button size="xs" variant="ghost" href="{{ route('recovery-kit.destination', $repository->destination) }}" data-test="recovery-kit-{{ $repository->id }}">
                                             {{ __('Recovery kit') }}
                                         </flux:button>
-                                        <flux:button size="xs" variant="ghost" wire:click="confirmPurgeRepository({{ $repository->id }})" data-test="purge-repository-{{ $repository->id }}">
-                                            {{ __('Purge') }}
+                                        <flux:button size="xs" variant="danger" wire:click="confirmPurgeRepository({{ $repository->id }})" data-test="purge-repository-{{ $repository->id }}">
+                                            {{ __('Purge snapshots') }}
                                         </flux:button>
                                         <flux:button size="xs" variant="ghost" color="danger" wire:click="confirmDeleteRepository({{ $repository->id }})" data-test="delete-repository-{{ $repository->id }}">
                                             {{ __('Delete') }}
@@ -1371,8 +1371,12 @@ new #[Title('Backup Destinations')] class extends Component {
                 <div>
                     <flux:heading size="lg">{{ __('Purge repository?') }}</flux:heading>
                     <flux:subheading>
-                        {{ __('This permanently deletes every snapshot in this repository and reclaims space. Storvanta records and future backups are unaffected. This cannot be undone.') }}
+                        {{ __('This permanently deletes every snapshot in this repository and reclaims space. Past backup and restore records are kept, but their snapshots can no longer be restored. This cannot be undone.') }}
                     </flux:subheading>
+                </div>
+                <div class="space-y-1">
+                    <div class="font-mono text-xs">{{ $purgingRepository?->path }}</div>
+                    <div class="text-sm text-zinc-500 dark:text-zinc-400">{{ __('Backup records referencing this repository') }}: {{ $purgingRepository?->backups()->count() }}</div>
                 </div>
                 <flux:field>
                     <flux:label>{{ __('Type the repository path to confirm') }}</flux:label>

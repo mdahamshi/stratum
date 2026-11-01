@@ -496,3 +496,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-01 task-450 Contract: backups are repository-only and destinations are account-only
 - 2026-11-01 task-451 Authorize the repository purge and bound its state
 - 2026-11-01 task-452 Record purge guard refusals and surface them honestly
+- 2026-11-01 task-453 Make the purge affordance match the destruction it causes

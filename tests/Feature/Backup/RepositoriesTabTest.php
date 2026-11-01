@@ -15,6 +15,7 @@ use App\Models\Server;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -195,6 +196,27 @@ it('purge requires the typed path and dispatches the job', function (): void {
     });
 });
 
+it('the purge modal states the remote deletion and shows the repository path', function (): void {
+    $this->actingAs($this->user);
+
+    Backup::factory()->create([
+        'repository_id' => $this->repository->id,
+        'server_id' => $this->server->id,
+        'status' => BackupStatus::COMPLETED,
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmPurgeRepository', $this->repository)
+        ->assertSet('showPurgeRepositoryModal', true);
+
+    $component->assertSee('Purge snapshots')
+        ->assertSee('This permanently deletes every snapshot in this repository and reclaims space. Past backup and restore records are kept, but their snapshots can no longer be restored. This cannot be undone.')
+        ->assertSee('/data/repo/path')
+        ->assertSee('Backup records referencing this repository')
+        ->assertSee('1');
+});
+
 it('shows the account recovery kit link', function (): void {
     $this->actingAs($this->user);
 
@@ -254,6 +276,6 @@ it('a non-owner cannot purge another user\'s repository', function (): void {
 
     Queue::assertNothingPushed();
 
-    $this->expectException(\Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException::class);
+    $this->expectException(CannotUpdateLockedPropertyException::class);
     Livewire::test('pages::backups.destinations')->set('purgingRepository', $this->repository);
 });
