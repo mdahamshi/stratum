@@ -113,7 +113,7 @@ The following decisions (D1–D6 from str-013) govern the backup engine's execut
 
 - **D2: Never a blocking long command through SSH** — phpseclib's `exec()` has a 30s default read timeout. Every backup/dump step uses the detached-launch + poll pattern: (1) `docker run -d --name <name> ...` returns the container ID immediately; (2) short `docker inspect --format '{{json .State}}' <name>` polls (each ~1s) until `Running:false` or max wall-clock budget (configurable, default 2h) → then `docker kill <name>` + mark FAILED; (3) on exit, `docker logs <name> 2>&1` captures restic's `--json` output, parsed on the Laravel side, then `docker rm -f <name>` best-effort. Container names are deterministic: `stratum-restic-<serverId>-<backupId>` / `stratum-dump-<backupId>-<slug>`. At run start, best-effort `docker rm -f` cleans up leftovers. The destination probe (GF-26) follows the same bounded-cap discipline: 10s for the docker preflight and 50s for the restic probe, 60s worst case, instead of one 60s window.
 
-- **D3: RESTIC_PASSWORD + env contract** — The new `backup_destinations.repository_password` column (plaintext at rest; tracked Phase-12 gap for encryption) feeds `RESTIC_PASSWORD`. Restic env: `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, plus per-backend creds (S3-compatible: `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, and `AWS_DEFAULT_REGION` when the resolved region is non-empty; B2: `B2_ACCOUNT_ID`/`B2_ACCOUNT_KEY`). Region defaults per driver: S3 and RustFS `us-east-1`, R2 `auto`, Wasabi/MinIO/Hetzner unset unless the user sets a region; B2 never sends `AWS_DEFAULT_REGION`. Passed only via `-e` on the transient container. The command string inherently carries the env assignments and is briefly visible in the remote process table and session logs — accepted for v1. Never persisted beyond the transient container lifetime, never written to host files, never logged by the application. Env-file-based delivery (avoiding the process-table window) is tracked for Phase 12 alongside password encryption. Repository bootstrapping is idempotent: probe with `restic cat config`; exit 0 → exists; non-zero → `restic init`. An explicit endpoint scheme is preserved (http:// becomes s3:http://..., https:// becomes s3:https://..., a schemeless endpoint stays s3:host/...).
+- **D3: RESTIC_PASSWORD + env contract** — The `backup_repositories.repository_password` column is encrypted at rest via the model's `encrypted` cast. It feeds `RESTIC_PASSWORD`. Restic env: `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, plus per-backend creds (S3-compatible: `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, and `AWS_DEFAULT_REGION` when the resolved region is non-empty; B2: `B2_ACCOUNT_ID`/`B2_ACCOUNT_KEY`). Region defaults per driver: S3 and RustFS `us-east-1`, R2 `auto`, Wasabi/MinIO/Hetzner unset unless the user sets a region; B2 never sends `AWS_DEFAULT_REGION`. Passed only via `-e` on the transient container. The command string inherently carries the env assignments and is briefly visible in the remote process table and session logs — accepted for v1. Never persisted beyond the transient container lifetime, never written to host files, never logged by the application. Repository bootstrapping is idempotent: probe with `restic cat config`; exit 0 → exists; non-zero → `restic init`. An explicit endpoint scheme is preserved (http:// becomes s3:http://..., https:// becomes s3:https://..., a schemeless endpoint stays s3:host/...). The repository path and password come from the `BackupRepository` row; the account's `BackupDestination` supplies the current driver/endpoint/bucket/region/access key/secret key values. The `RESTIC_REPOSITORY` env var is set to the repository's immutable path.
 
 The on-demand destination "Test connection" probe (GF-26) runs the same `restic cat config` but as a two-phase, bounded probe: a DOCKER preflight (`docker version --format '{{.Server.Version}}'`, 10s cap) followed by the RESTIC probe (50s cap), 60s worst case. A preflight timeout is reported as phase SSH, a preflight non-zero exit as phase DOCKER, a restic timeout as phase RESTIC; the restic-timeout message names the endpoint scheme (http vs https), DNS from the target host, and bucket access. Every FAILED result calls `Log::warning('backup_destination.probe_failed', ...)` with driver, endpoint, bucket, region, phase, elapsed_ms, and a redacted error string (no access_key, secret_key, repository_password, or raw command); `discardProbeContainer()` failures are logged at debug. D2 applies: neither phase blocks through the SSH read window without its own cap.
 
@@ -183,32 +183,29 @@ The `CreateBackupJob` runs every minute via Laravel Scheduler and:
 - Creates the plan's `Backup` row `QUEUED` and dispatches `RunBackupPlanJob(planId, destinationId, queuedBackupId)` for eligible plans
 - A scheduled run on a plan without a resolvable preferred destination skips and sends the user a once-per-day mail notification (cache key `schedule-skip-notified:{plan_id}:{Y-m-d}`, TTL to end of day); schedule stays enabled; no synthetic Backup row
 
-### 3.2 Per-destination retention
+### 3.2 Per-repository retention
 
-Each `BackupDestination` has its own retention policy:
+Each `BackupRepository` has its own retention policy, copied from the account's `BackupDestination` defaults at creation:
 
 - `keep_daily` (unsigned int, default `7`)
 - `keep_weekly` (unsigned int, default `4`)
 - `keep_monthly` (unsigned int, default `12`)
 
-The Destination create/edit form includes a **Retention card** with three number inputs (daily/weekly/monthly) with defaults prefilled. Validation: integer, min 0, max 366 for daily / max 52 for weekly / max 12 for monthly.
+The Retention card on the repository row in the Repositories tab includes three number inputs (daily/weekly/monthly) with defaults prefilled from the linked `BackupDestination`. Validation: integer, min 0, max 366 for daily / max 52 for weekly / max 12 for monthly. The account form's retention card is the default for new repositories; the repository row is editable.
 
 The `CleanupOldBackupsJob` runs daily at 03:30 via Laravel Scheduler and:
-- For each destination the user owns with retention values set
-- Finds every server (of that user) with backups for that destination — a destination is shared, so each server's snapshots are pruned on their own
-- Runs `restic forget --keep-daily N --keep-weekly N --keep-monthly N --prune --host stratum-<serverId>` via the `BackupRunner`'s restic wrapper (ephemeral container, detached + poll pattern), once per server
+
+- For each `BackupRepository` the user owns with retention values set
+- Runs `restic forget --keep-daily N --keep-weekly N --keep-monthly N --prune` via the `BackupRunner`'s restic wrapper (ephemeral container, detached + poll pattern), once per repository — no `--host` flag, pruning the whole repository
 - Logs pruned snapshot IDs
 
-Per-run deletion also forgets that run's snapshot from the repository index
-(`BackupRunDeleter::delete()` calls `ResticWrapper::forgetSnapshot()` with no
-`--prune` before the DB transaction), so the snapshot stops being listed; the
-underlying data is reclaimed by the next scheduled prune above. Destination
-deletion and account deletion remain record-only and never touch the remote
-repository (`BackupRunDeleter::deleteRecordOnly()`).
+Per-run deletion also forgets that run's snapshot from the repository index (`BackupRunDeleter::delete()` calls `ResticWrapper::forgetSnapshot()` with no `--prune` before the DB transaction), so the snapshot stops being listed; the underlying data is reclaimed by the next scheduled cleanup above. Repository deletion and account deletion remain record-only and never touch the remote repository.
 
-### 3.3 Preferred destination per server
+### 3.3 Preferred destination per server — per-repository model
 
 Each `Server` has a nullable `preferred_backup_destination_id` FK → `backup_destinations` (nullOnDelete). The Server create/edit form includes a dropdown of the user's own destinations (scoped to `user_id`), labeled "Preferred backup destination (used by the daily schedule)", with a "— none —" option. A server with no resolvable preferred destination has its scheduled jobs skipped with a once-per-day mail notification.
+
+The scheduler (`DuePlanScheduler`) resolves the server's `preferred_backup_destination_id`, then checks for a `BackupRepository` where `backup_destination_id = preferred_backup_destination_id` AND `server_id = current_server_id`. If none exists, it is auto-created defensively (lazy, idempotent: `restic cat config` probe; `restic init` if missing). The repository's `path` is stored immutably; its `retention` values are the defaults copied from the account's `BackupDestination` at creation time. The `Backup` row is then created with `repository_id` (the FK to `BackupRepository`) instead of `destination_id`. Retention values on the repository are editable; the cleanup job reads repository values and runs one job per repository, pruning the whole repository with no `--host` filter.
 
 ## 4. Restore (Phase 8)
 

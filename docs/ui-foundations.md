@@ -214,9 +214,21 @@ until real feature routes exist.
 
 **Nav shell (Phase 1.6 state):** the default authenticated layout is `layouts::app`
 (sidebar). The "Manage" group carries three items — **Servers** (live, renders the
-empty state), **Backups** (disabled placeholder — its phase builds the destination),
-and **Settings** (links to the existing `profile.edit`). Future phases replace the
-placeholder and add their own destinations rather than restyling the shell.
+empty state), **Backups** (live; Destinations, Repositories, Run History), and
+**Settings** (links to the existing `profile.edit`). Future phases add their own destinations rather than restyling the shell.
+
+### Repositories tab (Backup Destinations page)
+
+The Backups page keeps **Destinations** and **Run History** and adds a flat
+**Repositories** tab with columns: **Server**, **path**, **Status**, **Last
+backup**, **Size**, **Retention**, **Actions**. The tab is horizontally
+scrollable on small screens inside a wrapper with `overflow-x-auto`, `tabindex="0"`
+and `role="region"`, with no separate mobile table. Status color mapping:
+Initialized → teal (recovery-teal), Not initialized → gray, Preferred → blue
+(access-blue), Historical → gray, Error → red. Brand tokens: Access Blue
+interactive, Recovery Teal verified/healthy only, Instrument Sans UI, system
+mono technical values, dark pairs on every color, Flux free components,
+viewport-capped modals.
 
 ## Domain-specific components worth building once, reusing everywhere
 

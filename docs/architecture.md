@@ -105,7 +105,7 @@ Backup Engine → Restore (selective, into fresh location) → Verified Restore 
 ```
 CORE           User, UserSshKey, Server, HostFact, Application, StorageItem
 INTELLIGENCE   Classification (data_nature + tier fields)
-BACKUP         BackupPlan, BackupPlanItem, BackupDestination, Backup
+BACKUP         BackupPlan, BackupPlanItem, BackupDestination, BackupRepository, Backup
 RECOVERY       Restore, VerificationRun, RecoveryScore
 OPTIMIZATION   DiskLayoutAdvisory (carries proxmox_guest_type — see below)
 CROSS-CUTTING   AuditLog (user, action, resource, timestamp, IP, result)
