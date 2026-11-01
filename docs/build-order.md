@@ -507,3 +507,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-01 task-460 Remove the post-contract shims and fix the run-failure log key
 - 2026-11-01 task-461 Reset the server delete confirmation when its modal closes
 - 2026-11-01 task-462 Skip cleanup for repositories that have never been used
+- 2026-11-01 task-463 Make the server delete modal say record-only everywhere

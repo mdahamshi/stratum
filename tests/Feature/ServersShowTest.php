@@ -824,6 +824,8 @@ test('shows repository, backup, and restore counts in the delete confirmation', 
         ->assertSee('Repositories to be deleted')
         ->assertSee('Backup runs to be deleted')
         ->assertSee('Restore records to be deleted')
+        ->assertSee('This removes the server and all Storvanta records for it — host facts, applications, storage items, classifications, plans, backup and restore records, verification runs, recovery scores, and advisories. The remote repository data is not deleted.')
+        ->assertDontSee('This permanently deletes the server and everything it owns')
         ->assertSee('Deleting this server removes Storvanta\'s records only. The restic repositories and their snapshots remain in your storage account; because the repository paths and passwords are deleted, Storvanta will no longer be able to restore from them.')
         ->assertSee('I understand the remote snapshots remain but become unreachable through Storvanta.');
 });

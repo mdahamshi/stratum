@@ -1313,7 +1313,7 @@ new #[Title('Server')] class extends Component {
                 <flux:heading size="lg">{{ __('Delete this server?') }}</flux:heading>
 
                 <flux:subheading>
-                    {{ __('This permanently deletes the server and everything it owns — host facts, applications, storage items, classifications, plans, backups, restores, verification runs, recovery scores, and advisories. This cannot be undone.') }}
+                    {{ __('This removes the server and all Storvanta records for it — host facts, applications, storage items, classifications, plans, backup and restore records, verification runs, recovery scores, and advisories. The remote repository data is not deleted.') }}
                 </flux:subheading>
             </div>
 
