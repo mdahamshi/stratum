@@ -66,6 +66,12 @@ class BackupDestination extends Model
         return $this->hasMany(Backup::class, 'destination_id');
     }
 
+    /** @return HasMany<BackupRepository, $this> */
+    public function repositories(): HasMany
+    {
+        return $this->hasMany(BackupRepository::class, 'backup_destination_id');
+    }
+
     public function getDriverEnum(): BackupDriver
     {
         return BackupDriver::tryFrom($this->driver) ?? BackupDriver::S3;

@@ -18,6 +18,7 @@ use Illuminate\Support\Carbon;
  * @property int $server_id
  * @property int|null $plan_id
  * @property int $destination_id
+ * @property int|null $repository_id
  * @property BackupStatus $status
  * @property string|null $snapshot_id
  * @property Carbon|null $started_at
@@ -30,6 +31,7 @@ use Illuminate\Support\Carbon;
     'server_id',
     'plan_id',
     'destination_id',
+    'repository_id',
     'status',
     'phase',
     'progress_percent',
@@ -65,6 +67,12 @@ class Backup extends Model
     public function destination(): BelongsTo
     {
         return $this->belongsTo(BackupDestination::class);
+    }
+
+    /** @return BelongsTo<BackupRepository, $this> */
+    public function repository(): BelongsTo
+    {
+        return $this->belongsTo(BackupRepository::class, 'repository_id');
     }
 
     /** @return BelongsTo<User, $this> */

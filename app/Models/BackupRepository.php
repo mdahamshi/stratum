@@ -1,0 +1,81 @@
+<?php
+
+namespace App\Models;
+
+use Database\Factories\BackupRepositoryFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
+
+/**
+ * @property int $id
+ * @property int $backup_destination_id
+ * @property int $server_id
+ * @property string $path
+ * @property string|null $repository_password
+ * @property int $keep_daily
+ * @property int $keep_weekly
+ * @property int $keep_monthly
+ * @property Carbon|null $initialized_at
+ * @property Carbon|null $last_checked_at
+ * @property string|null $last_check_status
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ */
+#[Fillable([
+    'backup_destination_id',
+    'server_id',
+    'path',
+    'repository_password',
+    'keep_daily',
+    'keep_weekly',
+    'keep_monthly',
+    'initialized_at',
+    'last_checked_at',
+    'last_check_status',
+])]
+#[Hidden(['repository_password'])]
+class BackupRepository extends Model
+{
+    /** @use HasFactory<BackupRepositoryFactory> */
+    use HasFactory;
+
+    /** @return BelongsTo<BackupDestination, $this> */
+    public function destination(): BelongsTo
+    {
+        return $this->belongsTo(BackupDestination::class, 'backup_destination_id');
+    }
+
+    /** @return BelongsTo<Server, $this> */
+    public function server(): BelongsTo
+    {
+        return $this->belongsTo(Server::class, 'server_id');
+    }
+
+    /** @return HasMany<Backup, $this> */
+    public function backups(): HasMany
+    {
+        return $this->hasMany(Backup::class, 'repository_id');
+    }
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'repository_password' => 'encrypted',
+            'keep_daily' => 'integer',
+            'keep_weekly' => 'integer',
+            'keep_monthly' => 'integer',
+            'initialized_at' => 'datetime',
+            'last_checked_at' => 'datetime',
+        ];
+    }
+}

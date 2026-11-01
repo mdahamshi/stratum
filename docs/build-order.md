@@ -484,3 +484,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-10-31 task-438 Version display: automatic deployed-commit fallback for the dev resource
 - 2026-10-31 task-439 Sidebar version: label the deployed commit and use the brand-mandated mono value
 - 2026-11-01 task-440 Design: per-server backup repositories (ADR 0006 + doc updates)
+- 2026-11-01 task-441 Schema: backup repositories entity and nullable backup link
