@@ -72,7 +72,7 @@ class BackupRunner
      * @throws \InvalidArgumentException If plan is not finalized, or the handed-off row
      *                                   is not a matching QUEUED row
      * @throws \LogicException If a QUEUED or RUNNING backup already exists for
-     *                         (server_id, destination_id) other than the handed-off row,
+     *                         (server_id, repository_id) other than the handed-off row,
      *                         or an included path is a path-boundary descendant of another
      */
     public function run(
@@ -114,7 +114,7 @@ class BackupRunner
 
             if ($inFlightQuery->exists()) {
                 throw new \LogicException(
-                    "A QUEUED or RUNNING backup already exists for server {$server->getKey()} and destination {$destination->getKey()}"
+                    "A QUEUED or RUNNING backup already exists for server {$server->getKey()} and repository {$repository->getKey()}"
                 );
             }
 
@@ -371,7 +371,7 @@ class BackupRunner
             || $queuedBackup->repository_id !== $repository->getKey()
             || $queuedBackup->plan_id !== $plan->getKey()) {
             throw new \InvalidArgumentException(
-                "Backup row {$queuedBackup->getKey()} does not belong to server {$server->getKey()}, destination {$destination->getKey()}, plan {$plan->getKey()} — refusing to adopt it"
+                "Backup row {$queuedBackup->getKey()} does not belong to server {$server->getKey()}, repository {$repository->getKey()}, plan {$plan->getKey()} — refusing to adopt it"
             );
         }
 
@@ -385,7 +385,7 @@ class BackupRunner
 
     /**
      * Create a new RUNNING backup row, catching unique violations from the
-     * partial unique index on (server_id, destination_id) where status in
+     * partial unique index on (server_id, repository_id) where status in
      * ('queued','running'). If a concurrent request already created the row,
      * throw the same LogicException the application-level guard throws.
      *
@@ -411,7 +411,7 @@ class BackupRunner
             ]);
         } catch (UniqueConstraintViolationException $e) {
             throw new \LogicException(
-                "A QUEUED or RUNNING backup already exists for server {$server->getKey()} and destination {$destination->getKey()}"
+                "A QUEUED or RUNNING backup already exists for server {$server->getKey()} and repository {$repository->getKey()}"
             );
         }
     }

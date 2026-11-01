@@ -15,7 +15,7 @@ class CleanupBackupRepositoryJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    /** Wall-clock ceiling; matches the `cleanup` Horizon supervisor. */
+    /** Wall-clock ceiling; stays below the `cleanup` Horizon supervisor (7200s). */
     public int $timeout = 7000;
 
     /** One attempt: restic forget is idempotent and re-running would re-prune. */

@@ -512,3 +512,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-01 task-465 Order the purge and cleanup timeouts inside the supervisor budget
 - 2026-11-01 task-466 Serialize repository purges and re-check in-flight runs under the lock
 - 2026-11-01 task-477 Hide the connection test on the create form
+- 2026-11-01 task-478 Fix the Wave B docblock drift
