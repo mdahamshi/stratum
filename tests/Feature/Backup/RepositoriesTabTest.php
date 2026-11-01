@@ -196,6 +196,81 @@ it('refuses to delete a repository without consent', function (): void {
     expect(BackupRepository::find($this->repository->id))->toBeNull();
 });
 
+it('records the repository delete audit with counts', function (): void {
+    $this->actingAs($this->user);
+
+    $backup = Backup::factory()->create([
+        'repository_id' => $this->repository->id,
+        'server_id' => $this->server->id,
+        'status' => BackupStatus::COMPLETED,
+    ]);
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $backup->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmDeleteRepository', $this->repository)
+        ->assertSet('showDeleteRepositoryModal', true)
+        ->set('consentDeleteRepository', true)
+        ->call('deleteRepository')
+        ->assertDispatched('toast', text: 'Repository deleted', variant: 'success')
+        ->assertSet('showDeleteRepositoryModal', false);
+
+    expect(BackupRepository::find($this->repository->id))->toBeNull()
+        ->and(Backup::where('repository_id', $this->repository->id)->count())->toBe(0)
+        ->and(Restore::where('backup_id', $backup->id)->count())->toBe(0);
+
+    $log = AuditLog::where('action', AuditAction::REPOSITORY_DELETE)
+        ->where('result', AuditResult::SUCCESS)
+        ->first();
+
+    expect($log)->not->toBeNull()
+        ->and($log->resource_type)->toBe(BackupRepository::class)
+        ->and($log->resource_id)->toBe($this->repository->id)
+        ->and($log->resource_label)->toBe($this->repository->path)
+        ->and($log->user_id)->toBe($this->user->id)
+        ->and($log->context['deleted_backup_count'])->toBe(1)
+        ->and($log->context['deleted_restore_count'])->toBe(1);
+});
+
+it('refuses to delete while a restore is running', function (): void {
+    $this->actingAs($this->user);
+
+    $backup = Backup::factory()->create([
+        'repository_id' => $this->repository->id,
+        'server_id' => $this->server->id,
+        'status' => BackupStatus::COMPLETED,
+    ]);
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $backup->id,
+        'status' => RestoreStatus::RUNNING,
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmDeleteRepository', $this->repository)
+        ->assertSet('showDeleteRepositoryModal', true)
+        ->set('consentDeleteRepository', true)
+        ->call('deleteRepository')
+        ->assertDispatched('toast-show', function ($name, $params) {
+            $text = $params['slots']['text'] ?? '';
+
+            return ($params['dataset']['variant'] ?? null) === 'danger'
+                && str_contains($text, 'restore');
+        })
+        ->assertSet('showDeleteRepositoryModal', true);
+
+    expect(BackupRepository::find($this->repository->id))->not->toBeNull()
+        ->and(Backup::where('repository_id', $this->repository->id)->count())->toBe(1)
+        ->and(Restore::where('backup_id', $backup->id)->count())->toBe(1);
+
+    expect(AuditLog::where('action', AuditAction::REPOSITORY_DELETE)->exists())->toBeFalse();
+});
+
 it('purge requires the typed path and dispatches the job', function (): void {
     Queue::fake();
 

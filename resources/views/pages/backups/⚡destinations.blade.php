@@ -4,6 +4,7 @@ use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupDriver;
 use App\Enums\BackupStatus;
+use App\Enums\RestoreStatus;
 use App\Enums\DestinationCheckStatus;
 use App\Enums\ServerConnectionStatus;
 use App\Http\Requests\StoreBackupDestinationRequest;
@@ -830,10 +831,39 @@ new #[Title('Backup Destinations')] class extends Component {
             return;
         }
 
+        if (
+            Restore::whereHas('backup', fn($q) => $q->where('repository_id', $repository->id))
+                ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
+                ->exists()
+        ) {
+            Flux::toast(variant: 'danger', text: __('Cannot delete the repository while a restore is queued or running. Wait for it to finish or delete the restore first.'));
+
+            return;
+        }
+
+        $deletedBackupCount = $repository->backups()->count();
+        $deletedRestoreCount = Restore::whereIn('backup_id', $repository->backups()->pluck('id'))->count();
+
         DB::transaction(function () use ($repository): void {
-            Restore::whereIn('backup_id', $repository->backups()->pluck('id'))->delete();
+            foreach ($repository->backups()->get() as $backup) {
+                app(BackupRunDeleter::class)->deleteRecordOnly($backup);
+            }
+
             $repository->delete();
         });
+
+        $audit->record(
+            AuditAction::REPOSITORY_DELETE,
+            AuditResult::SUCCESS,
+            BackupRepository::class,
+            $repository->id,
+            $repository->path,
+            [
+                'deleted_backup_count' => $deletedBackupCount,
+                'deleted_restore_count' => $deletedRestoreCount,
+            ],
+            Auth::id(),
+        );
 
         $this->dispatch('toast', text: 'Repository deleted', variant: 'success');
         $this->showDeleteRepositoryModal = false;

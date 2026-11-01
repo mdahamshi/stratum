@@ -498,3 +498,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-01 task-452 Record purge guard refusals and surface them honestly
 - 2026-11-01 task-453 Make the purge affordance match the destruction it causes
 - 2026-11-01 task-454 Require consent for the record-only repository delete
+- 2026-11-01 task-455 Audit the repository delete and guard it against in-flight runs
