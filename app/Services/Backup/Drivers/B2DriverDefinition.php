@@ -3,7 +3,6 @@
 namespace App\Services\Backup\Drivers;
 
 use App\Enums\BackupDriver;
-use App\Models\BackupDestination;
 use App\Models\BackupRepository;
 
 final class B2DriverDefinition implements BackupDriverDefinition
@@ -52,8 +51,10 @@ final class B2DriverDefinition implements BackupDriverDefinition
         return "b2:{$bucket}:".($path !== '' ? $path : '');
     }
 
-    public function environment(BackupDestination $destination): array
+    public function environment(BackupRepository $repository): array
     {
+        $destination = $repository->destination;
+
         $env = [];
 
         if ($destination->access_key !== null && $destination->access_key !== '') {

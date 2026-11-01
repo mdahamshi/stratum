@@ -69,7 +69,12 @@ it('defines each backup driver consistently', function (
 
         return $definition->repositoryUrl($r);
     })())->toBe($repositoryUrl);
-    expect($definition->environment($destination))->toBe($env);
+    expect((function () use ($destination, $definition) {
+        $r = new BackupRepository(['driver' => $destination->driver, 'endpoint' => $destination->endpoint, 'bucket' => $destination->bucket, 'region' => $destination->region, 'path' => $destination->path_prefix]);
+        $r->setRelation('destination', $destination);
+
+        return $definition->environment($r);
+    })())->toBe($env);
 })->with([
     's3' => [
         BackupDriver::S3->value, 's3', false, true, 'us-east-1', 'Amazon S3', 'orange',

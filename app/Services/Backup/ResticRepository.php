@@ -39,7 +39,7 @@ class ResticRepository
 
         $repositoryUrl = $definition->repositoryUrl($repository);
 
-        $baseEnv = $definition->environment($repository->destination);
+        $baseEnv = $definition->environment($repository);
         $env = [
             'RESTIC_REPOSITORY' => $repositoryUrl,
         ];

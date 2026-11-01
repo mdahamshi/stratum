@@ -3,7 +3,6 @@
 namespace App\Services\Backup\Drivers;
 
 use App\Enums\BackupDriver;
-use App\Models\BackupDestination;
 use App\Models\BackupRepository;
 
 interface BackupDriverDefinition
@@ -23,7 +22,7 @@ interface BackupDriverDefinition
     /**
      * @return array<string, string>
      */
-    public function environment(BackupDestination $destination): array;
+    public function environment(BackupRepository $repository): array;
 
     public function label(): string;
 

@@ -457,3 +457,44 @@ it('builds the b2 url from the pinned repository location', function (): void {
     expect($result['repository'])->toBe('b2:location-a-bucket:server-1')
         ->and($result['env']['RESTIC_REPOSITORY'])->toBe('b2:location-a-bucket:server-1');
 });
+
+it('uses the pinned s3 region after the account region changes', function (): void {
+    // Create destination at region A
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::S3->value,
+        'region' => 'us-east-1',
+    ]);
+    $repository = pinnedRepository($destination, $destination->path_prefix);
+
+    // Mutate the destination to region B
+    $destination->region = 'eu-west-1';
+
+    // Assert the pinned region (us-east-1) is used, not the mutated one
+    $result = $this->repository->build($repository);
+    expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'us-east-1');
+});
+
+it('falls back to the driver default region when the pin is empty', function (): void {
+    // Create destination with a valid region
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $this->user->id,
+        'driver' => BackupDriver::S3->value,
+        'region' => 'us-east-1',
+    ]);
+
+    // Create repository with empty pinned region (simulating a pin that was cleared)
+    $repository = new BackupRepository([
+        'driver' => $destination->driver,
+        'endpoint' => $destination->endpoint,
+        'bucket' => $destination->bucket,
+        'region' => '', // pinned region is empty
+        'path' => $destination->path_prefix,
+        'repository_password' => 'password123',
+    ]);
+    $repository->setRelation('destination', $destination);
+
+    // Assert fallback to driver default region (us-east-1 for S3)
+    $result = $this->repository->build($repository);
+    expect($result['env'])->toHaveKey('AWS_DEFAULT_REGION', 'us-east-1');
+});
