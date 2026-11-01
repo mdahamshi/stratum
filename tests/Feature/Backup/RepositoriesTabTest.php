@@ -380,3 +380,19 @@ it('a non-owner cannot purge another user\'s repository', function (): void {
     $this->expectException(CannotUpdateLockedPropertyException::class);
     Livewire::test('pages::backups.destinations')->set('purgingRepository', $this->repository);
 });
+
+it('renders the reveal copy handler with a JSON-encoded password', function (): void {
+    $this->repository->update(['repository_password' => 'seg\\ment']);
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('revealPassword', $this->repository);
+
+    $html = $component->html();
+
+    $expected = \Illuminate\Support\Js::from('seg\\ment')->toHtml();
+
+    expect($html)->toContain('navigator.clipboard.writeText('.$expected)
+        ->and($html)->not->toContain("navigator.clipboard.writeText('seg\\ment')");
+});

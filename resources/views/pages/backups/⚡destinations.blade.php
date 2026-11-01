@@ -1387,15 +1387,16 @@ new #[Title('Backup Destinations')] class extends Component {
         @endif
 
         {{-- Reveal Password Modal --}}
-        <flux:modal name="reveal-repository-password" wire:model="showRevealPasswordModal" @close="closeRevealPasswordModal" class="max-w-md">
+        <flux:modal name="reveal-repository-password" wire:model="showRevealPasswordModal" @close="closeRevealPasswordModal" class="max-w-md" x-data="{ copied: false }">
             <div class="space-y-4">
                 <flux:heading size="lg">{{ __('Repository password') }}</flux:heading>
                 <div class="rounded-lg bg-zinc-100 dark:bg-zinc-800 px-4 py-3">
                     <span class="font-mono text-sm break-all">{{ $revealedPassword }}</span>
                 </div>
                 <div class="flex justify-end">
-                    <flux:button variant="filled" x-on:click="navigator.clipboard.writeText('{{ $revealedPassword }}')" data-test="copy-repository-password">
-                        {{ __('Copy') }}
+                    <flux:button variant="filled" x-on:click="navigator.clipboard.writeText(@js($revealedPassword)); copied = true; setTimeout(() => copied = false, 2000)" data-test="copy-repository-password">
+                        <span x-show="!copied">{{ __('Copy') }}</span>
+                        <span x-show="copied">{{ __('Copied') }}</span>
                     </flux:button>
                 </div>
             </div>
