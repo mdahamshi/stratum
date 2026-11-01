@@ -783,3 +783,36 @@ it('existing-backup mode uses the backup\'s repository', function (): void {
     expect($restore->backup->repository->path)->toBe('repo-path-a')
         ->and($restore->backup->repository->repository_password)->toBe('repo-pass-a');
 });
+
+it('refuses an existing backup whose repository is owned by another user', function (): void {
+    Queue::fake();
+
+    $otherUser = User::factory()->create();
+    $otherDestination = BackupDestination::factory()->create(['user_id' => $otherUser->id]);
+    $otherRepository = BackupRepository::factory()->create([
+        'backup_destination_id' => $otherDestination->id,
+        'server_id' => $this->source->id,
+        'path' => 'foreign/repo',
+        'repository_password' => 'foreign-pass',
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => $otherRepository->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-foreign',
+    ]);
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldReceive('run')->never();
+
+    try {
+        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
+        $this->fail('Expected InvalidArgumentException');
+    } catch (InvalidArgumentException $e) {
+        expect($e->getMessage())->toContain('destination is not owned by the source user');
+    }
+
+    expect(Restore::count())->toBe(0);
+    Queue::assertNotPushed(RunRestoreJob::class);
+});

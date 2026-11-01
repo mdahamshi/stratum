@@ -126,7 +126,7 @@ it('stores repository_id on a created run', function (): void {
         ->and($backup->repository_id)->toBe($repository->getKey());
 });
 
-it('stores repository_id on an adopted queued run', function (): void {
+it('adopts a queued run pinned to the same repository', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
     $destination = BackupDestination::factory()->create([
@@ -152,7 +152,16 @@ it('stores repository_id on an adopted queued run', function (): void {
         'manifest' => null,
     ]);
 
+    $originalRepositoryId = $queued->repository_id;
+
     $executor = Mockery::mock(ServerExecutor::class);
+    $capturedStatus = null;
+    $executor->shouldReceive('execute')
+        ->once()
+        ->andReturnUsing(function () use ($queued, &$capturedStatus) {
+            $capturedStatus = $queued->fresh()->status;
+            throw new RuntimeException('boom');
+        });
     $executor->shouldReceive('execute')->andThrow(new RuntimeException('boom'));
     $executor->shouldReceive('disconnect')->andReturnNull();
 
@@ -171,7 +180,8 @@ it('stores repository_id on an adopted queued run', function (): void {
         // expected
     }
 
-    expect($queued->fresh()->repository_id)->toBe($repository->getKey());
+    expect($capturedStatus)->toBe(BackupStatus::RUNNING)
+        ->and($queued->fresh()->repository_id)->toBe($originalRepositoryId);
 });
 
 it('stamps the repository initialized after a successful init', function (): void {

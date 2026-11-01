@@ -154,6 +154,17 @@ it('keeps the repository when restic fails', function (): void {
     expect($fresh)->not->toBeNull()
         ->and($fresh->path)->toBe('servers/1/repos/1')
         ->and($fresh->repository_password)->toBe('repo-secret');
+
+    // Assert the FAILURE audit log is recorded
+    $log = AuditLog::where('action', AuditAction::REPOSITORY_PURGE)
+        ->where('result', AuditResult::FAILURE)
+        ->sole();
+
+    expect($log->user_id)->toBe($this->user->id)
+        ->and($log->resource_type)->toBe(BackupRepository::class)
+        ->and($log->resource_id)->toBe($this->repository->id)
+        ->and($log->resource_label)->toBe('servers/1/repos/1')
+        ->and($log->context['error'])->toContain('Restic purge failed');
 });
 
 it('records the purge audit', function (): void {
