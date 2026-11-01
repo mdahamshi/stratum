@@ -18,8 +18,10 @@ use App\Services\AuditLogger;
 use App\Services\Backup\BackupRunner;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 
@@ -215,6 +217,34 @@ it('implements ShouldQueue', function (): void {
     $job = new PurgeBackupRepositoryJob($this->repository->id, $this->user->id);
 
     expect($job)->toBeInstanceOf(ShouldQueue::class);
+});
+
+it('is unique per repository', function (): void {
+    $job = new PurgeBackupRepositoryJob($this->repository->id, $this->user->id);
+
+    expect($job)->toBeInstanceOf(ShouldBeUnique::class)
+        ->and($job->uniqueFor)->toBe(7200)
+        ->and($job->uniqueId())->toBe('purge-repository-'.$this->repository->id);
+});
+
+it('does not purge while another purge holds the repository lock', function (): void {
+    $lock = Cache::lock('purge-repository-'.$this->repository->id, 60);
+
+    expect($lock->get())->toBeTrue();
+
+    $wrapper = Mockery::mock(ResticWrapper::class);
+    $wrapper->shouldNotReceive('purgeRepository');
+
+    $runner = Mockery::mock(BackupRunner::class);
+
+    try {
+        (new PurgeBackupRepositoryJob($this->repository->id, $this->user->id))
+            ->handle($runner, new ResticRepository, $wrapper, app(AuditLogger::class));
+    } finally {
+        $lock->release();
+    }
+
+    expect(Cache::lock('purge-repository-'.$this->repository->id, 60)->get())->toBeTrue();
 });
 
 it('routes onto the redis-long connection and cleanup queue', function (): void {

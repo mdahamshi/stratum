@@ -15,14 +15,16 @@ use App\Services\Backup\BackupRunner;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
-class PurgeBackupRepositoryJob implements ShouldQueue
+class PurgeBackupRepositoryJob implements ShouldBeUnique, ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
@@ -31,6 +33,14 @@ class PurgeBackupRepositoryJob implements ShouldQueue
 
     /** One attempt: purge is destructive and not idempotent in intent. */
     public int $tries = 1;
+
+    /** Two hours: a repository purge holds the job-unique lock long enough to serialize. */
+    public int $uniqueFor = 7200;
+
+    public function uniqueId(): string
+    {
+        return 'purge-repository-'.$this->backupRepositoryId;
+    }
 
     public function __construct(
         public int $backupRepositoryId,
@@ -73,44 +83,58 @@ class PurgeBackupRepositoryJob implements ShouldQueue
             return;
         }
 
-        if ($repository->server->user_id !== $this->userId) {
-            throw new RuntimeException('The repository does not belong to the acting user.');
+        $lock = Cache::lock('purge-repository-'.$repository->id, 6900);
+
+        if (! $lock->get()) {
+            Log::info('PurgeBackupRepositoryJob: purge already in progress for repository, skipping', [
+                'backup_repository_id' => $repository->id,
+            ]);
+
+            return;
         }
-
-        $refusal = self::refusalReason($repository);
-
-        if ($refusal !== null) {
-            $audit->record(AuditAction::REPOSITORY_PURGE, AuditResult::FAILURE, BackupRepository::class, $repository->id, $repository->path, ['error' => $refusal], $this->userId);
-
-            throw new RuntimeException($refusal);
-        }
-
-        $env = $resticRepository->build($repository->destination, $repository)['env'];
 
         try {
-            $wrapper->purgeRepository($repository->server, $env);
-        } catch (\Throwable $e) {
+            if ($repository->server->user_id !== $this->userId) {
+                throw new RuntimeException('The repository does not belong to the acting user.');
+            }
+
+            $refusal = self::refusalReason($repository);
+
+            if ($refusal !== null) {
+                $audit->record(AuditAction::REPOSITORY_PURGE, AuditResult::FAILURE, BackupRepository::class, $repository->id, $repository->path, ['error' => $refusal], $this->userId);
+
+                throw new RuntimeException($refusal);
+            }
+
+            $env = $resticRepository->build($repository->destination, $repository)['env'];
+
+            try {
+                $wrapper->purgeRepository($repository->server, $env);
+            } catch (\Throwable $e) {
+                $audit->record(
+                    AuditAction::REPOSITORY_PURGE,
+                    AuditResult::FAILURE,
+                    BackupRepository::class,
+                    $repository->id,
+                    $repository->path,
+                    ['error' => $e->getMessage()],
+                    $this->userId,
+                );
+
+                throw $e;
+            }
+
             $audit->record(
                 AuditAction::REPOSITORY_PURGE,
-                AuditResult::FAILURE,
+                AuditResult::SUCCESS,
                 BackupRepository::class,
                 $repository->id,
                 $repository->path,
-                ['error' => $e->getMessage()],
+                ['snapshot_scope' => 'all', 'repository_id' => $repository->id],
                 $this->userId,
             );
-
-            throw $e;
+        } finally {
+            $lock->release();
         }
-
-        $audit->record(
-            AuditAction::REPOSITORY_PURGE,
-            AuditResult::SUCCESS,
-            BackupRepository::class,
-            $repository->id,
-            $repository->path,
-            ['snapshot_scope' => 'all', 'repository_id' => $repository->id],
-            $this->userId,
-        );
     }
 }
