@@ -818,12 +818,34 @@ test('shows repository, backup, and restore counts in the delete confirmation', 
         'backup_id' => $backup->id,
     ]);
 
+    // Create a second server with its own repository/backup/restore to prove scoping
+    $otherServer = Server::factory()->create(['user_id' => $user->id, 'name' => 'Other Host']);
+    $otherDestination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    BackupRepository::factory()->create([
+        'server_id' => $otherServer->id,
+        'backup_destination_id' => $otherDestination->id,
+    ]);
+    $otherBackup = Backup::factory()->create([
+        'server_id' => $otherServer->id,
+        'repository_id' => backup_repository_for($otherServer, $otherDestination)->id,
+    ]);
+    Restore::factory()->create([
+        'server_id' => $otherServer->id,
+        'backup_id' => $otherBackup->id,
+    ]);
+
     $this->actingAs($user);
 
     Livewire::test('pages::servers.show', ['server' => $server])
         ->assertSee('Repositories to be deleted')
         ->assertSee('Backup runs to be deleted')
         ->assertSee('Restore records to be deleted')
+        ->assertSeeHtml('data-test="server-delete-repository-count"')
+        ->assertSeeHtml('data-test="server-delete-backup-count"')
+        ->assertSeeHtml('data-test="server-delete-restore-count"')
+        ->assertSeeHtml('<span data-test="server-delete-repository-count">1</span>')
+        ->assertSeeHtml('<span data-test="server-delete-backup-count">1</span>')
+        ->assertSeeHtml('<span data-test="server-delete-restore-count">1</span>')
         ->assertSee('This removes the server and all Storvanta records for it — host facts, applications, storage items, classifications, plans, backup and restore records, verification runs, recovery scores, and advisories. The remote repository data is not deleted.')
         ->assertDontSee('This permanently deletes the server and everything it owns')
         ->assertSee('Deleting this server removes Storvanta\'s records only. The restic repositories and their snapshots remain in your storage account; because the repository paths and passwords are deleted, Storvanta will no longer be able to restore from them.')

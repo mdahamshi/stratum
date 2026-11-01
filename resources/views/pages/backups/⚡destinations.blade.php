@@ -1239,7 +1239,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                     </span>
                                 </flux:table.cell>
                                 <flux:table.cell>
-                                    {{ $destination->repositories()->count() }}
+                                    <span data-test="destination-repositories-{{ $destination->id }}">{{ $destination->repositories()->count() }}</span>
                                 </flux:table.cell>
                                 <flux:table.cell align="end">
                                     <div class="flex items-center gap-2 justify-end">
@@ -1331,7 +1331,7 @@ new #[Title('Backup Destinations')] class extends Component {
                         <div>
                             <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Repositories to be deleted') }}:
                             </span>
-                            <span>{{ $repositoryCountForDelete }}</span>
+                            <span data-test="destination-delete-repository-count">{{ $repositoryCountForDelete }}</span>
                         </div>
                     </div>
                 @endif

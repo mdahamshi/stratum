@@ -1320,15 +1320,15 @@ new #[Title('Server')] class extends Component {
             <div class="space-y-3 text-sm">
                 <div>
                     <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Repositories to be deleted') }}:</span>
-                    <span>{{ $this->repositoryCount }}</span>
+                    <span data-test="server-delete-repository-count">{{ $this->repositoryCount }}</span>
                 </div>
                 <div>
                     <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Backup runs to be deleted') }}:</span>
-                    <span>{{ $this->backupCount }}</span>
+                    <span data-test="server-delete-backup-count">{{ $this->backupCount }}</span>
                 </div>
                 <div>
                     <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Restore records to be deleted') }}:</span>
-                    <span>{{ $this->restoreCount }}</span>
+                    <span data-test="server-delete-restore-count">{{ $this->restoreCount }}</span>
                 </div>
                 <div class="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 ring-1 ring-amber-200 dark:ring-amber-900">
                     <flux:text class="text-sm text-amber-700 dark:text-amber-300">

@@ -776,7 +776,7 @@ it('persists repository changes on edit', function (): void {
     expect($destination->path_prefix)->toBe('rest:new-repo.example.com/path');
 });
 
-it('resets repositoryPassword on edit', function (): void {
+it('the account form has no repository password field', function (): void {
     $user = User::factory()->create();
     $this->actingAs($user);
 
@@ -784,10 +784,10 @@ it('resets repositoryPassword on edit', function (): void {
         'user_id' => $user->id,
     ]);
 
-    // Simulate having a repositoryPassword value from previous interaction
     Livewire::test('pages::backups.destinations')
         ->call('edit', $destination)
-        ->assertSet('repositoryPassword', '');
+        ->assertDontSee('repository-password')
+        ->assertDontSee(__('Repository Password'));
 });
 
 it('deletes a completed run and its restores', function (): void {
@@ -1712,11 +1712,23 @@ it('shows the repository count in the account delete confirmation', function ():
         'server_id' => $server2->id,
     ]);
 
+    // Create a second destination with its own repository to prove scoping
+    $otherDestination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Other Destination',
+    ]);
+    $otherServer = Server::factory()->create(['user_id' => $user->id]);
+    BackupRepository::factory()->create([
+        'backup_destination_id' => $otherDestination->id,
+        'server_id' => $otherServer->id,
+    ]);
+
     $component = Livewire::test('pages::backups.destinations')
         ->call('confirmDelete', $destination);
 
     $component->assertSee('Repositories to be deleted')
-        ->assertSee('2');
+        ->assertSeeHtml('data-test="destination-delete-repository-count"')
+        ->assertSeeHtml('<span data-test="destination-delete-repository-count">2</span>');
 });
 
 it('deleting an account removes its repository records', function (): void {
@@ -1800,6 +1812,7 @@ it('shows a repository count column instead of the repository path column in the
     $destination = BackupDestination::factory()->create([
         'user_id' => $user->id,
         'name' => 'Counted Destination',
+        'path_prefix' => 'rest:https://example.com/bucket/path',
     ]);
 
     $server = Server::factory()->create(['user_id' => $user->id]);
@@ -1808,8 +1821,14 @@ it('shows a repository count column instead of the repository path column in the
         'backup_destination_id' => $destination->id,
         'server_id' => $server->id,
     ]);
+    BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => Server::factory()->create(['user_id' => $user->id])->id,
+    ]);
 
     $component = Livewire::test('pages::backups.destinations');
 
-    $component->assertSee('Repositories');
+    $component->assertSee('Repositories')
+        ->assertSeeHtml('<span data-test="destination-repositories-'.$destination->id.'">2</span>')
+        ->assertDontSee('rest:https://example.com/bucket/path');
 });
