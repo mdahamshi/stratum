@@ -40,6 +40,27 @@ class PurgeBackupRepositoryJob implements ShouldQueue
         $this->onQueue('cleanup');
     }
 
+    public static function refusalReason(BackupRepository $repository): ?string
+    {
+        if ($repository->server->connection_status !== ServerConnectionStatus::CONNECTED) {
+            return 'The repository server is not connected; reconnect the server before purging.';
+        }
+
+        if (Backup::where('repository_id', $repository->id)
+            ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
+            ->exists()) {
+            return 'A backup is queued or running for this repository; wait for it to finish before purging.';
+        }
+
+        if (Restore::whereHas('backup', fn ($q) => $q->where('repository_id', $repository->id))
+            ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
+            ->exists()) {
+            return 'A restore is queued or running for this repository; wait for it to finish before purging.';
+        }
+
+        return null;
+    }
+
     public function handle(BackupRunner $runner, ResticRepository $resticRepository, ResticWrapper $wrapper, AuditLogger $audit): void
     {
         $repository = BackupRepository::with(['server', 'destination'])->find($this->backupRepositoryId);
@@ -56,20 +77,12 @@ class PurgeBackupRepositoryJob implements ShouldQueue
             throw new RuntimeException('The repository does not belong to the acting user.');
         }
 
-        if ($repository->server->connection_status !== ServerConnectionStatus::CONNECTED) {
-            throw new RuntimeException('The repository server is not connected; reconnect the server before purging.');
-        }
+        $refusal = self::refusalReason($repository);
 
-        if (Backup::where('repository_id', $repository->id)
-            ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
-            ->exists()) {
-            throw new RuntimeException('A backup is queued or running for this repository; wait for it to finish before purging.');
-        }
+        if ($refusal !== null) {
+            $audit->record(AuditAction::REPOSITORY_PURGE, AuditResult::FAILURE, BackupRepository::class, $repository->id, $repository->path, ['error' => $refusal], $this->userId);
 
-        if (Restore::whereHas('backup', fn ($q) => $q->where('repository_id', $repository->id))
-            ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
-            ->exists()) {
-            throw new RuntimeException('A restore is queued or running for this repository; wait for it to finish before purging.');
+            throw new RuntimeException($refusal);
         }
 
         $env = $resticRepository->build($repository->destination, $repository)['env'];

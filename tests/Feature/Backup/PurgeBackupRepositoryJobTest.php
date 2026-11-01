@@ -187,6 +187,29 @@ it('no-ops when the repository row is missing', function (): void {
     expect(true)->toBeTrue();
 });
 
+it('a guard refusal records a failure audit', function (): void {
+    $this->server->update(['connection_status' => ServerConnectionStatus::FAILED]);
+
+    $wrapper = Mockery::mock(ResticWrapper::class);
+    $wrapper->shouldNotReceive('purgeRepository');
+
+    $runner = Mockery::mock(BackupRunner::class);
+
+    try {
+        (new PurgeBackupRepositoryJob($this->repository->id, $this->user->id))
+            ->handle($runner, new ResticRepository, $wrapper, app(AuditLogger::class));
+        $this->fail('Expected RuntimeException');
+    } catch (RuntimeException) {
+    }
+
+    $log = AuditLog::where('action', AuditAction::REPOSITORY_PURGE)->first();
+
+    expect($log)->not->toBeNull()
+        ->and($log->result)->toBe(AuditResult::FAILURE)
+        ->and($log->user_id)->toBe($this->user->id)
+        ->and($log->context['error'])->toBe('The repository server is not connected; reconnect the server before purging.');
+});
+
 it('implements ShouldQueue', function (): void {
     $job = new PurgeBackupRepositoryJob($this->repository->id, $this->user->id);
 

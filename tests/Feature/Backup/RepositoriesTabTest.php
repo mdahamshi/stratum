@@ -214,6 +214,29 @@ it('a non-owner cannot see another user repositories', function (): void {
     $component->assertDontSee('/data/repo/path');
 });
 
+it('a disconnected repository is refused before dispatch', function (): void {
+    Queue::fake();
+
+    $this->actingAs($this->user);
+
+    $this->server->update(['connection_status' => ServerConnectionStatus::FAILED]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmPurgeRepository', $this->repository)
+        ->assertSet('showPurgeRepositoryModal', true)
+        ->set('purgePathConfirmation', $this->repository->path)
+        ->call('purgeRepository')
+        ->assertDispatched('toast-show', function ($name, $params) {
+            $text = $params['slots']['text'] ?? '';
+
+            return ($params['dataset']['variant'] ?? null) === 'danger'
+                && $text === 'The repository server is not connected; reconnect the server before purging.';
+        });
+
+    Queue::assertNothingPushed();
+});
+
 it('a non-owner cannot purge another user\'s repository', function (): void {
     Queue::fake();
 

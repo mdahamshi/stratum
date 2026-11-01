@@ -757,9 +757,17 @@ new #[Title('Backup Destinations')] class extends Component {
             return;
         }
 
+        $refusal = PurgeBackupRepositoryJob::refusalReason($repository);
+
+        if ($refusal !== null) {
+            Flux::toast(variant: 'danger', text: $refusal);
+
+            return;
+        }
+
         PurgeBackupRepositoryJob::dispatch($repository->id, Auth::id());
 
-        $this->dispatch('toast', text: 'Repository purge dispatched', variant: 'success');
+        $this->dispatch('toast', text: 'Repository purge queued', variant: 'success');
 
         $this->showPurgeRepositoryModal = false;
         $this->purgingRepository = null;
