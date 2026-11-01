@@ -158,7 +158,23 @@ class BackupRunner
             // Initialize restic repository
             $repoConfig = $this->resticRepository->build($destination, $repository);
             $backup->update(['phase' => BackupPhase::BACKING_UP]);
-            $this->resticWrapper->initIfNeeded($server, $repoConfig['env'], $backup->getKey());
+
+            try {
+                $this->resticWrapper->initIfNeeded($server, $repoConfig['env'], $backup->getKey());
+
+                $repository->update([
+                    'initialized_at' => $repository->initialized_at ?? now(),
+                    'last_checked_at' => now(),
+                    'last_check_status' => 'ok',
+                ]);
+            } catch (\Throwable $e) {
+                $repository->update([
+                    'last_checked_at' => now(),
+                    'last_check_status' => 'error',
+                ]);
+
+                throw $e;
+            }
 
             // Prepare paths for restic: included host paths + staging dump dir + compose staging dir
             $resticPaths = array_merge($includedPaths, [$stagingDir, $composeStagingDir]);

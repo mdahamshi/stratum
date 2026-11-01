@@ -705,7 +705,7 @@ new #[Title('Backup Destinations')] class extends Component {
             'last_check_status' => $result->status === DestinationCheckStatus::FAILED ? 'error' : 'ok',
         ]);
 
-        if ($result->status !== DestinationCheckStatus::FAILED) {
+        if ($result->status === DestinationCheckStatus::INITIALIZED) {
             $repository->update(['initialized_at' => now()]);
         }
 
@@ -1345,9 +1345,9 @@ new #[Title('Backup Destinations')] class extends Component {
                                 </flux:table.cell>
                                 <flux:table.cell>
                                     <div class="flex items-center gap-2">
-                                        @if ($repository->last_check_status === 'error')
+                                        @if ($repository->status() === 'error')
                                             <flux:badge color="red">{{ __('Error') }}</flux:badge>
-                                        @elseif ($repository->initialized_at !== null)
+                                        @elseif ($repository->status() === 'initialized')
                                             <flux:badge color="teal">{{ __('Initialized') }}</flux:badge>
                                         @else
                                             <flux:badge color="gray">{{ __('Not initialized') }}</flux:badge>

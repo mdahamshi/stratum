@@ -502,3 +502,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-01 task-456 Escape the revealed repository password in the copy handler
 - 2026-11-01 task-457 Make the recovery-kit download uncacheable and cover the destination route
 - 2026-11-01 task-476 Refuse the repository delete while a backup is in flight
+- 2026-11-01 task-458 Make repository init/check status truthful in both directions

@@ -426,3 +426,42 @@ it('renders the reveal copy handler with a JSON-encoded password', function (): 
     expect($html)->toContain('navigator.clipboard.writeText('.$expected)
         ->and($html)->not->toContain("navigator.clipboard.writeText('seg\\ment')");
 });
+
+use App\Services\Backup\DestinationConnectionTester;
+use App\Services\Backup\DestinationCheckStatus;
+
+it('a probe that finds no repository does not stamp initialized_at', function (): void {
+    $this->actingAs($this->user);
+
+    $this->repository->update(['initialized_at' => null, 'last_check_status' => null]);
+
+    $result = App\Services\Backup\DestinationCheckResult::uninitialized();
+    $tester = Mockery::mock(DestinationConnectionTester::class);
+    $tester->shouldReceive('test')->andReturn($result);
+    app()->instance(DestinationConnectionTester::class, $tester);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('testRepository', $this->repository, $tester);
+
+    $fresh = $this->repository->fresh();
+    expect($fresh->initialized_at)->toBeNull()
+        ->and($fresh->last_check_status)->toBe('ok');
+});
+
+it('a probe that finds an initialized repository stamps initialized_at', function (): void {
+    $this->actingAs($this->user);
+
+    $this->repository->update(['initialized_at' => null, 'last_check_status' => null]);
+
+    $result = App\Services\Backup\DestinationCheckResult::initialized();
+    $tester = Mockery::mock(DestinationConnectionTester::class);
+    $tester->shouldReceive('test')->andReturn($result);
+    app()->instance(DestinationConnectionTester::class, $tester);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('testRepository', $this->repository, $tester);
+
+    $fresh = $this->repository->fresh();
+    expect($fresh->initialized_at)->not->toBeNull()
+        ->and($fresh->last_check_status)->toBe('ok');
+});

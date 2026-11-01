@@ -63,6 +63,28 @@ class BackupRepository extends Model
     }
 
     /**
+     * The repository's check status as a single display value.
+     *
+     * Three-way, derived from the persisted check columns — never a stored
+     * enum of its own, so a row that has never been checked (both columns null)
+     * reads as not-initialized instead of erroring on a null comparison.
+     *
+     * @return 'error'|'initialized'|'not_initialized'
+     */
+    public function status(): string
+    {
+        if ($this->last_check_status === 'error') {
+            return 'error';
+        }
+
+        if ($this->initialized_at !== null) {
+            return 'initialized';
+        }
+
+        return 'not_initialized';
+    }
+
+    /**
      * Get the attributes that should be cast.
      *
      * @return array<string, string>

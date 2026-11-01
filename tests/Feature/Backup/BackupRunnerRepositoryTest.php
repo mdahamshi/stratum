@@ -172,3 +172,57 @@ it('stores repository_id on an adopted queued run', function (): void {
 
     expect($queued->fresh()->repository_id)->toBe($repository->getKey());
 });
+
+it('stamps the repository initialized after a successful init', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+
+    $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+
+    $result = new \App\Contracts\CommandResult(1, '', '');
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')->andReturn($result);
+    $executor->shouldReceive('disconnect')->andReturnNull();
+
+    $wrapper = Mockery::mock(ResticWrapper::class);
+    $wrapper->shouldReceive('initIfNeeded')->andReturnNull();
+    $wrapper->shouldReceive('backup')->andThrow(new RuntimeException('boom later'));
+    $wrapper->shouldReceive('disconnect')->andReturnNull();
+
+    $dumpEngine = Mockery::mock(DatabaseDumpEngine::class);
+    $dumpEngine->shouldReceive('runDumps')->andReturn([]);
+    $composeEngine = Mockery::mock(ComposeStagingEngine::class);
+    $composeEngine->shouldReceive('runStaging')->andReturn([]);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        $dumpEngine,
+        $composeEngine,
+        $wrapper,
+        app(AuditLogger::class),
+    );
+
+    try {
+        $runner->run($server, $destination, $plan);
+    } catch (Throwable $e) {
+        // expected from later backup call
+    }
+
+    $fresh = $repository->fresh();
+    expect($fresh->initialized_at)->not->toBeNull()
+        ->and($fresh->last_checked_at)->not->toBeNull()
+        ->and($fresh->last_check_status)->toBe('ok');
+});
