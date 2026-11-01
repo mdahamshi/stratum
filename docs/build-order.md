@@ -492,3 +492,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-01 task-446 Record-only deletion with strong confirmation and remote-data warning
 - 2026-11-01 task-447 Recovery kit download and audit event
 - 2026-11-01 task-448 Purge remote snapshots for one repository
+- 2026-11-01 task-449 Repositories tab: per-server repos, reveal, kit, purge, and record delete

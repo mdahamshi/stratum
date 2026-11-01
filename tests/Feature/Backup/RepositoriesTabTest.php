@@ -1,0 +1,215 @@
+<?php
+
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
+use App\Enums\BackupStatus;
+use App\Enums\RestoreStatus;
+use App\Enums\ServerConnectionStatus;
+use App\Jobs\PurgeBackupRepositoryJob;
+use App\Models\AuditLog;
+use App\Models\Backup;
+use App\Models\BackupDestination;
+use App\Models\BackupRepository;
+use App\Models\Restore;
+use App\Models\Server;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+use Livewire\Livewire;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    $this->user = User::factory()->create();
+    $this->otherUser = User::factory()->create();
+    $this->server = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Web Host',
+        'connection_status' => ServerConnectionStatus::CONNECTED,
+    ]);
+    $this->destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Primary Destination',
+    ]);
+    $this->repository = BackupRepository::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_destination_id' => $this->destination->id,
+        'path' => '/data/repo/path',
+        'repository_password' => 'repo-password-value',
+        'keep_daily' => 7,
+        'keep_weekly' => 4,
+        'keep_monthly' => 12,
+        'initialized_at' => now(),
+        'last_check_status' => 'ok',
+    ]);
+});
+
+it('renders a repository row with server, path, status, and retention', function (): void {
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->assertSee('Web Host')
+        ->assertSee('/data/repo/path')
+        ->assertSee('Initialized')
+        ->assertSee('7/4/12');
+});
+
+it('renders the horizontal scroll wrapper and the mono path', function (): void {
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+
+    $component->assertSeeHtml('data-test="repositories-table-scroll"')
+        ->assertSeeHtml('class="font-mono text-xs"');
+});
+
+it('filters repositories by destination and search', function (): void {
+    $this->actingAs($this->user);
+
+    $otherDestination = BackupDestination::factory()->create(['user_id' => $this->user->id, 'name' => 'Other Destination']);
+    $otherServer = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Other Server']);
+    $otherRepo = BackupRepository::factory()->create([
+        'server_id' => $otherServer->id,
+        'backup_destination_id' => $otherDestination->id,
+        'path' => '/other/repo/path',
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+
+    expect($component->get('repositories'))->toHaveCount(2);
+
+    $component->set('repoDestinationFilter', (string) $this->destination->id)
+        ->assertSee('/data/repo/path')
+        ->assertDontSee('/other/repo/path');
+
+    $component->set('repoDestinationFilter', '')
+        ->set('repoSearch', 'Other Server')
+        ->assertSee('/other/repo/path')
+        ->assertDontSee('/data/repo/path');
+});
+
+it('reveals the repository password for the owner and audits it', function (): void {
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('revealPassword', $this->repository)
+        ->assertSet('showRevealPasswordModal', true)
+        ->assertSet('revealedPassword', 'repo-password-value')
+        ->assertSee('repo-password-value');
+
+    $log = AuditLog::where('action', AuditAction::REPOSITORY_PASSWORD_REVEAL)->first();
+
+    expect($log)->not->toBeNull()
+        ->and($log->resource_id)->toBe($this->repository->id)
+        ->and($log->resource_label)->toBe($this->repository->path)
+        ->and($log->result)->toBe(AuditResult::SUCCESS);
+});
+
+it('blocks deleting the preferred repository and deletes a historical one', function (): void {
+    $this->actingAs($this->user);
+
+    // Preferred repository: server prefers this destination
+    $this->server->update(['preferred_backup_destination_id' => $this->destination->id]);
+
+    $preferredRepo = $this->repository;
+
+    // Historical repository on another destination/server
+    $histDestination = BackupDestination::factory()->create(['user_id' => $this->user->id, 'name' => 'Hist Destination']);
+    $histServer = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Hist Server']);
+    $histRepo = BackupRepository::factory()->create([
+        'server_id' => $histServer->id,
+        'backup_destination_id' => $histDestination->id,
+        'path' => '/hist/repo/path',
+    ]);
+
+    // Backup + restore on historical repo to exercise counts
+    $backup = Backup::factory()->create([
+        'destination_id' => $histDestination->id,
+        'server_id' => $histServer->id,
+        'repository_id' => $histRepo->id,
+        'status' => BackupStatus::COMPLETED,
+    ]);
+    Restore::factory()->create([
+        'server_id' => $histServer->id,
+        'backup_id' => $backup->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    // Preferred: blocked
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmDeleteRepository', $preferredRepo)
+        ->assertSet('showDeleteRepositoryModal', true)
+        ->call('deleteRepository')
+        ->assertDispatched('toast-show', function ($name, $params) {
+            $text = $params['slots']['text'] ?? '';
+
+            return ($params['dataset']['variant'] ?? null) === 'danger'
+                && str_contains($text, 'preferred');
+        })
+        ->assertSet('showDeleteRepositoryModal', true);
+
+    expect(BackupRepository::find($preferredRepo->id))->not->toBeNull();
+
+    // Historical: deleted, restores removed, backups cascade
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmDeleteRepository', $histRepo)
+        ->assertSet('showDeleteRepositoryModal', true)
+        ->assertSee('1') // backup count
+        ->call('deleteRepository')
+        ->assertSet('showDeleteRepositoryModal', false);
+
+    expect(BackupRepository::find($histRepo->id))->toBeNull()
+        ->and(Backup::where('repository_id', $histRepo->id)->count())->toBe(0)
+        ->and(Restore::where('backup_id', $backup->id)->count())->toBe(0);
+});
+
+it('purge requires the typed path and dispatches the job', function (): void {
+    Queue::fake();
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmPurgeRepository', $this->repository)
+        ->assertSet('showPurgeRepositoryModal', true);
+
+    // Without typed path, no dispatch
+    $component->call('purgeRepository')
+        ->assertSet('showPurgeRepositoryModal', true);
+
+    Queue::assertNothingPushed();
+
+    // With typed path matching, dispatches
+    $component->set('purgePathConfirmation', $this->repository->path)
+        ->call('purgeRepository')
+        ->assertSet('showPurgeRepositoryModal', false);
+
+    Queue::assertPushed(PurgeBackupRepositoryJob::class, function ($job) {
+        return $job->backupRepositoryId === $this->repository->id;
+    });
+});
+
+it('shows the account recovery kit link', function (): void {
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->assertSee('Recovery kit')
+        ->assertSeeHtml(route('recovery-kit.destination', $this->repository->destination));
+});
+
+it('a non-owner cannot see another user repositories', function (): void {
+    $this->actingAs($this->otherUser);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+
+    expect($component->get('repositories'))->toHaveCount(0);
+    $component->assertDontSee('/data/repo/path');
+});

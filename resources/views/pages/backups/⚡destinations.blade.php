@@ -7,9 +7,11 @@ use App\Enums\BackupStatus;
 use App\Enums\DestinationCheckStatus;
 use App\Enums\ServerConnectionStatus;
 use App\Http\Requests\StoreBackupDestinationRequest;
+use App\Jobs\PurgeBackupRepositoryJob;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupRepository;
+use App\Models\Restore;
 use App\Models\Server;
 use App\Services\AuditLogger;
 use App\Services\Backup\BackupRunCanceler;
@@ -46,6 +48,34 @@ new #[Title('Backup Destinations')] class extends Component {
     public $historySearch = '';
 
     public $historyPerPage = 15;
+
+    public $repoSearch = '';
+
+    public $repoDestinationFilter = '';
+
+    public $repoPerPage = 10;
+
+    public $revealedRepositoryId = null;
+
+    public $revealedPassword = null;
+
+    public $showRevealPasswordModal = false;
+
+    public $showDeleteRepositoryModal = false;
+
+    public $deletingRepository = null;
+
+    public $consentDeleteRepository = false;
+
+    public $showPurgeRepositoryModal = false;
+
+    public $purgingRepository = null;
+
+    public $purgePathConfirmation = '';
+
+    public $repositoryBackupCountForDelete = 0;
+
+    public $repositoryRestoreCountForDelete = 0;
 
     // Destination form state
     public $showCreateModal = false;
@@ -217,6 +247,22 @@ new #[Title('Backup Destinations')] class extends Component {
             ->orderByRaw('started_at desc nulls last, id desc');
 
         return $query->paginate($this->historyPerPage);
+    }
+
+    #[Computed]
+    public function repositories()
+    {
+        $query = BackupRepository::query()
+            ->with(['server', 'destination'])
+            ->whereHas('server', fn($q) => $q->where('user_id', Auth::id()))
+            ->when($this->repoSearch, function ($q) {
+                $q->where(function ($query) {
+                    $query->whereHas('server', fn($sq) => $sq->where('name', 'like', "%{$this->repoSearch}%"))->orWhere('path', 'like', "%{$this->repoSearch}%");
+                });
+            })
+            ->when($this->repoDestinationFilter, fn($q) => $q->where('backup_destination_id', $this->repoDestinationFilter));
+
+        return $query->orderBy('id')->paginate($this->repoPerPage);
     }
 
     public function create(): void
@@ -603,6 +649,193 @@ new #[Title('Backup Destinations')] class extends Component {
         };
     }
 
+    public function updatedRepoSearch(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedRepoDestinationFilter(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedRepoPerPage(): void
+    {
+        $this->resetPage();
+    }
+
+    public function revealPassword(BackupRepository $repository, AuditLogger $audit): void
+    {
+        $this->authorize('view', $repository);
+
+        $this->revealedRepositoryId = $repository->id;
+        $this->revealedPassword = $repository->repository_password;
+        $this->showRevealPasswordModal = true;
+
+        $audit->record(AuditAction::REPOSITORY_PASSWORD_REVEAL, AuditResult::SUCCESS, BackupRepository::class, $repository->id, $repository->path);
+    }
+
+    public function reveal(BackupRepository $repository, AuditLogger $audit): void
+    {
+        $this->revealPassword($repository, $audit);
+    }
+
+    public function revealRepositoryPassword(BackupRepository $repository, AuditLogger $audit): void
+    {
+        $this->revealPassword($repository, $audit);
+    }
+
+    public function revealRepository(BackupRepository $repository, AuditLogger $audit): void
+    {
+        $this->revealPassword($repository, $audit);
+    }
+
+    public function closeRevealPasswordModal(): void
+    {
+        $this->showRevealPasswordModal = false;
+        $this->revealedRepositoryId = null;
+        $this->revealedPassword = null;
+    }
+
+    public function testRepository(BackupRepository $repository, DestinationConnectionTester $tester): void
+    {
+        $this->authorize('update', $repository);
+
+        $result = $tester->test($repository->server, $repository->destination, $repository);
+
+        $repository->update([
+            'last_checked_at' => now(),
+            'last_check_status' => $result->status === DestinationCheckStatus::FAILED ? 'error' : 'ok',
+        ]);
+
+        if ($result->status !== DestinationCheckStatus::FAILED) {
+            $repository->update(['initialized_at' => now()]);
+        }
+
+        if ($result->status === DestinationCheckStatus::FAILED) {
+            Flux::toast(variant: 'danger', text: $result->message());
+        } else {
+            Flux::toast(variant: 'success', text: $result->status === DestinationCheckStatus::INITIALIZED ? __('Connected — repository initialized') : __('Connected — repository will be initialized on first backup'));
+        }
+    }
+
+    public function testRepo(BackupRepository $repository, DestinationConnectionTester $tester): void
+    {
+        $this->testRepository($repository, $tester);
+    }
+
+    public function confirmPurgeRepository(BackupRepository $repository): void
+    {
+        $this->authorize('update', $repository);
+
+        $this->purgingRepository = $repository;
+        $this->purgePathConfirmation = '';
+        $this->showPurgeRepositoryModal = true;
+    }
+
+    public function confirmPurge(BackupRepository $repository): void
+    {
+        $this->confirmPurgeRepository($repository);
+    }
+
+    public function closePurgeRepositoryModal(): void
+    {
+        $this->showPurgeRepositoryModal = false;
+        $this->purgingRepository = null;
+        $this->purgePathConfirmation = '';
+    }
+
+    public function purgeRepository(): void
+    {
+        $repository = $this->purgingRepository;
+
+        if (!$repository instanceof BackupRepository) {
+            return;
+        }
+
+        if ($this->purgePathConfirmation !== $repository->path) {
+            Flux::toast(variant: 'danger', text: __('The typed path does not match the repository path.'));
+
+            return;
+        }
+
+        PurgeBackupRepositoryJob::dispatch($repository->id, Auth::id());
+
+        $this->dispatch('toast', text: 'Repository purge dispatched', variant: 'success');
+
+        $this->showPurgeRepositoryModal = false;
+        $this->purgingRepository = null;
+        $this->purgePathConfirmation = '';
+    }
+
+    public function purge(?BackupRepository $repository = null): void
+    {
+        if ($repository instanceof BackupRepository) {
+            $this->confirmPurgeRepository($repository);
+        } else {
+            $this->purgeRepository();
+        }
+    }
+
+    public function confirmDeleteRepository(BackupRepository $repository): void
+    {
+        $this->authorize('delete', $repository);
+
+        $this->deletingRepository = $repository;
+        $this->repositoryBackupCountForDelete = $repository->backups()->count();
+        $this->repositoryRestoreCountForDelete = Restore::whereIn('backup_id', $repository->backups()->pluck('id'))->count();
+        $this->consentDeleteRepository = false;
+        $this->showDeleteRepositoryModal = true;
+    }
+
+    public function confirmDeleteRepo(BackupRepository $repository): void
+    {
+        $this->confirmDeleteRepository($repository);
+    }
+
+    public function closeDeleteRepositoryModal(): void
+    {
+        $this->showDeleteRepositoryModal = false;
+        $this->deletingRepository = null;
+        $this->repositoryBackupCountForDelete = 0;
+        $this->repositoryRestoreCountForDelete = 0;
+        $this->consentDeleteRepository = false;
+    }
+
+    public function deleteRepository(AuditLogger $audit): void
+    {
+        $repository = $this->deletingRepository;
+
+        if (!$repository instanceof BackupRepository) {
+            return;
+        }
+
+        $this->authorize('delete', $repository);
+
+        if ($repository->backup_destination_id === $repository->server->preferred_backup_destination_id) {
+            Flux::toast(variant: 'danger', text: __('This repository cannot be deleted: it is the preferred backup repository for this server.'));
+
+            return;
+        }
+
+        DB::transaction(function () use ($repository): void {
+            Restore::whereIn('backup_id', $repository->backups()->pluck('id'))->delete();
+            $repository->delete();
+        });
+
+        $this->dispatch('toast', text: 'Repository deleted', variant: 'success');
+        $this->showDeleteRepositoryModal = false;
+        $this->deletingRepository = null;
+        $this->repositoryBackupCountForDelete = 0;
+        $this->repositoryRestoreCountForDelete = 0;
+        $this->consentDeleteRepository = false;
+    }
+
+    public function deleteRepo(AuditLogger $audit): void
+    {
+        $this->deleteRepository($audit);
+    }
+
     public function setActiveTab(string $tab): void
     {
         $this->activeTab = $tab;
@@ -801,11 +1034,14 @@ new #[Title('Backup Destinations')] class extends Component {
     {{-- Tab Navigation --}}
     <div class="mb-6 border-b border-zinc-200 dark:border-zinc-700">
         <nav class="-mb-px flex space-x-8" aria-label="Tabs">
-            <button wire:click="setActiveTab('destinations')" class="{{ $activeTab === 'destinations' ? 'border-blue-500 text-blue-600' : 'border-transparent text-zinc-500 hover:text-zinc-700 hover:border-zinc-300 dark:hover:text-zinc-300 dark:hover:border-zinc-600' }} py-4 px-1 border-b-2 font-medium text-sm" data-test="tab-destinations">
+            <button wire:click="setActiveTab('destinations')" class="{{ $activeTab === 'destinations' ? 'border-access-blue text-access-blue' : 'border-transparent text-zinc-500 hover:text-zinc-700 hover:border-zinc-300 dark:hover:text-zinc-300 dark:hover:border-zinc-600' }} py-4 px-1 border-b-2 font-medium text-sm" data-test="tab-destinations">
                 {{ __('Destinations') }}
             </button>
-            <button wire:click="setActiveTab('history')" class="{{ $activeTab === 'history' ? 'border-blue-500 text-blue-600' : 'border-transparent text-zinc-500 hover:text-zinc-700 hover:border-zinc-300 dark:hover:text-zinc-300 dark:hover:border-zinc-600' }} py-4 px-1 border-b-2 font-medium text-sm" data-test="tab-history">
+            <button wire:click="setActiveTab('history')" class="{{ $activeTab === 'history' ? 'border-access-blue text-access-blue' : 'border-transparent text-zinc-500 hover:text-zinc-700 hover:border-zinc-300 dark:hover:text-zinc-300 dark:hover:border-zinc-600' }} py-4 px-1 border-b-2 font-medium text-sm" data-test="tab-history">
                 {{ __('Run History') }}
+            </button>
+            <button wire:click="setActiveTab('repositories')" class="{{ $activeTab === 'repositories' ? 'border-access-blue text-access-blue' : 'border-transparent text-zinc-500 hover:text-zinc-700 hover:border-zinc-300 dark:hover:text-zinc-300 dark:hover:border-zinc-600' }} py-4 px-1 border-b-2 font-medium text-sm" data-test="tab-repositories">
+                {{ __('Repositories') }}
             </button>
         </nav>
     </div>
@@ -836,7 +1072,7 @@ new #[Title('Backup Destinations')] class extends Component {
                         <flux:table.column>{{ __('Endpoint') }}</flux:table.column>
                         <flux:table.column>{{ __('Bucket') }}</flux:table.column>
                         <flux:table.column>{{ __('Region') }}</flux:table.column>
-                        <flux:table.column>{{ __('Repository') }}</flux:table.column>
+                        <flux:table.column>{{ __('Repositories') }}</flux:table.column>
                         <flux:table.column align="end">{{ __('Actions') }}</flux:table.column>
                     </flux:table.columns>
 
@@ -868,9 +1104,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                     </span>
                                 </flux:table.cell>
                                 <flux:table.cell>
-                                    <span class="font-mono text-xs text-zinc-500 dark:text-zinc-400">
-                                        {{ $destination->repository ?? '—' }}
-                                    </span>
+                                    {{ $destination->repositories()->count() }}
                                 </flux:table.cell>
                                 <flux:table.cell align="end">
                                     <div class="flex items-center gap-2 justify-end">
@@ -999,6 +1233,190 @@ new #[Title('Backup Destinations')] class extends Component {
                     </flux:modal.close>
 
                     <flux:button variant="danger" type="submit" loading="delete" data-test="confirm-delete-destination" :disabled="$backupCountForDelete > 0 && !$consentDeleteDestination">
+                        {{ __('Delete') }}
+                    </flux:button>
+                </div>
+            </form>
+        </flux:modal>
+    @endif
+
+    {{-- Repositories Panel --}}
+    @if ($activeTab === 'repositories')
+        <div class="mb-4 flex items-center gap-4">
+            <flux:input wire:model.live.debounce.300ms="repoSearch" placeholder="{{ __('Search repositories...') }}" icon="magnifying-glass" class="max-w-md" />
+            <flux:select wire:model="repoDestinationFilter" class="w-48">
+                <flux:select.option value="">{{ __('All destinations') }}</flux:select.option>
+                @foreach (\App\Models\BackupDestination::query()->where('user_id', Auth::id())->orderBy('name')->get() as $dest)
+                    <flux:select.option value="{{ $dest->id }}">{{ $dest->name }}</flux:select.option>
+                @endforeach
+            </flux:select>
+            <flux:select wire:model="repoPerPage" class="w-32">
+                <flux:select.option value="10">10 per page</flux:select.option>
+                <flux:select.option value="25">25 per page</flux:select.option>
+                <flux:select.option value="50">50 per page</flux:select.option>
+            </flux:select>
+        </div>
+
+        <p class="mb-2 text-xs text-zinc-500 dark:text-zinc-400">{{ __('Scroll sideways to see all columns.') }}</p>
+
+        @if ($this->repositories->isEmpty())
+            <div class="mt-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">
+                <flux:icon.archive-box variant="solid" class="size-10 text-zinc-400 dark:text-zinc-500" />
+                <flux:heading level="2" class="mt-4">{{ __('No repositories yet') }}</flux:heading>
+                <flux:text class="mt-2 max-w-sm">
+                    {{ __('Assign a backup destination to a server; its repository is created automatically.') }}
+                </flux:text>
+                <flux:button variant="primary" href="{{ route('servers.index') }}" class="mt-6" data-test="manage-servers">
+                    {{ __('Manage servers') }}
+                </flux:button>
+            </div>
+        @else
+            <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="{{ __('Repositories') }}" data-test="repositories-table-scroll">
+                <flux:table class="min-w-[56rem]">
+                    <flux:table.columns>
+                        <flux:table.column>{{ __('Server') }}</flux:table.column>
+                        <flux:table.column>{{ __('Repository') }}</flux:table.column>
+                        <flux:table.column>{{ __('Status') }}</flux:table.column>
+                        <flux:table.column>{{ __('Last backup') }}</flux:table.column>
+                        <flux:table.column align="end">{{ __('Size') }}</flux:table.column>
+                        <flux:table.column>{{ __('Retention') }}</flux:table.column>
+                        <flux:table.column align="end">{{ __('Actions') }}</flux:table.column>
+                    </flux:table.columns>
+
+                    <flux:table.rows>
+                        @foreach ($this->repositories as $repository)
+                            @php
+                                $latestBackup = $repository->backups()->where('status', \App\Enums\BackupStatus::COMPLETED)->latest('completed_at')->first();
+                            @endphp
+                            <flux:table.row :key="$repository->id">
+                                <flux:table.cell>{{ $repository->server?->name ?? '—' }}</flux:table.cell>
+                                <flux:table.cell>
+                                    <span class="font-mono text-xs">{{ $repository->path }}</span>
+                                </flux:table.cell>
+                                <flux:table.cell>
+                                    <div class="flex items-center gap-2">
+                                        @if ($repository->last_check_status === 'error')
+                                            <flux:badge color="red">{{ __('Error') }}</flux:badge>
+                                        @elseif ($repository->initialized_at !== null)
+                                            <flux:badge color="teal">{{ __('Initialized') }}</flux:badge>
+                                        @else
+                                            <flux:badge color="gray">{{ __('Not initialized') }}</flux:badge>
+                                        @endif
+                                        @if ($repository->backup_destination_id === $repository->server?->preferred_backup_destination_id)
+                                            <flux:badge color="blue">{{ __('Preferred') }}</flux:badge>
+                                        @else
+                                            <flux:badge color="gray">{{ __('Historical') }}</flux:badge>
+                                        @endif
+                                    </div>
+                                </flux:table.cell>
+                                <flux:table.cell>
+                                    {{ $latestBackup?->completed_at ?? '—' }}
+                                </flux:table.cell>
+                                <flux:table.cell align="end">
+                                    <span class="font-mono text-sm">{{ \App\Support\ByteSize::from($latestBackup?->manifest['snapshot']['stored_bytes'] ?? null)->toNullableHuman() }}</span>
+                                </flux:table.cell>
+                                <flux:table.cell>
+                                    {{ $repository->keep_daily }}/{{ $repository->keep_weekly }}/{{ $repository->keep_monthly }}
+                                </flux:table.cell>
+                                <flux:table.cell align="end">
+                                    <div class="flex items-center gap-2 justify-end">
+                                        <flux:button size="xs" variant="ghost" wire:click="testRepository({{ $repository->id }})" data-test="test-repository-{{ $repository->id }}">
+                                            {{ __('Test') }}
+                                        </flux:button>
+                                        <flux:button size="xs" variant="ghost" wire:click="revealPassword({{ $repository->id }})" data-test="reveal-repository-{{ $repository->id }}">
+                                            {{ __('Reveal') }}
+                                        </flux:button>
+                                        <flux:button size="xs" variant="ghost" href="{{ route('recovery-kit.destination', $repository->destination) }}" data-test="recovery-kit-{{ $repository->id }}">
+                                            {{ __('Recovery kit') }}
+                                        </flux:button>
+                                        <flux:button size="xs" variant="ghost" wire:click="confirmPurgeRepository({{ $repository->id }})" data-test="purge-repository-{{ $repository->id }}">
+                                            {{ __('Purge') }}
+                                        </flux:button>
+                                        <flux:button size="xs" variant="ghost" color="danger" wire:click="confirmDeleteRepository({{ $repository->id }})" data-test="delete-repository-{{ $repository->id }}">
+                                            {{ __('Delete') }}
+                                        </flux:button>
+                                    </div>
+                                </flux:table.cell>
+                            </flux:table.row>
+                        @endforeach
+                    </flux:table.rows>
+                </flux:table>
+            </div>
+
+            {{ $this->repositories->links() }}
+        @endif
+
+        {{-- Reveal Password Modal --}}
+        <flux:modal name="reveal-repository-password" wire:model="showRevealPasswordModal" @close="closeRevealPasswordModal" class="max-w-md">
+            <div class="space-y-4">
+                <flux:heading size="lg">{{ __('Repository password') }}</flux:heading>
+                <div class="rounded-lg bg-zinc-100 dark:bg-zinc-800 px-4 py-3">
+                    <span class="font-mono text-sm break-all">{{ $revealedPassword }}</span>
+                </div>
+                <div class="flex justify-end">
+                    <flux:button variant="filled" x-on:click="navigator.clipboard.writeText('{{ $revealedPassword }}')" data-test="copy-repository-password">
+                        {{ __('Copy') }}
+                    </flux:button>
+                </div>
+            </div>
+        </flux:modal>
+
+        {{-- Purge Repository Modal --}}
+        <flux:modal name="purge-repository" wire:model="showPurgeRepositoryModal" @close="closePurgeRepositoryModal" class="max-w-md">
+            <form wire:submit="purgeRepository" class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Purge repository?') }}</flux:heading>
+                    <flux:subheading>
+                        {{ __('This permanently deletes every snapshot in this repository and reclaims space. Storvanta records and future backups are unaffected. This cannot be undone.') }}
+                    </flux:subheading>
+                </div>
+                <flux:field>
+                    <flux:label>{{ __('Type the repository path to confirm') }}</flux:label>
+                    <flux:input wire:model.live="purgePathConfirmation" placeholder="{{ $purgingRepository?->path }}" />
+                </flux:field>
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:modal.close>
+                        <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
+                    <flux:button variant="danger" type="submit" loading="purgeRepository" data-test="confirm-purge-repository" :disabled="$purgePathConfirmation !== $purgingRepository?->path">
+                        {{ __('Purge') }}
+                    </flux:button>
+                </div>
+            </form>
+        </flux:modal>
+
+        {{-- Delete Repository Modal --}}
+        <flux:modal name="delete-repository" wire:model="showDeleteRepositoryModal" @close="closeDeleteRepositoryModal" class="max-w-md">
+            <form wire:submit="deleteRepository" class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Delete repository?') }}</flux:heading>
+                    <flux:subheading>
+                        {{ __('Deleting this repository removes Storvanta\'s records only. The restic repository and its snapshots remain in your storage account; because the path and password records are deleted, Storvanta will no longer be able to restore from them.') }}
+                    </flux:subheading>
+                </div>
+                @if ($repositoryBackupCountForDelete > 0 || $repositoryRestoreCountForDelete > 0)
+                    <div class="space-y-3 text-sm">
+                        <div>
+                            <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Backup runs to be deleted') }}:</span>
+                            <span>{{ $repositoryBackupCountForDelete }}</span>
+                        </div>
+                        <div>
+                            <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Restore records to be deleted') }}:</span>
+                            <span>{{ $repositoryRestoreCountForDelete }}</span>
+                        </div>
+                    </div>
+                @endif
+                <div class="flex items-center gap-2">
+                    <input type="checkbox" wire:model.live="consentDeleteRepository" id="consent-delete-repository" class="h-4 w-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500" data-test="consent-delete-repository">
+                    <label for="consent-delete-repository" class="text-sm text-zinc-700 dark:text-zinc-300">
+                        {{ __('I understand this deletes Storvanta records only and cannot be undone.') }}
+                    </label>
+                </div>
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:modal.close>
+                        <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
+                    <flux:button variant="danger" type="submit" loading="deleteRepository" data-test="confirm-delete-repository" :disabled="$deletingRepository !== null && $deletingRepository->backup_destination_id === $deletingRepository->server->preferred_backup_destination_id">
                         {{ __('Delete') }}
                     </flux:button>
                 </div>

@@ -51,7 +51,7 @@
     </div>
 
     <flux:field>
-        <flux:label>{{ __('Repository') }}</flux:label>
+        <flux:label>{{ __('Path prefix') }}</flux:label>
         <flux:input wire:model="repository" placeholder="rest:https://s3.example.com/bucket/path" />
         <flux:error name="repository" />
     </flux:field>

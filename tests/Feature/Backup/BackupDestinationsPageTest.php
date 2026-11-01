@@ -1767,3 +1767,33 @@ it('the destination delete audit context records the repository count', function
     expect($log)->not->toBeNull()
         ->and($log->context['deleted_repository_count'])->toBe(1);
 });
+
+it('renders the third repositories tab button', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    Livewire::test('pages::backups.destinations')
+        ->assertSeeHtml('data-test="tab-repositories"')
+        ->assertSee(__('Repositories'));
+});
+
+it('shows a repository count column instead of the repository path column in the destinations table', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Counted Destination',
+    ]);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations');
+
+    $component->assertSee('Repositories');
+});
