@@ -13,6 +13,7 @@ use App\Models\Server;
 use App\Models\User;
 use App\Models\UserSshKey;
 use App\Services\AuditLogger;
+use App\Services\Backup\BackupRepositoryProvisioner;
 use App\Services\HostConnectionTester;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Collection;
@@ -188,7 +189,7 @@ new #[Title('Add Server')] class extends Component {
         $this->resetValidation();
     }
 
-    public function save(HostConnectionTester $tester, AuditLogger $audit): void
+    public function save(HostConnectionTester $tester, AuditLogger $audit, BackupRepositoryProvisioner $provisioner): void
     {
         $this->authorize('create', Server::class);
 
@@ -224,6 +225,10 @@ new #[Title('Add Server')] class extends Component {
                 'connection_status' => ServerConnectionStatus::CONNECTING,
             ],
         );
+
+        if ($server->preferred_backup_destination_id !== null) {
+            $provisioner->forServerAndDestination($server, $server->preferredBackupDestination);
+        }
 
         ServerDiscoveryJob::dispatch($server);
 

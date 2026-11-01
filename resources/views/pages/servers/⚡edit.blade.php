@@ -11,6 +11,7 @@ use App\Models\Server;
 use App\Models\User;
 use App\Models\UserSshKey;
 use App\Services\AuditLogger;
+use App\Services\Backup\BackupRepositoryProvisioner;
 use App\Services\HostConnectionTester;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Collection;
@@ -195,7 +196,7 @@ new #[Title('Edit Server')] class extends Component {
         $this->resetValidation();
     }
 
-    public function update(HostConnectionTester $tester, AuditLogger $audit): void
+    public function update(HostConnectionTester $tester, AuditLogger $audit, BackupRepositoryProvisioner $provisioner): void
     {
         $this->authorize('update', $this->server);
 
@@ -227,6 +228,10 @@ new #[Title('Edit Server')] class extends Component {
 
         $this->server->fill($validated);
         $this->server->save();
+
+        if ($this->server->preferred_backup_destination_id !== null) {
+            $provisioner->forServerAndDestination($this->server, $this->server->preferredBackupDestination);
+        }
 
         $audit->record(AuditAction::SERVER_UPDATE, AuditResult::SUCCESS, Server::class, $this->server->id, $this->server->name);
 

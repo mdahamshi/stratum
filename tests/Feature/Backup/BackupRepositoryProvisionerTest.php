@@ -1,0 +1,72 @@
+<?php
+
+use App\Models\BackupDestination;
+use App\Models\BackupRepository;
+use App\Models\Server;
+use App\Models\User;
+use App\Services\Backup\BackupRepositoryProvisioner;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+
+uses(RefreshDatabase::class);
+
+test('creates one repository with the derived path and account retention defaults', function (): void {
+    $user = User::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'repository' => 'acme/backups/',
+        'keep_daily' => 10,
+        'keep_weekly' => 5,
+        'keep_monthly' => 3,
+    ]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+
+    expect(BackupRepository::count())->toBe(1)
+        ->and($repository->path)->toBe('acme/backups/server-'.$server->getKey())
+        ->and($repository->keep_daily)->toBe(10)
+        ->and($repository->keep_weekly)->toBe(5)
+        ->and($repository->keep_monthly)->toBe(3);
+});
+
+test('is idempotent for the same server and destination', function (): void {
+    $user = User::factory()->create();
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $first = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+    $second = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+
+    expect($first->id)->toBe($second->id)
+        ->and(BackupRepository::count())->toBe(1);
+});
+
+test('creates a separate repository when the server\'s preferred account changes and leaves the old one', function (): void {
+    $user = User::factory()->create();
+    $firstDestination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $secondDestination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $old = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $firstDestination);
+    $new = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $secondDestination);
+
+    expect($new->id)->not->toBe($old->id)
+        ->and(BackupRepository::where('server_id', $server->getKey())->count())->toBe(2)
+        ->and(BackupRepository::find($old->id))->not->toBeNull();
+});
+
+test('generates and encrypts the repository password', function (): void {
+    $user = User::factory()->create();
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+
+    $raw = DB::table('backup_repositories')->where('id', $repository->id)->first();
+
+    expect($raw->repository_password)->not->toBe($repository->repository_password)
+        ->and(Crypt::decryptString($raw->repository_password))->toBe($repository->repository_password)
+        ->and(strlen($repository->repository_password))->toBe(48);
+});

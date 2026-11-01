@@ -9,6 +9,7 @@ use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
 use App\Exceptions\TimeoutException;
 use App\Jobs\ServerDiscoveryJob;
+use App\Models\BackupDestination;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\User;
@@ -407,4 +408,29 @@ test('create page ownership: forged foreign key id renders no key material', fun
     $component->call('viewPublic')
         ->assertDontSee($otherUsersKey->public_key, false)
         ->assertDontSee($otherUsersKey->private_key, false);
+});
+
+test('provisions a repository when a preferred destination is chosen', function (): void {
+    [$user, $key] = createUserWithKey();
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'repository' => 'backups',
+    ]);
+
+    $this->actingAs($user);
+
+    bindServingExecutor();
+    Queue::fake();
+
+    setValidServerPayload(Livewire::test('pages::servers.create'), $key->id)
+        ->set('preferred_backup_destination_id', $destination->id)
+        ->call('save');
+
+    $server = Server::query()->where('name', 'Web Host')->firstOrFail();
+
+    $this->assertDatabaseHas('backup_repositories', [
+        'server_id' => $server->id,
+        'backup_destination_id' => $destination->id,
+        'path' => 'backups/server-'.$server->getKey(),
+    ]);
 });

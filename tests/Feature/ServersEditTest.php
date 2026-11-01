@@ -5,6 +5,7 @@ use App\Contracts\ServerExecutor;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Exceptions\ConnectionException;
+use App\Models\BackupDestination;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\UserSshKey;
@@ -361,5 +362,41 @@ test('deleting a server logs an audit entry', function (): void {
         'resource_id' => $server->id,
         'resource_label' => 'To Delete',
         'result' => AuditResult::SUCCESS->value,
+    ]);
+});
+
+test('provisions the repository after the preferred destination is saved', function (): void {
+    $user = User::factory()->create();
+    $key = UserSshKey::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'repository' => 'backups',
+    ]);
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Name',
+        'hostname' => 'host.example.com',
+        'ssh_port' => 22,
+        'ssh_user' => 'deploy',
+        'ssh_key_id' => $key->id,
+        'preferred_backup_destination_id' => null,
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.edit', ['server' => $server])
+        ->set('name', 'Name')
+        ->set('hostname', 'host.example.com')
+        ->set('ssh_port', 22)
+        ->set('ssh_user', 'deploy')
+        ->set('ssh_key_id', $key->id)
+        ->set('preferred_backup_destination_id', $destination->id)
+        ->call('update')
+        ->assertHasNoErrors();
+
+    $this->assertDatabaseHas('backup_repositories', [
+        'server_id' => $server->id,
+        'backup_destination_id' => $destination->id,
+        'path' => 'backups/server-'.$server->getKey(),
     ]);
 });
