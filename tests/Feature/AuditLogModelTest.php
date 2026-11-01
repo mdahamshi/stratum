@@ -173,6 +173,7 @@ class AuditLogModelTest extends TestCase
             'report.generated',
             'report.deleted',
             'report.exported',
+            'recovery_kit.download',
             'auth.login',
             'auth.logout',
             'auth.login_failed',
@@ -181,7 +182,7 @@ class AuditLogModelTest extends TestCase
 
         $actualActions = array_map(fn (AuditAction $a) => $a->value, AuditAction::cases());
 
-        $this->assertCount(24, AuditAction::cases());
+        $this->assertCount(25, AuditAction::cases());
         $this->assertEqualsCanonicalizing($expectedActions, $actualActions);
     }
 

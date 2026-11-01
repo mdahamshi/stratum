@@ -1315,6 +1315,10 @@ new #[Title('Server')] class extends Component {
                 </div>
             </div>
 
+            <flux:button :href="route('recovery-kit.server', $server)" variant="filled" icon="arrow-down-tray">
+                {{ __('Download recovery kit') }}
+            </flux:button>
+
             <flux:input wire:model.live="deleteServerName" label="{{ __('Type the server name to confirm') }}" />
 
             <div class="flex items-center gap-2">

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\BackupRecoveryKitController;
 use Illuminate\Support\Facades\Route;
 
 Route::view('/', 'welcome')->name('home');
@@ -30,6 +31,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('backups/destinations', 'pages::backups.destinations')->name('backups.destinations');
 
     Route::livewire('restores/create', 'pages::restores.create')->name('restores.create');
+
+    Route::get('recovery-kit/server/{server}', [BackupRecoveryKitController::class, 'server'])->name('recovery-kit.server');
+    Route::get('recovery-kit/destination/{destination}', [BackupRecoveryKitController::class, 'destination'])->name('recovery-kit.destination');
 });
 
 require __DIR__.'/settings.php';

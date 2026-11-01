@@ -40,6 +40,8 @@ enum AuditAction: string
     case REPORT_DELETED = 'report.deleted';
     case REPORT_EXPORTED = 'report.exported';
 
+    case RECOVERY_KIT_DOWNLOAD = 'recovery_kit.download';
+
     case AUTH_LOGIN = 'auth.login';
     case AUTH_LOGOUT = 'auth.logout';
     case AUTH_LOGIN_FAILED = 'auth.login_failed';
@@ -68,6 +70,7 @@ enum AuditAction: string
             self::REPORT_GENERATED => 'Report Generated',
             self::REPORT_DELETED => 'Report Deleted',
             self::REPORT_EXPORTED => 'Report Exported',
+            self::RECOVERY_KIT_DOWNLOAD => 'Recovery Kit Download',
             self::AUTH_LOGIN => 'Auth Login',
             self::AUTH_LOGOUT => 'Auth Logout',
             self::AUTH_LOGIN_FAILED => 'Auth Login Failed',

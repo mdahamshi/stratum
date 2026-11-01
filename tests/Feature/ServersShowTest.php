@@ -906,3 +906,13 @@ test('the server delete audit context records the counts', function (): void {
         ->and($log->context['deleted_backup_count'])->toBe(1)
         ->and($log->context['deleted_restore_count'])->toBe(1);
 });
+
+test('the delete confirmation offers the server recovery kit', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Web Host']);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->assertSee('Download recovery kit');
+});

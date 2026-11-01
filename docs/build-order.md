@@ -490,3 +490,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-01 task-444 Restore and migration use the backup's pinned repository
 - 2026-11-01 task-445 Prune each repository independently
 - 2026-11-01 task-446 Record-only deletion with strong confirmation and remote-data warning
+- 2026-11-01 task-447 Recovery kit download and audit event
