@@ -29,9 +29,13 @@ class BackupRecoveryKitController
         );
 
         return response()->streamDownload(
-            fn () => print json_encode($kit, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES),
+            fn () => print json_encode($kit, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
             'storvanta-recovery-kit-'.$kit['scope']['type'].'-'.$kit['scope']['id'].'-'.now()->format('Y-m-d').'.json',
-            ['Content-Type' => 'application/json'],
+            [
+                'Content-Type' => 'application/json',
+                'Cache-Control' => 'no-store, no-cache, must-revalidate',
+                'Pragma' => 'no-cache',
+            ],
         );
     }
 
@@ -51,9 +55,13 @@ class BackupRecoveryKitController
         );
 
         return response()->streamDownload(
-            fn () => print json_encode($kit, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES),
+            fn () => print json_encode($kit, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
             'storvanta-recovery-kit-'.$kit['scope']['type'].'-'.$kit['scope']['id'].'-'.now()->format('Y-m-d').'.json',
-            ['Content-Type' => 'application/json'],
+            [
+                'Content-Type' => 'application/json',
+                'Cache-Control' => 'no-store, no-cache, must-revalidate',
+                'Pragma' => 'no-cache',
+            ],
         );
     }
 }

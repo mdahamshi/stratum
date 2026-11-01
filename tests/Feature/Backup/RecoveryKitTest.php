@@ -79,9 +79,24 @@ test('the destination kit includes every repository for the account', function (
     expect($paths)->toContain('/data/repo/path', '/data/second/path');
 });
 
+test('the kit response is not cacheable', function (): void {
+    $response = $this->actingAs($this->user)->get(route('recovery-kit.server', $this->server));
+
+    $response->assertOk();
+
+    expect($response->headers->get('Cache-Control'))->toContain('no-store', 'no-cache', 'must-revalidate');
+    expect($response->headers->get('Pragma'))->toBe('no-cache');
+});
+
 test('a non-owner is forbidden from downloading', function (): void {
     $this->actingAs($this->otherUser)
         ->get(route('recovery-kit.server', $this->server))
+        ->assertForbidden();
+});
+
+test('a non-owner is forbidden from downloading the destination kit', function (): void {
+    $this->actingAs($this->otherUser)
+        ->get(route('recovery-kit.destination', $this->destination))
         ->assertForbidden();
 });
 
