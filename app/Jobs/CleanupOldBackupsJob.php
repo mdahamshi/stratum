@@ -62,6 +62,7 @@ class CleanupOldBackupsJob implements ShouldQueue
     {
         $repositories = BackupRepository::query()
             ->whereHas('server', fn ($query) => $query->where('user_id', $userId))
+            ->whereHas('backups')
             ->get();
 
         foreach ($repositories as $repository) {

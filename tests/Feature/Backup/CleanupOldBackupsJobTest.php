@@ -2,6 +2,7 @@
 
 use App\Jobs\CleanupBackupRepositoryJob;
 use App\Jobs\CleanupOldBackupsJob;
+use App\Models\Backup;
 use App\Models\BackupRepository;
 use App\Models\Server;
 use App\Models\User;
@@ -24,6 +25,10 @@ it('dispatches one CleanupBackupRepositoryJob per repository', function (): void
     $repository = BackupRepository::factory()->create([
         'server_id' => $this->server->id,
     ]);
+    Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'repository_id' => $repository->id,
+    ]);
 
     (new CleanupOldBackupsJob($this->user->id))->handle();
 
@@ -40,6 +45,9 @@ it('dispatches one job per repository when multiple exist', function (): void {
     $secondServer = Server::factory()->create(['user_id' => $this->user->id]);
     $second = BackupRepository::factory()->create(['server_id' => $secondServer->id]);
 
+    Backup::factory()->create(['server_id' => $this->server->id, 'repository_id' => $first->id]);
+    Backup::factory()->create(['server_id' => $secondServer->id, 'repository_id' => $second->id]);
+
     (new CleanupOldBackupsJob($this->user->id))->handle();
 
     Queue::assertPushed(CleanupBackupRepositoryJob::class, 2);
@@ -55,12 +63,31 @@ it('scopes repositories to the user', function (): void {
     $otherRepository = BackupRepository::factory()->create(['server_id' => $otherServer->id]);
 
     $repository = BackupRepository::factory()->create(['server_id' => $this->server->id]);
+    Backup::factory()->create(['server_id' => $this->server->id, 'repository_id' => $repository->id]);
 
     (new CleanupOldBackupsJob($this->user->id))->handle();
 
     Queue::assertPushed(CleanupBackupRepositoryJob::class, 1);
     Queue::assertPushed(CleanupBackupRepositoryJob::class, fn (CleanupBackupRepositoryJob $job) => $job->backupRepositoryId === $repository->getKey());
     Queue::assertNotPushed(CleanupBackupRepositoryJob::class, fn (CleanupBackupRepositoryJob $job) => $job->backupRepositoryId === $otherRepository->getKey());
+});
+
+it('does not dispatch for a repository with no backups', function (): void {
+    Queue::fake();
+
+    $backed = BackupRepository::factory()->create(['server_id' => $this->server->id]);
+    $unused = BackupRepository::factory()->create(['server_id' => $this->server->id]);
+
+    Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'repository_id' => $backed->id,
+    ]);
+
+    (new CleanupOldBackupsJob($this->user->id))->handle();
+
+    Queue::assertPushed(CleanupBackupRepositoryJob::class, 1);
+    Queue::assertPushed(CleanupBackupRepositoryJob::class, fn (CleanupBackupRepositoryJob $job) => $job->backupRepositoryId === $backed->id);
+    Queue::assertNotPushed(CleanupBackupRepositoryJob::class, fn (CleanupBackupRepositoryJob $job) => $job->backupRepositoryId === $unused->id);
 });
 
 it('dispatches no jobs when there are no repositories', function (): void {

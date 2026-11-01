@@ -3,6 +3,7 @@
 use App\Contracts\ServerExecutor;
 use App\Jobs\CleanupBackupRepositoryJob;
 use App\Jobs\CleanupOldBackupsJob;
+use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupRepository;
 use App\Models\Server;
@@ -97,6 +98,9 @@ it('one repository failure does not stop the dispatcher from enqueueing the othe
         'server_id' => $secondServer->id,
         'backup_destination_id' => BackupDestination::factory()->create(['user_id' => $this->user->id])->id,
     ]);
+
+    Backup::factory()->create(['repository_id' => $this->repository->id, 'server_id' => $this->repository->server_id]);
+    Backup::factory()->create(['repository_id' => $secondRepository->id, 'server_id' => $secondRepository->server_id]);
 
     (new CleanupOldBackupsJob($this->user->id))->handle();
 
