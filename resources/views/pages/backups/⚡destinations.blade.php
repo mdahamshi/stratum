@@ -606,10 +606,16 @@ new #[Title('Backup Destinations')] class extends Component {
             return;
         }
 
-        $repository = new BackupRepository([
-            'path' => $this->path_prefix !== '' ? $this->path_prefix : 'probe',
-            'repository_password' => '',
-        ]);
+        $repository = $this->editingDestination?->repositories()->where('server_id', $server->id)->first();
+
+        if ($repository === null) {
+            $this->testStatus = DestinationCheckStatus::FAILED->value;
+            $this->testMessage = __('Save this destination and assign it to the server before testing its repository.');
+            $this->testPhase = null;
+            $this->testElapsedMs = null;
+
+            return;
+        }
 
         $result = $tester->test($server, $this->probeDestination(), $repository);
 

@@ -250,6 +250,7 @@ it('triggers connection test auto-run when a credential is changed on save', fun
         'access_key' => 'OLD_KEY',
         'secret_key' => 'OLD_SECRET',
     ]);
+    backup_repository_for($server, $destination);
 
     // Mock the connection tester to return a successful result
     $calls = [];

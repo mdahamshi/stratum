@@ -1,9 +1,11 @@
 <?php
 
 use App\Enums\BackupDriver;
+use App\Enums\DestinationCheckStatus;
 use App\Enums\DestinationProbePhase;
 use App\Enums\ServerConnectionStatus;
 use App\Models\BackupDestination;
+use App\Models\BackupRepository;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\Backup\DestinationCheckResult;
@@ -76,13 +78,15 @@ it('renders each verdict verbatim, persisting and queueing nothing', function (
 
     $user = User::factory()->create();
     $server = Server::factory()->for($user)->create(['name' => 'Web Host']);
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    backup_repository_for($server, $destination);
     $this->actingAs($user);
 
     $calls = [];
     bindProbeTester($result, $calls);
 
     Livewire::test('pages::backups.destinations')
-        ->call('create')
+        ->call('edit', $destination)
         ->set('name', 'Offsite')
         ->set('driver', BackupDriver::S3->value)
         ->set('endpoint', 'acct.example.com')
@@ -99,7 +103,7 @@ it('renders each verdict verbatim, persisting and queueing nothing', function (
 
     // The probe is a read, in-request, and nothing it saw may leak into storage.
     Queue::assertNothingPushed();
-    $this->assertDatabaseCount('backup_destinations', 0);
+    $this->assertDatabaseCount('backup_destinations', 1);
     $this->assertDatabaseCount('backups', 0);
 
     expect($calls)->toHaveCount(1)
@@ -136,6 +140,7 @@ it('probes the stored secrets when the edit form leaves them blank, and typed on
         'access_key' => 'AKIASTORED',
         'secret_key' => 'stored-secret',
     ]);
+    backup_repository_for($server, $destination);
     $this->actingAs($user);
 
     $calls = [];
@@ -274,6 +279,9 @@ it('drops a verdict when the server it came from is changed', function (): void 
     Server::factory()->for($user)->create(['name' => 'Beta Host']);
     $this->actingAs($user);
 
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    backup_repository_for($first, $destination);
+
     $calls = [];
     bindProbeTester(DestinationCheckResult::initialized(), $calls);
 
@@ -283,7 +291,7 @@ it('drops a verdict when the server it came from is changed', function (): void 
         ->value('id');
 
     Livewire::test('pages::backups.destinations')
-        ->call('create')
+        ->call('edit', $destination)
         ->set('testServerId', (string) $first->id)
         ->call('testConnection')
         ->assertSee('Connected — repository initialized')
@@ -323,6 +331,8 @@ it('renders the phase name and elapsed seconds in the failure callout', function
 
     $user = User::factory()->create();
     $server = Server::factory()->for($user)->create(['name' => 'Web Host']);
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    backup_repository_for($server, $destination);
     $this->actingAs($user);
 
     $calls = [];
@@ -332,7 +342,7 @@ it('renders the phase name and elapsed seconds in the failure callout', function
     );
 
     Livewire::test('pages::backups.destinations')
-        ->call('create')
+        ->call('edit', $destination)
         ->set('name', 'Offsite')
         ->set('driver', BackupDriver::S3->value)
         ->set('endpoint', 'acct.example.com')
@@ -347,4 +357,63 @@ it('renders the phase name and elapsed seconds in the failure callout', function
         ->assertSee('RESTIC')
         ->assertSee('5')
         ->assertSeeHtml('data-test="test-connection-result"');
+});
+
+it('refuses to test an account with no repository for the selected server', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->for($user)->create(['name' => 'Web Host']);
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $this->actingAs($user);
+
+    $calls = [];
+    bindProbeTester(DestinationCheckResult::initialized(), $calls);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->set('testServerId', (string) $server->id)
+        ->call('testConnection')
+        ->assertOk()
+        ->assertSet('testStatus', DestinationCheckStatus::FAILED->value)
+        ->assertSet('testMessage', __('Save this destination and assign it to the server before testing its repository.'))
+        ->assertSet('testPhase', null)
+        ->assertSet('testElapsedMs', null)
+        ->assertSee('Failed: Save this destination and assign it to the server before testing its repository.')
+        ->assertSeeHtml('data-test="test-connection-result"');
+
+    expect($calls)->toBe([]);
+});
+
+it('probes the real repository for the selected server', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->for($user)->create(['name' => 'Web Host']);
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $repository = backup_repository_for($server, $destination);
+    $this->actingAs($user);
+
+    $calls = [];
+    $tester = Mockery::mock(DestinationConnectionTester::class);
+    $tester->shouldReceive('test')->once()->andReturnUsing(
+        function (Server $server, BackupDestination $destination, BackupRepository $repository) use (&$calls): DestinationCheckResult {
+            $calls[] = ['server' => $server, 'destination' => $destination, 'repository' => $repository];
+
+            return DestinationCheckResult::uninitialized();
+        },
+    );
+
+    app()->instance(DestinationConnectionTester::class, $tester);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->set('testServerId', (string) $server->id)
+        ->call('testConnection')
+        ->assertOk()
+        ->assertSet('testStatus', DestinationCheckStatus::UNINITIALIZED->value);
+
+    expect($calls)->toHaveCount(1)
+        ->and($calls[0]['server']->is($server))->toBeTrue();
+
+    expect($calls[0]['repository'])->toBeInstanceOf(BackupRepository::class);
+    expect($calls[0]['repository']->getKey())->toBe($repository->getKey());
+    expect($calls[0]['repository']->server_id)->toBe($server->id);
+    expect($calls[0]['repository']->backup_destination_id)->toBe($destination->id);
 });
