@@ -51,6 +51,8 @@ new #[Title('Server')] class extends Component {
 
     public bool $showAcceptHostKeyModal = false;
 
+    public bool $showDeleteServerModal = false;
+
     public bool $showStaleItems = false;
 
     public bool $scanBarDismissed = false;
@@ -411,6 +413,28 @@ new #[Title('Server')] class extends Component {
     public function closeAcceptHostKeyModal(): void
     {
         $this->showAcceptHostKeyModal = false;
+    }
+
+    /**
+     * Open the server delete confirmation modal.
+     */
+    public function confirmDeleteServer(): void
+    {
+        $this->authorize('update', $this->server);
+
+        $this->deleteServerName = '';
+        $this->acknowledgeRemoteDeletion = false;
+        $this->showDeleteServerModal = true;
+    }
+
+    /**
+     * Reset the server delete modal state when it closes.
+     */
+    public function closeDeleteServerModal(): void
+    {
+        $this->deleteServerName = '';
+        $this->acknowledgeRemoteDeletion = false;
+        $this->showDeleteServerModal = false;
     }
 
     /**
@@ -782,12 +806,10 @@ new #[Title('Server')] class extends Component {
                 {{ __('Edit') }}
             </flux:button>
 
-            <flux:modal.trigger name="confirm-server-delete">
-                <flux:button variant="danger" data-test="delete-server-trigger">
-                    <flux:icon.trash variant="mini" />
-                    {{ __('Delete') }}
-                </flux:button>
-            </flux:modal.trigger>
+            <flux:button wire:click="confirmDeleteServer" variant="danger" data-test="delete-server-trigger">
+                <flux:icon.trash variant="mini" />
+                {{ __('Delete') }}
+            </flux:button>
         </div>
     </div>
 
@@ -1285,7 +1307,7 @@ new #[Title('Server')] class extends Component {
         </div>
     @endif
 
-    <flux:modal name="confirm-server-delete" class="max-w-lg">
+    <flux:modal name="confirm-server-delete" class="max-w-lg" wire:model="showDeleteServerModal" @close="closeDeleteServerModal">
         <form wire:submit="deleteServer" class="space-y-6">
             <div>
                 <flux:heading size="lg">{{ __('Delete this server?') }}</flux:heading>

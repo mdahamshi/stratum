@@ -916,3 +916,28 @@ test('the delete confirmation offers the server recovery kit', function (): void
     Livewire::test('pages::servers.show', ['server' => $server])
         ->assertSee('Download recovery kit');
 });
+
+test('closing the delete modal resets the typed name and acknowledgement', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Web Host']);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('confirmDeleteServer')
+        ->set('deleteServerName', $server->name)
+        ->set('acknowledgeRemoteDeletion', true)
+        ->assertSet('deleteServerName', $server->name)
+        ->assertSet('acknowledgeRemoteDeletion', true);
+
+    $component->call('closeDeleteServerModal')
+        ->assertSet('deleteServerName', '')
+        ->assertSet('acknowledgeRemoteDeletion', false)
+        ->assertSet('showDeleteServerModal', false);
+
+    $component->call('confirmDeleteServer')
+        ->assertSet('showDeleteServerModal', true)
+        ->assertSet('deleteServerName', '')
+        ->assertSet('acknowledgeRemoteDeletion', false)
+        ->assertSeeHtml('disabled');
+});

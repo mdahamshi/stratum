@@ -427,15 +427,15 @@ it('renders the reveal copy handler with a JSON-encoded password', function (): 
         ->and($html)->not->toContain("navigator.clipboard.writeText('seg\\ment')");
 });
 
+use App\Services\Backup\DestinationCheckResult;
 use App\Services\Backup\DestinationConnectionTester;
-use App\Services\Backup\DestinationCheckStatus;
 
 it('a probe that finds no repository does not stamp initialized_at', function (): void {
     $this->actingAs($this->user);
 
     $this->repository->update(['initialized_at' => null, 'last_check_status' => null]);
 
-    $result = App\Services\Backup\DestinationCheckResult::uninitialized();
+    $result = DestinationCheckResult::uninitialized();
     $tester = Mockery::mock(DestinationConnectionTester::class);
     $tester->shouldReceive('test')->andReturn($result);
     app()->instance(DestinationConnectionTester::class, $tester);
@@ -453,7 +453,7 @@ it('a probe that finds an initialized repository stamps initialized_at', functio
 
     $this->repository->update(['initialized_at' => null, 'last_check_status' => null]);
 
-    $result = App\Services\Backup\DestinationCheckResult::initialized();
+    $result = DestinationCheckResult::initialized();
     $tester = Mockery::mock(DestinationConnectionTester::class);
     $tester->shouldReceive('test')->andReturn($result);
     app()->instance(DestinationConnectionTester::class, $tester);

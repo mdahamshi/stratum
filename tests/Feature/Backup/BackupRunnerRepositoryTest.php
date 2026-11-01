@@ -1,5 +1,6 @@
 <?php
 
+use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Enums\BackupStatus;
 use App\Models\Backup;
@@ -190,7 +191,7 @@ it('stamps the repository initialized after a successful init', function (): voi
 
     $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
 
-    $result = new \App\Contracts\CommandResult(1, '', '');
+    $result = new CommandResult(1, '', '');
 
     $executor = Mockery::mock(ServerExecutor::class);
     $executor->shouldReceive('execute')->andReturn($result);
