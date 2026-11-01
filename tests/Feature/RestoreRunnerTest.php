@@ -9,6 +9,7 @@ use App\Enums\RestoreStatus;
 use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\BackupDestination;
+use App\Models\BackupRepository;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Services\AuditLogger;
@@ -1378,4 +1379,54 @@ it('launched restore command contains --json and still contains --target and --i
         ->and($restoreCmd)->toContain('--target')
         ->and($restoreCmd)->toContain("--include '/srv/jellyfin'")
         ->and($restoreCmd)->toContain("--include '/srv/nzbget'");
+});
+
+it('restores from the backup\'s repository path after the destination path changes', function (): void {
+    config(['restore.base_dir' => '/var/tmp/test-restores']);
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'repository' => 'path-b',
+        'repository_password' => 'pass-b',
+    ]);
+    $repository = BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'path' => 'path-a',
+        'repository_password' => 'pass-a',
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+        'repository_id' => $repository->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'abc123',
+        'manifest' => ['db_dumps' => [['status' => 'ok']]],
+    ]);
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'status' => RestoreStatus::QUEUED,
+        'restore_databases' => true,
+        'restore_persistent' => true,
+        'target_path' => null,
+    ]);
+
+    $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+    $executed = [];
+    [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+    $runner->run($restore);
+
+    $restore->refresh();
+    expect($restore->status)->toBe(RestoreStatus::COMPLETED);
+
+    $allCommands = implode("\n", $executed);
+    expect($allCommands)->toContain('path-a')
+        ->and($allCommands)->toContain('pass-a')
+        ->and($allCommands)->not->toContain('path-b')
+        ->and($allCommands)->not->toContain('pass-b');
 });

@@ -487,3 +487,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-01 task-441 Schema: backup repositories entity and nullable backup link
 - 2026-11-01 task-442 Provision a repository when a server is assigned a storage account
 - 2026-11-01 task-443 Backup runs use the server's own repository
+- 2026-11-01 task-444 Restore and migration use the backup's pinned repository

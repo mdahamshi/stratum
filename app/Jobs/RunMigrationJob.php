@@ -130,7 +130,7 @@ class RunMigrationJob implements ShouldQueue
         } else {
             // Backup mode: migrate from an existing completed backup. The source
             // server is never contacted.
-            $backup = Backup::with('destination')->findOrFail($this->backupId);
+            $backup = Backup::with(['destination', 'repository'])->findOrFail($this->backupId);
 
             if ($backup->server_id !== $source->getKey()) {
                 throw new \InvalidArgumentException(
@@ -150,13 +150,13 @@ class RunMigrationJob implements ShouldQueue
                 );
             }
 
-            if ($backup->destination === null) {
-                throw new \InvalidArgumentException(
-                    "Backup {$backup->getKey()} destination not found"
+            if ($backup->repository === null) {
+                throw new \RuntimeException(
+                    "Backup {$backup->getKey()} repository not found"
                 );
             }
 
-            if ($backup->destination->user_id !== $source->user_id) {
+            if ($backup->repository->destination->user_id !== $source->user_id) {
                 throw new \InvalidArgumentException(
                     "Backup {$backup->getKey()} destination is not owned by the source user"
                 );

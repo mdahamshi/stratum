@@ -120,7 +120,7 @@ class RestoreRunner
 
         $executionServer ??= $sourceServer;
 
-        $snapshotPaths = $this->resticWrapper->snapshotPaths($executionServer, $backup->snapshot_id, $this->resticRepository->build($backup->destination)['env']);
+        $snapshotPaths = $this->resticWrapper->snapshotPaths($executionServer, $backup->snapshot_id, $this->resticRepository->build($backup->destination, $backup->repository)['env']);
 
         $dumpDir = $this->buildDumpDirPath($sourceServer, $backup);
 
@@ -333,7 +333,7 @@ class RestoreRunner
                 );
             }
 
-            $env = $this->resticRepository->build($backup->destination)['env'];
+            $env = $this->resticRepository->build($backup->destination, $backup->repository)['env'];
 
             // Resolve includes: explicit include_paths REPLACES component-preset derivation
             $includes = $this->resolveIncludesWithExplicit($sourceServer, $backup, $restore, $executionServer, $env);
