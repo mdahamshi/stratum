@@ -940,6 +940,9 @@ test('closing the delete modal resets the typed name and acknowledgement', funct
     $component->call('confirmDeleteServer')
         ->assertSet('showDeleteServerModal', true)
         ->assertSet('deleteServerName', '')
-        ->assertSet('acknowledgeRemoteDeletion', false)
-        ->assertSeeHtml('disabled');
+        ->assertSet('acknowledgeRemoteDeletion', false);
+
+    $html = $component->html();
+    preg_match('/<button\b[^>]*data-test="confirm-delete-server"[^>]*>/', $html, $match);
+    expect($match[0] ?? '')->toContain('disabled');
 });

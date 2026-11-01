@@ -1674,8 +1674,11 @@ it('requires acknowledgement when the account has repositories but no backups', 
         ->call('confirmDelete', $destination);
 
     $component->assertSee('Deleting a destination removes Storvanta\'s records only. Nothing in the remote repository is deleted.')
-        ->assertSeeHtml('data-test="consent-delete-destination"')
-        ->assertSeeHtml('disabled');
+        ->assertSeeHtml('data-test="consent-delete-destination"');
+
+    $html = $component->html();
+    preg_match('/<button\b[^>]*data-test="confirm-delete-destination"[^>]*>/', $html, $match);
+    expect($match[0] ?? '')->toContain('disabled');
 
     $component->call('delete');
 
