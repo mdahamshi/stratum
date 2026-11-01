@@ -23,6 +23,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -69,7 +70,8 @@ new #[Title('Backup Destinations')] class extends Component {
 
     public $showPurgeRepositoryModal = false;
 
-    public $purgingRepository = null;
+    #[Locked]
+    public ?BackupRepository $purgingRepository = null;
 
     public $purgePathConfirmation = '';
 
@@ -746,6 +748,8 @@ new #[Title('Backup Destinations')] class extends Component {
         if (!$repository instanceof BackupRepository) {
             return;
         }
+
+        $this->authorize('update', $repository);
 
         if ($this->purgePathConfirmation !== $repository->path) {
             Flux::toast(variant: 'danger', text: __('The typed path does not match the repository path.'));

@@ -52,6 +52,10 @@ class PurgeBackupRepositoryJob implements ShouldQueue
             return;
         }
 
+        if ($repository->server->user_id !== $this->userId) {
+            throw new RuntimeException('The repository does not belong to the acting user.');
+        }
+
         if ($repository->server->connection_status !== ServerConnectionStatus::CONNECTED) {
             throw new RuntimeException('The repository server is not connected; reconnect the server before purging.');
         }

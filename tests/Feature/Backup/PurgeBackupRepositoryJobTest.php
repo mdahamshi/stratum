@@ -26,6 +26,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
     $this->user = User::factory()->create();
+    $this->otherUser = User::factory()->create();
     $this->server = Server::factory()->create([
         'user_id' => $this->user->id,
         'connection_status' => ServerConnectionStatus::CONNECTED,
@@ -75,6 +76,19 @@ it('refuses a disconnected server', function (): void {
     expect(fn () => (new PurgeBackupRepositoryJob($this->repository->id, $this->user->id))
         ->handle($runner, new ResticRepository, $wrapper, app(AuditLogger::class)))
         ->toThrow(RuntimeException::class, 'The repository server is not connected; reconnect the server before purging.');
+});
+
+it('refuses a repository owned by another user', function (): void {
+    $wrapper = Mockery::mock(ResticWrapper::class);
+    $wrapper->shouldNotReceive('purgeRepository');
+
+    $runner = Mockery::mock(BackupRunner::class);
+
+    expect(fn () => (new PurgeBackupRepositoryJob($this->repository->id, $this->otherUser->id))
+        ->handle($runner, new ResticRepository, $wrapper, app(AuditLogger::class)))
+        ->toThrow(RuntimeException::class, 'The repository does not belong to the acting user.');
+
+    expect(BackupRepository::find($this->repository->id)->path)->toBe('servers/1/repos/1');
 });
 
 it('refuses while a backup is queued or running', function (): void {

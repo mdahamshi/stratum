@@ -213,3 +213,24 @@ it('a non-owner cannot see another user repositories', function (): void {
     expect($component->get('repositories'))->toHaveCount(0);
     $component->assertDontSee('/data/repo/path');
 });
+
+it('a non-owner cannot purge another user\'s repository', function (): void {
+    Queue::fake();
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmPurgeRepository', $this->repository)
+        ->assertSet('showPurgeRepositoryModal', true)
+        ->set('purgePathConfirmation', $this->repository->path);
+
+    $this->server->update(['user_id' => $this->otherUser->id]);
+
+    $component->call('purgeRepository')->assertForbidden();
+
+    Queue::assertNothingPushed();
+
+    $this->expectException(\Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException::class);
+    Livewire::test('pages::backups.destinations')->set('purgingRepository', $this->repository);
+});
