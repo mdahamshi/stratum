@@ -70,3 +70,22 @@ test('generates and encrypts the repository password', function (): void {
         ->and(Crypt::decryptString($raw->repository_password))->toBe($repository->repository_password)
         ->and(strlen($repository->repository_password))->toBe(48);
 });
+
+it('copies the account location onto the repository', function (): void {
+    $user = User::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'driver' => 'b2',
+        'endpoint' => 'https://example.com',
+        'bucket' => 'my-bucket',
+        'region' => 'eu-central-1',
+    ]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+
+    expect($repository->driver)->toBe('b2')
+        ->and($repository->endpoint)->toBe('https://example.com')
+        ->and($repository->bucket)->toBe('my-bucket')
+        ->and($repository->region)->toBe('eu-central-1');
+});

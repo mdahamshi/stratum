@@ -19,6 +19,10 @@ use Illuminate\Support\Carbon;
  * @property int $backup_destination_id
  * @property int $server_id
  * @property string $path
+ * @property string $driver
+ * @property string|null $endpoint
+ * @property string|null $bucket
+ * @property string|null $region
  * @property string|null $repository_password
  * @property int $keep_daily
  * @property int $keep_weekly
@@ -33,6 +37,10 @@ use Illuminate\Support\Carbon;
     'backup_destination_id',
     'server_id',
     'path',
+    'driver',
+    'endpoint',
+    'bucket',
+    'region',
     'repository_password',
     'keep_daily',
     'keep_weekly',
@@ -46,6 +54,30 @@ class BackupRepository extends Model
 {
     /** @use HasFactory<BackupRepositoryFactory> */
     use HasFactory;
+
+    /**
+     * Pin the account's location onto the row at creation.
+     *
+     * The provisioner copies these values explicitly; this hook keeps every
+     * other creation path from writing a row whose location can drift with
+     * later account edits now that `driver` is non-null.
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (self $repository): void {
+            $destination = BackupDestination::query()->find($repository->backup_destination_id);
+
+            if ($destination === null) {
+                return;
+            }
+
+            foreach (['driver', 'endpoint', 'bucket', 'region'] as $field) {
+                if ($repository->getAttribute($field) === null) {
+                    $repository->setAttribute($field, $destination->getAttribute($field));
+                }
+            }
+        });
+    }
 
     /** @return BelongsTo<BackupDestination, $this> */
     public function destination(): BelongsTo

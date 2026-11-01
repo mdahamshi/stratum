@@ -46,3 +46,16 @@ it('the backup factory pins a repository', function (): void {
     expect($backup->repository_id)->not->toBeNull();
     expect($backup->repository)->toBeInstanceOf(BackupRepository::class);
 });
+
+it('backup_repositories pins the account location', function (): void {
+    expect(Schema::hasColumn('backup_repositories', 'driver'))->toBeTrue();
+    expect(Schema::hasColumn('backup_repositories', 'endpoint'))->toBeTrue();
+    expect(Schema::hasColumn('backup_repositories', 'bucket'))->toBeTrue();
+    expect(Schema::hasColumn('backup_repositories', 'region'))->toBeTrue();
+
+    $column = DB::selectOne(
+        "select is_nullable from information_schema.columns where table_name = 'backup_repositories' and column_name = 'driver'"
+    );
+
+    expect($column->is_nullable)->toBe('NO');
+});
