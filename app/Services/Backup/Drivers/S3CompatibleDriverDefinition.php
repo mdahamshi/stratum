@@ -40,11 +40,11 @@ final class S3CompatibleDriverDefinition implements BackupDriverDefinition
         return $this->defaultRegion;
     }
 
-    public function repositoryUrl(BackupDestination $destination): string
+    public function repositoryUrl(BackupDestination $destination, ?string $path = null): string
     {
         $endpoint = $destination->endpoint;
         $bucket = $destination->bucket;
-        $path = $destination->repository ?? '';
+        $path = $path ?? $destination->repository ?? '';
 
         if ($endpoint === null || $endpoint === '') {
             return "s3:{$bucket}".($path !== '' ? "/{$path}" : '');

@@ -13,6 +13,7 @@ use App\Models\BackupPlanItem;
 use App\Models\Classification;
 use App\Models\Server;
 use App\Services\AuditLogger;
+use App\Services\Backup\BackupRepositoryProvisioner;
 use App\Services\Backup\StaleInFlightBackupReaper;
 use App\Services\BackupPlanBuilder;
 use App\Services\PathSignatureBuilder;
@@ -280,7 +281,7 @@ new #[Title('Backup plan')] class extends Component {
         $this->showRunBackupModal = true;
     }
 
-    public function runBackupNow(BackupQueueHealth $queueHealth, StaleInFlightBackupReaper $reaper): void
+    public function runBackupNow(BackupQueueHealth $queueHealth, StaleInFlightBackupReaper $reaper, BackupRepositoryProvisioner $provisioner): void
     {
         $this->authorize('update', $this->runningBackupPlan);
 
@@ -323,12 +324,15 @@ new #[Title('Backup plan')] class extends Component {
         // issues its own savepoints when nested inside an outer or harness
         // transaction, so the unique-violation catch is safe at any transaction
         // level.
+        $repository = $provisioner->forServerAndDestination($plan->server, $destination);
+
         try {
-            $backup = DB::transaction(function () use ($plan, $destination): Backup {
+            $backup = DB::transaction(function () use ($plan, $destination, $repository): Backup {
                 return Backup::create([
                     'server_id' => $plan->server_id,
                     'plan_id' => $plan->id,
                     'destination_id' => $destination->id,
+                    'repository_id' => $repository->getKey(),
                     'status' => BackupStatus::QUEUED,
                     'trigger' => \App\Enums\BackupTrigger::MANUAL,
                     'triggered_by' => Auth::id(),

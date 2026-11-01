@@ -43,10 +43,10 @@ final class B2DriverDefinition implements BackupDriverDefinition
         return null;
     }
 
-    public function repositoryUrl(BackupDestination $destination): string
+    public function repositoryUrl(BackupDestination $destination, ?string $path = null): string
     {
         $bucket = $destination->bucket;
-        $path = $destination->repository ?? '';
+        $path = $path ?? $destination->repository ?? '';
 
         return "b2:{$bucket}:".($path !== '' ? $path : '');
     }

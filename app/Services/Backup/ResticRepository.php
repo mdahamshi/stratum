@@ -4,6 +4,7 @@ namespace App\Services\Backup;
 
 use App\Enums\BackupDriver;
 use App\Models\BackupDestination;
+use App\Models\BackupRepository;
 use App\Services\Backup\Drivers\DriverRegistry;
 
 /**
@@ -22,7 +23,7 @@ class ResticRepository
      *     backend: string,
      * }
      */
-    public function build(BackupDestination $destination): array
+    public function build(BackupDestination $destination, ?BackupRepository $repository = null): array
     {
         $driver = BackupDriver::tryFrom($destination->driver);
 
@@ -32,9 +33,23 @@ class ResticRepository
 
         $definition = DriverRegistry::for($driver);
 
+        if ($repository === null) {
+            return [
+                'repository' => $definition->repositoryUrl($destination),
+                'env' => $definition->environment($destination),
+                'backend' => $definition->backend(),
+            ];
+        }
+
+        $repositoryUrl = $definition->repositoryUrl($destination, $repository->path);
+
+        $env = $definition->environment($destination);
+        $env['RESTIC_REPOSITORY'] = $repositoryUrl;
+        $env['RESTIC_PASSWORD'] = $repository->repository_password;
+
         return [
-            'repository' => $definition->repositoryUrl($destination),
-            'env' => $definition->environment($destination),
+            'repository' => $repositoryUrl,
+            'env' => $env,
             'backend' => $definition->backend(),
         ];
     }

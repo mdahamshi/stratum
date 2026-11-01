@@ -10,6 +10,7 @@ use App\Exceptions\ConnectionException;
 use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\TimeoutException;
 use App\Models\BackupDestination;
+use App\Models\BackupRepository;
 use App\Models\Server;
 use App\Support\ShellQuote;
 use Illuminate\Support\Facades\Config;
@@ -106,12 +107,12 @@ class DestinationConnectionTester
      * it delegates to does not throw today, but this method does not promise
      * that.
      */
-    public function test(Server $server, BackupDestination $destination): DestinationCheckResult
+    public function test(Server $server, BackupDestination $destination, ?BackupRepository $repository = null): DestinationCheckResult
     {
         $container = 'stratum-restic-probe-'.uniqid();
 
         try {
-            return $this->probe($server, $destination, $container);
+            return $this->probe($server, $destination, $container, $repository);
         } finally {
             $this->discardProbeContainer($server, $container);
             $this->executor->disconnect($server);
@@ -136,10 +137,10 @@ class DestinationConnectionTester
      *   whose message shape deserves its own change; the sanitisation lives
      *   here, at the boundary that decides what a FAILED result may say.
      */
-    private function probe(Server $server, BackupDestination $destination, string $container): DestinationCheckResult
+    private function probe(Server $server, BackupDestination $destination, string $container, ?BackupRepository $repositoryRow = null): DestinationCheckResult
     {
         try {
-            $repository = $this->resticRepository->build($destination);
+            $repository = $this->resticRepository->build($destination, $repositoryRow);
         } catch (RuntimeException|InvalidArgumentException $e) {
             $result = DestinationCheckResult::failed($e->getMessage());
             $this->logProbeFailure($destination, null, 0, $e::class);

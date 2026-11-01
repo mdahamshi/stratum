@@ -7,6 +7,7 @@ use App\Enums\DestinationProbePhase;
 use App\Exceptions\ConnectionException;
 use App\Exceptions\TimeoutException;
 use App\Models\BackupDestination;
+use App\Models\BackupRepository;
 use App\Models\Server;
 use App\Services\Backup\DestinationConnectionTester;
 use App\Services\Backup\ResticRepository;
@@ -261,6 +262,30 @@ it('takes the repository URL and credentials from ResticRepository', function ()
         ->and($command)->toContain("-e RESTIC_PASSWORD='{$destination->repository_password}'")
         ->and($command)->toContain("-e B2_ACCOUNT_ID='{$destination->access_key}'")
         ->and($command)->toContain("-e B2_ACCOUNT_KEY='{$destination->secret_key}'");
+});
+
+it('builds the env from the repository row when one is supplied', function (): void {
+    $executed = [];
+    $disconnected = [];
+    $executor = probeTesterExecutor(new CommandResult(0, ''), $executed, $disconnected);
+    $destination = probeTesterDestination([
+        'driver' => 's3',
+        'repository' => 'ignored/prefix',
+        'repository_password' => 'destination-pass',
+    ]);
+    $repository = new BackupRepository([
+        'path' => 'server-42/custom',
+        'repository_password' => 'repository-pass',
+    ]);
+
+    $expected = app(ResticRepository::class)->build($destination, $repository);
+
+    (new DestinationConnectionTester($executor, new ResticRepository))->test(probeTesterServer(), $destination, $repository);
+
+    $command = probeTesterProbeCall($executed)['command'];
+
+    expect($command)->toContain("-e RESTIC_REPOSITORY='{$expected['repository']}'")
+        ->and($command)->toContain("-e RESTIC_PASSWORD='repository-pass'");
 });
 
 it('falls back to stdout when a failing probe wrote its reason to the wrong channel', function (): void {

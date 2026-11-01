@@ -1,0 +1,175 @@
+<?php
+
+use App\Contracts\ServerExecutor;
+use App\Enums\BackupStatus;
+use App\Models\Backup;
+use App\Models\BackupDestination;
+use App\Models\BackupPlan;
+use App\Models\BackupRepository;
+use App\Models\Server;
+use App\Models\User;
+use App\Services\AuditLogger;
+use App\Services\Backup\BackupRepositoryProvisioner;
+use App\Services\Backup\BackupRunner;
+use App\Services\Backup\ComposeStagingEngine;
+use App\Services\Backup\DatabaseDumpEngine;
+use App\Services\Backup\ResticRepository;
+use App\Services\Backup\ResticWrapper;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+
+uses(RefreshDatabase::class);
+
+it('builds the repository url and password from the repository row', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'repository' => '',
+        'repository_password' => 'destination-pass',
+    ]);
+
+    $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+
+    $result = (new ResticRepository)->build($destination, $repository);
+
+    expect($result['repository'])->toBe('s3:test-bucket/'.$repository->path)
+        ->and($result['env']['RESTIC_REPOSITORY'])->toBe('s3:test-bucket/'.$repository->path)
+        ->and($result['env']['RESTIC_PASSWORD'])->toBe($repository->repository_password);
+});
+
+it('provisions the repository when a run starts without one', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+
+    expect(BackupRepository::where('server_id', $server->id)
+        ->where('backup_destination_id', $destination->id)->count())->toBe(0);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')->andThrow(new RuntimeException('boom'));
+    $executor->shouldReceive('disconnect')->andReturnNull();
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ComposeStagingEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    try {
+        $runner->run($server, $destination, $plan);
+    } catch (Throwable $e) {
+        // expected
+    }
+
+    expect(BackupRepository::where('server_id', $server->id)
+        ->where('backup_destination_id', $destination->id)->count())->toBe(1);
+});
+
+it('stores repository_id on a created run', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+
+    $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')->andThrow(new RuntimeException('boom'));
+    $executor->shouldReceive('disconnect')->andReturnNull();
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ComposeStagingEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    try {
+        $runner->run($server, $destination, $plan);
+    } catch (Throwable $e) {
+        // expected
+    }
+
+    $backup = Backup::where('server_id', $server->id)
+        ->where('destination_id', $destination->id)
+        ->latest('id')
+        ->first();
+
+    expect($backup)->not->toBeNull()
+        ->and($backup->repository_id)->toBe($repository->getKey());
+});
+
+it('stores repository_id on an adopted queued run', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+
+    $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+
+    $queued = Backup::create([
+        'server_id' => $server->id,
+        'plan_id' => $plan->id,
+        'destination_id' => $destination->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'manifest' => null,
+    ]);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')->andThrow(new RuntimeException('boom'));
+    $executor->shouldReceive('disconnect')->andReturnNull();
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ComposeStagingEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    try {
+        $runner->run($server, $destination, $plan, $queued);
+    } catch (Throwable $e) {
+        // expected
+    }
+
+    expect($queued->fresh()->repository_id)->toBe($repository->getKey());
+});

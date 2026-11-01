@@ -20,6 +20,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Notifications\BackupCompletedWithSkipsNotification;
 use App\Services\AuditLogger;
+use App\Services\Backup\BackupRepositoryProvisioner;
 use App\Services\Backup\BackupRunner;
 use App\Services\Backup\ComposeStagingEngine;
 use App\Services\Backup\DatabaseDumpEngine;
@@ -1770,7 +1771,8 @@ JSON,
     expect($backup->status)->toBe(BackupStatus::COMPLETED);
 
     // Assert RESTIC_PASSWORD travels only via docker -e env, never as restic CLI arg
-    $password = $destination->repository_password;
+    $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+    $password = $repository->repository_password;
     foreach ($executed as $command) {
         // Only check restic commands (they contain 'restic/restic')
         if (str_contains($command, 'restic/restic')) {

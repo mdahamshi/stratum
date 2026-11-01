@@ -420,7 +420,8 @@ test('run backup now: creates the row QUEUED before any worker runs, and hands i
         ->and($queued->completed_at)->toBeNull()
         ->and($queued->plan_id)->toBe($plan->id)
         ->and($queued->trigger?->value ?? $queued->trigger)->toBe(BackupTrigger::MANUAL->value)
-        ->and($queued->triggered_by)->toBe($this->user->id);
+        ->and($queued->triggered_by)->toBe($this->user->id)
+        ->and($queued->repository_id)->not->toBeNull();
 
     // The job carries the row's identity — the runner adopts it, no re-derivation.
     Queue::assertPushed(RunBackupPlanJob::class, function ($job) use ($plan, $destination, $queued) {

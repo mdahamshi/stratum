@@ -61,7 +61,8 @@ it('dispatches RunBackupPlanJob for a due finalized enabled plan', function (): 
     $backup = Backup::where('plan_id', $plan->id)->first();
     expect($backup)->not->toBeNull()
         ->and($backup->trigger?->value ?? $backup->trigger)->toBe(BackupTrigger::SCHEDULED->value)
-        ->and($backup->triggered_by)->toBeNull();
+        ->and($backup->triggered_by)->toBeNull()
+        ->and($backup->repository_id)->not->toBeNull();
 });
 
 it('does not dispatch when plan is not finalized', function (): void {

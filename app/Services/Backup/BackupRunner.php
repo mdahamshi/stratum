@@ -12,6 +12,7 @@ use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
+use App\Models\BackupRepository;
 use App\Models\Server;
 use App\Notifications\BackupCompletedWithSkipsNotification;
 use App\Services\Alerts\ExecutionAlerts;
@@ -57,6 +58,7 @@ class BackupRunner
         // container on first use (see reaper()).
         protected ?StaleInFlightBackupReaper $reaper = null,
         protected ExecutionAlerts $alerts = new ExecutionAlerts,
+        protected ?BackupRepositoryProvisioner $provisioner = null,
     ) {}
 
     /**
@@ -87,6 +89,10 @@ class BackupRunner
                 );
             }
 
+            // Resolve the repository row for this (server, destination) pair
+            // before the reaper/guard so the run uses the server's own repo.
+            $repository = $this->provisioner()->forServerAndDestination($server, $destination);
+
             // D6: The orphan sweep (RUNNING rows whose heartbeat went stale past
             // the reap threshold, and QUEUED rows whose job was lost) runs
             // BEFORE the guard: a stranded row would otherwise refuse the very
@@ -113,8 +119,8 @@ class BackupRunner
             }
 
             $backup = $queuedBackup !== null
-                ? $this->adoptQueuedBackup($queuedBackup, $server, $destination, $plan)
-                : $this->createBackupRow($server, $destination, $plan);
+                ? $this->adoptQueuedBackup($queuedBackup, $server, $destination, $plan, $repository)
+                : $this->createBackupRow($server, $destination, $plan, $repository);
 
             $stagingDir = $this->buildStagingDir($server->getKey(), $backup->getKey());
             $composeStagingDir = $this->buildComposeStagingDir($server->getKey(), $backup->getKey());
@@ -150,7 +156,7 @@ class BackupRunner
             $composeFileResults = $this->composeStagingEngine->runStaging($server, $backup->getKey(), $composeStagingDir);
 
             // Initialize restic repository
-            $repoConfig = $this->resticRepository->build($destination);
+            $repoConfig = $this->resticRepository->build($destination, $repository);
             $backup->update(['phase' => BackupPhase::BACKING_UP]);
             $this->resticWrapper->initIfNeeded($server, $repoConfig['env'], $backup->getKey());
 
@@ -317,6 +323,11 @@ class BackupRunner
         return $this->reaper ??= app(StaleInFlightBackupReaper::class);
     }
 
+    private function provisioner(): BackupRepositoryProvisioner
+    {
+        return $this->provisioner ??= app(BackupRepositoryProvisioner::class);
+    }
+
     /**
      * Adopt a row the dispatch site created QUEUED: flip it to RUNNING and stamp
      * started_at. Fails closed on a row that isn't actually a QUEUED row for this
@@ -330,6 +341,7 @@ class BackupRunner
         Server $server,
         BackupDestination $destination,
         BackupPlan $plan,
+        ?BackupRepository $repository = null,
     ): Backup {
         if ($queuedBackup->status !== BackupStatus::QUEUED) {
             throw new \InvalidArgumentException(
@@ -348,6 +360,7 @@ class BackupRunner
         $queuedBackup->update([
             'status' => BackupStatus::RUNNING,
             'started_at' => now(),
+            'repository_id' => $repository?->getKey(),
         ]);
 
         return $queuedBackup;
@@ -365,12 +378,14 @@ class BackupRunner
         Server $server,
         BackupDestination $destination,
         BackupPlan $plan,
+        ?BackupRepository $repository = null,
     ): Backup {
         try {
             return Backup::create([
                 'server_id' => $server->getKey(),
                 'plan_id' => $plan->getKey(),
                 'destination_id' => $destination->getKey(),
+                'repository_id' => $repository?->getKey(),
                 'status' => BackupStatus::RUNNING,
                 'started_at' => now(),
                 'manifest' => [

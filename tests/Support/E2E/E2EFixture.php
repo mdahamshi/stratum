@@ -10,6 +10,7 @@ use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
+use App\Models\BackupRepository;
 use App\Models\Classification;
 use App\Models\Server;
 use App\Models\StorageItem;
@@ -58,6 +59,16 @@ final class E2EFixture
             'region' => null,
         ]);
         $this->server->update(['preferred_backup_destination_id' => $this->destination->id]);
+
+        $this->repository = BackupRepository::create([
+            'backup_destination_id' => $this->destination->id,
+            'server_id' => $this->server->id,
+            'path' => '',
+            'repository_password' => 'restic-repo-password',
+            'keep_daily' => 7,
+            'keep_weekly' => 4,
+            'keep_monthly' => 12,
+        ]);
 
         $this->plan = BackupPlan::factory()->create([
             'server_id' => $this->server->id,
@@ -138,6 +149,7 @@ final class E2EFixture
             'server_id' => $this->server->id,
             'plan_id' => $this->plan->id,
             'destination_id' => $this->destination->id,
+            'repository_id' => $this->repository->id,
             'status' => BackupStatus::QUEUED,
             'manifest' => ['db_dumps' => [], 'snapshot' => null],
         ], $overrides));
