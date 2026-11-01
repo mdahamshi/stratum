@@ -647,7 +647,7 @@ class ResticWrapper
 
         // Run and poll via the shared probe
         try {
-            $pollResult = $this->probe->runAndPoll($server, $containerName, $cmd, PollOptions::simple());
+            $pollResult = $this->probe->runAndPoll($server, $containerName, $cmd, PollOptions::simple((int) Config::get('backup.cleanup_timeout_seconds', 6900)));
 
             if ($pollResult->health_status === 'launch_failed') {
                 throw new \RuntimeException("Failed to launch restic forget container: {$pollResult->launch_error}");

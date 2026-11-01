@@ -509,3 +509,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-01 task-462 Skip cleanup for repositories that have never been used
 - 2026-11-01 task-463 Make the server delete modal say record-only everywhere
 - 2026-11-01 task-464 Require the remote-data acknowledgement when an account has repositories
+- 2026-11-01 task-465 Order the purge and cleanup timeouts inside the supervisor budget

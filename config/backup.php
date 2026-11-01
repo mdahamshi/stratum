@@ -74,5 +74,11 @@ return [
      * (forget --keep-last 0 --prune). Bounded because the action is
      * synchronous and reclaims all repository space.
      */
-    'purge_timeout_seconds' => env('BACKUP_PURGE_TIMEOUT_SECONDS', 7200),
+    'purge_timeout_seconds' => env('BACKUP_PURGE_TIMEOUT_SECONDS', 6900),
+
+    /**
+     * Maximum wall-clock time in seconds for the restic forget --prune
+     * (cleanup) poll budget.
+     */
+    'cleanup_timeout_seconds' => env('BACKUP_CLEANUP_TIMEOUT_SECONDS', 6900),
 ];

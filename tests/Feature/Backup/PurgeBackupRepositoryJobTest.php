@@ -5,6 +5,7 @@ use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\RestoreStatus;
 use App\Enums\ServerConnectionStatus;
+use App\Jobs\CleanupBackupRepositoryJob;
 use App\Jobs\PurgeBackupRepositoryJob;
 use App\Models\AuditLog;
 use App\Models\Backup;
@@ -228,4 +229,11 @@ it('routes onto the redis-long connection and cleanup queue', function (): void 
     Queue::assertPushed(PurgeBackupRepositoryJob::class, function ($job) {
         return $job->connection === 'redis-long';
     });
+});
+
+it('orders the purge and cleanup timeouts inside the supervisor', function (): void {
+    expect(config('backup.purge_timeout_seconds'))->toBeLessThan((new PurgeBackupRepositoryJob(1, 1))->timeout);
+    expect((new PurgeBackupRepositoryJob(1, 1))->timeout)->toBeLessThan(config('horizon.defaults.cleanup.timeout'));
+    expect(config('backup.cleanup_timeout_seconds'))->toBeLessThan((new CleanupBackupRepositoryJob(1))->timeout);
+    expect((new CleanupBackupRepositoryJob(1))->timeout)->toBeLessThan(config('horizon.defaults.cleanup.timeout'));
 });
