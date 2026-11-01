@@ -187,23 +187,27 @@ it('offers only the current user\'s connected servers', function (): void {
         'connection_status' => ServerConnectionStatus::FAILED,
     ]);
     Server::factory()->create(['name' => 'Someone Elses Host']);
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
     $this->actingAs($user);
 
+    // The connection test renders only on the edit form (editingDestination set);
+    // the create form renders none of it.
     $html = Livewire::test('pages::backups.destinations')
-        ->call('create')
+        ->call('edit', $destination)
         ->assertSee('Alpha Host')
         ->assertDontSee('Broken Host')
         ->assertDontSee('Someone Elses Host')
         ->html();
 
-    // One picker per modal (create + edit), neither disabled: there is a server
-    // to probe from.
+    // Both modals render server-side; on edit the shared editingDestination is
+    // set, so each modal carries a picker, neither disabled.
     expect(substr_count($html, 'data-test="test-connection-server"'))->toBe(2)
         ->and(probeServerSelectTag($html))->not->toContain('disabled="disabled"');
 });
 
 it('disables the probe and points at adding a server when none is connected', function (): void {
     $user = User::factory()->create();
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
     Server::factory()->for($user)->create([
         'name' => 'Broken Host',
         'connection_status' => ServerConnectionStatus::PENDING,
@@ -211,7 +215,7 @@ it('disables the probe and points at adding a server when none is connected', fu
     $this->actingAs($user);
 
     $html = Livewire::test('pages::backups.destinations')
-        ->call('create')
+        ->call('edit', $destination)
         ->assertSee('Add a server first')
         ->assertSeeHtml('data-test="test-connection-no-servers"')
         ->html();
@@ -303,10 +307,25 @@ it('drops a verdict when the server it came from is changed', function (): void 
 
 it('wires the probe for a live round trip in both modals', function (): void {
     $user = User::factory()->create();
-    Server::factory()->for($user)->create();
+    $server = Server::factory()->for($user)->create();
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
     $this->actingAs($user);
 
-    $html = Livewire::test('pages::backups.destinations')->html();
+    // The connection test is absent from the create form (editingDestination is
+    // null) and present on the edit form.
+    $createHtml = Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->html();
+
+    expect(substr_count($createHtml, 'data-test="test-connection-button"'))->toBe(0)
+        ->and(substr_count($createHtml, 'data-test="test-connection-server"'))->toBe(0)
+        ->and(substr_count($createHtml, 'data-test="test-connection-loading"'))->toBe(0)
+        // The explicit wire:loading feedback beside the button...
+        ->and(substr_count($createHtml, 'wire:loading wire:target="testConnection"'))->toBe(0);
+
+    $html = Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->html();
 
     expect(substr_count($html, 'data-test="test-connection-button"'))->toBe(2)
         ->and(substr_count($html, 'data-test="test-connection-server"'))->toBe(2)
@@ -416,4 +435,31 @@ it('probes the real repository for the selected server', function (): void {
     expect($calls[0]['repository']->getKey())->toBe($repository->getKey());
     expect($calls[0]['repository']->server_id)->toBe($server->id);
     expect($calls[0]['repository']->backup_destination_id)->toBe($destination->id);
+});
+
+it('does not render the connection test on the create form', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->assertDontSee('Test Connection')
+        ->assertDontSeeHtml('data-test="test-connection-result"');
+});
+
+it('renders the connection test on the edit form', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->for($user)->create([
+        'name' => 'Web Host',
+        'connection_status' => ServerConnectionStatus::CONNECTED,
+    ]);
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $this->actingAs($user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->set('testServerId', (string) $server->id)
+        ->call('testConnection')
+        ->assertSee('Test Connection')
+        ->assertSeeHtml('data-test="test-connection-result"');
 });
