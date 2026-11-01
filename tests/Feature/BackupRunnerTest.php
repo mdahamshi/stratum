@@ -2433,7 +2433,7 @@ it('failed init throws immediately with captured error', function (): void {
             }
 
             if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-init-')) {
-                return new CommandResult(0, 'Fatal: repository already exists\n');
+                return new CommandResult(0, 'Fatal: unable to open config file: permission denied\n');
             }
 
             if (str_contains($command, 'docker rm -f')) {
@@ -2452,7 +2452,7 @@ it('failed init throws immediately with captured error', function (): void {
         $this->fail('Expected RuntimeException from failed init');
     } catch (RuntimeException $e) {
         expect($e->getMessage())->toContain('restic init failed');
-        expect($e->getMessage())->toContain('Fatal: repository already exists');
+        expect($e->getMessage())->toContain('Fatal: unable to open config file');
     }
 
     // Cleanup: both probe and init containers launched must be cleaned up on throw path

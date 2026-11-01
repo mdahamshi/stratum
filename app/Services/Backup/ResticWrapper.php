@@ -95,6 +95,16 @@ class ResticWrapper
             }
 
             if ($initResult->exit_code !== 0) {
+                $lowerLogs = strtolower($initLogs);
+
+                if (
+                    str_contains($lowerLogs, 'already exists')
+                    || str_contains($lowerLogs, 'already initialized')
+                    || str_contains($lowerLogs, 'config file already exists')
+                ) {
+                    throw new \RuntimeException('A repository already exists at this path with a different password. Purge the old repository from Storvanta before re-assigning this server to the account.');
+                }
+
                 $errorTail = ResticJsonParser::tailErrorOutput($initLogs);
 
                 throw new \RuntimeException("restic init failed with exit code {$initResult->exit_code}: {$errorTail}");
