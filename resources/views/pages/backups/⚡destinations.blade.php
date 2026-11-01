@@ -9,6 +9,7 @@ use App\Enums\ServerConnectionStatus;
 use App\Http\Requests\StoreBackupDestinationRequest;
 use App\Models\Backup;
 use App\Models\BackupDestination;
+use App\Models\BackupRepository;
 use App\Models\Server;
 use App\Services\AuditLogger;
 use App\Services\Backup\BackupRunCanceler;
@@ -60,6 +61,8 @@ new #[Title('Backup Destinations')] class extends Component {
     public $backupCountForDelete = 0;
 
     public $restoreCountForDelete = 0;
+
+    public int $repositoryCountForDelete = 0;
 
     public $hasInFlightBackups = false;
 
@@ -341,6 +344,7 @@ new #[Title('Backup Destinations')] class extends Component {
 
         $this->backupCountForDelete = $destination->backups()->count();
         $this->restoreCountForDelete = $destination->backups()->with('restores')->get()->sum(fn($b) => $b->restores()->count());
+        $this->repositoryCountForDelete = BackupRepository::where('backup_destination_id', $destination->id)->count();
         $this->hasInFlightBackups = $destination
             ->backups()
             ->whereIn('status', [BackupStatus::QUEUED->value, BackupStatus::RUNNING->value])
@@ -446,6 +450,7 @@ new #[Title('Backup Destinations')] class extends Component {
                 $destination->delete();
 
                 $audit->record(AuditAction::DESTINATION_DELETE, AuditResult::SUCCESS, BackupDestination::class, $destination->id, $destination->name, [
+                    'deleted_repository_count' => $this->repositoryCountForDelete,
                     'deleted_backup_count' => $deletedBackupCount,
                     'deleted_restore_count' => $deletedRestoreCount,
                 ]);
@@ -463,6 +468,7 @@ new #[Title('Backup Destinations')] class extends Component {
         $this->deletingDestination = null;
         $this->backupCountForDelete = 0;
         $this->restoreCountForDelete = 0;
+        $this->repositoryCountForDelete = 0;
         $this->hasInFlightBackups = false;
         $this->serversWithPreferredDestination = [];
         $this->consentDeleteDestination = false;
@@ -663,6 +669,7 @@ new #[Title('Backup Destinations')] class extends Component {
         $this->deletingDestination = null;
         $this->backupCountForDelete = 0;
         $this->restoreCountForDelete = 0;
+        $this->repositoryCountForDelete = 0;
         $this->hasInFlightBackups = false;
         $this->serversWithPreferredDestination = [];
         $this->consentDeleteDestination = false;
@@ -949,6 +956,16 @@ new #[Title('Backup Destinations')] class extends Component {
                         {{ __('This action cannot be undone.') }}
                     </flux:subheading>
                 </div>
+
+                @if ($repositoryCountForDelete > 0)
+                    <div class="space-y-3 text-sm">
+                        <div>
+                            <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Repositories to be deleted') }}:
+                            </span>
+                            <span>{{ $repositoryCountForDelete }}</span>
+                        </div>
+                    </div>
+                @endif
 
                 @if ($backupCountForDelete > 0)
                     <div class="space-y-3 text-sm">

@@ -1,15 +1,20 @@
 <?php
 
+use App\Enums\AuditAction;
 use App\Enums\BackupStatus;
 use App\Enums\ServerConnectionStatus;
 use App\Enums\SizeUnresolvedReason;
 use App\Jobs\ServerDiscoveryJob;
 use App\Models\Application;
+use App\Models\AuditLog;
 use App\Models\Backup;
+use App\Models\BackupDestination;
 use App\Models\BackupPlan;
+use App\Models\BackupRepository;
 use App\Models\DiskUsageSnapshot;
 use App\Models\HostFact;
 use App\Models\Report;
+use App\Models\Restore;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
@@ -240,6 +245,8 @@ test('an owner can delete a server and it cascades through everything owned', fu
     $this->actingAs($user);
 
     Livewire::test('pages::servers.show', ['server' => $server])
+        ->set('deleteServerName', $server->name)
+        ->set('acknowledgeRemoteDeletion', true)
         ->call('deleteServer')
         ->assertRedirect(route('servers.index'));
 
@@ -791,4 +798,111 @@ test('disk layout shows a bare Shared badge when the shared source has no host',
     expect(substr_count($html, 'data-test="shared-mount-badge"'))->toBe(1);
     expect($html)->toContain('Shared');
     expect($html)->not->toContain('Shared ·');
+});
+
+test('shows repository, backup, and restore counts in the delete confirmation', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Web Host']);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    BackupRepository::factory()->create([
+        'server_id' => $server->id,
+        'backup_destination_id' => $destination->id,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+    ]);
+    Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->assertSee('Repositories to be deleted')
+        ->assertSee('Backup runs to be deleted')
+        ->assertSee('Restore records to be deleted')
+        ->assertSee('Deleting this server removes Storvanta\'s records only. The restic repositories and their snapshots remain in your storage account; because the repository paths and passwords are deleted, Storvanta will no longer be able to restore from them.')
+        ->assertSee('I understand the remote snapshots remain but become unreachable through Storvanta.');
+});
+
+test('blocks deletion until the server name and remote-data acknowledgement are provided', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Web Host']);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('deleteServer')
+        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'danger');
+
+    expect(Server::find($server->id))->not->toBeNull();
+});
+
+test('deleting a server removes its repositories, backups, and restores', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Web Host']);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $repo = BackupRepository::factory()->create([
+        'server_id' => $server->id,
+        'backup_destination_id' => $destination->id,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+    ]);
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->set('deleteServerName', $server->name)
+        ->set('acknowledgeRemoteDeletion', true)
+        ->call('deleteServer')
+        ->assertRedirect(route('servers.index'));
+
+    expect(Server::find($server->id))->toBeNull()
+        ->and(BackupRepository::find($repo->id))->toBeNull()
+        ->and(Backup::find($backup->id))->toBeNull()
+        ->and(Restore::find($restore->id))->toBeNull();
+});
+
+test('the server delete audit context records the counts', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Web Host']);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    BackupRepository::factory()->create([
+        'server_id' => $server->id,
+        'backup_destination_id' => $destination->id,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
+    ]);
+    Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->set('deleteServerName', $server->name)
+        ->set('acknowledgeRemoteDeletion', true)
+        ->call('deleteServer')
+        ->assertRedirect(route('servers.index'));
+
+    $log = AuditLog::where('action', AuditAction::SERVER_DELETE)->where('resource_id', $server->id)->first();
+
+    expect($log)->not->toBeNull()
+        ->and($log->context['deleted_repository_count'])->toBe(1)
+        ->and($log->context['deleted_backup_count'])->toBe(1)
+        ->and($log->context['deleted_restore_count'])->toBe(1);
 });

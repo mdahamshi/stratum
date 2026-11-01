@@ -350,6 +350,8 @@ test('deleting a server logs an audit entry', function (): void {
     app()->instance(SshServerExecutor::class, $executor);
 
     Livewire::test('pages::servers.show', ['server' => $server])
+        ->set('deleteServerName', 'To Delete')
+        ->set('acknowledgeRemoteDeletion', true)
         ->call('deleteServer')
         ->assertRedirect(route('servers.index'));
 

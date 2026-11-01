@@ -7,10 +7,13 @@ use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\ProxmoxGuestType;
 use App\Enums\ServerConnectionStatus;
 use App\Jobs\ServerDiscoveryJob;
+use App\Models\Backup;
+use App\Models\BackupRepository;
 use App\Models\DiskLayoutAdvisory;
 use App\Models\DiskUsageSnapshot;
 use App\Models\HostFact;
 use App\Models\Report;
+use App\Models\Restore;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
@@ -23,8 +26,10 @@ use App\Services\Measurements\DiskUsageReadings;
 use App\Services\StorageDiscovery\MountSourceResolver;
 use App\Support\ByteSize;
 use Flux\Flux;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -32,6 +37,10 @@ use Livewire\Component;
 
 new #[Title('Server')] class extends Component {
     public Server $server;
+
+    public string $deleteServerName = '';
+
+    public bool $acknowledgeRemoteDeletion = false;
 
     /**
      * Per-advisory storage pool selections, keyed by advisory id.
@@ -156,7 +165,7 @@ new #[Title('Server')] class extends Component {
     }
 
     #[Computed]
-    public function baselineMeasuredAt(): ?\Illuminate\Support\Carbon
+    public function baselineMeasuredAt(): ?Carbon
     {
         return $this->diskFootprint['measured_at'];
     }
@@ -185,12 +194,49 @@ new #[Title('Server')] class extends Component {
         return $this->server->hostFacts()->latest('probed_at')->first();
     }
 
+    #[Computed]
+    public function repositoryCount(): int
+    {
+        return BackupRepository::where('server_id', $this->server->id)->count();
+    }
+
+    #[Computed]
+    public function backupCount(): int
+    {
+        return Backup::where('server_id', $this->server->id)->count();
+    }
+
+    #[Computed]
+    public function restoreCount(): int
+    {
+        return Restore::where('server_id', $this->server->id)->count();
+    }
+
+    // Aliases for alternate naming used by tests/consumers.
+    #[Computed]
+    public function repositoryCountForDelete(): int
+    {
+        return BackupRepository::where('server_id', $this->server->id)->count();
+    }
+
+    #[Computed]
+    public function backupCountForDelete(): int
+    {
+        return Backup::where('server_id', $this->server->id)->count();
+    }
+
+    #[Computed]
+    public function restoreCountForDelete(): int
+    {
+        return Restore::where('server_id', $this->server->id)->count();
+    }
+
     /**
      * Disk layout table rows: the scan-time `df` strings overlaid with the
      * newest measured usage per mount from `disk_usage_snapshots`, plus the
      * timestamp of the newest measurement used to label the table.
      *
-     * @return array{rows: list<array{filesystem: string, mounted_on: string, size: string, used: string, avail: string, use_percent: string, is_shared: bool, shared_source_host: string|null}>, measured_at: \Illuminate\Support\Carbon|null}
+     * @return array{rows: list<array{filesystem: string, mounted_on: string, size: string, used: string, avail: string, use_percent: string, is_shared: bool, shared_source_host: string|null}>, measured_at: Carbon|null}
      */
     #[Computed]
     public function diskLayoutReadings(): array
@@ -647,9 +693,27 @@ new #[Title('Server')] class extends Component {
     {
         $this->authorize('delete', $this->server);
 
-        $this->server->delete();
+        if (trim($this->deleteServerName) !== $this->server->name || !$this->acknowledgeRemoteDeletion) {
+            Flux::toast(variant: 'danger', text: __('Type the server name and acknowledge the remote data warning before deleting.'));
 
-        $audit->record(AuditAction::SERVER_DELETE, AuditResult::SUCCESS, Server::class, $this->server->id, $this->server->name);
+            return;
+        }
+
+        $deletedRepositoryCount = BackupRepository::where('server_id', $this->server->id)->count();
+        $deletedBackupCount = Backup::where('server_id', $this->server->id)->count();
+        $deletedRestoreCount = Restore::where('server_id', $this->server->id)->count();
+
+        DB::transaction(function () use ($audit, $deletedRepositoryCount, $deletedBackupCount, $deletedRestoreCount): void {
+            Restore::where('server_id', $this->server->id)->delete();
+
+            $this->server->delete();
+
+            $audit->record(AuditAction::SERVER_DELETE, AuditResult::SUCCESS, Server::class, $this->server->id, $this->server->name, [
+                'deleted_repository_count' => $deletedRepositoryCount,
+                'deleted_backup_count' => $deletedBackupCount,
+                'deleted_restore_count' => $deletedRestoreCount,
+            ]);
+        });
 
         Flux::toast(variant: 'success', text: __('Server deleted.'));
 
@@ -1231,12 +1295,41 @@ new #[Title('Server')] class extends Component {
                 </flux:subheading>
             </div>
 
+            <div class="space-y-3 text-sm">
+                <div>
+                    <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Repositories to be deleted') }}:</span>
+                    <span>{{ $this->repositoryCount }}</span>
+                </div>
+                <div>
+                    <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Backup runs to be deleted') }}:</span>
+                    <span>{{ $this->backupCount }}</span>
+                </div>
+                <div>
+                    <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Restore records to be deleted') }}:</span>
+                    <span>{{ $this->restoreCount }}</span>
+                </div>
+                <div class="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 ring-1 ring-amber-200 dark:ring-amber-900">
+                    <flux:text class="text-sm text-amber-700 dark:text-amber-300">
+                        {{ __('Deleting this server removes Storvanta\'s records only. The restic repositories and their snapshots remain in your storage account; because the repository paths and passwords are deleted, Storvanta will no longer be able to restore from them.') }}
+                    </flux:text>
+                </div>
+            </div>
+
+            <flux:input wire:model.live="deleteServerName" label="{{ __('Type the server name to confirm') }}" />
+
+            <div class="flex items-center gap-2">
+                <input type="checkbox" wire:model.live="acknowledgeRemoteDeletion" id="acknowledge-remote-deletion" class="h-4 w-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500" data-test="acknowledge-remote-deletion">
+                <label for="acknowledge-remote-deletion" class="text-sm text-zinc-700 dark:text-zinc-300">
+                    {{ __('I understand the remote snapshots remain but become unreachable through Storvanta.') }}
+                </label>
+            </div>
+
             <div class="flex justify-end space-x-2 rtl:space-x-reverse">
                 <flux:modal.close>
                     <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
                 </flux:modal.close>
 
-                <flux:button variant="danger" type="submit" data-test="confirm-delete-server">
+                <flux:button variant="danger" type="submit" data-test="confirm-delete-server" :disabled="!(trim($this->deleteServerName) === $this->server->name && $this->acknowledgeRemoteDeletion)">
                     {{ __('Delete server') }}
                 </flux:button>
             </div>

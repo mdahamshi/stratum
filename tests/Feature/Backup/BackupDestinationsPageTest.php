@@ -7,8 +7,10 @@ use App\Enums\BackupStatus;
 use App\Enums\BackupTrigger;
 use App\Enums\RestoreStatus;
 use App\Enums\ServerConnectionStatus;
+use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\BackupDestination;
+use App\Models\BackupRepository;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Models\User;
@@ -1673,4 +1675,95 @@ it('never calls forgetSnapshot when deleting a destination', function (): void {
         ->assertSet('showDeleteModal', false);
 
     expect(BackupDestination::find($destination->id))->toBeNull();
+});
+
+it('shows the repository count in the account delete confirmation', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Repo Destination',
+    ]);
+
+    $server1 = Server::factory()->create(['user_id' => $user->id]);
+    $server2 = Server::factory()->create(['user_id' => $user->id]);
+
+    BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server1->id,
+    ]);
+    BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server2->id,
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('confirmDelete', $destination);
+
+    $component->assertSee('Repositories to be deleted')
+        ->assertSee('2');
+});
+
+it('deleting an account removes its repository records', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Repo Destination',
+    ]);
+
+    $server1 = Server::factory()->create(['user_id' => $user->id]);
+    $server2 = Server::factory()->create(['user_id' => $user->id]);
+
+    $repo1 = BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server1->id,
+    ]);
+    $repo2 = BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server2->id,
+    ]);
+
+    expect(BackupRepository::where('backup_destination_id', $destination->id)->count())->toBe(2);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('confirmDelete', $destination)
+        ->call('delete')
+        ->assertSet('showDeleteModal', false);
+
+    expect(BackupDestination::find($destination->id))->toBeNull()
+        ->and(BackupRepository::find($repo1->id))->toBeNull()
+        ->and(BackupRepository::find($repo2->id))->toBeNull()
+        ->and(BackupRepository::where('backup_destination_id', $destination->id)->count())->toBe(0);
+});
+
+it('the destination delete audit context records the repository count', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Repo Destination',
+    ]);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('confirmDelete', $destination)
+        ->call('delete')
+        ->assertSet('showDeleteModal', false);
+
+    $log = AuditLog::where('action', AuditAction::DESTINATION_DELETE)
+        ->where('resource_id', $destination->id)
+        ->first();
+
+    expect($log)->not->toBeNull()
+        ->and($log->context['deleted_repository_count'])->toBe(1);
 });
