@@ -281,6 +281,19 @@ new #[Title('Backup Destinations')] class extends Component {
         return $query->orderBy('id')->paginate($this->repoPerPage);
     }
 
+    #[Computed]
+    public function hasAnyRepositories(): bool
+    {
+        return BackupRepository::query()->whereHas('server', fn($q) => $q->where('user_id', Auth::id()))->exists();
+    }
+
+    public function clearRepoFilters(): void
+    {
+        $this->repoSearch = '';
+        $this->repoDestinationFilter = '';
+        $this->resetPage();
+    }
+
     public function create(): void
     {
         $this->authorize('create', BackupDestination::class);
@@ -1459,16 +1472,29 @@ new #[Title('Backup Destinations')] class extends Component {
         <p class="mb-2 text-xs text-zinc-500 dark:text-zinc-400">{{ __('Scroll sideways to see all columns.') }}</p>
 
         @if ($this->repositories->isEmpty())
-            <div class="mt-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">
-                <flux:icon.archive-box variant="solid" class="size-10 text-zinc-400 dark:text-zinc-500" />
-                <flux:heading level="2" class="mt-4">{{ __('No repositories yet') }}</flux:heading>
-                <flux:text class="mt-2 max-w-sm">
-                    {{ __('Assign a backup destination to a server; its repository is created automatically.') }}
-                </flux:text>
-                <flux:button variant="primary" href="{{ route('servers.index') }}" class="mt-6" data-test="manage-servers">
-                    {{ __('Manage servers') }}
-                </flux:button>
-            </div>
+            @if (!$this->hasAnyRepositories())
+                <div class="mt-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">
+                    <flux:icon.archive-box variant="solid" class="size-10 text-zinc-400 dark:text-zinc-500" />
+                    <flux:heading level="2" class="mt-4">{{ __('No repositories yet') }}</flux:heading>
+                    <flux:text class="mt-2 max-w-sm">
+                        {{ __('Assign a backup destination to a server; its repository is created automatically.') }}
+                    </flux:text>
+                    <flux:button variant="primary" href="{{ route('servers.index') }}" class="mt-6" data-test="manage-servers">
+                        {{ __('Manage servers') }}
+                    </flux:button>
+                </div>
+            @else
+                <div data-test="no-repository-matches" class="mt-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">
+                    <flux:icon.archive-box variant="solid" class="size-10 text-zinc-400 dark:text-zinc-500" />
+                    <flux:heading level="2" class="mt-4">{{ __('No repositories match these filters') }}</flux:heading>
+                    <flux:text class="mt-2 max-w-sm">
+                        {{ __('Try a different search or clear the filters.') }}
+                    </flux:text>
+                    <flux:button variant="primary" wire:click="clearRepoFilters" class="mt-6" data-test="clear-repository-filters">
+                        {{ __('Clear filters') }}
+                    </flux:button>
+                </div>
+            @endif
         @else
             <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="{{ __('Repositories') }}" data-test="repositories-table-scroll">
                 <flux:table class="min-w-[56rem]">

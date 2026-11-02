@@ -1109,3 +1109,29 @@ it('names the target in the delete-repository modal', function (): void {
     expect($segment)->toContain('Web Host')
         ->and($segment)->toContain('/data/repo/path');
 });
+
+it('shows the no-match state when filters exclude all repositories', function (): void {
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->set('repoSearch', 'no-such-repository')
+        ->assertSeeHtml('data-test="no-repository-matches"')
+        ->assertSee('No repositories match these filters')
+        ->assertSeeHtml('data-test="clear-repository-filters"');
+
+    $component->call('clearRepoFilters')
+        ->assertDontSeeHtml('data-test="no-repository-matches"')
+        ->assertSee('/data/repo/path');
+});
+
+it('renders the empty state for a user with no repositories', function (): void {
+    $freshUser = User::factory()->create();
+    $this->actingAs($freshUser);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->assertSee('No repositories yet')
+        ->assertSeeHtml('data-test="manage-servers"')
+        ->assertDontSeeHtml('data-test="no-repository-matches"');
+});
