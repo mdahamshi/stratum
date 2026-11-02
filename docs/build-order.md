@@ -553,3 +553,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-02 task-533 Offer a permanent repository forget
 - 2026-11-02 task-534 Make the path prefix a validated create-time path
 - 2026-11-02 task-535 Document the permanent repository forget
+- 2026-11-02 task-536 Keep the in-flight bar on the running row

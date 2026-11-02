@@ -2106,3 +2106,41 @@ test('a later completed unpruned backup is still offered after a prune', functio
     $component->assertDontSee('#'.$prunedBackup->id, escape: false)
         ->assertSee('#'.$unprunedBackup->id, escape: false);
 });
+
+test('restore sticky bar keeps running restore progress when a higher-id queued restore exists', function (): void {
+    Queue::fake();
+
+    $runningRestore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->server->id,
+        'status' => RestoreStatus::RUNNING,
+        'progress_percent' => 80,
+        'progress_bytes_done' => 1024,
+        'progress_total_bytes' => 2048,
+        'started_at' => now()->subMinutes(10),
+    ]);
+
+    // higher-id QUEUED restore — must not replace the running row
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::QUEUED,
+        'progress_percent' => null,
+        'started_at' => null,
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    // The sticky bar must reflect the RUNNING restore, not the higher-id QUEUED one.
+    expect(substr_count($component->html(), 'aria-valuenow="80"'))->toBeGreaterThanOrEqual(2)
+        ->and($component->get('newestInFlightRestore')?->status)->toBe(RestoreStatus::RUNNING)
+        ->and($component->get('newestInFlightRestore')?->progress_percent)->toBe(80.0);
+
+    $component->call('$refresh');
+
+    expect(substr_count($component->html(), 'aria-valuenow="80"'))->toBeGreaterThanOrEqual(2)
+        ->and($component->get('newestInFlightRestore')?->status)->toBe(RestoreStatus::RUNNING)
+        ->and($component->get('newestInFlightRestore')?->progress_percent)->toBe(80.0);
+});

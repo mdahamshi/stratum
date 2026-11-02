@@ -71,6 +71,8 @@ new #[Title('Backup Plans')] class extends Component {
         $backups = Backup::whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
             ->whereHas('plan.server', fn($q) => $q->where('user_id', Auth::id()))
             ->with('plan.server', 'repository.destination')
+            ->orderByRaw("case when status = 'running' then 0 else 1 end")
+            ->orderByRaw('started_at desc nulls last')
             ->orderByDesc('id')
             ->get();
 

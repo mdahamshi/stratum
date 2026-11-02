@@ -232,3 +232,62 @@ test('plans-index sticky bar renders progress when running backup exists', funct
         ->assertSee('data-flux-progress', false)
         ->assertSee('refreshing live');
 });
+
+test('plans-index sticky bar keeps running backup progress when a higher-id queued backup exists', function (): void {
+    $server = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Running Server']);
+
+    $app = Application::factory()->create(['server_id' => $server->id, 'name' => 'App1']);
+    $item = StorageItem::factory()->forApplication($app, 'vol1', '/data1')
+        ->create(['server_id' => $server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $item->id]);
+
+    $plan = app(BackupPlanBuilder::class)->build($server);
+    $plan->update(['finalized_at' => now()]);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Test Dest',
+    ]);
+    $destination2 = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Test Dest 2',
+    ]);
+
+    // RUNNING backup at 80% — created first (lower id)
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'plan_id' => $plan->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
+        'status' => BackupStatus::RUNNING,
+        'phase' => BackupPhase::BACKING_UP,
+        'progress_percent' => 80,
+        'progress_bytes_done' => 1024,
+        'progress_total_bytes' => 2048,
+        'started_at' => now()->subMinutes(10),
+    ]);
+
+    // higher-id QUEUED backup at 0/null — must not replace the running row
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'plan_id' => $plan->id,
+        'repository_id' => backup_repository_for($server, $destination2)->id,
+        'status' => BackupStatus::QUEUED,
+        'progress_percent' => null,
+        'started_at' => null,
+    ]);
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::plans.index')
+        ->assertSee('data-test="in-flight-backup"', false)
+        ->assertSee('aria-valuenow="80"', false);
+
+    expect($component->get('inFlightBackups')->first()->status)->toBe(BackupStatus::RUNNING);
+
+    $component->call('$refresh')
+        ->assertSee('data-test="in-flight-backup"', false)
+        ->assertSee('aria-valuenow="80"', false);
+
+    expect($component->get('inFlightBackups')->first()->status)->toBe(BackupStatus::RUNNING);
+});

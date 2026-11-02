@@ -259,7 +259,9 @@ new #[Title('Restore')] class extends Component {
         return Restore::executingOn($this->selectedServer)
             ->whereHas('backup', fn($query) => $query->whereHas('repository.destination', fn($destQuery) => $destQuery->where('user_id', Auth::id())))
             ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
-            ->latest('id')
+            ->orderByRaw("case when status = 'running' then 0 else 1 end")
+            ->orderByRaw('started_at desc nulls last')
+            ->orderByDesc('id')
             ->first();
     }
 

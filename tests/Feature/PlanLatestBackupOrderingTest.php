@@ -61,10 +61,20 @@ it('generates SQL with nulls last ordering for latestBackup', function (): void 
     // nulls-last clause and filters via EXISTS subqueries. The latestBackup query
     // uses "plan_id" = ? directly and includes "started_at desc nulls last".
     $capturedSql = null;
+    // Prefer the latestBackup query, which filters by "plan_id" = ? directly,
+    // so the in-flight backups query (which also carries the nulls-last clause
+    // after the prefer-RUNNING ordering change) does not shadow it.
     foreach ($queries as $query) {
         $sql = $query['query'];
-        if (str_contains($sql, '"backups"') && str_contains($sql, 'order by')) {
-            if (str_contains($sql, 'started_at desc nulls last') || str_contains($sql, '"plan_id" = ?')) {
+        if (str_contains($sql, '"backups"') && str_contains($sql, 'order by') && str_contains($sql, '"plan_id" = ?')) {
+            $capturedSql = $sql;
+            break;
+        }
+    }
+    if ($capturedSql === null) {
+        foreach ($queries as $query) {
+            $sql = $query['query'];
+            if (str_contains($sql, '"backups"') && str_contains($sql, 'order by') && str_contains($sql, 'started_at desc nulls last')) {
                 $capturedSql = $sql;
                 break;
             }
