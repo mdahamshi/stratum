@@ -19,6 +19,7 @@ use App\Services\Backup\BackupRepositoryProvisioner;
 use App\Services\Backup\BackupRunDeleter;
 use App\Services\Backup\DestinationCheckResult;
 use App\Services\Backup\DestinationConnectionTester;
+use Carbon\Carbon;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
@@ -61,7 +62,7 @@ it('renders a repository row with server, path, status, and retention', function
         ->assertSee('Web Host')
         ->assertSee('/data/repo/path')
         ->assertSee('Initialized')
-        ->assertSee('7/4/12');
+        ->assertSee('7 daily / 4 weekly / 12 monthly');
 });
 
 it('renders the horizontal scroll wrapper and the mono path', function (): void {
@@ -1211,6 +1212,30 @@ it('the scroll region tag contains focus-visible:ring-2', function (): void {
     preg_match('/<[^>]*data-test="repositories-table-scroll"[^>]*>/', $html, $m);
     $tag = $m[0] ?? '';
     expect($tag)->toContain('focus-visible:ring-2');
+});
+
+it('renders the last backup relative time and a font-mono retention modal path', function (): void {
+    $this->travelTo(Carbon::parse('2026-01-01 12:00:00'));
+    $this->actingAs($this->user);
+
+    Backup::factory()->create([
+        'repository_id' => $this->repository->id,
+        'server_id' => $this->server->id,
+        'status' => BackupStatus::COMPLETED,
+        'completed_at' => now()->subDay(),
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+
+    $component->assertSee('1 day ago')
+        ->assertSeeHtml('title="2025-12-31 12:00:00"');
+
+    $component->call('editRetention', $this->repository)
+        ->assertSet('showRetentionModal', true);
+
+    preg_match('/data-modal="retention-repository".*?<\/ui-modal>/s', $component->html(), $m);
+    expect($m[0] ?? '')->toContain('font-mono text-xs');
 });
 
 it('renders the repository row actions with consistent labels', function (): void {

@@ -1536,7 +1536,11 @@ new #[Title('Backup Destinations')] class extends Component {
                                     </div>
                                 </flux:table.cell>
                                 <flux:table.cell>
-                                    {{ $latestBackup?->completed_at ?? '—' }}
+                                    @if ($latestBackup?->completed_at)
+                                        <span title="{{ $latestBackup->completed_at->toDateTimeString() }}">{{ $latestBackup->completed_at->diffForHumans() }}</span>
+                                    @else
+                                        —
+                                    @endif
                                 </flux:table.cell>
                                 <flux:table.cell align="end">
                                     @if ($repository->status() === 'purged')
@@ -1546,7 +1550,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                     @endif
                                 </flux:table.cell>
                                 <flux:table.cell>
-                                    {{ $repository->keep_daily }}/{{ $repository->keep_weekly }}/{{ $repository->keep_monthly }}
+                                    {{ $repository->keep_daily }} {{ __('daily') }} / {{ $repository->keep_weekly }} {{ __('weekly') }} / {{ $repository->keep_monthly }} {{ __('monthly') }}
                                 </flux:table.cell>
                                 <flux:table.cell align="end">
                                     <div class="flex items-center gap-2 justify-end">
@@ -1600,7 +1604,7 @@ new #[Title('Backup Destinations')] class extends Component {
             <form wire:submit="saveRetention" class="space-y-6">
                 <div>
                     <flux:heading size="lg">{{ __('Edit retention') }}</flux:heading>
-                    <flux:subheading>{{ $editingRetentionRepository?->path }}</flux:subheading>
+                    <flux:subheading class="font-mono text-xs">{{ $editingRetentionRepository?->path }}</flux:subheading>
                 </div>
                 <div class="space-y-4">
                     <flux:input type="number" wire:model="keepDaily" label="{{ __('Keep daily') }}" min="0" max="366" />
