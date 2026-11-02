@@ -525,3 +525,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-02 task-472 Make the adoption, migration, and purge-failure tests real
 - 2026-11-02 task-473 Cover the destructive repository actions against non-owners and wrong input
 - 2026-11-02 task-474 Restore the encryption-migration idempotency coverage
+- 2026-11-02 task-475 Align the umbrella's docs with the shipped code

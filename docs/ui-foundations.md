@@ -226,7 +226,7 @@ scrollable on small screens inside a wrapper with `overflow-x-auto`, `tabindex="
 and `role="region"`, with no separate mobile table. Status color mapping:
 Initialized → teal (recovery-teal), Not initialized → gray, Preferred → blue
 (access-blue), Historical → gray, Error → red. Brand tokens: Access Blue
-interactive, Recovery Teal verified/healthy only, Instrument Sans UI, system
+interactive, Recovery Teal verified/healthy states and the Initialized repository state, Instrument Sans UI, system
 mono technical values, dark pairs on every color, Flux free components,
 viewport-capped modals.
 

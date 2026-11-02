@@ -13,7 +13,7 @@ deleted, and users reasonably expect "delete run" to remove its remote data too.
 
 1. **Per-run delete forgets the snapshot.** `BackupRunDeleter::delete(Backup $backup)`
    calls `ResticWrapper::forgetSnapshot()` for the run's `snapshot_id` before the
-   DB transaction, using the destination-built env. No `--prune` is passed; space
+   DB transaction, using the repository-built env. No `--prune` is passed; space
    is reclaimed by the daily 03:30 `CleanupOldBackupsJob` prune.
 
 2. **Fail closed.** Forget must succeed before the DB delete. A forget failure

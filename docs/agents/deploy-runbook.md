@@ -42,6 +42,10 @@ Migrations run via a **one-shot compose service** (`migrate`) defined in both `d
 
 All three app roles (`app`, `horizon`, `scheduler`) depend on `migrate` with `condition: service_completed_successfully`. This guarantees migrations complete before any role starts — a failed migration blocks the entire stack instead of producing 500s on web routes. No Coolify release-command field entry is needed.
 
+### Contract migration: one-way orphan purge
+
+The `backup_repositories` contract migration (ADR 0006 decision 9) deletes pre-contract orphan backups and restores — rows with no `repository_id` — and has an **empty `down()`**. This is a **one-way** change. **Take a database backup before the first deploy that runs it**; the purge cannot be undone by rolling back the image.
+
 ## 15g — Rollback
 
 Coolify redeploys a previous SHA tag. The `docker-build-push.sh` script pushes both `:latest` and `:<short-sha>`. To roll back, reference the concrete tag form — either:
