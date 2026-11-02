@@ -211,6 +211,8 @@ The scheduler (`DuePlanScheduler`) resolves the server's `preferred_backup_desti
 
 Selective and always into a fresh location alongside the original — never in-place:
 
+**Purge cutoff:** If a repository has been purged (`purged_at` set), backups completed at or before `purged_at` are not restorable (the restore page and migration picker hide them). A backup completed after the purge remains restorable and can be used for restore or migration even though the repository was purged.
+
 ```
 ☑ Database   ☑ Persistent files   ☐ Cache (never backed up anyway)
 ```

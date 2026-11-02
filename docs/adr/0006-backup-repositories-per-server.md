@@ -34,6 +34,7 @@ The current `BackupDestination` fuses the storage account (driver, endpoint, buc
 - **Honest per-server stored-byte attribution**: Stored-byte attribution is per-server rather than amortized across all servers under one account.
 - **Shared bucket/provider failure still being shared**: If the S3/B2/R2 endpoint or bucket fails, all per-server repositories on that account are unavailable, since the destination (account) remains a single point of failure at the provider level.
 - **Repository-pinned restores**: A restore anchors to the repository's stored path and password; the account may rotate its driver/endpoint/bucket credentials without breaking the pin.
+- **Purge cutoff**: A repository purge (`purged_at`) makes backups completed at or before that time unrestorable (UI hides them); a backup completed after the purge remains restorable.
 - **ADR 0005's record-only rule remains in force**: Server and account deletion leave remote repository data untouched; only the database record is affected, consistent with the established record-only semantics.
 
 ## Alternatives Considered
