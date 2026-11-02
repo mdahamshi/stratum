@@ -71,6 +71,8 @@ new #[Title('Backup Destinations')] class extends Component {
 
     public $consentDeleteRepository = false;
 
+    public $deleteOutcome = 'hide';
+
     public $showPurgeRepositoryModal = false;
 
     #[Locked]
@@ -897,6 +899,7 @@ new #[Title('Backup Destinations')] class extends Component {
         $this->repositoryBackupCountForDelete = $repository->backups()->count();
         $this->repositoryRestoreCountForDelete = Restore::whereIn('backup_id', $repository->backups()->pluck('id'))->count();
         $this->consentDeleteRepository = false;
+        $this->resetDeleteOutcome();
         $this->showDeleteRepositoryModal = true;
     }
 
@@ -912,6 +915,17 @@ new #[Title('Backup Destinations')] class extends Component {
         $this->repositoryBackupCountForDelete = 0;
         $this->repositoryRestoreCountForDelete = 0;
         $this->consentDeleteRepository = false;
+        $this->resetDeleteOutcome();
+    }
+
+    protected function resetDeleteOutcome(): void
+    {
+        $this->deleteOutcome = 'hide';
+    }
+
+    protected function isPermanentDelete(): bool
+    {
+        return $this->deleteOutcome === 'forget';
     }
 
     public function deleteRepository(AuditLogger $audit): void
@@ -965,7 +979,11 @@ new #[Title('Backup Destinations')] class extends Component {
                     app(BackupRunDeleter::class)->deleteRecordOnly($backup);
                 }
 
-                $repository->delete();
+                if ($this->isPermanentDelete()) {
+                    $repository->forceDelete();
+                } else {
+                    $repository->delete();
+                }
             });
         } catch (RuntimeException $e) {
             $audit->record(AuditAction::REPOSITORY_DELETE, AuditResult::FAILURE, BackupRepository::class, $repository->id, $repository->path, ['blocked_by_in_flight' => true], Auth::id());
@@ -988,12 +1006,17 @@ new #[Title('Backup Destinations')] class extends Component {
             Auth::id(),
         );
 
-        Flux::toast(text: 'Repository deleted', variant: 'success');
+        if ($this->isPermanentDelete()) {
+            Flux::toast(text: 'Repository forgotten permanently', variant: 'success');
+        } else {
+            Flux::toast(text: 'Repository deleted', variant: 'success');
+        }
         $this->showDeleteRepositoryModal = false;
         $this->deletingRepository = null;
         $this->repositoryBackupCountForDelete = 0;
         $this->repositoryRestoreCountForDelete = 0;
         $this->consentDeleteRepository = false;
+        $this->resetDeleteOutcome();
     }
 
     public function deleteRepo(AuditLogger $audit): void
@@ -1604,6 +1627,9 @@ new #[Title('Backup Destinations')] class extends Component {
                     <flux:subheading>
                         {{ __('Deleting this repository hides the record only. Its path and password are retained, so the server can be re-assigned to the same repository. The restic repository and its snapshots remain in your storage account; Purge is the way to destroy the remote snapshots.') }}
                     </flux:subheading>
+                    <p class="text-sm text-zinc-600 dark:text-zinc-300">
+                        {{ __('Choose “Forget permanently” to hard-delete the Storvanta record instead; the restic repository and its snapshots remain in storage and must be removed manually or via the recovery kit.') }}
+                    </p>
                 </div>
                 @if ($repositoryBackupCountForDelete > 0 || $repositoryRestoreCountForDelete > 0)
                     <div class="space-y-3 text-sm">
@@ -1622,6 +1648,16 @@ new #[Title('Backup Destinations')] class extends Component {
                         {{ __('This repository is the preferred backup repository for server :server and cannot be deleted (repository path: :path).', ['server' => $deletingRepository->server->name, 'path' => $deletingRepository->path]) }}
                     </div>
                 @endif
+                <div class="space-y-2">
+                    <label class="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
+                        <input type="radio" wire:model.live="deleteOutcome" value="hide" class="h-4 w-4 border-zinc-300 text-blue-600 focus:ring-blue-500" data-test="delete-outcome-hide">
+                        {{ __('Hide (tombstone) — default') }}
+                    </label>
+                    <label class="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
+                        <input type="radio" wire:model.live="deleteOutcome" value="forget" class="h-4 w-4 border-zinc-300 text-blue-600 focus:ring-blue-500" data-test="delete-outcome-forget">
+                        {{ __('Forget permanently') }}
+                    </label>
+                </div>
                 <div class="flex items-center gap-2">
                     <input type="checkbox" wire:model.live="consentDeleteRepository" id="consent-delete-repository" class="h-4 w-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500" data-test="consent-delete-repository">
                     <label for="consent-delete-repository" class="text-sm text-zinc-700 dark:text-zinc-300">

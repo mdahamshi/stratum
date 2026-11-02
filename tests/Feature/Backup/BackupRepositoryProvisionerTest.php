@@ -134,3 +134,29 @@ it('does not create a new row when re-provisioning a soft-deleted repository', f
         ->and(BackupRepository::count())->toBe(1)
         ->and(BackupRepository::withTrashed()->count())->toBe(1);
 });
+
+it('creates a new repository with current path prefix after a forgotten (force-deleted) repository', function (): void {
+    $user = User::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'path_prefix' => 'test-001',
+    ]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+    $originalId = $repository->id;
+    $originalPassword = $repository->repository_password;
+
+    // Force delete the repository
+    $repository->forceDelete();
+
+    // Change the destination's path_prefix
+    $destination->update(['path_prefix' => 'storvanta']);
+
+    // Create a new repository for the same server and destination
+    $newRepository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+
+    expect($newRepository->id)->not->toBe($originalId)
+        ->and($newRepository->path)->toBe('storvanta/server-'.$server->getKey())
+        ->and($newRepository->repository_password)->not->toBe($originalPassword);
+});

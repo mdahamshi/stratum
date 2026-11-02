@@ -968,3 +968,70 @@ it('carries no loading indicator when consent is unchecked or checked', function
     preg_match('/<button[^>]*data-test="confirm-delete-repository"[^>]*>.*?<\/button>/s', $html, $matches);
     expect($matches[0] ?? '')->not->toContain('data-flux-loading-indicator');
 });
+
+it('keeps the repository as a tombstone when hide is selected', function (): void {
+    $this->actingAs($this->user);
+
+    // Create a completed backup and restore on the repository
+    $backup = Backup::factory()->create([
+        'repository_id' => $this->repository->id,
+        'server_id' => $this->server->id,
+        'status' => BackupStatus::COMPLETED,
+    ]);
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $backup->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $originalId = $this->repository->id;
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmDeleteRepository', $this->repository)
+        ->set('consentDeleteRepository', true)
+        ->set('deleteOutcome', 'hide')
+        ->call('deleteRepository')
+        ->assertSet('showDeleteRepositoryModal', false);
+
+    // Repository is soft-deleted (tombstone survives)
+    expect(BackupRepository::find($originalId))->toBeNull()
+        ->and(BackupRepository::withTrashed()->find($originalId))->not->toBeNull();
+});
+
+it('forgets the repository permanently when forget is selected', function (): void {
+    $this->actingAs($this->user);
+
+    // Create a completed backup and restore on the repository
+    $backup = Backup::factory()->create([
+        'repository_id' => $this->repository->id,
+        'server_id' => $this->server->id,
+        'status' => BackupStatus::COMPLETED,
+    ]);
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $backup->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $originalId = $this->repository->id;
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmDeleteRepository', $this->repository)
+        ->set('consentDeleteRepository', true)
+        ->set('deleteOutcome', 'forget')
+        ->call('deleteRepository')
+        ->assertSet('showDeleteRepositoryModal', false);
+
+    // Repository is hard-deleted
+    expect(BackupRepository::withTrashed()->find($originalId))->toBeNull();
+    // Backup and restore rows are removed
+    expect(Backup::find($backup->id))->toBeNull()
+        ->and(Restore::find($restore->id))->toBeNull();
+    // REPOSITORY_DELETE SUCCESS audit exists
+    expect(AuditLog::where('action', AuditAction::REPOSITORY_DELETE)
+        ->where('result', AuditResult::SUCCESS)
+        ->where('resource_id', $originalId)
+        ->exists())->toBeTrue();
+});
