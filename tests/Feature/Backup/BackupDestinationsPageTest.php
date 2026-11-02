@@ -2272,3 +2272,10 @@ it('shows the pinned location note only in the edit modal', function (): void {
         ->and(str_contains($editModalHtml, 'affects only repositories created afterward'))->toBeTrue()
         ->and(str_contains($editModalHtml, 'path_prefix'))->toBeTrue();
 });
+
+it('pins the sidebar and page name and the repositories tab', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $this->get(route('backups.destinations'))->assertSee('Backup Destinations')->assertSee('Repositories');
+});

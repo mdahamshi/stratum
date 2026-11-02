@@ -1554,7 +1554,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                             {{ __('Test') }}
                                         </flux:button>
                                         <flux:button size="xs" variant="ghost" wire:click="editRetention({{ $repository->id }})" data-test="retention-repository-{{ $repository->id }}">
-                                            {{ __('Retention') }}
+                                            {{ __('Edit retention') }}
                                         </flux:button>
                                         <flux:button size="xs" variant="ghost" wire:click="revealPassword({{ $repository->id }})" data-test="reveal-repository-{{ $repository->id }}">
                                             {{ __('Reveal') }}
@@ -1563,7 +1563,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                             {{ __('Recovery kit') }}
                                         </flux:button>
                                         <flux:button size="xs" variant="danger" wire:click="confirmPurgeRepository({{ $repository->id }})" data-test="purge-repository-{{ $repository->id }}">
-                                            {{ __('Purge snapshots') }}
+                                            {{ __('Purge repository') }}
                                         </flux:button>
                                         <flux:button size="xs" variant="ghost" color="danger" wire:click="confirmDeleteRepository({{ $repository->id }})" data-test="delete-repository-{{ $repository->id }}">
                                             {{ __('Delete') }}

@@ -407,7 +407,7 @@ it('the purge modal states the remote deletion and shows the repository path', f
         ->call('confirmPurgeRepository', $this->repository)
         ->assertSet('showPurgeRepositoryModal', true);
 
-    $component->assertSee('Purge snapshots')
+    $component->assertSee('Purge repository')
         ->assertSee('This permanently deletes every snapshot in this repository and reclaims space. Past backup and restore records are kept, but their snapshots can no longer be restored. This cannot be undone.')
         ->assertSee('/data/repo/path')
         ->assertSee('Backup records referencing this repository')
@@ -1211,4 +1211,14 @@ it('the scroll region tag contains focus-visible:ring-2', function (): void {
     preg_match('/<[^>]*data-test="repositories-table-scroll"[^>]*>/', $html, $m);
     $tag = $m[0] ?? '';
     expect($tag)->toContain('focus-visible:ring-2');
+});
+
+it('renders the repository row actions with consistent labels', function (): void {
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->assertSee('Edit retention')
+        ->assertSee('Purge repository')
+        ->assertDontSee('Purge snapshots');
 });
