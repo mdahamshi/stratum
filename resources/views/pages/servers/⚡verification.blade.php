@@ -33,6 +33,13 @@ new #[Title('Verification')] class extends Component {
     public bool $integrityPending = false;
     public bool $opsBarDismissed = false;
 
+    public ?int $expandedRunId = null;
+
+    public function toggleRunDetails(int $runId): void
+    {
+        $this->expandedRunId = $this->expandedRunId === $runId ? null : $runId;
+    }
+
     public function mount(Server $server): void
     {
         $this->authorize('view', $server);
@@ -415,11 +422,12 @@ new #[Title('Verification')] class extends Component {
                         <flux:table.column align="end">{{ __('RTO') }}</flux:table.column>
                         <flux:table.column align="end">{{ __('Started') }}</flux:table.column>
                         <flux:table.column align="end">{{ __('Completed') }}</flux:table.column>
+                        <flux:table.column align="end">{{ __('Details') }}</flux:table.column>
                     </flux:table.columns>
 
                     <flux:table.rows>
                         @foreach ($this->runs as $run)
-                            <flux:table.row :key="$run->id" :data-test="$this->runId === $run->id ? 'run-highlight-'.$run->id : null" x-init="{{ $this->runId === $run->id ? '$el.scrollIntoView({ behavior: \'smooth\', block: \'nearest\' })' : '' }}" :class="$this->runId === $run->id ? 'ring-2 ring-access-blue dark:ring-access-blue' : ''">
+                            <flux:table.row :key="$run->id" wire:click="toggleRunDetails({{ $run->id }})" :data-test="$this->runId === $run->id ? 'run-highlight-'.$run->id : null" x-init="{{ $this->runId === $run->id ? '$el.scrollIntoView({ behavior: \'smooth\', block: \'nearest\' })' : '' }}" :class="$this->runId === $run->id ? 'ring-2 ring-access-blue dark:ring-access-blue' : ''">
                                 <flux:table.cell>{{ $run->kind->label() }}</flux:table.cell>
                                 <flux:table.cell>
                                     <flux:badge :color="$run->status->badgeColor()">{{ $run->status->label() }}
@@ -443,7 +451,58 @@ new #[Title('Verification')] class extends Component {
                                 <flux:table.cell align="end">
                                     {{ $run->completed_at?->diffForHumans() ?? '—' }}
                                 </flux:table.cell>
+                                <flux:table.cell align="end">
+                                    <flux:button variant="ghost" size="xs" icon="chevron-down" wire:click.stop="toggleRunDetails({{ $run->id }})" data-test="toggle-run-details-{{ $run->id }}">
+                                        {{ __('Details') }}
+                                    </flux:button>
+                                </flux:table.cell>
                             </flux:table.row>
+
+                            {{-- Expandable Details Row --}}
+                            <tr wire:show="$wire.expandedRunId === {{ $run->id }}" class="bg-zinc-50 dark:bg-zinc-800/50" {!! $expandedRunId === $run->id ? 'data-test="run-details-' . $run->id . '"' : '' !!}>
+                                <td colspan="6" class="px-4 py-4">
+                                    <div class="space-y-4 dark:text-zinc-300">
+                                        @php
+                                            $runResults = is_array($run->results) ? $run->results : [];
+                                            $isFailed = $run->status === \App\Enums\VerificationRunStatus::FAILED;
+                                            $error = $isFailed && isset($runResults['error']) ? $runResults['error'] : null;
+                                            $hasError = is_string($error) && trim($error) !== '';
+                                        @endphp
+
+                                        @if ($isFailed)
+                                            <div class="p-4 rounded-lg bg-red-50 dark:bg-red-950/40 ring-1 ring-red-200 dark:ring-red-900">
+                                                <flux:text class="text-xs font-medium text-red-600 dark:text-red-400 mb-1">
+                                                    {{ __('Failure') }}</flux:text>
+                                                <div class="font-mono text-sm text-red-600 dark:text-red-400 max-h-24 overflow-auto break-all">
+                                                    @if ($hasError)
+                                                        {{ $error }}
+                                                    @else
+                                                        {{ __('Run failed — no error output was captured.') }}
+                                                    @endif
+                                                </div>
+                                            </div>
+                                        @endif
+
+                                        @if (isset($runResults['health_check']) || isset($runResults['disk_space']) || isset($runResults['restore_safety']))
+                                            <div class="p-4 rounded-lg bg-white dark:bg-zinc-900 ring-1 ring-zinc-200 dark:ring-zinc-700">
+                                                <flux:text class="text-xs uppercase tracking-wide text-zinc-400 mb-2">
+                                                    {{ __('Results') }}</flux:text>
+                                                <div class="space-y-1 font-mono text-sm">
+                                                    @if (isset($runResults['health_check']))
+                                                        <div><span class="text-zinc-500">health_check:</span> {{ $runResults['health_check'] }}</div>
+                                                    @endif
+                                                    @if (isset($runResults['disk_space']))
+                                                        <div><span class="text-zinc-500">disk_space:</span> {{ is_array($runResults['disk_space']) ? json_encode($runResults['disk_space']) : $runResults['disk_space'] }}</div>
+                                                    @endif
+                                                    @if (isset($runResults['restore_safety']))
+                                                        <div><span class="text-zinc-500">restore_safety:</span> {{ is_array($runResults['restore_safety']) ? json_encode($runResults['restore_safety']) : $runResults['restore_safety'] }}</div>
+                                                    @endif
+                                                </div>
+                                            </div>
+                                        @endif
+                                    </div>
+                                </td>
+                            </tr>
                         @endforeach
                     </flux:table.rows>
                 </flux:table>

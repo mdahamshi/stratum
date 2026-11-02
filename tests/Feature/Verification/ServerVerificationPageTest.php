@@ -572,3 +572,66 @@ it('dismiss lifecycle: bar hides on dismiss and re-appears on new in-flight run 
     $component->assertSee('in-flight-bar')
         ->assertSee('Verification run in progress');
 });
+
+it('shows failure details for failed run with error', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->failed()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+        'results' => ['error' => 'Restore failed: permission denied'],
+    ]);
+
+    $this->actingAs($f['user']);
+    Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleRunDetails', $run->id)
+        ->assertSeeHtml('data-test="toggle-run-details-'.$run->id.'"')
+        ->assertSeeHtml('data-test="run-details-'.$run->id.'"')
+        ->assertSee('Restore failed: permission denied');
+});
+
+it('shows placeholder for failed run without error', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->failed()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+        'results' => [],
+    ]);
+
+    $this->actingAs($f['user']);
+    Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleRunDetails', $run->id)
+        ->assertSeeHtml('data-test="toggle-run-details-'.$run->id.'"')
+        ->assertSeeHtml('data-test="run-details-'.$run->id.'"')
+        ->assertSee('Run failed — no error output was captured.');
+});
+
+it('shows health_check and disk_space for passed run when present', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+        'results' => [
+            'health_check' => 'ok',
+            'disk_space' => ['free' => '100GB'],
+        ],
+    ]);
+
+    $this->actingAs($f['user']);
+    Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleRunDetails', $run->id)
+        ->assertSeeHtml('data-test="toggle-run-details-'.$run->id.'"')
+        ->assertSeeHtml('data-test="run-details-'.$run->id.'"')
+        ->assertSee('health_check')
+        ->assertSee('ok')
+        ->assertSee('disk_space');
+});
