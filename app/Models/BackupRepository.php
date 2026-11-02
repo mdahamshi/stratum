@@ -62,9 +62,11 @@ class BackupRepository extends Model
     /**
      * Pin the account's location onto the row at creation.
      *
-     * The provisioner copies these values explicitly; this hook keeps every
-     * other creation path from writing a row whose location can drift with
-     * later account edits now that `driver` is non-null.
+     * This hook is the single writer of `driver`, `endpoint`, `bucket`, and
+     * `region`: it fills any of them that are still null from the destination,
+     * covering factories and every create path. The provisioner no longer
+     * copies these values, so a row's location can never drift from the
+     * account's at creation.
      */
     protected static function booted(): void
     {

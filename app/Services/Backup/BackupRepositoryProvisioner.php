@@ -29,10 +29,6 @@ class BackupRepositoryProvisioner
             ],
             [
                 'path' => $this->pathFor($server, $destination),
-                'driver' => $destination->driver,
-                'endpoint' => $destination->endpoint,
-                'bucket' => $destination->bucket,
-                'region' => $destination->region,
                 'repository_password' => Str::password(48),
                 'keep_daily' => $destination->keep_daily ?? 7,
                 'keep_weekly' => $destination->keep_weekly ?? 4,

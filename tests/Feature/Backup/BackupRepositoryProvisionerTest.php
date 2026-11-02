@@ -71,7 +71,7 @@ test('generates and encrypts the repository password', function (): void {
         ->and(strlen($repository->repository_password))->toBe(48);
 });
 
-it('copies the account location onto the repository', function (): void {
+it('pins the account location onto the repository via the creating hook', function (): void {
     $user = User::factory()->create();
     $destination = BackupDestination::factory()->create([
         'user_id' => $user->id,
