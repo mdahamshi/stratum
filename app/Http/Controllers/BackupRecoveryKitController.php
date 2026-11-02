@@ -19,24 +19,7 @@ class BackupRecoveryKitController
 
         $kit = $builder->forServer($server);
 
-        $audit->record(
-            AuditAction::RECOVERY_KIT_DOWNLOAD,
-            AuditResult::SUCCESS,
-            Server::class,
-            $server->id,
-            $server->name,
-            ['repository_count' => count($kit['repositories'])],
-        );
-
-        return response()->streamDownload(
-            fn () => print json_encode($kit, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
-            'storvanta-recovery-kit-'.$kit['scope']['type'].'-'.$kit['scope']['id'].'-'.now()->format('Y-m-d').'.json',
-            [
-                'Content-Type' => 'application/json',
-                'Cache-Control' => 'no-store, no-cache, must-revalidate',
-                'Pragma' => 'no-cache',
-            ],
-        );
+        return $this->streamKit($kit, Server::class, $server->id, $server->name, $audit);
     }
 
     public function destination(BackupDestination $destination, RecoveryKitBuilder $builder, AuditLogger $audit): StreamedResponse
@@ -45,12 +28,20 @@ class BackupRecoveryKitController
 
         $kit = $builder->forDestination($destination);
 
+        return $this->streamKit($kit, BackupDestination::class, $destination->id, $destination->name, $audit);
+    }
+
+    /**
+     * @param  array<string, mixed>  $kit
+     */
+    private function streamKit(array $kit, string $subjectClass, int $subjectId, string $subjectLabel, AuditLogger $audit): StreamedResponse
+    {
         $audit->record(
             AuditAction::RECOVERY_KIT_DOWNLOAD,
             AuditResult::SUCCESS,
-            BackupDestination::class,
-            $destination->id,
-            $destination->name,
+            $subjectClass,
+            $subjectId,
+            $subjectLabel,
             ['repository_count' => count($kit['repositories'])],
         );
 
