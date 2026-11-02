@@ -20,6 +20,7 @@ use App\Models\StorageItem;
 use App\Models\User;
 use App\Services\Backup\ResticRepository;
 use App\Support\ByteSize;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
@@ -918,4 +919,44 @@ test('clearing backupId in backup mode renders page with selectedBackup null and
 
     // No RunMigrationJob should be dispatched
     Queue::assertNotPushed(RunMigrationJob::class);
+});
+
+test('purged repository: backup completed before purge is not offered in availableBackups', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-before-purge',
+        'completed_at' => now()->subDays(2),
+    ]);
+
+    $repository = $backup->repository;
+    $repository->purged_at = Carbon::now()->subDay();
+    $repository->save();
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup');
+
+    // The purged backup should not appear in the backup select
+    $component->assertDontSee('#'.$backup->id, escape: false);
+});
+
+test('purged repository: backup completed after purge IS offered in availableBackups', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-after-purge',
+        'completed_at' => now()->subHour(),
+    ]);
+
+    $repository = $backup->repository;
+    $repository->purged_at = Carbon::now()->subDay();
+    $repository->save();
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup');
+
+    // The post-purge backup should appear in the backup select
+    $component->assertSee('#'.$backup->id, escape: false);
 });

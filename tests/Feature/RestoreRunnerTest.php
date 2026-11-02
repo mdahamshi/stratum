@@ -18,6 +18,7 @@ use App\Services\Backup\ResticRepositoryBusyException;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreRunner;
 use App\Services\Restore\RestoreTreeRetention;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -1434,4 +1435,59 @@ it('restores from the backup\'s repository path after the destination path chang
         ->and($allCommands)->toContain('location-a-bucket')
         ->and($allCommands)->not->toContain('https://b.example.com')
         ->and($allCommands)->not->toContain('location-b-bucket');
+});
+
+test('pre-purge backup: throws InvalidArgumentException naming the purge before snapshot checks', function (): void {
+    [$server, $destination, $backup, $restore] = createRestorableFixtures();
+
+    // Set up a purged repository with purge date before backup completion
+    $repository = $backup->repository;
+    $repository->purged_at = Carbon::now()->subDay();
+    $repository->save();
+
+    $backup->completed_at = Carbon::now()->subDays(2);
+    $backup->save();
+
+    $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+    $executed = [];
+    [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+
+    try {
+        $runner->run($restore);
+        $this->fail('Expected InvalidArgumentException');
+    } catch (InvalidArgumentException $e) {
+        expect($e->getMessage())->toContain('purged');
+    }
+
+    $restore->refresh();
+    expect($restore->status)->toBe(RestoreStatus::FAILED)
+        ->and($restore->error)->toContain('purged');
+
+    // No executor commands should have been dispatched (refused before snapshot checks)
+    expect($executed)->toBeEmpty();
+});
+
+test('post-purge backup: allowed to restore normally', function (): void {
+    config(['restore.base_dir' => '/var/tmp/test-restores']);
+    [$server, $destination, $backup, $restore] = createRestorableFixtures();
+
+    // Set up a purged repository with purge date before backup completion
+    $repository = $backup->repository;
+    $repository->purged_at = Carbon::now()->subDay();
+    $repository->save();
+
+    // But this backup was completed AFTER the purge
+    $backup->completed_at = Carbon::now()->subHour();
+    $backup->save();
+
+    $snapshotPaths = ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"];
+    $executed = [];
+    [$runner, $executor] = makeRestoreRunner($server, $executed, $snapshotPaths);
+    $runner->run($restore);
+
+    $restore->refresh();
+    expect($restore->status)->toBe(RestoreStatus::COMPLETED);
+
+    // Restore should have executed normally
+    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->count())->toBe(1);
 });

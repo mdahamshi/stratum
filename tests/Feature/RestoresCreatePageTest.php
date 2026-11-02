@@ -2031,3 +2031,35 @@ test('the snapshot-browser modal is capped to the viewport width', function (): 
     expect($openingTag)->toContain('w-[calc(100vw-2rem)]')
         ->and($openingTag)->toContain('max-w-4xl');
 });
+
+test('purged repository: completed backup before purge is not listed in backups', function (): void {
+    $repository = $this->backup->repository;
+    $repository->purged_at = Carbon::now()->subDay();
+    $repository->save();
+
+    // The existing backup was completed before the purge
+    $this->backup->completed_at = Carbon::now()->subDays(2);
+    $this->backup->save();
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    // The purged backup should not appear in the backups dropdown
+    $component->assertDontSee('#'.$this->backup->id, escape: false);
+});
+
+test('purged repository: completed backup after purge IS listed in backups', function (): void {
+    $repository = $this->backup->repository;
+    $repository->purged_at = Carbon::now()->subDay();
+    $repository->save();
+
+    // The existing backup was completed AFTER the purge
+    $this->backup->completed_at = Carbon::now()->subHour();
+    $this->backup->save();
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    // The post-purge backup should appear in the backups dropdown
+    $component->assertSee('#'.$this->backup->id, escape: false);
+});

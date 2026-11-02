@@ -80,7 +80,7 @@ new #[Title('Restore')] class extends Component {
             return collect();
         }
 
-        return Backup::query()->where('server_id', $this->selectedServer->id)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('repository.destination', fn($query) => $query->where('user_id', Auth::id()))->with('repository.destination')->orderByDesc('id')->get();
+        return Backup::query()->where('server_id', $this->selectedServer->id)->restorable()->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('repository.destination', fn($query) => $query->where('user_id', Auth::id()))->with('repository.destination')->orderByDesc('id')->get();
     }
 
     #[Computed]
@@ -409,7 +409,7 @@ new #[Title('Restore')] class extends Component {
 
         $backup = null;
         if ($server !== null) {
-            $backup = Backup::query()->where('server_id', $server->id)->where('id', $this->backupId)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('repository.destination', fn($query) => $query->where('user_id', Auth::id()))->with('repository.destination')->first();
+            $backup = Backup::query()->where('server_id', $server->id)->restorable()->where('id', $this->backupId)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('repository.destination', fn($query) => $query->where('user_id', Auth::id()))->with('repository.destination')->first();
         }
 
         // Authorize FIRST (16c) — even if null, the policy will deny
@@ -437,7 +437,7 @@ new #[Title('Restore')] class extends Component {
 
         $backup = null;
         if ($server !== null) {
-            $backup = Backup::query()->where('server_id', $server->id)->where('id', $this->backupId)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('repository.destination', fn($query) => $query->where('user_id', Auth::id()))->with('repository.destination')->first();
+            $backup = Backup::query()->where('server_id', $server->id)->restorable()->where('id', $this->backupId)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('repository.destination', fn($query) => $query->where('user_id', Auth::id()))->with('repository.destination')->first();
         }
 
         $this->authorize('view', $server);

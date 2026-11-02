@@ -7,6 +7,7 @@ use App\Enums\BackupStatus;
 use App\Enums\BackupTrigger;
 use Database\Factories\BackupFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -77,6 +78,27 @@ class Backup extends Model
     public function restores(): HasMany
     {
         return $this->hasMany(Restore::class);
+    }
+
+    /**
+     * Scope a query to only include backups that are restorable.
+     *
+     * A backup is restorable when:
+     * - Its repository is not purged (purged_at is null), OR
+     * - Its completed_at is after the repository's purged_at
+     *
+     * Backups completed at or before the purge are excluded.
+     *
+     * @param  Builder<Backup>  $query
+     * @return Builder<Backup>
+     */
+    public function scopeRestorable(Builder $query): Builder
+    {
+        return $query->where(function (Builder $q) {
+            $q->whereHas('repository', fn (Builder $q) => $q->whereNull('purged_at'))
+                ->orWhereHas('repository', fn (Builder $q) => $q->whereNotNull('purged_at')
+                    ->whereColumn('backups.completed_at', '>', 'backup_repositories.purged_at'));
+        });
     }
 
     /**

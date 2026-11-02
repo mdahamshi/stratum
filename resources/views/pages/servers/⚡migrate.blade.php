@@ -197,7 +197,7 @@ new #[Title('Migrate')] class extends Component {
     #[Computed]
     public function availableBackups(): Collection
     {
-        return Backup::query()->where('server_id', $this->server->id)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('repository.destination', fn($q) => $q->where('user_id', Auth::id()))->with('repository.destination')->orderByDesc('id')->limit(50)->get();
+        return Backup::query()->where('server_id', $this->server->id)->restorable()->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('repository.destination', fn($q) => $q->where('user_id', Auth::id()))->with('repository.destination')->orderByDesc('id')->limit(50)->get();
     }
 
     /**

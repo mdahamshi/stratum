@@ -17,6 +17,7 @@ use App\Services\Backup\ResticJsonParser;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticRepositoryBusyException;
 use App\Services\Backup\ResticWrapper;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Config;
 
 /**
@@ -329,6 +330,19 @@ class RestoreRunner
             // Guard: target server deleted (relation resolves to null)
             if ($restore->target_server_id !== null && $executionServer === null) {
                 throw new \InvalidArgumentException('target server no longer exists');
+            }
+
+            // Purge cutoff: refuse backups completed at or before their repository's purge
+            if ($backup->repository->purged_at !== null && $backup->completed_at !== null) {
+                /** @var Carbon $backupCompletedAt */
+                $backupCompletedAt = $backup->completed_at;
+                /** @var Carbon $repositoryPurgedAt */
+                $repositoryPurgedAt = $backup->repository->purged_at;
+                if ($backupCompletedAt->lte($repositoryPurgedAt)) {
+                    throw new \InvalidArgumentException(
+                        "Backup {$backup->getKey()} is not restorable: it was completed on {$backupCompletedAt->toIso8601String()} which is at or before the repository was purged on {$repositoryPurgedAt->toIso8601String()}"
+                    );
+                }
             }
 
             // R7: only a COMPLETED backup with a known snapshot is restorable
