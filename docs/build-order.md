@@ -532,3 +532,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-02 task-486 Pin the recovery kit to the repository location
 - 2026-11-02 task-487 Clear the initialized stamp when a probe finds nothing
 - 2026-11-02 task-488 Route the destination success toasts through Flux
+- 2026-11-02 task-489 Assert the real disabled attribute in the destructive-modal tests

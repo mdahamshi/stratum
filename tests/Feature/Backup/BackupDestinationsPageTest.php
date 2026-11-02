@@ -1678,9 +1678,16 @@ it('requires acknowledgement when the account has repositories but no backups', 
 
     $html = $component->html();
     preg_match('/<button\b[^>]*data-test="confirm-delete-destination"[^>]*>/', $html, $match);
-    expect($match[0] ?? '')->toContain('disabled');
+    expect(preg_match('/\sdisabled(?=[\s>=])/', $match[0] ?? ''))->toBe(1);
 
-    $component->call('delete');
+    $component->set('consentDeleteDestination', true);
+
+    $enabledHtml = $component->html();
+    preg_match('/<button\b[^>]*data-test="confirm-delete-destination"[^>]*>/', $enabledHtml, $enabledMatch);
+    expect(preg_match('/\sdisabled(?=[\s>=])/', $enabledMatch[0] ?? ''))->toBe(0);
+
+    $component->set('consentDeleteDestination', false)
+        ->call('delete');
 
     expect(BackupDestination::find($destination->id))->not->toBeNull()
         ->and(BackupRepository::find($repository->id))->not->toBeNull();

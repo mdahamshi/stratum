@@ -954,6 +954,10 @@ test('closing the delete modal resets the typed name and acknowledgement', funct
         ->assertSet('deleteServerName', $server->name)
         ->assertSet('acknowledgeRemoteDeletion', true);
 
+    $enabledHtml = $component->html();
+    preg_match('/<button\b[^>]*data-test="confirm-delete-server"[^>]*>/', $enabledHtml, $enabledMatch);
+    expect(preg_match('/\sdisabled(?=[\s>=])/', $enabledMatch[0] ?? ''))->toBe(0);
+
     $component->call('closeDeleteServerModal')
         ->assertSet('deleteServerName', '')
         ->assertSet('acknowledgeRemoteDeletion', false)
@@ -966,5 +970,5 @@ test('closing the delete modal resets the typed name and acknowledgement', funct
 
     $html = $component->html();
     preg_match('/<button\b[^>]*data-test="confirm-delete-server"[^>]*>/', $html, $match);
-    expect($match[0] ?? '')->toContain('disabled');
+    expect(preg_match('/\sdisabled(?=[\s>=])/', $match[0] ?? ''))->toBe(1);
 });
