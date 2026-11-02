@@ -290,6 +290,8 @@ new #[Title('Backup Destinations')] class extends Component {
     {
         $this->authorize('create', BackupDestination::class);
 
+        $this->path_prefix = trim((string) $this->path_prefix, '/');
+
         $validated = $this->validate($this->formRules());
 
         $destination = BackupDestination::create([
@@ -337,6 +339,8 @@ new #[Title('Backup Destinations')] class extends Component {
     {
         $this->authorize('update', $this->editingDestination);
 
+        $this->path_prefix = trim((string) $this->path_prefix, '/');
+
         $validated = $this->validate($this->formRules());
 
         $updateData = [
@@ -345,7 +349,6 @@ new #[Title('Backup Destinations')] class extends Component {
             'endpoint' => $validated['endpoint'] ?? null,
             'bucket' => $validated['bucket'] ?? null,
             'region' => $validated['region'] ?? null,
-            'path_prefix' => $validated['path_prefix'] ?? null,
             'keep_daily' => $validated['keep_daily'] ?? 7,
             'keep_weekly' => $validated['keep_weekly'] ?? 4,
             'keep_monthly' => $validated['keep_monthly'] ?? 12,

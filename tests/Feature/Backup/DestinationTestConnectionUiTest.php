@@ -75,7 +75,7 @@ it('renders each verdict verbatim, persisting and queueing nothing', function (
         ->set('region', 'us-east-1')
         ->set('accessKey', 'AKIATYPED')
         ->set('secretKey', 'typed-secret')
-        ->set('path_prefix', 'rest:https://acct.example.com/stratum-backups')
+        ->set('path_prefix', 'acct/stratum-backups')
         ->set('testServerId', (string) $server->id)
         ->call('testConnection')
         ->assertOk()
@@ -95,7 +95,7 @@ it('renders each verdict verbatim, persisting and queueing nothing', function (
         ->and($calls[0]['destination']->endpoint)->toBe('acct.example.com')
         ->and($calls[0]['destination']->bucket)->toBe('stratum-backups')
         ->and($calls[0]['destination']->region)->toBe('us-east-1')
-        ->and($calls[0]['destination']->path_prefix)->toBe('rest:https://acct.example.com/stratum-backups')
+        ->and($calls[0]['destination']->path_prefix)->toBe('acct/stratum-backups')
         ->and($calls[0]['destination']->access_key)->toBe('AKIATYPED')
         ->and($calls[0]['destination']->secret_key)->toBe('typed-secret');
 })->with([
@@ -350,7 +350,7 @@ it('renders the phase name and elapsed seconds in the failure callout', function
         ->set('region', 'us-east-1')
         ->set('accessKey', 'AKIATYPED')
         ->set('secretKey', 'typed-secret')
-        ->set('path_prefix', 'rest:https://acct.example.com/stratum-backups')
+        ->set('path_prefix', 'acct/stratum-backups')
         ->set('testServerId', (string) $server->id)
         ->call('testConnection')
         ->assertOk()

@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Enums\BackupDriver;
+use App\Rules\RelativePath;
 use App\Rules\RetentionSetNotAllZero;
 use App\Services\Backup\Drivers\DriverRegistry;
 use Illuminate\Foundation\Http\FormRequest;
@@ -27,6 +28,13 @@ class StoreBackupDestinationRequest extends FormRequest
     public function authorize(): bool
     {
         return true;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('path_prefix') && is_string($this->input('path_prefix'))) {
+            $this->merge(['path_prefix' => trim($this->input('path_prefix'), '/')]);
+        }
     }
 
     /**
@@ -65,7 +73,7 @@ class StoreBackupDestinationRequest extends FormRequest
             'region' => ['nullable', 'string', 'max:255'],
             'access_key' => ['required', 'string'],
             'secret_key' => ['required', 'string'],
-            'path_prefix' => ['nullable', 'string', 'max:255'],
+            'path_prefix' => ['nullable', 'string', 'max:255', new RelativePath],
             'keep_daily' => ['nullable', 'integer', 'min:0', 'max:366', new RetentionSetNotAllZero('keep_daily', 'keep_weekly', 'keep_monthly')],
             'keep_weekly' => ['nullable', 'integer', 'min:0', 'max:52'],
             'keep_monthly' => ['nullable', 'integer', 'min:0', 'max:12'],
@@ -96,7 +104,7 @@ class StoreBackupDestinationRequest extends FormRequest
             'region' => ['nullable', 'string', 'max:255'],
             'accessKey' => $credentials,
             'secretKey' => $credentials,
-            'path_prefix' => ['nullable', 'string', 'max:255'],
+            'path_prefix' => ['nullable', 'string', 'max:255', new RelativePath],
             'keep_daily' => ['nullable', 'integer', 'min:0', 'max:366', new RetentionSetNotAllZero('keep_daily', 'keep_weekly', 'keep_monthly')],
             'keep_weekly' => ['nullable', 'integer', 'min:0', 'max:52'],
             'keep_monthly' => ['nullable', 'integer', 'min:0', 'max:12'],

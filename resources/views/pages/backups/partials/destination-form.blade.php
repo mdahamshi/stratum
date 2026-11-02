@@ -51,8 +51,12 @@
     </div>
 
     <flux:field>
-        <flux:label>{{ __('Path prefix') }}</flux:label>
-        <flux:input wire:model="path_prefix" placeholder="rest:https://s3.example.com/bucket/path" />
+        <flux:label>{{ __('Repository path prefix (new repositories only)') }}</flux:label>
+        @if ($editingDestination)
+            <flux:input wire:model="path_prefix" placeholder="acme/backups" readonly />
+        @else
+            <flux:input wire:model="path_prefix" placeholder="acme/backups" />
+        @endif
         <flux:error name="path_prefix" />
     </flux:field>
 

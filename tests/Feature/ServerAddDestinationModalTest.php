@@ -78,7 +78,7 @@ it('creates a destination from the create page and auto-selects it as the prefer
         ->set('bucket', 'my-bucket')
         ->set('accessKey', 'AKIA123')
         ->set('secretKey', 'secret123')
-        ->set('path_prefix', 'rest:https://s3.example.com/bucket/path')
+        ->set('path_prefix', 'acme/backups')
         ->call('store')
         ->assertHasNoErrors();
 
@@ -137,7 +137,7 @@ it('creates a destination from the edit page and auto-selects it as the preferre
         ->set('bucket', 'my-bucket')
         ->set('accessKey', 'AKIA123')
         ->set('secretKey', 'secret123')
-        ->set('path_prefix', 'rest:https://s3.example.com/bucket/path')
+        ->set('path_prefix', 'acme/backups')
         ->call('store')
         ->assertHasNoErrors();
 

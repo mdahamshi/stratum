@@ -140,6 +140,8 @@ new #[Title('Edit Server')] class extends Component {
         $this->authorize('create', BackupDestination::class);
 
         try {
+            $this->path_prefix = trim((string) $this->path_prefix, '/');
+
             $validated = $this->validate(StoreBackupDestinationRequest::livewireRules($this->driver));
 
             $destination = BackupDestination::create([

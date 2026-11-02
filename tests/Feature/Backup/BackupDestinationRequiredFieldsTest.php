@@ -555,3 +555,32 @@ it('rejects out-of-range retention values', function (): void {
         ->and($validator->errors()->has('keep_weekly'))->toBeTrue()
         ->and($validator->errors()->has('keep_monthly'))->toBeTrue();
 });
+
+it('accepts a valid relative path prefix', function (): void {
+    $payload = backupDestinationPayload(BackupDriver::S3->value);
+    $payload['path_prefix'] = 'acme/backups';
+
+    $validator = Validator::make($payload, StoreBackupDestinationRequest::destinationRules());
+
+    expect($validator->fails())->toBeFalse();
+});
+
+it('rejects a path prefix containing a scheme', function (): void {
+    $payload = backupDestinationPayload(BackupDriver::S3->value);
+    $payload['path_prefix'] = 'rest:https://s3.example.com/bucket/path';
+
+    $validator = Validator::make($payload, StoreBackupDestinationRequest::destinationRules());
+
+    expect($validator->fails())->toBeTrue()
+        ->and($validator->errors()->has('path_prefix'))->toBeTrue();
+});
+
+it('rejects a path prefix containing a dot-dot segment', function (): void {
+    $payload = backupDestinationPayload(BackupDriver::S3->value);
+    $payload['path_prefix'] = 'foo/../bar';
+
+    $validator = Validator::make($payload, StoreBackupDestinationRequest::destinationRules());
+
+    expect($validator->fails())->toBeTrue()
+        ->and($validator->errors()->has('path_prefix'))->toBeTrue();
+});

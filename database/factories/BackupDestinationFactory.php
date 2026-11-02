@@ -27,7 +27,7 @@ class BackupDestinationFactory extends Factory
             'region' => fake()->optional()->randomElement(['us-east-1', 'eu-central-1']),
             'access_key' => fake()->bothify('???#####'),
             'secret_key' => fake()->bothify('???###???###'),
-            'path_prefix' => 'rest:'.fake()->domainName(),
+            'path_prefix' => fake()->slug(),
             'keep_daily' => 7,
             'keep_weekly' => 4,
             'keep_monthly' => 12,

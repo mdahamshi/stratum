@@ -46,7 +46,7 @@ it('creates a destination with correct fields', function (): void {
         ->set('region', 'us-east-1')
         ->set('accessKey', 'AKIA123')
         ->set('secretKey', 'secret123')
-        ->set('path_prefix', 'rest:https://s3.amazonaws.com/my-bucket')
+        ->set('path_prefix', 'acme/backups')
         ->call('store')
         ->assertSet('showCreateModal', false);
 
@@ -60,7 +60,7 @@ it('creates a destination with correct fields', function (): void {
         ->and($destination->region)->toBe('us-east-1')
         ->and($destination->access_key)->toBe('AKIA123')
         ->and($destination->secret_key)->toBe('secret123')
-        ->and($destination->path_prefix)->toBe('rest:https://s3.amazonaws.com/my-bucket');
+        ->and($destination->path_prefix)->toBe('acme/backups');
 
     // Audit log assertion for create
     $this->assertDatabaseHas('audit_logs', [
@@ -811,18 +811,18 @@ it('persists repository changes on edit', function (): void {
         'user_id' => $user->id,
         'name' => 'Test Destination',
         'driver' => 's3',
-        'path_prefix' => 'rest:old-repo.example.com/path',
+        'path_prefix' => 'old-repo/path',
     ]);
 
     Livewire::test('pages::backups.destinations')
         ->call('edit', $destination)
         ->set('name', 'Updated Name')
-        ->set('path_prefix', 'rest:new-repo.example.com/path')
+        ->set('path_prefix', 'new-repo/path')
         ->call('update')
         ->assertSet('showEditModal', false);
 
     $destination->refresh();
-    expect($destination->path_prefix)->toBe('rest:new-repo.example.com/path');
+    expect($destination->path_prefix)->toBe('old-repo/path');
 });
 
 it('the account form has no repository password field', function (): void {
@@ -1965,7 +1965,7 @@ it('shows a repository count column instead of the repository path column in the
     $destination = BackupDestination::factory()->create([
         'user_id' => $user->id,
         'name' => 'Counted Destination',
-        'path_prefix' => 'rest:https://example.com/bucket/path',
+        'path_prefix' => 'hidden/prefix',
     ]);
 
     $server = Server::factory()->create(['user_id' => $user->id]);
@@ -1983,7 +1983,7 @@ it('shows a repository count column instead of the repository path column in the
 
     $component->assertSee('Repositories')
         ->assertSeeHtml('<span data-test="destination-repositories-'.$destination->id.'">2</span>')
-        ->assertDontSee('rest:https://example.com/bucket/path');
+        ->assertDontSee('hidden/prefix');
 });
 
 it('refuses deleting a destination with in-flight restore runs', function (): void {
@@ -2056,4 +2056,97 @@ it('refuses deleting a destination with in-flight restore runs', function (): vo
         'resource_id' => $destination->id,
         'result' => AuditResult::SUCCESS->value,
     ]);
+});
+
+it('renders the new path prefix label and placeholder on the create form', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->assertSee('Repository path prefix (new repositories only)')
+        ->assertSeeHtml('placeholder="acme/backups"');
+});
+
+it('rejects a path prefix containing a scheme on create', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('name', 'Bad Prefix')
+        ->set('driver', 's3')
+        ->set('bucket', 'bucket')
+        ->set('accessKey', 'AKIA123')
+        ->set('secretKey', 'secret123')
+        ->set('path_prefix', 'rest:https://s3.example.com/bucket/path')
+        ->call('store')
+        ->assertHasErrors(['path_prefix']);
+
+    expect(BackupDestination::count())->toBe(0);
+});
+
+it('rejects a path prefix containing a dot-dot segment on create', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('name', 'Bad Prefix')
+        ->set('driver', 's3')
+        ->set('bucket', 'bucket')
+        ->set('accessKey', 'AKIA123')
+        ->set('secretKey', 'secret123')
+        ->set('path_prefix', 'foo/../bar')
+        ->call('store')
+        ->assertHasErrors(['path_prefix']);
+
+    expect(BackupDestination::count())->toBe(0);
+});
+
+it('rejects an invalid path prefix on edit without changing the stored value', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Prefix Edit',
+        'driver' => 's3',
+        'bucket' => 'bucket',
+        'path_prefix' => 'original/prefix',
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->set('path_prefix', 'rest:https://example.com/x')
+        ->call('update')
+        ->assertHasErrors(['path_prefix']);
+
+    $destination->refresh();
+    expect($destination->path_prefix)->toBe('original/prefix');
+});
+
+it('renders the path prefix read-only on edit and leaves the stored value unchanged', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Prefix Edit',
+        'driver' => 's3',
+        'bucket' => 'bucket',
+        'path_prefix' => 'original/prefix',
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->assertSeeHtml('readonly="readonly"')
+        ->set('name', 'Renamed')
+        ->set('path_prefix', 'changed/prefix')
+        ->call('update')
+        ->assertSet('showEditModal', false);
+
+    $destination->refresh();
+    expect($destination->name)->toBe('Renamed')
+        ->and($destination->path_prefix)->toBe('original/prefix');
 });
