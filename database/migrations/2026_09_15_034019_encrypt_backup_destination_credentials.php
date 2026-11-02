@@ -18,6 +18,9 @@ return new class extends Migration
             $updates = [];
 
             foreach (['access_key', 'secret_key', 'repository_password'] as $column) {
+                if (! property_exists($row, $column)) {
+                    continue;
+                }
                 $value = $row->$column;
                 if ($value !== null) {
                     try {
@@ -47,6 +50,9 @@ return new class extends Migration
             $updates = [];
 
             foreach (['access_key', 'secret_key', 'repository_password'] as $column) {
+                if (! property_exists($row, $column)) {
+                    continue;
+                }
                 $value = $row->$column;
                 if ($value !== null) {
                     try {

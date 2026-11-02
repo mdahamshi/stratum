@@ -14,7 +14,7 @@ beforeEach(function (): void {
     $this->user = User::factory()->create();
 });
 
-it('stores ciphertext at DB layer for all three credential columns', function (): void {
+it('stores ciphertext at DB layer for both credential columns', function (): void {
     $destination = BackupDestination::factory()->create([
         'user_id' => $this->user->id,
         'access_key' => 'AKIAIOSFODNN7EXAMPLE',
@@ -37,6 +37,58 @@ it('stores ciphertext at DB layer for all three credential columns', function ()
     expect($raw->endpoint)->toBe('https://s3.example.com');
     expect($raw->bucket)->toBe('my-bucket');
     expect($raw->region)->toBe('us-east-1');
+});
+
+it('converts legacy plaintext rows via data migration', function (): void {
+    // Seed a plaintext row directly (bypassing model casts)
+    $id = DB::table('backup_destinations')->insertGetId([
+        'user_id' => $this->user->id,
+        'name' => 'Legacy Destination',
+        'driver' => 's3',
+        'endpoint' => 'https://s3.legacy.com',
+        'bucket' => 'legacy-bucket',
+        'region' => 'eu-west-1',
+        'access_key' => 'LEGACY-ACCESS-KEY',
+        'secret_key' => 'LEGACY-SECRET-KEY',
+        'keep_daily' => 7,
+        'keep_weekly' => 4,
+        'keep_monthly' => 12,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    // Run the REAL migration's up() method on demand
+    $migration = require database_path('migrations/2026_09_15_034019_encrypt_backup_destination_credentials.php');
+    $migration->up();
+
+    // Now the row should be readable through the model (casts decrypt transparently)
+    $destination = BackupDestination::find($id);
+
+    expect($destination->access_key)->toBe('LEGACY-ACCESS-KEY');
+    expect($destination->secret_key)->toBe('LEGACY-SECRET-KEY');
+    expect($destination->endpoint)->toBe('https://s3.legacy.com');
+    expect($destination->bucket)->toBe('legacy-bucket');
+    expect($destination->region)->toBe('eu-west-1');
+});
+
+it('migration is idempotent - running twice does not double-encrypt', function (): void {
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'access_key' => 'IDEMPOTENT-KEY',
+        'secret_key' => 'IDEMPOTENT-SECRET',
+    ]);
+
+    $rawAfterFirst = DB::table('backup_destinations')->where('id', $destination->id)->first();
+
+    // Run migration again (simulate re-running) - use REAL migration
+    $migration = require database_path('migrations/2026_09_15_034019_encrypt_backup_destination_credentials.php');
+    $migration->up();
+
+    $rawAfterSecond = DB::table('backup_destinations')->where('id', $destination->id)->first();
+
+    // Values should be unchanged (still decryptable to original)
+    expect(Crypt::decryptString($rawAfterSecond->access_key))->toBe('IDEMPOTENT-KEY');
+    expect(Crypt::decryptString($rawAfterSecond->secret_key))->toBe('IDEMPOTENT-SECRET');
 });
 
 it('factory-created destinations work with ResticRepository credential assembly', function (): void {
