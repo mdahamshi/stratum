@@ -278,6 +278,69 @@ it('triggers connection test auto-run when a credential is changed on save', fun
         ->and($destination->secret_key)->toBe('OLD_SECRET');
 });
 
+it('auto-runs the connection test against the first connected server with a repository for the destination', function (): void {
+    $user = User::factory()->create();
+    $alpha = Server::factory()->for($user)->create(['name' => 'Alpha Box', 'connection_status' => ServerConnectionStatus::CONNECTED]);
+    $beta = Server::factory()->for($user)->create(['name' => 'Beta Box', 'connection_status' => ServerConnectionStatus::CONNECTED]);
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'driver' => 's3',
+        'access_key' => 'OLD_KEY',
+        'secret_key' => 'OLD_SECRET',
+    ]);
+    backup_repository_for($beta, $destination);
+
+    $calls = [];
+    bindProbeTester(
+        DestinationCheckResult::uninitialized(),
+        $calls
+    );
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination);
+
+    $component->set('accessKey', 'NEW_KEY')
+        ->call('update');
+
+    expect($calls)->toHaveCount(1)
+        ->and($calls[0]['server']->name)->toBe('Beta Box');
+
+    $component->assertSee('Connected — repository will be initialized on first backup')
+        ->assertSet('showEditModal', true);
+});
+
+it('skips the auto-run probe and closes the edit modal when no connected server has a repository for the destination', function (): void {
+    $user = User::factory()->create();
+    Server::factory()->for($user)->create(['name' => 'Solo Box', 'connection_status' => ServerConnectionStatus::CONNECTED]);
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'driver' => 's3',
+        'access_key' => 'OLD_KEY',
+        'secret_key' => 'OLD_SECRET',
+    ]);
+
+    $calls = [];
+    bindProbeTester(
+        DestinationCheckResult::uninitialized(),
+        $calls
+    );
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination);
+
+    $component->set('accessKey', 'NEW_KEY')
+        ->call('update')
+        ->assertSet('showEditModal', false);
+
+    expect($calls)->toBe([]);
+
+    $component->assertDontSee('Failed:');
+});
+
 it('deletes a destination', function (): void {
     $user = User::factory()->create();
     $this->actingAs($user);

@@ -377,9 +377,15 @@ new #[Title('Backup Destinations')] class extends Component {
 
         $autoRanTest = false;
         if (!empty($changedCredentials) && $this->connectedServers->isNotEmpty()) {
-            $this->testServerId = $this->connectedServers->first()->id;
-            $this->testConnection($tester);
-            $autoRanTest = true;
+            $serverIds = $this->editingDestination->repositories()->pluck('server_id');
+
+            $server = $this->connectedServers->first(fn(Server $server) => $serverIds->contains($server->id));
+
+            if ($server !== null) {
+                $this->testServerId = $server->id;
+                $this->testConnection($tester);
+                $autoRanTest = true;
+            }
         }
 
         $audit->record(AuditAction::DESTINATION_UPDATE, AuditResult::SUCCESS, BackupDestination::class, $this->editingDestination->id, $this->editingDestination->name);
