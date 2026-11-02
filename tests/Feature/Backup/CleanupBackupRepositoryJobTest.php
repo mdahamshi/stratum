@@ -1,6 +1,7 @@
 <?php
 
 use App\Contracts\ServerExecutor;
+use App\Enums\BackupStatus;
 use App\Jobs\CleanupBackupRepositoryJob;
 use App\Jobs\CleanupOldBackupsJob;
 use App\Models\Backup;
@@ -125,4 +126,56 @@ it('implements ShouldQueue', function (): void {
     $job = new CleanupBackupRepositoryJob($this->repository->id);
 
     expect($job)->toBeInstanceOf(ShouldQueue::class);
+});
+
+it('stamps pruned_at on the backup rows whose snapshot_id is in the returned list and leaves the others untouched', function (): void {
+    $prunedSnapshots = ['snap-prune-1', 'snap-prune-2'];
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldReceive('forget')
+        ->once()
+        ->andReturn($prunedSnapshots);
+
+    $pruned1 = Backup::factory()->create([
+        'repository_id' => $this->repository->id,
+        'server_id' => $this->server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-prune-1',
+    ]);
+    $pruned2 = Backup::factory()->create([
+        'repository_id' => $this->repository->id,
+        'server_id' => $this->server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-prune-2',
+    ]);
+    $untouched = Backup::factory()->create([
+        'repository_id' => $this->repository->id,
+        'server_id' => $this->server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-kept',
+    ]);
+
+    (new CleanupBackupRepositoryJob($this->repository->id))->handle($runner);
+
+    expect($pruned1->fresh()->pruned_at)->not->toBeNull()
+        ->and($pruned2->fresh()->pruned_at)->not->toBeNull()
+        ->and($untouched->fresh()->pruned_at)->toBeNull();
+});
+
+it('no-ops when forget returns an empty list', function (): void {
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldReceive('forget')
+        ->once()
+        ->andReturn([]);
+
+    $backup = Backup::factory()->create([
+        'repository_id' => $this->repository->id,
+        'server_id' => $this->server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-kept',
+    ]);
+
+    (new CleanupBackupRepositoryJob($this->repository->id))->handle($runner);
+
+    expect($backup->fresh()->pruned_at)->toBeNull();
 });

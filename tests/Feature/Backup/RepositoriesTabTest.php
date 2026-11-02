@@ -826,3 +826,54 @@ it('re-provisioning the same server+destination restores the soft-deleted row wi
         ->and($reprovisioned->deleted_at)->toBeNull()
         ->and(BackupRepository::count())->toBe(1);
 });
+
+it('shows the latest unpruned completed backup size and ignores a pruned backup', function (): void {
+    $this->actingAs($this->user);
+
+    // Pruned backup with a stored size — must be ignored by the size column.
+    $prunedBackup = Backup::factory()->create([
+        'repository_id' => $this->repository->id,
+        'server_id' => $this->server->id,
+        'status' => BackupStatus::COMPLETED,
+        'completed_at' => now()->subHour(),
+        'pruned_at' => now()->subMinutes(30),
+        'manifest' => ['snapshot' => ['stored_bytes' => 104857600]], // 100 MB
+    ]);
+
+    // Older unpruned backup with a different size — this is the one shown.
+    $unprunedBackup = Backup::factory()->create([
+        'repository_id' => $this->repository->id,
+        'server_id' => $this->server->id,
+        'status' => BackupStatus::COMPLETED,
+        'completed_at' => now()->subDays(2),
+        'pruned_at' => null,
+        'manifest' => ['snapshot' => ['stored_bytes' => 52428800]], // 50 MB
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+
+    // The size column shows the unpruned backup's size, not the pruned one's.
+    $component->assertSee('50 MB')
+        ->assertDontSee('100 MB');
+});
+
+it('shows the existing empty-size state when a repository has only a pruned backup', function (): void {
+    $this->actingAs($this->user);
+
+    Backup::factory()->create([
+        'repository_id' => $this->repository->id,
+        'server_id' => $this->server->id,
+        'status' => BackupStatus::COMPLETED,
+        'completed_at' => now()->subHour(),
+        'pruned_at' => now()->subMinutes(30),
+        'manifest' => ['snapshot' => ['stored_bytes' => 104857600]], // 100 MB
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+
+    // No unpruned completed backup exists: the size column shows the em dash.
+    $component->assertSeeHtml('—')
+        ->assertDontSee('100 MB');
+});

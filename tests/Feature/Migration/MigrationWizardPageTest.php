@@ -960,3 +960,45 @@ test('purged repository: backup completed after purge IS offered in availableBac
     // The post-purge backup should appear in the backup select
     $component->assertSee('#'.$backup->id, escape: false);
 });
+
+test('pruned backup is not offered in the migration picker', function (): void {
+    $prunedBackup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-pruned',
+        'pruned_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup');
+
+    // The pruned backup must not surface as a migration source
+    $component->assertDontSee('#'.$prunedBackup->id, escape: false);
+});
+
+test('a later completed unpruned backup is still offered in the migration picker after a prune', function (): void {
+    $prunedBackup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-pruned',
+        'pruned_at' => now(),
+        'completed_at' => now()->subHours(2),
+    ]);
+
+    $unprunedBackup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-unpruned',
+        'pruned_at' => null,
+        'completed_at' => now()->subHour(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup');
+
+    $component->assertDontSee('#'.$prunedBackup->id, escape: false)
+        ->assertSee('#'.$unprunedBackup->id, escape: false);
+});

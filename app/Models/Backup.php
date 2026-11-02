@@ -23,6 +23,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $snapshot_id
  * @property Carbon|null $started_at
  * @property Carbon|null $completed_at
+ * @property Carbon|null $pruned_at
  * @property array<string, mixed>|null $manifest
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -41,6 +42,7 @@ use Illuminate\Support\Carbon;
     'snapshot_id',
     'started_at',
     'completed_at',
+    'pruned_at',
     'manifest',
     'trigger',
     'triggered_by',
@@ -89,12 +91,15 @@ class Backup extends Model
      *
      * Backups completed at or before the purge are excluded.
      *
+     * Pruned backups (pruned_at is not null) are excluded: their snapshot has
+     * been removed by retention cleanup and can no longer be restored.
+     *
      * @param  Builder<Backup>  $query
      * @return Builder<Backup>
      */
     public function scopeRestorable(Builder $query): Builder
     {
-        return $query->where(function (Builder $q) {
+        return $query->whereNull('pruned_at')->where(function (Builder $q) {
             $q->whereHas('repository', fn (Builder $q) => $q->whereNull('purged_at'))
                 ->orWhereHas('repository', fn (Builder $q) => $q->whereNotNull('purged_at')
                     ->whereColumn('backups.completed_at', '>', 'backup_repositories.purged_at'));
@@ -119,6 +124,7 @@ class Backup extends Model
             'progress_total_files' => 'integer',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
+            'pruned_at' => 'datetime',
             'manifest' => 'array',
         ];
     }

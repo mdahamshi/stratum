@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Models\Backup;
 use App\Models\BackupRepository;
 use App\Services\Backup\BackupRunner;
 use Illuminate\Bus\Queueable;
@@ -48,6 +49,13 @@ class CleanupBackupRepositoryJob implements ShouldQueue
             $repository->keep_monthly,
             $repository,
         );
+
+        if (! empty($prunedSnapshots)) {
+            Backup::query()
+                ->where('repository_id', $repository->id)
+                ->whereIn('snapshot_id', $prunedSnapshots)
+                ->update(['pruned_at' => now()]);
+        }
 
         Log::info('CleanupBackupRepositoryJob: pruned snapshots', [
             'backup_repository_id' => $repository->getKey(),

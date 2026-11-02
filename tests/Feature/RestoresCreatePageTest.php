@@ -2063,3 +2063,46 @@ test('purged repository: completed backup after purge IS listed in backups', fun
     // The post-purge backup should appear in the backups dropdown
     $component->assertSee('#'.$this->backup->id, escape: false);
 });
+
+test('pruned backup is not offered in the restore picker', function (): void {
+    $prunedBackup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-pruned',
+        'pruned_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    // The pruned backup must not surface as a restore option
+    $component->assertDontSee('#'.$prunedBackup->id, escape: false);
+});
+
+test('a later completed unpruned backup is still offered after a prune', function (): void {
+    $prunedBackup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-pruned',
+        'pruned_at' => now(),
+        'completed_at' => now()->subHours(2),
+    ]);
+
+    $unprunedBackup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-unpruned',
+        'pruned_at' => null,
+        'completed_at' => now()->subHour(),
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    // The pruned backup is excluded while the unpruned one is still offered
+    $component->assertDontSee('#'.$prunedBackup->id, escape: false)
+        ->assertSee('#'.$unprunedBackup->id, escape: false);
+});

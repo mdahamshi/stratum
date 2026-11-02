@@ -1443,7 +1443,7 @@ new #[Title('Backup Destinations')] class extends Component {
                     <flux:table.rows>
                         @foreach ($this->repositories as $repository)
                             @php
-                                $latestBackup = $repository->backups()->where('status', \App\Enums\BackupStatus::COMPLETED)->latest('completed_at')->first();
+                                $latestBackup = $repository->backups()->where('status', \App\Enums\BackupStatus::COMPLETED)->whereNull('pruned_at')->latest('completed_at')->first();
                             @endphp
                             <flux:table.row :key="$repository->id">
                                 <flux:table.cell>{{ $repository->server?->name ?? '—' }}</flux:table.cell>
