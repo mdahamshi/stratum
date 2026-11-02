@@ -1058,3 +1058,38 @@ it('testRepository toast carries the phased verdict text', function (): void {
                 && str_contains($text, 'Failed at SSH after 1 s: boom');
         });
 });
+
+it('refuses to test a repository on a disconnected server', function (): void {
+    $this->actingAs($this->user);
+
+    $this->server->update(['connection_status' => ServerConnectionStatus::FAILED]);
+
+    $tester = Mockery::mock(DestinationConnectionTester::class);
+    $tester->shouldNotReceive('test');
+    app()->instance(DestinationConnectionTester::class, $tester);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('testRepository', $this->repository, $tester)
+        ->assertDispatched('toast-show', function ($name, $params) {
+            $text = $params['slots']['text'] ?? '';
+
+            return ($params['dataset']['variant'] ?? null) === 'danger'
+                && $text === 'The repository server is not connected; reconnect the server before testing.';
+        });
+});
+
+it('pins flux loading wiring on the row Test button', function (): void {
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+
+    $html = $component->html();
+    preg_match('/<button[^>]*data-test="test-repository-'.$this->repository->id.'"[^>]*>/', $html, $matches);
+    $button = $matches[0] ?? '';
+
+    expect($button)
+        ->toContain('wire:target="testRepository('.$this->repository->id.')"')
+        ->and($button)->toContain('wire:loading.attr="data-flux-loading"');
+});

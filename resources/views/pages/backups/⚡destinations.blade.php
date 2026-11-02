@@ -741,8 +741,13 @@ new #[Title('Backup Destinations')] class extends Component {
     {
         $this->authorize('update', $repository);
 
-        $result = $tester->test($repository->server, $repository->destination, $repository);
+        if ($repository->server->connection_status !== ServerConnectionStatus::CONNECTED) {
+            Flux::toast(variant: 'danger', text: __('The repository server is not connected; reconnect the server before testing.'));
 
+            return;
+        }
+
+        $result = $tester->test($repository->server, $repository->destination, $repository);
         $repository->recordCheck($result->status);
 
         Flux::toast(variant: $result->status === DestinationCheckStatus::FAILED ? 'danger' : 'success', text: DestinationCheckResult::verdictMessage($result->status, $result->message(), $result->phase?->name, $result->elapsedMs));
