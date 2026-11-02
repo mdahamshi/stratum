@@ -115,6 +115,11 @@ class BackupRepository extends Model
             ->exists();
     }
 
+    public function isOwnedBy(User|int $user): bool
+    {
+        return ($user instanceof User ? $user->getKey() : $user) === $this->server?->user_id;
+    }
+
     public function purgeRefusal(): ?string
     {
         if ($this->server->connection_status !== ServerConnectionStatus::CONNECTED) {

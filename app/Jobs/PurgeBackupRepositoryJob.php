@@ -69,7 +69,7 @@ class PurgeBackupRepositoryJob implements ShouldBeUnique, ShouldQueue
         }
 
         try {
-            if ($repository->server->user_id !== $this->userId) {
+            if (! $repository->isOwnedBy($this->userId)) {
                 $audit->record(
                     AuditAction::REPOSITORY_PURGE,
                     AuditResult::FAILURE,

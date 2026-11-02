@@ -9,16 +9,16 @@ class BackupRepositoryPolicy
 {
     public function view(User $user, BackupRepository $backupRepository): bool
     {
-        return $user->id === $backupRepository->server?->user_id;
+        return $backupRepository->isOwnedBy($user);
     }
 
     public function update(User $user, BackupRepository $backupRepository): bool
     {
-        return $user->id === $backupRepository->server?->user_id;
+        return $backupRepository->isOwnedBy($user);
     }
 
     public function delete(User $user, BackupRepository $backupRepository): bool
     {
-        return $user->id === $backupRepository->server?->user_id;
+        return $backupRepository->isOwnedBy($user);
     }
 }
