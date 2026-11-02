@@ -13,6 +13,7 @@ use App\Models\BackupRepository;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Services\Backup\DestinationCheckResult;
 use App\Services\Backup\DestinationConnectionTester;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -536,4 +537,58 @@ it('a probe that finds an initialized repository stamps initialized_at', functio
     $fresh = $this->repository->fresh();
     expect($fresh->initialized_at)->not->toBeNull()
         ->and($fresh->last_check_status)->toBe('ok');
+});
+
+it('a non-owner cannot reveal or delete a repository', function (): void {
+    $this->actingAs($this->otherUser);
+
+    // Test revealPassword
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+
+    $instance = $component->instance();
+
+    $response = $component->call('revealPassword', $this->repository);
+    $response->assertForbidden();
+
+    // Test confirmDeleteRepository
+    $component2 = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+
+    $instance2 = $component2->instance();
+
+    $response2 = $component2->call('confirmDeleteRepository', $this->repository);
+    $response2->assertForbidden();
+
+    // Direct component instance calls throw AuthorizationException
+    expect(fn () => $instance->revealPassword($this->repository, app(AuditLogger::class)))
+        ->toThrow(AuthorizationException::class);
+
+    expect(fn () => $instance2->confirmDeleteRepository($this->repository))
+        ->toThrow(AuthorizationException::class);
+
+    // No audit log written
+    expect(AuditLog::where('action', AuditAction::REPOSITORY_PASSWORD_REVEAL)->exists())->toBeFalse();
+    expect(AuditLog::where('action', AuditAction::REPOSITORY_DELETE)->exists())->toBeFalse();
+
+    // Repository still exists
+    expect(BackupRepository::find($this->repository->id))->not->toBeNull();
+});
+
+it('purge refuses a non-empty wrong path', function (): void {
+    Queue::fake();
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmPurgeRepository', $this->repository)
+        ->assertSet('showPurgeRepositoryModal', true);
+
+    // Set wrong path and try to purge
+    $component->set('purgePathConfirmation', 'wrong/path')
+        ->call('purgeRepository')
+        ->assertSet('showPurgeRepositoryModal', true);
+
+    Queue::assertNothingPushed();
 });
