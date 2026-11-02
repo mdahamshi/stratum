@@ -1529,7 +1529,8 @@ new #[Title('Backup Destinations')] class extends Component {
                                         @else
                                             <flux:badge color="gray">{{ __('Not initialized') }}</flux:badge>
                                         @endif
-                                        @if ($repository->backup_destination_id === $repository->server?->preferred_backup_destination_id)
+                                        @if ($repository->server?->preferred_backup_destination_id === null)
+                                        @elseif ($repository->backup_destination_id === $repository->server->preferred_backup_destination_id)
                                             <flux:badge color="blue">{{ __('Preferred') }}</flux:badge>
                                         @else
                                             <flux:badge color="gray">{{ __('Historical') }}</flux:badge>

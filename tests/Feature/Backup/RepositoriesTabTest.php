@@ -774,9 +774,9 @@ it('a purged repository without completed backups after purge shows Purged badge
     $component = Livewire::test('pages::backups.destinations')
         ->call('setActiveTab', 'repositories');
 
-    // Should show Purged badge (gray) and Preferred/Historical badge
+    // Should show Purged badge (gray); no Preferred/Historical badge when
+    // the server has no preferred destination.
     $component->assertSeeHtml('Purged')
-        ->assertSeeHtml('Historical')
         ->assertSeeHtml('—'); // size is em dash
 });
 
@@ -1266,4 +1266,28 @@ it('renders the repository row actions with consistent labels', function (): voi
         ->assertSee('Edit retention')
         ->assertSee('Purge repository')
         ->assertDontSee('Purge snapshots');
+});
+
+it('renders no Historical badge when the server has no preferred destination', function (): void {
+    $this->actingAs($this->user);
+
+    $this->server->update(['preferred_backup_destination_id' => null]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+
+    $component->assertSee('Initialized')
+        ->assertDontSee('Historical');
+});
+
+it('renders Historical for the fixture repository when a preferred destination differs', function (): void {
+    $this->actingAs($this->user);
+
+    $second = BackupDestination::factory()->create(['user_id' => $this->user->id, 'name' => 'Second Destination']);
+    $this->server->update(['preferred_backup_destination_id' => $second->id]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+
+    $component->assertSee('Historical');
 });
