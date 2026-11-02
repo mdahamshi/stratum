@@ -101,7 +101,7 @@ it('FAILED when container is unhealthy', function (): void {
     $executed = [];
     $runner = makeRestoreTestRunner($server, $executed, [
         'health_inspects' => [
-            ['stdout' => '{"Running":true,"Health":{"Status":"unhealthy"}}'],
+            ['stdout' => '{"Running":true,"Health":{"Status":"unhealthy","Log":[{"Output":"health check failed: connection refused"}]}}'],
         ],
     ]);
     $runner->run($run);
@@ -109,7 +109,10 @@ it('FAILED when container is unhealthy', function (): void {
     $run->refresh();
 
     expect($run->status)->toBe(VerificationRunStatus::FAILED)
-        ->and($run->results['health_check'])->toBe('unhealthy');
+        ->and($run->results['health_check'])->toBe('unhealthy')
+        ->and($run->results['error'])->not->toBeEmpty()
+        ->and($run->results['error'])->toContain('unhealthy')
+        ->and($run->results['error'])->toContain('health check failed: connection refused');
 
     // Container still removed
     $rmCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'stratum-restore-test-'));
@@ -127,7 +130,8 @@ it('PASSED on timeout with container still running (no HEALTHCHECK)', function (
     $run->refresh();
 
     expect($run->status)->toBe(VerificationRunStatus::PASSED)
-        ->and($run->results['health_check'])->toBe('timeout');
+        ->and($run->results['health_check'])->toBe('timeout')
+        ->and($run->results)->not->toHaveKey('error');
 
     // Container still removed
     $rmCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'stratum-restore-test-'));
@@ -149,7 +153,27 @@ it('FAILED when no HEALTHCHECK and container exits non-zero', function (): void 
     $run->refresh();
 
     expect($run->status)->toBe(VerificationRunStatus::FAILED)
-        ->and($run->results['health_check'])->toBe('exited');
+        ->and($run->results['health_check'])->toBe('exited')
+        ->and($run->results['error'])->not->toBeEmpty()
+        ->and($run->results['error'])->toContain('1');
+});
+
+it('FAILED when scratch container fails to launch', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed, [
+        'scratch_launch_stderr' => 'docker: Error response from daemon: boom',
+    ]);
+    $runner->run($run);
+
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->results['health_check'])->toBe('launch_failed')
+        ->and($run->results['error'])->not->toBeEmpty()
+        ->and($run->results['error'])->toContain('boom');
 });
 
 it('PASSED when no HEALTHCHECK and container exits 0', function (): void {

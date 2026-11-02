@@ -21,6 +21,7 @@ use App\Models\StorageItem;
 use App\Models\VerificationRun;
 use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
+use App\Services\Backup\ResticJsonParser;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\ContainerPollResult;
@@ -150,15 +151,21 @@ class RestoreTestRunner
             $healthStatus = $pollResult->health_status;
             $passed = $this->isRestoreTestPassed($pollResult);
 
+            $results = [
+                'health_check' => $healthStatus,
+                'restore_safety' => null,
+                'disk_space' => $diskSpace,
+            ];
+
+            if (! $passed) {
+                $results['error'] = $this->buildRestoreTestFailureError($pollResult);
+            }
+
             $run->update([
                 'status' => $passed ? VerificationRunStatus::PASSED : VerificationRunStatus::FAILED,
                 'rto_seconds' => $rtoSeconds,
                 'completed_at' => now(),
-                'results' => [
-                    'health_check' => $healthStatus,
-                    'restore_safety' => null,
-                    'disk_space' => $diskSpace,
-                ],
+                'results' => $results,
             ]);
 
             // Audit the outcome next to the status write that produced it.
@@ -410,6 +417,78 @@ class RestoreTestRunner
         }
 
         return false;
+    }
+
+    /**
+     * Build the `results.error` string for a FAILED non-exception restore test.
+     *
+     * Derived entirely from the probe evidence on ContainerPollResult:
+     *   - launch_failed → the launch stderr (redacted + capped)
+     *   - unhealthy     → the last Docker health-log output (redacted + capped)
+     *   - exited        → the exit code, plus the last health-log output when present
+     */
+    private function buildRestoreTestFailureError(ContainerPollResult $pollResult): string
+    {
+        if ($pollResult->health_status === 'launch_failed') {
+            return 'launch_failed: '.ResticJsonParser::tailErrorOutput($pollResult->launch_error ?? '');
+        }
+
+        $lastHealthOutput = $this->lastHealthLogOutput($pollResult);
+
+        if ($pollResult->health_status === 'unhealthy') {
+            return 'unhealthy: '.ResticJsonParser::tailErrorOutput($lastHealthOutput);
+        }
+
+        $reason = 'exited with code '.$pollResult->exit_code;
+
+        if ($lastHealthOutput !== '') {
+            $reason .= ': '.ResticJsonParser::tailErrorOutput($lastHealthOutput);
+        }
+
+        return $reason;
+    }
+
+    /**
+     * Extract the `output` of the last entry in the Docker health-check log.
+     *
+     * @return string Empty string when no health log is present.
+     */
+    private function lastHealthLogOutput(ContainerPollResult $pollResult): string
+    {
+        $health = $pollResult->state['health'];
+
+        if ($health === null) {
+            return '';
+        }
+
+        $log = $health['log'];
+
+        if ($log === []) {
+            return '';
+        }
+
+        return $this->extractHealthLogOutput(end($log));
+    }
+
+    /**
+     * Extract the output text from a single Docker health-log entry.
+     *
+     * Docker emits the field as `Output` (capital); accept the lowercase
+     * variant as well for callers/tests that use it.
+     */
+    private function extractHealthLogOutput(mixed $entry): string
+    {
+        if (! is_array($entry)) {
+            return '';
+        }
+
+        foreach (['Output', 'output'] as $key) {
+            if (isset($entry[$key]) && is_string($entry[$key])) {
+                return $entry[$key];
+            }
+        }
+
+        return '';
     }
 
     /**

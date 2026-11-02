@@ -113,7 +113,7 @@ function bindProbeTester(DestinationCheckResult $result, array &$calls): MockInt
  * process-global in Pest, but only once that file has been loaded — so a helper
  * that a sibling file depends on breaks whenever either file is run on its own.
  *
- * @param  array{snapshot_paths?: list<string>, snapshot_logs?: string, health_inspects?: list<array{stdout: string}>, health_timeout?: bool, free_bytes?: int|null, sweep_listing?: string}  $overrides
+ * @param  array{snapshot_paths?: list<string>, snapshot_logs?: string, health_inspects?: list<array{stdout: string}>, health_timeout?: bool, free_bytes?: int|null, sweep_listing?: string, scratch_launch_stderr?: string|null}  $overrides
  */
 function jobCannedRestoreTestExecutor(
     Server $server,
@@ -136,6 +136,11 @@ function jobCannedRestoreTestExecutor(
     // Newline-separated paths the retention sweep's `find` reports as expired.
     $sweepListing = $overrides['sweep_listing'] ?? '';
 
+    // Scratch-container launch failure (optional): when set, `docker run -d`
+    // for the scratch container returns non-zero with the supplied stderr.
+    $scratchLaunchStderr = $overrides['scratch_launch_stderr'] ?? null;
+    $scratchLaunchFailed = is_string($scratchLaunchStderr) && $scratchLaunchStderr !== '';
+    $scratchLaunchError = $scratchLaunchFailed ? $scratchLaunchStderr : null;
     $healthCallCount = 0;
     $restorePollCount = 0;
     $snapPollCount = 0;
@@ -143,7 +148,7 @@ function jobCannedRestoreTestExecutor(
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $freeBytes, $sweepListing, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
+        ->andReturnUsing(function ($srv, $command) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $freeBytes, $sweepListing, $scratchLaunchFailed, $scratchLaunchError, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
             $executed[] = $command;
 
             // --- Restic snapshots container lifecycle ---
@@ -209,6 +214,10 @@ function jobCannedRestoreTestExecutor(
 
             // docker run -d --name stratum-restore-test-* (launch scratch)
             if (str_contains($command, 'docker run -d') && str_contains($command, 'stratum-restore-test-')) {
+                if ($scratchLaunchFailed) {
+                    return new CommandResult(1, '', $scratchLaunchError ?? 'docker: Error response from daemon: launch failed');
+                }
+
                 return new CommandResult(0, 'scratch-container-id');
             }
 
