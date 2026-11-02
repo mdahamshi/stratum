@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 
 /**
@@ -55,6 +56,8 @@ class BackupRepository extends Model
 {
     /** @use HasFactory<BackupRepositoryFactory> */
     use HasFactory;
+
+    use SoftDeletes;
 
     /**
      * Pin the account's location onto the row at creation.

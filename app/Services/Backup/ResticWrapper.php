@@ -102,7 +102,7 @@ class ResticWrapper
                     || str_contains($lowerLogs, 'already initialized')
                     || str_contains($lowerLogs, 'config file already exists')
                 ) {
-                    throw new \RuntimeException('A repository already exists at this path with a different password. Purge the old repository from Storvanta before re-assigning this server to the account.');
+                    throw new \RuntimeException('A repository already exists at this path with a different password. A legacy record deleted before the tombstone must use the recovery kit or have the remote repository deleted manually.');
                 }
 
                 $errorTail = ResticJsonParser::tailErrorOutput($initLogs);

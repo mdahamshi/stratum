@@ -89,3 +89,48 @@ it('copies the account location onto the repository', function (): void {
         ->and($repository->bucket)->toBe('my-bucket')
         ->and($repository->region)->toBe('eu-central-1');
 });
+
+it('restores a soft-deleted repository with the same id, password, and path', function (): void {
+    $user = User::factory()->create();
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+
+    $originalId = $repository->id;
+    $originalPassword = $repository->repository_password;
+    $originalPath = $repository->path;
+
+    // Soft delete the repository
+    $repository->delete();
+
+    expect(BackupRepository::find($originalId))->toBeNull()
+        ->and(BackupRepository::withTrashed()->find($originalId))->not->toBeNull()
+        ->and(BackupRepository::withTrashed()->find($originalId)->deleted_at)->not->toBeNull();
+
+    // Re-provision: should restore the soft-deleted row
+    $restored = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+
+    expect($restored->id)->toBe($originalId)
+        ->and($restored->repository_password)->toBe($originalPassword)
+        ->and($restored->path)->toBe($originalPath)
+        ->and($restored->deleted_at)->toBeNull()
+        ->and(BackupRepository::count())->toBe(1);
+});
+
+it('does not create a new row when re-provisioning a soft-deleted repository', function (): void {
+    $user = User::factory()->create();
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+    $originalId = $repository->id;
+
+    $repository->delete();
+
+    $restored = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+
+    expect($restored->id)->toBe($originalId)
+        ->and(BackupRepository::count())->toBe(1)
+        ->and(BackupRepository::withTrashed()->count())->toBe(1);
+});

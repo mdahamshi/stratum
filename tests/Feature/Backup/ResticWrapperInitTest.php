@@ -47,7 +47,7 @@ it('refuses to initialize over an existing repository with a different password'
     $wrapper = new ResticWrapper($executor);
 
     expect(fn () => $wrapper->initIfNeeded($server, ['RESTIC_PASSWORD' => 'secret']))
-        ->toThrow(RuntimeException::class, 'A repository already exists at this path with a different password. Purge the old repository from Storvanta before re-assigning this server to the account.');
+        ->toThrow(RuntimeException::class, 'A repository already exists at this path with a different password. A legacy record deleted before the tombstone must use the recovery kit or have the remote repository deleted manually.');
 });
 
 it('still reports a generic init failure for a fresh path', function (): void {

@@ -14,6 +14,7 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\Backup\BackupRepositoryProvisioner;
 use App\Services\Backup\DestinationCheckResult;
 use App\Services\Backup\DestinationConnectionTester;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -712,4 +713,96 @@ it('a non-owner cannot call confirmDeleteRepository on another user\'s repositor
 
     // 4. No REPOSITORY_DELETE audit row must exist
     expect(AuditLog::where('action', AuditAction::REPOSITORY_DELETE)->exists())->toBeFalse();
+});
+
+it('record-only delete soft-deletes the repository (deleted_at set, hidden from repositories tab, audit recorded)', function (): void {
+    $this->actingAs($this->user);
+
+    $backup = Backup::factory()->create([
+        'repository_id' => $this->repository->id,
+        'server_id' => $this->server->id,
+        'status' => BackupStatus::COMPLETED,
+    ]);
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $backup->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmDeleteRepository', $this->repository)
+        ->assertSet('showDeleteRepositoryModal', true)
+        ->set('consentDeleteRepository', true)
+        ->call('deleteRepository')
+        ->assertDispatched('toast-show', function ($name, $params) {
+            $text = $params['slots']['text'] ?? '';
+
+            return ($params['dataset']['variant'] ?? null) === 'success'
+                && str_contains($text, 'Repository deleted');
+        })
+        ->assertSet('showDeleteRepositoryModal', false);
+
+    // Repository is soft-deleted (deleted_at set, hidden from default queries)
+    expect(BackupRepository::find($this->repository->id))->toBeNull()
+        ->and(BackupRepository::withTrashed()->find($this->repository->id))->not->toBeNull()
+        ->and(BackupRepository::withTrashed()->find($this->repository->id)->deleted_at)->not->toBeNull();
+
+    // Backup and restore records are deleted
+    expect(Backup::where('repository_id', $this->repository->id)->count())->toBe(0)
+        ->and(Restore::where('backup_id', $backup->id)->count())->toBe(0);
+
+    // Audit log is recorded
+    $log = AuditLog::where('action', AuditAction::REPOSITORY_DELETE)
+        ->where('result', AuditResult::SUCCESS)
+        ->first();
+
+    expect($log)->not->toBeNull()
+        ->and($log->resource_type)->toBe(BackupRepository::class)
+        ->and($log->resource_id)->toBe($this->repository->id)
+        ->and($log->resource_label)->toBe($this->repository->path)
+        ->and($log->user_id)->toBe($this->user->id)
+        ->and($log->context['deleted_backup_count'])->toBe(1)
+        ->and($log->context['deleted_restore_count'])->toBe(1);
+});
+
+it('re-provisioning the same server+destination restores the soft-deleted row with same password and path', function (): void {
+    $this->actingAs($this->user);
+
+    $backup = Backup::factory()->create([
+        'repository_id' => $this->repository->id,
+        'server_id' => $this->server->id,
+        'status' => BackupStatus::COMPLETED,
+    ]);
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $backup->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    // Delete the repository (soft delete)
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmDeleteRepository', $this->repository)
+        ->set('consentDeleteRepository', true)
+        ->call('deleteRepository');
+
+    $originalId = $this->repository->id;
+    $originalPassword = $this->repository->repository_password;
+    $originalPath = $this->repository->path;
+
+    // Repository is soft-deleted
+    expect(BackupRepository::find($originalId))->toBeNull()
+        ->and(BackupRepository::withTrashed()->find($originalId))->not->toBeNull();
+
+    // Re-provision the same server and destination
+    $provisioner = app(BackupRepositoryProvisioner::class);
+    $reprovisioned = $provisioner->forServerAndDestination($this->server, $this->destination);
+
+    // Same row is restored
+    expect($reprovisioned->id)->toBe($originalId)
+        ->and($reprovisioned->repository_password)->toBe($originalPassword)
+        ->and($reprovisioned->path)->toBe($originalPath)
+        ->and($reprovisioned->deleted_at)->toBeNull()
+        ->and(BackupRepository::count())->toBe(1);
 });

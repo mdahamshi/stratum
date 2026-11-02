@@ -22,7 +22,7 @@ class BackupRepositoryProvisioner
 
     public function forServerAndDestination(Server $server, BackupDestination $destination): BackupRepository
     {
-        return BackupRepository::firstOrCreate(
+        $repository = BackupRepository::withTrashed()->firstOrCreate(
             [
                 'backup_destination_id' => $destination->getKey(),
                 'server_id' => $server->getKey(),
@@ -39,5 +39,11 @@ class BackupRepositoryProvisioner
                 'keep_monthly' => $destination->keep_monthly ?? 12,
             ],
         );
+
+        if ($repository->trashed()) {
+            $repository->restore();
+        }
+
+        return $repository;
     }
 }

@@ -1584,7 +1584,7 @@ new #[Title('Backup Destinations')] class extends Component {
                 <div>
                     <flux:heading size="lg">{{ __('Delete repository?') }}</flux:heading>
                     <flux:subheading>
-                        {{ __('Deleting this repository removes Storvanta\'s records only. The restic repository and its snapshots remain in your storage account; because the path and password records are deleted, Storvanta will no longer be able to restore from them.') }}
+                        {{ __('Deleting this repository hides the record only. Its path and password are retained, so the server can be re-assigned to the same repository. The restic repository and its snapshots remain in your storage account; Purge is the way to destroy the remote snapshots.') }}
                     </flux:subheading>
                 </div>
                 @if ($repositoryBackupCountForDelete > 0 || $repositoryRestoreCountForDelete > 0)
