@@ -1231,14 +1231,14 @@ new #[Title('Backup Destinations')] class extends Component {
 
     {{-- Tab Navigation --}}
     <div class="mb-6 border-b border-zinc-200 dark:border-zinc-700">
-        <nav class="-mb-px flex space-x-8" aria-label="Tabs">
-            <button wire:click="setActiveTab('destinations')" class="{{ $activeTab === 'destinations' ? 'border-access-blue text-access-blue' : 'border-transparent text-zinc-500 hover:text-zinc-700 hover:border-zinc-300 dark:hover:text-zinc-300 dark:hover:border-zinc-600' }} py-4 px-1 border-b-2 font-medium text-sm" data-test="tab-destinations">
+        <nav class="-mb-px flex space-x-8" aria-label="Tabs" role="tablist">
+            <button wire:click="setActiveTab('destinations')" role="tab" aria-selected="{{ $activeTab === 'destinations' ? 'true' : 'false' }}" class="{{ $activeTab === 'destinations' ? 'border-access-blue text-access-blue' : 'border-transparent text-zinc-500 hover:text-zinc-700 hover:border-zinc-300 dark:hover:text-zinc-300 dark:hover:border-zinc-600' }} py-4 px-1 border-b-2 font-medium text-sm" data-test="tab-destinations">
                 {{ __('Destinations') }}
             </button>
-            <button wire:click="setActiveTab('history')" class="{{ $activeTab === 'history' ? 'border-access-blue text-access-blue' : 'border-transparent text-zinc-500 hover:text-zinc-700 hover:border-zinc-300 dark:hover:text-zinc-300 dark:hover:border-zinc-600' }} py-4 px-1 border-b-2 font-medium text-sm" data-test="tab-history">
+            <button wire:click="setActiveTab('history')" role="tab" aria-selected="{{ $activeTab === 'history' ? 'true' : 'false' }}" class="{{ $activeTab === 'history' ? 'border-access-blue text-access-blue' : 'border-transparent text-zinc-500 hover:text-zinc-700 hover:border-zinc-300 dark:hover:text-zinc-300 dark:hover:border-zinc-600' }} py-4 px-1 border-b-2 font-medium text-sm" data-test="tab-history">
                 {{ __('Run History') }}
             </button>
-            <button wire:click="setActiveTab('repositories')" class="{{ $activeTab === 'repositories' ? 'border-access-blue text-access-blue' : 'border-transparent text-zinc-500 hover:text-zinc-700 hover:border-zinc-300 dark:hover:text-zinc-300 dark:hover:border-zinc-600' }} py-4 px-1 border-b-2 font-medium text-sm" data-test="tab-repositories">
+            <button wire:click="setActiveTab('repositories')" role="tab" aria-selected="{{ $activeTab === 'repositories' ? 'true' : 'false' }}" class="{{ $activeTab === 'repositories' ? 'border-access-blue text-access-blue' : 'border-transparent text-zinc-500 hover:text-zinc-700 hover:border-zinc-300 dark:hover:text-zinc-300 dark:hover:border-zinc-600' }} py-4 px-1 border-b-2 font-medium text-sm" data-test="tab-repositories">
                 {{ __('Repositories') }}
             </button>
         </nav>
@@ -1455,21 +1455,19 @@ new #[Title('Backup Destinations')] class extends Component {
     {{-- Repositories Panel --}}
     @if ($activeTab === 'repositories')
         <div class="mb-4 flex items-center gap-4">
-            <flux:input wire:model.live.debounce.300ms="repoSearch" placeholder="{{ __('Search repositories...') }}" icon="magnifying-glass" class="max-w-md" />
-            <flux:select wire:model="repoDestinationFilter" class="w-48">
+            <flux:input wire:model.live.debounce.300ms="repoSearch" placeholder="{{ __('Search repositories...') }}" icon="magnifying-glass" class="max-w-md" aria-label="Search repositories" />
+            <flux:select wire:model="repoDestinationFilter" class="w-48" aria-label="Filter repositories by destination">
                 <flux:select.option value="">{{ __('All destinations') }}</flux:select.option>
                 @foreach (\App\Models\BackupDestination::query()->where('user_id', Auth::id())->orderBy('name')->get() as $dest)
                     <flux:select.option value="{{ $dest->id }}">{{ $dest->name }}</flux:select.option>
                 @endforeach
             </flux:select>
-            <flux:select wire:model="repoPerPage" class="w-32">
+            <flux:select wire:model="repoPerPage" class="w-32" aria-label="Repositories per page">
                 <flux:select.option value="10">10 per page</flux:select.option>
                 <flux:select.option value="25">25 per page</flux:select.option>
                 <flux:select.option value="50">50 per page</flux:select.option>
             </flux:select>
         </div>
-
-        <p class="mb-2 text-xs text-zinc-500 dark:text-zinc-400">{{ __('Scroll sideways to see all columns.') }}</p>
 
         @if ($this->repositories->isEmpty())
             @if (!$this->hasAnyRepositories())
@@ -1496,7 +1494,8 @@ new #[Title('Backup Destinations')] class extends Component {
                 </div>
             @endif
         @else
-            <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="{{ __('Repositories') }}" data-test="repositories-table-scroll">
+            <p class="mb-2 text-xs text-zinc-500 dark:text-zinc-400">{{ __('Scroll sideways to see all columns.') }}</p>
+            <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20 focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2" tabindex="0" role="region" aria-label="{{ __('Repositories') }}" data-test="repositories-table-scroll">
                 <flux:table class="min-w-[56rem]">
                     <flux:table.columns>
                         <flux:table.column>{{ __('Server') }}</flux:table.column>

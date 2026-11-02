@@ -1135,3 +1135,80 @@ it('renders the empty state for a user with no repositories', function (): void 
         ->assertSeeHtml('data-test="manage-servers"')
         ->assertDontSeeHtml('data-test="no-repository-matches"');
 });
+
+it('exposes tablist role and aria-selected follows active tab', function (): void {
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::backups.destinations');
+    $html = $component->html();
+
+    expect($html)->toContain('role="tablist"')
+        ->and($html)->toContain('role="tab"');
+
+    // destinations active by default
+    expect(substr_count($html, 'aria-selected="true"'))->toBe(1);
+    expect($html)->toContain('aria-selected="false"');
+
+    // repositories button inactive initially
+    preg_match('/<button[^>]*data-test="tab-repositories"[^>]*>/', $html, $m);
+    $repoButton = $m[0] ?? '';
+    expect($repoButton)->toContain('aria-selected="false"');
+
+    $component->call('setActiveTab', 'repositories');
+    $html2 = $component->html();
+
+    expect(substr_count($html2, 'aria-selected="true"'))->toBe(1);
+
+    preg_match('/<button[^>]*data-test="tab-repositories"[^>]*>/', $html2, $m2);
+    $repoButton2 = $m2[0] ?? '';
+    expect($repoButton2)->toContain('aria-selected="true"');
+
+    preg_match('/<button[^>]*data-test="tab-destinations"[^>]*>/', $html2, $m3);
+    $destButton2 = $m3[0] ?? '';
+    expect($destButton2)->toContain('aria-selected="false"');
+});
+
+it('renders aria-labels on the repositories controls', function (): void {
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->assertSeeHtml('aria-label="Search repositories"')
+        ->assertSeeHtml('aria-label="Filter repositories by destination"')
+        ->assertSeeHtml('aria-label="Repositories per page"');
+});
+
+it('renders the scroll hint with the table and not on the empty state', function (): void {
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->assertSee('Scroll sideways to see all columns.');
+
+    // no-match state loses the hint
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->set('repoSearch', 'no-such-repository')
+        ->assertSeeHtml('data-test="no-repository-matches"');
+    expect($component->html())->not->toContain('Scroll sideways to see all columns.');
+
+    // empty state loses the hint
+    $freshUser = User::factory()->create();
+    $this->actingAs($freshUser);
+    $emptyComponent = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->assertSee('No repositories yet');
+    expect($emptyComponent->html())->not->toContain('Scroll sideways to see all columns.');
+});
+
+it('the scroll region tag contains focus-visible:ring-2', function (): void {
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+
+    $html = $component->html();
+    preg_match('/<[^>]*data-test="repositories-table-scroll"[^>]*>/', $html, $m);
+    $tag = $m[0] ?? '';
+    expect($tag)->toContain('focus-visible:ring-2');
+});
