@@ -10,11 +10,7 @@ return new class extends Migration
     public function up(): void
     {
         DB::transaction(function (): void {
-            DB::table('restores')
-                ->whereIn('backup_id', DB::table('backups')->whereNull('repository_id')->pluck('id'))
-                ->delete();
-
-            DB::table('backups')->whereNull('repository_id')->delete();
+            $this->purgeOrphans();
 
             // Replace the old hot-path index on (server_id, destination_id, status)
             // with its repository-keyed successor.
@@ -41,6 +37,15 @@ return new class extends Migration
                 $table->dropColumn('repository_password');
             });
         });
+    }
+
+    public function purgeOrphans(): void
+    {
+        DB::table('restores')
+            ->whereIn('backup_id', DB::table('backups')->whereNull('repository_id')->pluck('id'))
+            ->delete();
+
+        DB::table('backups')->whereNull('repository_id')->delete();
     }
 
     public function down(): void

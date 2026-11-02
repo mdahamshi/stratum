@@ -2,6 +2,7 @@
 
 use App\Models\Backup;
 use App\Models\BackupRepository;
+use App\Models\Restore;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -58,4 +59,24 @@ it('backup_repositories pins the account location', function (): void {
     );
 
     expect($column->is_nullable)->toBe('NO');
+});
+
+it('purgeOrphans deletes only orphan backups and restores', function (): void {
+    $migration = require database_path('migrations/2026_11_01_000009_contract_backup_repositories.php');
+
+    DB::statement('alter table backups alter column repository_id drop not null');
+
+    $linkedBackup = Backup::factory()->create();
+    $linkedRestore = Restore::factory()->create(['backup_id' => $linkedBackup->id]);
+
+    $orphanBackup = Backup::factory()->create();
+    DB::table('backups')->where('id', $orphanBackup->id)->update(['repository_id' => null]);
+    $orphanRestore = Restore::factory()->create(['backup_id' => $orphanBackup->id]);
+
+    $migration->purgeOrphans();
+
+    expect(Backup::find($orphanBackup->id))->toBeNull();
+    expect(Restore::find($orphanRestore->id))->toBeNull();
+    expect(Backup::find($linkedBackup->id))->not->toBeNull();
+    expect(Restore::find($linkedRestore->id))->not->toBeNull();
 });
