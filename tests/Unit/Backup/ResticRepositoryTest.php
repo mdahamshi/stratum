@@ -476,11 +476,12 @@ it('uses the pinned s3 region after the account region changes', function (): vo
 });
 
 it('falls back to the driver default region when the pin is empty', function (): void {
-    // Create destination with a valid region
+    // Create destination with a non-default account region so a wrong
+    // fallback to the account region cannot masquerade as the driver default.
     $destination = BackupDestination::factory()->make([
         'user_id' => $this->user->id,
         'driver' => BackupDriver::S3->value,
-        'region' => 'us-east-1',
+        'region' => 'eu-west-1',
     ]);
 
     // Create repository with empty pinned region (simulating a pin that was cleared)
