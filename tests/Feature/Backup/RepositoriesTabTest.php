@@ -687,3 +687,29 @@ it('a purged repository without completed backups after purge shows Purged badge
         ->assertSeeHtml('Historical')
         ->assertSeeHtml('—'); // size is em dash
 });
+
+it('a non-owner cannot forge the delete selector or confirm delete', function (): void {
+    $this->actingAs($this->otherUser);
+
+    // 1. Forging the selector via set() must throw CannotUpdateLockedPropertyException
+    $this->expectException(CannotUpdateLockedPropertyException::class);
+    Livewire::test('pages::backups.destinations')->set('deletingRepository', $this->repository);
+});
+
+it('a non-owner cannot call confirmDeleteRepository on another user\'s repository', function (): void {
+    $this->actingAs($this->otherUser);
+
+    // 2. Calling confirmDeleteRepository as non-owner must be forbidden
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+
+    $response = $component->call('confirmDeleteRepository', $this->repository);
+    $response->assertForbidden();
+
+    // 3. Repository and its backups must survive
+    expect(BackupRepository::find($this->repository->id))->not->toBeNull();
+    expect(Backup::where('repository_id', $this->repository->id)->count())->toBe(0); // no backups in fixture
+
+    // 4. No REPOSITORY_DELETE audit row must exist
+    expect(AuditLog::where('action', AuditAction::REPOSITORY_DELETE)->exists())->toBeFalse();
+});

@@ -536,3 +536,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-02 task-490 Use the icon prop on the server delete trigger
 - 2026-11-02 task-493 Refuse the account delete while a restore is in flight
 - 2026-11-02 task-491 Warn that account deletion makes snapshots unreachable
+- 2026-11-02 task-492 Lock the delete selector and cover the non-owner delete

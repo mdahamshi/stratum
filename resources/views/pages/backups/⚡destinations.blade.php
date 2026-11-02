@@ -65,6 +65,7 @@ new #[Title('Backup Destinations')] class extends Component {
 
     public $showDeleteRepositoryModal = false;
 
+    #[Locked]
     public $deletingRepository = null;
 
     public $consentDeleteRepository = false;
