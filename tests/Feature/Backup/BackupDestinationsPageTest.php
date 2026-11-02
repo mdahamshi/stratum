@@ -529,6 +529,55 @@ it('validates retention values on create', function (): void {
     expect(BackupDestination::count())->toBe(0);
 });
 
+it('rejects an all-zero retention set on create', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->set('name', 'Bad Retention')
+        ->set('driver', 's3')
+        ->set('bucket', 'bucket')
+        ->set('accessKey', 'AKIA123')
+        ->set('secretKey', 'secret123')
+        ->set('keep_daily', 0)
+        ->set('keep_weekly', 0)
+        ->set('keep_monthly', 0)
+        ->call('store')
+        ->assertHasErrors(['keep_daily']);
+
+    expect(BackupDestination::count())->toBe(0);
+});
+
+it('rejects an all-zero retention set on edit', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Retention Edit',
+        'driver' => 's3',
+        'bucket' => 'bucket',
+        'region' => 'us-east-1',
+        'keep_daily' => 7,
+        'keep_weekly' => 4,
+        'keep_monthly' => 12,
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->set('keep_daily', 0)
+        ->set('keep_weekly', 0)
+        ->set('keep_monthly', 0)
+        ->call('update')
+        ->assertHasErrors(['keep_daily']);
+
+    $destination->refresh();
+    expect($destination->keep_daily)->toBe(7)
+        ->and($destination->keep_weekly)->toBe(4)
+        ->and($destination->keep_monthly)->toBe(12);
+});
+
 it('loads retention values into the edit modal', function (): void {
     $user = User::factory()->create();
     $this->actingAs($user);

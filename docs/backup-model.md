@@ -191,7 +191,7 @@ Each `BackupRepository` has its own retention policy, copied from the account's 
 - `keep_weekly` (unsigned int, default `4`)
 - `keep_monthly` (unsigned int, default `12`)
 
-The retention editor is a row action that opens a modal prefilled from the repository's current keep values. Validation: integer, min 0, max 366 for daily / max 52 for weekly / max 12 for monthly. The account form's retention card is the default for new repositories; the repository row is editable.
+The retention editor is a row action that opens a modal prefilled from the repository's current keep values. Validation: integer, min 0, max 366 for daily / max 52 for weekly / max 12 for monthly. An explicit `0/0/0` daily/weekly/monthly set is rejected; a full deletion must go through the typed-path Purge action. The account form's retention card is the default for new repositories; the repository row is editable.
 
 The `CleanupOldBackupsJob` runs daily at 03:30 via Laravel Scheduler and:
 

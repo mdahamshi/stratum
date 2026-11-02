@@ -538,3 +538,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-02 task-491 Warn that account deletion makes snapshots unreachable
 - 2026-11-02 task-492 Lock the delete selector and cover the non-owner delete
 - 2026-11-02 task-494 Keep a tombstone for record-only repository deletes
+- 2026-11-02 task-495 Reject an all-zero retention set

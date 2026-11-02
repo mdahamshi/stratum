@@ -505,3 +505,53 @@ it('shows the RustFS option and its endpoint, region, and bucket fields in the c
         ->assertSee('destination-region-field')
         ->assertSee('destination-bucket-field');
 });
+
+it('rejects an all-zero retention set via destinationRules', function (): void {
+    $payload = backupDestinationPayload(BackupDriver::S3->value);
+    $payload['keep_daily'] = 0;
+    $payload['keep_weekly'] = 0;
+    $payload['keep_monthly'] = 0;
+
+    $validator = Validator::make($payload, StoreBackupDestinationRequest::destinationRules());
+
+    expect($validator->fails())->toBeTrue()
+        ->and($validator->errors()->has('keep_daily'))->toBeTrue()
+        ->and($validator->errors()->first('keep_daily'))->toContain('Purge');
+
+});
+
+it('accepts a mixed retention set such as 0/1/0 via destinationRules', function (): void {
+    $payload = backupDestinationPayload(BackupDriver::S3->value);
+    $payload['keep_daily'] = 0;
+    $payload['keep_weekly'] = 1;
+    $payload['keep_monthly'] = 0;
+
+    $validator = Validator::make($payload, StoreBackupDestinationRequest::destinationRules());
+
+    expect($validator->fails())->toBeFalse();
+});
+
+it('accepts the upper bounds for retention values', function (): void {
+    $payload = backupDestinationPayload(BackupDriver::S3->value);
+    $payload['keep_daily'] = 366;
+    $payload['keep_weekly'] = 52;
+    $payload['keep_monthly'] = 12;
+
+    $validator = Validator::make($payload, StoreBackupDestinationRequest::destinationRules());
+
+    expect($validator->fails())->toBeFalse();
+});
+
+it('rejects out-of-range retention values', function (): void {
+    $payload = backupDestinationPayload(BackupDriver::S3->value);
+    $payload['keep_daily'] = 367;
+    $payload['keep_weekly'] = 53;
+    $payload['keep_monthly'] = 13;
+
+    $validator = Validator::make($payload, StoreBackupDestinationRequest::destinationRules());
+
+    expect($validator->fails())->toBeTrue()
+        ->and($validator->errors()->has('keep_daily'))->toBeTrue()
+        ->and($validator->errors()->has('keep_weekly'))->toBeTrue()
+        ->and($validator->errors()->has('keep_monthly'))->toBeTrue();
+});

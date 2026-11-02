@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Enums\BackupDriver;
+use App\Rules\RetentionSetNotAllZero;
 use App\Services\Backup\Drivers\DriverRegistry;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Fluent;
@@ -65,7 +66,7 @@ class StoreBackupDestinationRequest extends FormRequest
             'access_key' => ['required', 'string'],
             'secret_key' => ['required', 'string'],
             'path_prefix' => ['nullable', 'string', 'max:255'],
-            'keep_daily' => ['nullable', 'integer', 'min:0', 'max:366'],
+            'keep_daily' => ['nullable', 'integer', 'min:0', 'max:366', new RetentionSetNotAllZero('keep_daily', 'keep_weekly', 'keep_monthly')],
             'keep_weekly' => ['nullable', 'integer', 'min:0', 'max:52'],
             'keep_monthly' => ['nullable', 'integer', 'min:0', 'max:12'],
         ];
@@ -96,7 +97,7 @@ class StoreBackupDestinationRequest extends FormRequest
             'accessKey' => $credentials,
             'secretKey' => $credentials,
             'path_prefix' => ['nullable', 'string', 'max:255'],
-            'keep_daily' => ['nullable', 'integer', 'min:0', 'max:366'],
+            'keep_daily' => ['nullable', 'integer', 'min:0', 'max:366', new RetentionSetNotAllZero('keep_daily', 'keep_weekly', 'keep_monthly')],
             'keep_weekly' => ['nullable', 'integer', 'min:0', 'max:52'],
             'keep_monthly' => ['nullable', 'integer', 'min:0', 'max:12'],
         ];

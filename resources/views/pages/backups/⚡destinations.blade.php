@@ -14,6 +14,7 @@ use App\Models\BackupDestination;
 use App\Models\BackupRepository;
 use App\Models\Restore;
 use App\Models\Server;
+use App\Rules\RetentionSetNotAllZero;
 use App\Services\AuditLogger;
 use App\Services\Backup\BackupRunCanceler;
 use App\Services\Backup\BackupRunDeleter;
@@ -784,7 +785,7 @@ new #[Title('Backup Destinations')] class extends Component {
         $this->authorize('update', $repository);
 
         $validated = $this->validate([
-            'keepDaily' => ['required', 'integer', 'min:0', 'max:366'],
+            'keepDaily' => ['required', 'integer', 'min:0', 'max:366', new RetentionSetNotAllZero('keepDaily', 'keepWeekly', 'keepMonthly')],
             'keepWeekly' => ['required', 'integer', 'min:0', 'max:52'],
             'keepMonthly' => ['required', 'integer', 'min:0', 'max:12'],
         ]);

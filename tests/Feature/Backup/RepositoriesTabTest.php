@@ -533,6 +533,26 @@ it('rejects an out-of-range retention', function (): void {
         ->and($fresh->keep_monthly)->toBe(12);
 });
 
+it('rejects an all-zero retention set', function (): void {
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('editRetention', $this->repository)
+        ->set('keepDaily', 0)
+        ->set('keepWeekly', 0)
+        ->set('keepMonthly', 0)
+        ->call('saveRetention')
+        ->assertHasErrors(['keepDaily'])
+        ->assertSet('showRetentionModal', true);
+
+    $fresh = $this->repository->fresh();
+
+    expect($fresh->keep_daily)->toBe(7)
+        ->and($fresh->keep_weekly)->toBe(4)
+        ->and($fresh->keep_monthly)->toBe(12);
+});
+
 it('a non-owner cannot edit retention', function (): void {
     $this->actingAs($this->otherUser);
 
