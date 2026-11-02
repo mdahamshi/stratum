@@ -806,8 +806,7 @@ new #[Title('Server')] class extends Component {
                 {{ __('Edit') }}
             </flux:button>
 
-            <flux:button wire:click="confirmDeleteServer" variant="danger" data-test="delete-server-trigger">
-                <flux:icon.trash variant="mini" />
+            <flux:button wire:click="confirmDeleteServer" variant="danger" data-test="delete-server-trigger" icon="trash">
                 {{ __('Delete') }}
             </flux:button>
         </div>
