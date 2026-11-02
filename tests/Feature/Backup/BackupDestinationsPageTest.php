@@ -2213,3 +2213,32 @@ it('renders the path prefix read-only on edit and leaves the stored value unchan
     expect($destination->name)->toBe('Renamed')
         ->and($destination->path_prefix)->toBe('original/prefix');
 });
+
+it('renders conditional credential placeholder copy on create vs edit forms', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+    ]);
+
+    $createHtml = Livewire::test('pages::backups.destinations')
+        ->call('create')
+        ->html();
+
+    preg_match('/data-modal="create-destination".*?<\/ui-modal>/s', $createHtml, $createModal);
+    $createModalHtml = $createModal[0] ?? $createHtml;
+
+    expect(substr_count($createModalHtml, 'placeholder="Required"'))->toBe(2)
+        ->and(substr_count($createModalHtml, 'Leave blank to keep current'))->toBe(0);
+
+    $editHtml = Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->html();
+
+    preg_match('/data-modal="edit-destination".*?<\/ui-modal>/s', $editHtml, $editModal);
+    $editModalHtml = $editModal[0] ?? $editHtml;
+
+    expect(substr_count($editModalHtml, 'placeholder="Leave blank to keep current"'))->toBe(2)
+        ->and(substr_count($editModalHtml, 'placeholder="Required"'))->toBe(0);
+});

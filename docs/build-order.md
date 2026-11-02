@@ -571,3 +571,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-02 task-516 Give the repository check state one source
 - 2026-11-02 task-517 Guard the repository Test action against a disconnected server
 - 2026-11-02 task-518 Make the post-save auto-test pick a server with a repository
+- 2026-11-02 task-519 Fix the create-form credential placeholder copy

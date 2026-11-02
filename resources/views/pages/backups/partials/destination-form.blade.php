@@ -66,13 +66,13 @@
 
     <flux:field>
         <flux:label>{{ __('Access Key') }}</flux:label>
-        <flux:input wire:model="accessKey" type="password" autocomplete="new-password" placeholder="Leave blank to keep current" />
+        <flux:input wire:model="accessKey" type="password" autocomplete="new-password" placeholder="{{ $editingDestination ? 'Leave blank to keep current' : 'Required' }}" />
         <flux:error name="accessKey" />
     </flux:field>
 
     <flux:field>
         <flux:label>{{ __('Secret Key') }}</flux:label>
-        <flux:input wire:model="secretKey" type="password" autocomplete="new-password" placeholder="Leave blank to keep current" />
+        <flux:input wire:model="secretKey" type="password" autocomplete="new-password" placeholder="{{ $editingDestination ? 'Leave blank to keep current' : 'Required' }}" />
         <flux:error name="secretKey" />
     </flux:field>
 
