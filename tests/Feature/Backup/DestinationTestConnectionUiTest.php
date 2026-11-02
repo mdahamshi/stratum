@@ -12,6 +12,7 @@ use App\Services\Backup\DestinationCheckResult;
 use App\Services\Backup\DestinationConnectionTester;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 
 /**
@@ -442,4 +443,43 @@ it('renders the connection test on the edit form', function (): void {
         ->call('testConnection')
         ->assertSee('Test Connection')
         ->assertSeeHtml('data-test="test-connection-result"');
+});
+
+it('a non-owner cannot forge the editingDestination selector to probe another account', function (): void {
+    $user = User::factory()->create();
+    $otherUser = User::factory()->create();
+    $otherDestination = BackupDestination::factory()->create(['user_id' => $otherUser->id]);
+
+    $this->actingAs($user);
+
+    $calls = [];
+    bindProbeTester(DestinationCheckResult::initialized(), $calls);
+
+    $this->expectException(CannotUpdateLockedPropertyException::class);
+    Livewire::test('pages::backups.destinations')
+        ->set('editingDestination', $otherDestination)
+        ->call('testConnection');
+
+    expect($calls)->toBe([]);
+});
+
+it('a non-owner cannot probe a destination they do not own, and the probe does not run', function (): void {
+    $user = User::factory()->create();
+    $otherUser = User::factory()->create();
+    $destination = BackupDestination::factory()->create(['user_id' => $otherUser->id]);
+    $server = Server::factory()->for($user)->create([
+        'name' => 'Web Host',
+        'connection_status' => ServerConnectionStatus::CONNECTED,
+    ]);
+    $this->actingAs($user);
+
+    $calls = [];
+    bindProbeTester(DestinationCheckResult::initialized(), $calls);
+
+    Livewire::test('pages::backups.destinations', ['editingDestination' => $destination])
+        ->set('testServerId', (string) $server->id)
+        ->call('testConnection')
+        ->assertForbidden();
+
+    expect($calls)->toBe([]);
 });

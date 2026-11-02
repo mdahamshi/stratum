@@ -99,8 +99,8 @@ new #[Title('Backup Destinations')] class extends Component {
 
     public $showDeleteModal = false;
 
+    #[Locked]
     public $editingDestination = null;
-
     public $deletingDestination = null;
 
     public $backupCountForDelete = 0;
@@ -623,8 +623,11 @@ new #[Title('Backup Destinations')] class extends Component {
      */
     public function testConnection(DestinationConnectionTester $tester): void
     {
-        $server = $this->connectedServers->firstWhere('id', (int) $this->testServerId);
+        if ($this->editingDestination instanceof BackupDestination) {
+            $this->authorize('update', $this->editingDestination);
+        }
 
+        $server = $this->connectedServers->firstWhere('id', (int) $this->testServerId);
         // No server chosen, or one outside this user's connected set: the
         // dropdown disables the button, so this is the fail-closed backstop.
         if (!$server instanceof Server) {
