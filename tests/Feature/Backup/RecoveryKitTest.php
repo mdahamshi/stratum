@@ -46,10 +46,10 @@ test('the server kit includes every repository\'s path, password, and account cr
     expect($entry['access_key'])->toBe('access-key-value');
     expect($entry['secret_key'])->toBe('secret-key-value');
     expect($entry['name'])->toBe('Primary Destination');
-    expect($entry['driver'])->toBe($this->destination->driver);
-    expect($entry['endpoint'])->toBe($this->destination->endpoint);
-    expect($entry['bucket'])->toBe($this->destination->bucket);
-    expect($entry['region'])->toBe($this->destination->region);
+    expect($entry['driver'])->toBe($this->repository->driver);
+    expect($entry['endpoint'])->toBe($this->repository->endpoint);
+    expect($entry['bucket'])->toBe($this->repository->bucket);
+    expect($entry['region'])->toBe($this->repository->region);
     expect($entry['keep_daily'])->toBe(7);
     expect($entry['keep_weekly'])->toBe(4);
     expect($entry['keep_monthly'])->toBe(12);
@@ -120,4 +120,65 @@ test('the response is a json attachment', function (): void {
     expect($response->headers->get('Content-Disposition'))->toContain('attachment');
     expect($response->headers->get('Content-Disposition'))->toContain('.json');
     expect($response->headers->get('Content-Type'))->toContain('application/json');
+});
+
+test('the kit keeps the repository pinned location after the account location changes', function (): void {
+    // Repository was created at location A (copied from destination at creation time)
+    $locationA = [
+        'driver' => $this->repository->driver,
+        'endpoint' => $this->repository->endpoint,
+        'bucket' => $this->repository->bucket,
+        'region' => $this->repository->region,
+    ];
+
+    // Update the destination to location B
+    $this->destination->update([
+        'endpoint' => 'https://s3.new-location.example.com',
+        'bucket' => 'new-bucket',
+        'region' => 'us-west-2',
+    ]);
+
+    // Refresh the repository to ensure it still has the original pinned values
+    $this->repository->refresh();
+
+    // The repository should still have location A values (pinned at creation)
+    expect($this->repository->driver)->toBe($locationA['driver']);
+    expect($this->repository->endpoint)->toBe($locationA['endpoint']);
+    expect($this->repository->bucket)->toBe($locationA['bucket']);
+    expect($this->repository->region)->toBe($locationA['region']);
+
+    // And the destination should now have location B values
+    $this->destination->refresh();
+    expect($this->destination->endpoint)->toBe('https://s3.new-location.example.com');
+    expect($this->destination->bucket)->toBe('new-bucket');
+    expect($this->destination->region)->toBe('us-west-2');
+
+    // The two locations should differ
+    expect($this->repository->endpoint)->not->toBe($this->destination->endpoint);
+    expect($this->repository->bucket)->not->toBe($this->destination->bucket);
+    expect($this->repository->region)->not->toBe($this->destination->region);
+
+    // GET the recovery kit for the destination
+    $response = $this->actingAs($this->user)->get(route('recovery-kit.destination', $this->destination));
+
+    $response->assertOk();
+
+    $kit = json_decode($response->streamedContent(), true);
+
+    // Assert the kit entry reports location A (the pinned repository values), not location B
+    $entry = $kit['repositories'][0];
+
+    expect($entry['driver'])->toBe($locationA['driver']);
+    expect($entry['endpoint'])->toBe($locationA['endpoint']);
+    expect($entry['bucket'])->toBe($locationA['bucket']);
+    expect($entry['region'])->toBe($locationA['region']);
+
+    // And they should differ from the current destination values
+    expect($entry['endpoint'])->not->toBe($this->destination->endpoint);
+    expect($entry['bucket'])->not->toBe($this->destination->bucket);
+    expect($entry['region'])->not->toBe($this->destination->region);
+
+    // But access_key and secret_key should still come from the destination (account)
+    expect($entry['access_key'])->toBe($this->destination->access_key);
+    expect($entry['secret_key'])->toBe($this->destination->secret_key);
 });

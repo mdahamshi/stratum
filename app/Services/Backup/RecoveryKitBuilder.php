@@ -57,10 +57,10 @@ class RecoveryKitBuilder
     {
         return [
             'name' => $destination?->name,
-            'driver' => $destination?->driver,
-            'endpoint' => $destination?->endpoint,
-            'bucket' => $destination?->bucket,
-            'region' => $destination?->region,
+            'driver' => $repository->driver,
+            'endpoint' => $repository->endpoint,
+            'bucket' => $repository->bucket,
+            'region' => $repository->region,
             'access_key' => $destination?->access_key,
             'secret_key' => $destination?->secret_key,
             'path' => $repository->path,
