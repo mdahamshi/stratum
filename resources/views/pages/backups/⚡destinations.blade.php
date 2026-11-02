@@ -1365,13 +1365,18 @@ new #[Title('Backup Destinations')] class extends Component {
                         </div>
                         <div class="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 ring-1 ring-amber-200 dark:ring-amber-900">
                             <flux:text class="text-sm text-amber-700 dark:text-amber-300">
-                                {{ __('Deleting a destination removes Storvanta\'s records only. Nothing in the remote repository is deleted.') }}
+                                {{ __('Deleting this destination removes Storvanta\'s records only. The restic repositories and their snapshots remain in your storage account; because the repository paths and passwords are deleted, Storvanta will no longer be able to restore from them.') }}
                             </flux:text>
                         </div>
+
+                        <flux:button :href="route('recovery-kit.destination', $deletingDestination)" variant="filled" icon="arrow-down-tray">
+                            {{ __('Download recovery kit') }}
+                        </flux:button>
+
                         <div class="flex items-center gap-2">
                             <input type="checkbox" wire:model.live="consentDeleteDestination" id="consent-delete-destination" class="h-4 w-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500" data-test="consent-delete-destination">
                             <label for="consent-delete-destination" class="text-sm text-zinc-700 dark:text-zinc-300">
-                                {{ __('I understand this deletes Storvanta records only and cannot be undone.') }}
+                                {{ __('I understand the remote snapshots remain but become unreachable through Storvanta.') }}
                             </label>
                         </div>
                     </div>

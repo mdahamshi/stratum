@@ -1000,7 +1000,8 @@ it('deletes a destination with runs and restores after consent', function (): vo
         ->assertSet('showDeleteModal', true)
         ->assertSee('2') // backup count
         ->assertSee('1') // restore count
-        ->assertSee("Deleting a destination removes Storvanta's records only. Nothing in the remote repository is deleted.")
+        ->assertSee("Deleting this destination removes Storvanta's records only. The restic repositories and their snapshots remain in your storage account; because the repository paths and passwords are deleted, Storvanta will no longer be able to restore from them.")
+        ->assertSee('I understand the remote snapshots remain but become unreachable through Storvanta.')
         ->assertSeeHtml('data-test="consent-delete-destination"')
         // Consent checkbox must be ticked before submit enables
         ->set('consentDeleteDestination', true)
@@ -1224,9 +1225,9 @@ it('renders backup count, restore count, and note in the delete modal for a dest
     // Modal shows both counts and the note
     $component->assertSee('2') // backup count
         ->assertSee('5') // total restore count (3 + 2)
-        ->assertSee("Deleting a destination removes Storvanta's records only. Nothing in the remote repository is deleted.")
-        ->assertSeeHtml('data-test="consent-delete-destination"')
-        ->assertSee('I understand this deletes Storvanta records only and cannot be undone.');
+        ->assertSee("Deleting this destination removes Storvanta's records only. The restic repositories and their snapshots remain in your storage account; because the repository paths and passwords are deleted, Storvanta will no longer be able to restore from them.")
+        ->assertSee('I understand the remote snapshots remain but become unreachable through Storvanta.')
+        ->assertSeeHtml('data-test="consent-delete-destination"');
 });
 
 it('renders consent checkbox with wire:model.live binding for reactivity', function (): void {
@@ -1673,7 +1674,8 @@ it('requires acknowledgement when the account has repositories but no backups', 
     $component = Livewire::test('pages::backups.destinations')
         ->call('confirmDelete', $destination);
 
-    $component->assertSee('Deleting a destination removes Storvanta\'s records only. Nothing in the remote repository is deleted.')
+    $component->assertSee("Deleting this destination removes Storvanta's records only. The restic repositories and their snapshots remain in your storage account; because the repository paths and passwords are deleted, Storvanta will no longer be able to restore from them.")
+        ->assertSee('I understand the remote snapshots remain but become unreachable through Storvanta.')
         ->assertSeeHtml('data-test="consent-delete-destination"');
 
     $html = $component->html();
@@ -1696,6 +1698,45 @@ it('requires acknowledgement when the account has repositories but no backups', 
         ->call('delete')
         ->assertSet('showDeleteModal', false);
 
+});
+
+it('shows the warning and recovery kit link in the delete destination modal', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Destination With History',
+    ]);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $repository = backup_repository_for($server, $destination);
+
+    Backup::factory()->create([
+        'repository_id' => $repository->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap1',
+        'started_at' => now()->subDay(),
+        'completed_at' => now()->subDay()->addMinutes(30),
+    ]);
+
+    Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => Backup::where('repository_id', $repository->id)->first()->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('confirmDelete', $destination);
+
+    // Modal shows the updated warning copy
+    $component->assertSee("Deleting this destination removes Storvanta's records only. The restic repositories and their snapshots remain in your storage account; because the repository paths and passwords are deleted, Storvanta will no longer be able to restore from them.")
+        ->assertSee('I understand the remote snapshots remain but become unreachable through Storvanta.')
+        // Recovery kit download link is present
+        ->assertSeeHtml(route('recovery-kit.destination', $destination))
+        ->assertSee('Download recovery kit');
 });
 
 it('shows the repository count in the account delete confirmation', function (): void {
