@@ -168,7 +168,8 @@ it('blocks deleting the preferred repository and deletes a historical one', func
         ->call('setActiveTab', 'repositories')
         ->call('confirmDeleteRepository', $histRepo)
         ->assertSet('showDeleteRepositoryModal', true)
-        ->assertSee('1') // backup count
+        ->assertSeeHtml('<span data-test="delete-repository-backup-count">1</span>')
+        ->assertSeeHtml('<span data-test="delete-repository-restore-count">1</span>') // backup/restore counts
         ->set('consentDeleteRepository', true)
         ->call('deleteRepository')
         ->assertSet('showDeleteRepositoryModal', false);
@@ -409,7 +410,7 @@ it('the purge modal states the remote deletion and shows the repository path', f
         ->assertSee('This permanently deletes every snapshot in this repository and reclaims space. Past backup and restore records are kept, but their snapshots can no longer be restored. This cannot be undone.')
         ->assertSee('/data/repo/path')
         ->assertSee('Backup records referencing this repository')
-        ->assertSee('1');
+        ->assertSeeHtml('<span data-test="purge-repository-backup-count">1</span>');
 });
 
 it('shows the account recovery kit link', function (): void {

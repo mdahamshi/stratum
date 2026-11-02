@@ -1602,7 +1602,7 @@ new #[Title('Backup Destinations')] class extends Component {
                 </div>
                 <div class="space-y-1">
                     <div class="font-mono text-xs">{{ $purgingRepository?->path }}</div>
-                    <div class="text-sm text-zinc-500 dark:text-zinc-400">{{ __('Backup records referencing this repository') }}: {{ $purgingRepository?->backups()->count() }}</div>
+                    <div class="text-sm text-zinc-500 dark:text-zinc-400">{{ __('Backup records referencing this repository') }}: <span data-test="purge-repository-backup-count">{{ $purgingRepository?->backups()->count() }}</span></div>
                 </div>
                 <flux:field>
                     <flux:label>{{ __('Type the repository path to confirm') }}</flux:label>
@@ -1638,11 +1638,11 @@ new #[Title('Backup Destinations')] class extends Component {
                     <div class="space-y-3 text-sm">
                         <div>
                             <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Backup runs to be deleted') }}:</span>
-                            <span>{{ $repositoryBackupCountForDelete }}</span>
+                            <span data-test="delete-repository-backup-count">{{ $repositoryBackupCountForDelete }}</span>
                         </div>
                         <div>
                             <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Restore records to be deleted') }}:</span>
-                            <span>{{ $repositoryRestoreCountForDelete }}</span>
+                            <span data-test="delete-repository-restore-count">{{ $repositoryRestoreCountForDelete }}</span>
                         </div>
                     </div>
                 @endif
