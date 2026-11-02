@@ -14,7 +14,7 @@ inside `BackupRunner` (RUNNING at run start). The frozen doc had no answer for t
 modes that shipped code has since addressed, and the doc had drifted from behavior:
 
 1. **Stranded rows block plans forever.** The guard refuses to start while a `QUEUED` or
-   `RUNNING` row exists for the same `(server_id, destination_id)`. If a process died
+   `RUNNING` row exists for the same `(server_id, repository_id)`. If a process died
    mid-poll (RUNNING row left behind) or a worker never picked up a dispatched job
    (QUEUED row left behind), nothing ever cleared the row — the plan was stranded with no
    escape hatch.
@@ -34,7 +34,7 @@ doc was the stale side of the drift.
    fail-closed on mismatch); the create-in-runner path survives only as a legacy fallback
    when no id is handed. A run is visible in history even when no worker picks it up.
 2. **Orphan reaper for RUNNING rows (shipped).** Before the guard, a RUNNING row for the
-   same `(server_id, destination_id)` whose **heartbeat** (`updated_at`) is older than
+   same `(server_id, repository_id)` whose **heartbeat** (`updated_at`) is older than
    `config('backup.reap_threshold_seconds')` is force-failed: `completed_at=now`,
    `manifest.error = 'orphaned run — process died mid-poll; auto-reaped'`.
    (Amended 2026-10-01: the threshold is read from `backup.reap_threshold_seconds`, which
@@ -99,7 +99,7 @@ Decision 2 is amended: the RUNNING arm of the orphan reaper now reaps on **heart
 - **Rationale:** A legitimate backup's ceiling is the SUM of its per-phase budgets (database
   dumps + restic), so a live multi-hour initial backup that respects every phase budget would
   still outlive `max_run_seconds` on `started_at` — the reaper would force-fail it mid-run,
-  and the guard would then admit a duplicate run against the same destination.
+  and the guard would then admit a duplicate run against the same repository.
 - **Mechanism:** The runner heartbeats the in-flight row during polling. Every poll
   iteration touches that row's `updated_at` — `DatabaseDumpEngine`'s dump poll, and
   `ResticWrapper`'s init probe, init, backup and snapshots polls (each of those takes an
@@ -125,3 +125,12 @@ Decision 2 is amended: the RUNNING arm of the orphan reaper now reaps on **heart
   `backup.reap_threshold_seconds` (falling back to `max_run_seconds` per the existing
   `??` read idiom) and the same `orphaned run — process died mid-poll; auto-reaped`
   manifest error.
+
+## Amendment (2026-11-02, task-483)
+
+The guard, the partial unique index, and the orphan reaper are now repository-keyed
+(`(server_id, repository_id)` instead of `(server_id, destination_id)`). The reaper
+accepts a `BackupRepository` model (not a `BackupDestination`) as its scope argument.
+This aligns the ADR with the shipped `BackupRepository` model introduced in Phase 7
+and the `backup_repositories` table. The `Backup` row's `repository_id` FK replaces
+the former `destination_id`; `destination_id` no longer exists on `backups`.

@@ -191,11 +191,11 @@ Each `BackupRepository` has its own retention policy, copied from the account's 
 - `keep_weekly` (unsigned int, default `4`)
 - `keep_monthly` (unsigned int, default `12`)
 
-The Retention card on the repository row in the Repositories tab includes three number inputs (daily/weekly/monthly) prefilled from the repository's current keep values. Validation: integer, min 0, max 366 for daily / max 52 for weekly / max 12 for monthly. The account form's retention card is the default for new repositories; the repository row is editable.
+The retention editor is a row action that opens a modal prefilled from the repository's current keep values. Validation: integer, min 0, max 366 for daily / max 52 for weekly / max 12 for monthly. The account form's retention card is the default for new repositories; the repository row is editable.
 
 The `CleanupOldBackupsJob` runs daily at 03:30 via Laravel Scheduler and:
 
-- For each `BackupRepository` the user owns with retention values set
+- For each `BackupRepository` the user owns with retention values set **and at least one backup** (`whereHas('backups')`)
 - Runs `restic forget --keep-daily N --keep-weekly N --keep-monthly N --prune` via the `BackupRunner`'s restic wrapper (ephemeral container, detached + poll pattern), once per repository — no `--host` flag, pruning the whole repository
 - Logs pruned snapshot IDs
 
@@ -205,7 +205,7 @@ Per-run deletion also forgets that run's snapshot from the repository index (`Ba
 
 Each `Server` has a nullable `preferred_backup_destination_id` FK → `backup_destinations` (nullOnDelete). The Server create/edit form includes a dropdown of the user's own destinations (scoped to `user_id`), labeled "Preferred backup destination (used by the daily schedule)", with a "— none —" option. A server with no resolvable preferred destination has its scheduled jobs skipped with a once-per-day mail notification.
 
-The scheduler (`DuePlanScheduler`) resolves the server's `preferred_backup_destination_id`, then checks for a `BackupRepository` where `backup_destination_id = preferred_backup_destination_id` AND `server_id = current_server_id`. If none exists, it is auto-created defensively (lazy, idempotent: `restic cat config` probe; `restic init` if missing). The repository's `path` is stored immutably; its `retention` values are the defaults copied from the account's `BackupDestination` at creation time. The `Backup` row is then created with `repository_id` (the FK to `BackupRepository`) instead of `destination_id`. Retention values on the repository are editable; the cleanup job reads repository values and runs one job per repository, pruning the whole repository with no `--host` filter.
+The scheduler (`DuePlanScheduler`) resolves the server's `preferred_backup_destination_id`, then checks for a `BackupRepository` where `backup_destination_id = preferred_backup_destination_id` AND `server_id = current_server_id`. If none exists, it is auto-created defensively (lazy, idempotent: `restic cat config` probe; `restic init` if missing). The repository's `path` is stored immutably; its `retention` values are the defaults copied from the account's `BackupDestination` at creation time. The `Backup` row is then created with `repository_id` (the FK to `BackupRepository`) instead of `destination_id`. Retention values on the repository are editable; the cleanup job runs only for repositories with at least one backup (`whereHas('backups')`), reads repository values, and runs one job per repository, pruning the whole repository with no `--host` filter.
 
 ## 4. Restore (Phase 8)
 
