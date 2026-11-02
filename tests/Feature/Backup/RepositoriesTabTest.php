@@ -449,6 +449,26 @@ it('a probe that finds no repository does not stamp initialized_at', function ()
         ->and($fresh->last_check_status)->toBe('ok');
 });
 
+it('a probe that finds no repository clears a stale initialized stamp', function (): void {
+    $this->actingAs($this->user);
+
+    // Seed with a stale initialized_at and ok status
+    $this->repository->update(['initialized_at' => now(), 'last_check_status' => 'ok']);
+
+    $result = DestinationCheckResult::uninitialized();
+    $tester = Mockery::mock(DestinationConnectionTester::class);
+    $tester->shouldReceive('test')->andReturn($result);
+    app()->instance(DestinationConnectionTester::class, $tester);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('testRepository', $this->repository, $tester);
+
+    $fresh = $this->repository->fresh();
+    expect($fresh->initialized_at)->toBeNull()
+        ->and($fresh->last_check_status)->toBe('ok')
+        ->and($fresh->status())->toBe('not_initialized');
+});
+
 it('edits a repository\'s retention and audits it', function (): void {
     $this->actingAs($this->user);
 

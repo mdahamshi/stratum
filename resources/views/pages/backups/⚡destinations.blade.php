@@ -723,6 +723,8 @@ new #[Title('Backup Destinations')] class extends Component {
 
         if ($result->status === DestinationCheckStatus::INITIALIZED) {
             $repository->update(['initialized_at' => now()]);
+        } elseif ($result->status === DestinationCheckStatus::UNINITIALIZED) {
+            $repository->update(['initialized_at' => null]);
         }
 
         if ($result->status === DestinationCheckStatus::FAILED) {
