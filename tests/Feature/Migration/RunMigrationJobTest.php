@@ -757,12 +757,10 @@ describe('deployAfterRestore parameter', function (): void {
     });
 });
 
-it('existing-backup mode uses the backup\'s repository', function (): void {
+it('the migration creates a restore from the chosen backup\'s repository', function (): void {
     Queue::fake();
 
     $this->repository->update(['path' => 'repo-path-a', 'repository_password' => 'repo-pass-a']);
-
-    $this->destination->update(['path_prefix' => 'repo-path-b']);
 
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
@@ -777,11 +775,14 @@ it('existing-backup mode uses the backup\'s repository', function (): void {
     (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
 
     $restore = Restore::first();
-    expect($restore)->not->toBeNull();
+    expect($restore)->not->toBeNull()
+        ->and($restore->backup_id)->toBe($backup->id);
 
-    $restore->load('backup.repository');
-    expect($restore->backup->repository->path)->toBe('repo-path-a')
-        ->and($restore->backup->repository->repository_password)->toBe('repo-pass-a');
+    // Repository identity is read from the backup row; transport coverage
+    // lives in RestoreRunnerTest.
+    $repository = BackupRepository::findOrFail($backup->repository_id);
+    expect($repository->path)->toBe('repo-path-a')
+        ->and($repository->repository_password)->toBe('repo-pass-a');
 });
 
 it('refuses an existing backup whose repository is owned by another user', function (): void {
