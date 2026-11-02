@@ -1342,12 +1342,7 @@ new #[Title('Server')] class extends Component {
 
             <flux:input wire:model.live="deleteServerName" label="{{ __('Type the server name to confirm') }}" />
 
-            <div class="flex items-center gap-2">
-                <input type="checkbox" wire:model.live="acknowledgeRemoteDeletion" id="acknowledge-remote-deletion" class="h-4 w-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500" data-test="acknowledge-remote-deletion">
-                <label for="acknowledge-remote-deletion" class="text-sm text-zinc-700 dark:text-zinc-300">
-                    {{ __('I understand the remote snapshots remain but become unreachable through Storvanta.') }}
-                </label>
-            </div>
+            <flux:checkbox wire:model.live="acknowledgeRemoteDeletion" :label="__('I understand the remote snapshots remain but become unreachable through Storvanta.')" data-test="acknowledge-remote-deletion" />
 
             <div class="flex justify-end space-x-2 rtl:space-x-reverse">
                 <flux:modal.close>

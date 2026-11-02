@@ -1427,12 +1427,7 @@ new #[Title('Backup Destinations')] class extends Component {
                             {{ __('Download recovery kit') }}
                         </flux:button>
 
-                        <div class="flex items-center gap-2">
-                            <input type="checkbox" wire:model.live="consentDeleteDestination" id="consent-delete-destination" class="h-4 w-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500" data-test="consent-delete-destination">
-                            <label for="consent-delete-destination" class="text-sm text-zinc-700 dark:text-zinc-300">
-                                {{ __('I understand the remote snapshots remain but become unreachable through Storvanta.') }}
-                            </label>
-                        </div>
+                        <flux:checkbox wire:model.live="consentDeleteDestination" :label="__('I understand the remote snapshots remain but become unreachable through Storvanta.')" data-test="consent-delete-destination" />
                     </div>
                 @endif
 
@@ -1696,12 +1691,7 @@ new #[Title('Backup Destinations')] class extends Component {
                         {{ __('Forget permanently') }}
                     </label>
                 </div>
-                <div class="flex items-center gap-2">
-                    <input type="checkbox" wire:model.live="consentDeleteRepository" id="consent-delete-repository" class="h-4 w-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500" data-test="consent-delete-repository">
-                    <label for="consent-delete-repository" class="text-sm text-zinc-700 dark:text-zinc-300">
-                        {{ __('I understand this deletes Storvanta records only and cannot be undone.') }}
-                    </label>
-                </div>
+                <flux:checkbox wire:model.live="consentDeleteRepository" :label="__('I understand this deletes Storvanta records only and cannot be undone.')" data-test="consent-delete-repository" />
                 <div class="flex justify-end space-x-2 rtl:space-x-reverse">
                     <flux:modal.close>
                         <flux:button variant="filled">{{ __('Cancel') }}</flux:button>

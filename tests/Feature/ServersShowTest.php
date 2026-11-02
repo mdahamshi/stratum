@@ -949,6 +949,8 @@ test('closing the delete modal resets the typed name and acknowledgement', funct
 
     $component = Livewire::test('pages::servers.show', ['server' => $server])
         ->call('confirmDeleteServer')
+        ->assertSeeHtml('data-test="acknowledge-remote-deletion"')
+        ->assertSeeHtml('data-flux-checkbox')
         ->set('deleteServerName', $server->name)
         ->set('acknowledgeRemoteDeletion', true)
         ->assertSet('deleteServerName', $server->name)

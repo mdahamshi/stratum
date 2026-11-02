@@ -172,6 +172,8 @@ it('blocks deleting the preferred repository and deletes a historical one', func
         ->assertSet('showDeleteRepositoryModal', true)
         ->assertSeeHtml('<span data-test="delete-repository-backup-count">1</span>')
         ->assertSeeHtml('<span data-test="delete-repository-restore-count">1</span>') // backup/restore counts
+        ->assertSeeHtml('data-test="consent-delete-repository"')
+        ->assertSeeHtml('data-flux-checkbox')
         ->set('consentDeleteRepository', true)
         ->call('deleteRepository')
         ->assertSet('showDeleteRepositoryModal', false);
@@ -188,6 +190,8 @@ it('refuses to delete a repository without consent', function (): void {
         ->call('setActiveTab', 'repositories')
         ->call('confirmDeleteRepository', $this->repository)
         ->assertSet('showDeleteRepositoryModal', true)
+        ->assertSeeHtml('data-test="consent-delete-repository"')
+        ->assertSeeHtml('data-flux-checkbox')
         ->call('deleteRepository')
         ->assertDispatched('toast-show', function ($name, $params) {
             $text = $params['slots']['text'] ?? '';

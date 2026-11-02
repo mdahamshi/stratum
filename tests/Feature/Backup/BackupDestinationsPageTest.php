@@ -1115,6 +1115,7 @@ it('deletes a destination with runs and restores after consent', function (): vo
         ->assertSee("Deleting this destination removes Storvanta's records only. The restic repositories and their snapshots remain in your storage account; because the repository paths and passwords are deleted, Storvanta will no longer be able to restore from them.")
         ->assertSee('I understand the remote snapshots remain but become unreachable through Storvanta.')
         ->assertSeeHtml('data-test="consent-delete-destination"')
+        ->assertSeeHtml('data-flux-checkbox')
         // Consent checkbox must be ticked before submit enables
         ->set('consentDeleteDestination', true)
         ->call('delete')
@@ -1339,7 +1340,8 @@ it('renders backup count, restore count, and note in the delete modal for a dest
         ->assertSee('5') // total restore count (3 + 2)
         ->assertSee("Deleting this destination removes Storvanta's records only. The restic repositories and their snapshots remain in your storage account; because the repository paths and passwords are deleted, Storvanta will no longer be able to restore from them.")
         ->assertSee('I understand the remote snapshots remain but become unreachable through Storvanta.')
-        ->assertSeeHtml('data-test="consent-delete-destination"');
+        ->assertSeeHtml('data-test="consent-delete-destination"')
+        ->assertSeeHtml('data-flux-checkbox');
 });
 
 it('renders consent checkbox with wire:model.live binding for reactivity', function (): void {
@@ -1370,7 +1372,8 @@ it('renders consent checkbox with wire:model.live binding for reactivity', funct
 
     // The consent checkbox must use wire:model.live for reactivity
     // so ticking it commits the state and re-renders the disabled button
-    $component->assertSeeHtml('wire:model.live="consentDeleteDestination"');
+    $component->assertSeeHtml('wire:model.live="consentDeleteDestination"')
+        ->assertSeeHtml('data-flux-checkbox');
 });
 
 it('re-enables delete button when consent checkbox is ticked and disables when unticked', function (): void {
@@ -1844,7 +1847,8 @@ it('requires acknowledgement when the account has repositories but no backups', 
 
     $component->assertSee("Deleting this destination removes Storvanta's records only. The restic repositories and their snapshots remain in your storage account; because the repository paths and passwords are deleted, Storvanta will no longer be able to restore from them.")
         ->assertSee('I understand the remote snapshots remain but become unreachable through Storvanta.')
-        ->assertSeeHtml('data-test="consent-delete-destination"');
+        ->assertSeeHtml('data-test="consent-delete-destination"')
+        ->assertSeeHtml('data-flux-checkbox');
 
     $html = $component->html();
     preg_match('/<button\b[^>]*data-test="confirm-delete-destination"[^>]*>/', $html, $match);
