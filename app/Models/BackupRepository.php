@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\BackupStatus;
+use App\Enums\DestinationCheckStatus;
 use App\Enums\ServerConnectionStatus;
 use App\Models\Concerns\HasBackupRestoreCounts;
 use Database\Factories\BackupRepositoryFactory;
@@ -116,6 +117,26 @@ class BackupRepository extends Model
             ->whereIn('backup_id', $this->backups()->select('id'))
             ->inFlight()
             ->exists();
+    }
+
+    public function recordCheck(DestinationCheckStatus $status): void
+    {
+        match ($status) {
+            DestinationCheckStatus::INITIALIZED => $this->update([
+                'last_check_status' => 'ok',
+                'last_checked_at' => now(),
+                'initialized_at' => $this->initialized_at ?? now(),
+            ]),
+            DestinationCheckStatus::UNINITIALIZED => $this->update([
+                'last_check_status' => 'ok',
+                'last_checked_at' => now(),
+                'initialized_at' => null,
+            ]),
+            DestinationCheckStatus::FAILED => $this->update([
+                'last_check_status' => 'error',
+                'last_checked_at' => now(),
+            ]),
+        };
     }
 
     public function isOwnedBy(User|int $user): bool

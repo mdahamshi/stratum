@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\DestinationCheckStatus;
 use App\Models\BackupDestination;
 use App\Models\BackupRepository;
 use App\Models\Server;
@@ -171,4 +172,71 @@ test('status returns purged when purged and no completed backups after', functio
     ]);
 
     expect($repository->status())->toBe('purged');
+});
+
+test('recordCheck INITIALIZED sets first stamp and preserves it on repeat', function (): void {
+    $user = User::factory()->create();
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $repository = BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'initialized_at' => null,
+        'last_check_status' => null,
+    ]);
+
+    $repository->recordCheck(DestinationCheckStatus::INITIALIZED);
+
+    $first = $repository->fresh();
+    expect($first->last_check_status)->toBe('ok')
+        ->and($first->last_checked_at)->not->toBeNull()
+        ->and($first->initialized_at)->not->toBeNull();
+
+    $stamp = $first->initialized_at->toDateTimeString();
+
+    $repository->refresh();
+    $this->travel(1)->minutes();
+    $repository->recordCheck(DestinationCheckStatus::INITIALIZED);
+
+    expect($repository->fresh()->initialized_at->toDateTimeString())->toBe($stamp);
+});
+
+test('recordCheck UNINITIALIZED clears initialized_at', function (): void {
+    $user = User::factory()->create();
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $repository = BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'initialized_at' => now(),
+        'last_check_status' => 'ok',
+    ]);
+
+    $repository->recordCheck(DestinationCheckStatus::UNINITIALIZED);
+
+    $fresh = $repository->fresh();
+    expect($fresh->initialized_at)->toBeNull()
+        ->and($fresh->last_check_status)->toBe('ok')
+        ->and($fresh->last_checked_at)->not->toBeNull();
+});
+
+test('recordCheck FAILED leaves initialized_at untouched', function (): void {
+    $user = User::factory()->create();
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $repository = BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'initialized_at' => now()->subHour(),
+        'last_check_status' => 'ok',
+    ]);
+
+    $before = $repository->initialized_at->toDateTimeString();
+
+    $repository->recordCheck(DestinationCheckStatus::FAILED);
+
+    $fresh = $repository->fresh();
+    expect($fresh->last_check_status)->toBe('error')
+        ->and($fresh->last_checked_at)->not->toBeNull()
+        ->and($fresh->initialized_at->toDateTimeString())->toBe($before);
 });

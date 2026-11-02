@@ -47,6 +47,34 @@ final class DestinationCheckResult
      */
     public function message(): string
     {
-        return $this->errorMessage ?? __('Could not check the backup destination.');
+        return $this->errorMessage ?? self::fallbackMessage();
+    }
+
+    /**
+     * The single source for the fallback failure copy.
+     */
+    private static function fallbackMessage(): string
+    {
+        return __('Could not check the backup destination.');
+    }
+
+    /**
+     * The only renderer of the three verdicts.
+     */
+    public static function verdictMessage(DestinationCheckStatus $status, ?string $reason = null, ?string $phase = null, ?int $elapsedMs = null): string
+    {
+        $fallback = $reason ?? self::fallbackMessage();
+
+        return match ($status) {
+            DestinationCheckStatus::INITIALIZED => __('Connected — repository initialized'),
+            DestinationCheckStatus::UNINITIALIZED => __('Connected — repository will be initialized on first backup'),
+            DestinationCheckStatus::FAILED => $phase !== null && $elapsedMs !== null
+                ? __('Failed at :phase after :seconds s: :reason', [
+                    'phase' => $phase,
+                    'seconds' => max(1, intdiv($elapsedMs, 1000)),
+                    'reason' => $fallback,
+                ])
+                : __('Failed: :reason', ['reason' => $fallback]),
+        };
     }
 }

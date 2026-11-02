@@ -359,6 +359,38 @@ it('renders the phase name and elapsed seconds in the failure callout', function
         ->assertSeeHtml('data-test="test-connection-result"');
 });
 
+it('renders a phased SSH failure as Failed at SSH after 1 s', function (): void {
+    Queue::fake();
+
+    $user = User::factory()->create();
+    $server = Server::factory()->for($user)->create(['name' => 'Web Host']);
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    backup_repository_for($server, $destination);
+    $this->actingAs($user);
+
+    $calls = [];
+    bindProbeTester(
+        DestinationCheckResult::failedAt(DestinationProbePhase::SSH, 1000, 'boom'),
+        $calls,
+    );
+
+    Livewire::test('pages::backups.destinations')
+        ->call('edit', $destination)
+        ->set('name', 'Offsite')
+        ->set('driver', BackupDriver::S3->value)
+        ->set('endpoint', 'acct.example.com')
+        ->set('bucket', 'stratum-backups')
+        ->set('region', 'us-east-1')
+        ->set('accessKey', 'AKIATYPED')
+        ->set('secretKey', 'typed-secret')
+        ->set('path_prefix', 'acct/stratum-backups')
+        ->set('testServerId', (string) $server->id)
+        ->call('testConnection')
+        ->assertOk()
+        ->assertSee('Failed at SSH after 1 s: boom')
+        ->assertSeeHtml('data-test="test-connection-result"');
+});
+
 it('refuses to test an account with no repository for the selected server', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->for($user)->create(['name' => 'Web Host']);

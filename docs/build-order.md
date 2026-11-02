@@ -568,3 +568,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-02 task-515 Share the driver environment assembly
 - 2026-11-02 task-539 Record why a restore test failed
 - 2026-11-02 task-540 Show why a restore test failed in Verification History
+- 2026-11-02 task-516 Give the repository check state one source

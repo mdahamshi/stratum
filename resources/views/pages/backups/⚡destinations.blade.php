@@ -18,6 +18,7 @@ use App\Rules\RetentionSetNotAllZero;
 use App\Services\AuditLogger;
 use App\Services\Backup\BackupRunCanceler;
 use App\Services\Backup\BackupRunDeleter;
+use App\Services\Backup\DestinationCheckResult;
 use App\Services\Backup\DestinationConnectionTester;
 use App\Support\ByteSize;
 use Flux\Flux;
@@ -679,12 +680,13 @@ new #[Title('Backup Destinations')] class extends Component {
     #[Computed]
     public function testResultMessage(): ?string
     {
-        return match ($this->testStatus) {
-            DestinationCheckStatus::INITIALIZED->value => __('Connected — repository initialized'),
-            DestinationCheckStatus::UNINITIALIZED->value => __('Connected — repository will be initialized on first backup'),
-            DestinationCheckStatus::FAILED->value => $this->testPhase !== null && $this->testElapsedMs !== null ? __('Failed at :phase after :seconds s: :reason', ['phase' => $this->testPhase, 'seconds' => max(1, intdiv((int) $this->testElapsedMs, 1000)), 'reason' => $this->testMessage]) : __('Failed: :reason', ['reason' => $this->testMessage]),
-            default => null,
-        };
+        $status = DestinationCheckStatus::tryFrom((string) $this->testStatus);
+
+        if ($status === null) {
+            return null;
+        }
+
+        return DestinationCheckResult::verdictMessage($status, $this->testMessage, $this->testPhase, $this->testElapsedMs);
     }
 
     public function updatedRepoSearch(): void
@@ -741,22 +743,9 @@ new #[Title('Backup Destinations')] class extends Component {
 
         $result = $tester->test($repository->server, $repository->destination, $repository);
 
-        $repository->update([
-            'last_checked_at' => now(),
-            'last_check_status' => $result->status === DestinationCheckStatus::FAILED ? 'error' : 'ok',
-        ]);
+        $repository->recordCheck($result->status);
 
-        if ($result->status === DestinationCheckStatus::INITIALIZED) {
-            $repository->update(['initialized_at' => now()]);
-        } elseif ($result->status === DestinationCheckStatus::UNINITIALIZED) {
-            $repository->update(['initialized_at' => null]);
-        }
-
-        if ($result->status === DestinationCheckStatus::FAILED) {
-            Flux::toast(variant: 'danger', text: $result->message());
-        } else {
-            Flux::toast(variant: 'success', text: $result->status === DestinationCheckStatus::INITIALIZED ? __('Connected — repository initialized') : __('Connected — repository will be initialized on first backup'));
-        }
+        Flux::toast(variant: $result->status === DestinationCheckStatus::FAILED ? 'danger' : 'success', text: DestinationCheckResult::verdictMessage($result->status, $result->message(), $result->phase?->name, $result->elapsedMs));
     }
 
     public function testRepo(BackupRepository $repository, DestinationConnectionTester $tester): void

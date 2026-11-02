@@ -3,6 +3,7 @@
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
+use App\Enums\DestinationProbePhase;
 use App\Enums\RestoreStatus;
 use App\Enums\ServerConnectionStatus;
 use App\Jobs\PurgeBackupRepositoryJob;
@@ -1035,4 +1036,25 @@ it('forgets the repository permanently when forget is selected', function (): vo
         ->where('result', AuditResult::SUCCESS)
         ->where('resource_id', $originalId)
         ->exists())->toBeTrue();
+});
+
+it('testRepository toast carries the phased verdict text', function (): void {
+    $this->actingAs($this->user);
+
+    $this->repository->update(['initialized_at' => null, 'last_check_status' => null]);
+
+    $result = DestinationCheckResult::failedAt(DestinationProbePhase::SSH, 1000, 'boom');
+    $tester = Mockery::mock(DestinationConnectionTester::class);
+    $tester->shouldReceive('test')->andReturn($result);
+    app()->instance(DestinationConnectionTester::class, $tester);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('testRepository', $this->repository, $tester)
+        ->assertDispatched('toast-show', function ($name, $params) {
+            $text = $params['slots']['text'] ?? '';
+
+            return ($params['dataset']['variant'] ?? null) === 'danger'
+                && str_contains($text, 'Failed at SSH after 1 s: boom');
+        });
 });

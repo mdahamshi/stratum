@@ -8,6 +8,7 @@ use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupPhase;
 use App\Enums\BackupStatus;
+use App\Enums\DestinationCheckStatus;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupDestination;
@@ -162,16 +163,9 @@ class BackupRunner
             try {
                 $this->resticWrapper->initIfNeeded($server, $repoConfig['env'], $backup->getKey());
 
-                $repository->update([
-                    'initialized_at' => $repository->initialized_at ?? now(),
-                    'last_checked_at' => now(),
-                    'last_check_status' => 'ok',
-                ]);
+                $repository->recordCheck(DestinationCheckStatus::INITIALIZED);
             } catch (\Throwable $e) {
-                $repository->update([
-                    'last_checked_at' => now(),
-                    'last_check_status' => 'error',
-                ]);
+                $repository->recordCheck(DestinationCheckStatus::FAILED);
 
                 throw $e;
             }
