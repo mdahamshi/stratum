@@ -573,3 +573,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-02 task-518 Make the post-save auto-test pick a server with a repository
 - 2026-11-02 task-519 Fix the create-form credential placeholder copy
 - 2026-11-02 task-520 Explain the pinned location on the account edit form
+- 2026-11-02 task-522 Name the target in the repository delete modal

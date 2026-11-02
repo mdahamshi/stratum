@@ -1093,3 +1093,19 @@ it('pins flux loading wiring on the row Test button', function (): void {
         ->toContain('wire:target="testRepository('.$this->repository->id.')"')
         ->and($button)->toContain('wire:loading.attr="data-flux-loading"');
 });
+
+it('names the target in the delete-repository modal', function (): void {
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmDeleteRepository', $this->repository)
+        ->assertSet('showDeleteRepositoryModal', true);
+
+    $html = $component->html();
+    preg_match('/data-modal="delete-repository".*?<\/ui-modal>/s', $html, $m);
+    $segment = $m[0] ?? '';
+
+    expect($segment)->toContain('Web Host')
+        ->and($segment)->toContain('/data/repo/path');
+});

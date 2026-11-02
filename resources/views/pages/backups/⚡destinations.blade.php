@@ -1636,6 +1636,10 @@ new #[Title('Backup Destinations')] class extends Component {
                         {{ __('Choose “Forget permanently” to hard-delete the Storvanta record instead; the restic repository and its snapshots remain in storage and must be removed manually or via the recovery kit.') }}
                     </p>
                 </div>
+                <div class="space-y-1">
+                    <div data-test="delete-repository-server">{{ $deletingRepository?->server?->name }}</div>
+                    <div class="font-mono text-xs" data-test="delete-repository-path">{{ $deletingRepository?->path }}</div>
+                </div>
                 @if ($repositoryBackupCountForDelete > 0 || $repositoryRestoreCountForDelete > 0)
                     <div class="space-y-3 text-sm">
                         <div>
