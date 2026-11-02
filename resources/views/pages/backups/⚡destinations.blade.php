@@ -326,7 +326,7 @@ new #[Title('Backup Destinations')] class extends Component {
 
         $audit->record(AuditAction::DESTINATION_CREATE, AuditResult::SUCCESS, BackupDestination::class, $destination->id, $destination->name);
 
-        Flux::toast(text: 'Backup destination created', variant: 'success');
+        Flux::toast(text: __('Backup destination created'), variant: 'success');
         $this->showCreateModal = false;
         $this->resetForm();
     }
@@ -403,7 +403,7 @@ new #[Title('Backup Destinations')] class extends Component {
 
         $audit->record(AuditAction::DESTINATION_UPDATE, AuditResult::SUCCESS, BackupDestination::class, $this->editingDestination->id, $this->editingDestination->name);
 
-        Flux::toast(text: 'Backup destination updated', variant: 'success');
+        Flux::toast(text: __('Backup destination updated'), variant: 'success');
 
         // If we auto-ran a connection test, keep the modal open so the user
         // can see the result inline. Otherwise close and reset as usual.
@@ -553,7 +553,7 @@ new #[Title('Backup Destinations')] class extends Component {
             return;
         }
 
-        Flux::toast(text: 'Backup destination deleted', variant: 'success');
+        Flux::toast(text: __('Backup destination deleted'), variant: 'success');
         $this->showDeleteModal = false;
         $this->deletingDestination = null;
         $this->backupCountForDelete = 0;
@@ -589,7 +589,7 @@ new #[Title('Backup Destinations')] class extends Component {
             return;
         }
 
-        Flux::toast(text: 'Backup run deleted', variant: 'success');
+        Flux::toast(text: __('Backup run deleted'), variant: 'success');
         $this->showDeleteRunModal = false;
         $this->deletingBackup = null;
     }
@@ -617,7 +617,7 @@ new #[Title('Backup Destinations')] class extends Component {
         $freshBackup = Backup::whereKey($backup->getKey())->first();
 
         if ($freshBackup === null || !in_array($freshBackup->status, [BackupStatus::QUEUED, BackupStatus::RUNNING], true)) {
-            Flux::toast(text: 'The run is no longer queued', variant: 'warning');
+            Flux::toast(text: __('The run is no longer queued'), variant: 'warning');
             $this->showCancelRunModal = false;
             $this->cancelingBackup = null;
 
@@ -627,7 +627,7 @@ new #[Title('Backup Destinations')] class extends Component {
         $canceler = app(BackupRunCanceler::class);
         $canceler->cancel($freshBackup);
 
-        Flux::toast(text: 'Backup run canceled', variant: 'success');
+        Flux::toast(text: __('Backup run canceled'), variant: 'success');
         $this->showCancelRunModal = false;
         $this->cancelingBackup = null;
     }
@@ -842,7 +842,7 @@ new #[Title('Backup Destinations')] class extends Component {
             Auth::id(),
         );
 
-        Flux::toast(text: 'Repository retention updated', variant: 'success');
+        Flux::toast(text: __('Repository retention updated'), variant: 'success');
         $this->closeRetentionModal();
     }
 
@@ -893,7 +893,7 @@ new #[Title('Backup Destinations')] class extends Component {
 
         PurgeBackupRepositoryJob::dispatch($repository->id, Auth::id());
 
-        Flux::toast(text: 'Repository purge queued', variant: 'success');
+        Flux::toast(text: __('Repository purge queued'), variant: 'success');
 
         $this->showPurgeRepositoryModal = false;
         $this->purgingRepository = null;
@@ -1019,9 +1019,9 @@ new #[Title('Backup Destinations')] class extends Component {
         );
 
         if ($this->isPermanentDelete()) {
-            Flux::toast(text: 'Repository forgotten permanently', variant: 'success');
+            Flux::toast(text: __('Repository forgotten permanently'), variant: 'success');
         } else {
-            Flux::toast(text: 'Repository deleted', variant: 'success');
+            Flux::toast(text: __('Repository deleted'), variant: 'success');
         }
         $this->showDeleteRepositoryModal = false;
         $this->deletingRepository = null;
