@@ -90,9 +90,52 @@ it('refuses a repository owned by another user', function (): void {
 
     $runner = Mockery::mock(BackupRunner::class);
 
-    expect(fn () => (new PurgeBackupRepositoryJob($this->repository->id, $this->otherUser->id))
-        ->handle($runner, new ResticRepository, $wrapper, app(AuditLogger::class)))
-        ->toThrow(RuntimeException::class, 'The repository does not belong to the acting user.');
+    try {
+        (new PurgeBackupRepositoryJob($this->repository->id, $this->otherUser->id))
+            ->handle($runner, new ResticRepository, $wrapper, app(AuditLogger::class));
+        $this->fail('Expected RuntimeException');
+    } catch (RuntimeException $e) {
+        expect($e->getMessage())->toBe('The repository does not belong to the acting user.');
+    }
+
+    $log = AuditLog::where('action', AuditAction::REPOSITORY_PURGE)
+        ->where('result', AuditResult::FAILURE)
+        ->sole();
+
+    expect($log->user_id)->toBe($this->otherUser->id)
+        ->and($log->resource_type)->toBe(BackupRepository::class)
+        ->and($log->resource_id)->toBe($this->repository->id)
+        ->and($log->resource_label)->toBe('servers/1/repos/1')
+        ->and($log->context['error'])->toBe('The repository does not belong to the acting user.');
+
+    expect(BackupRepository::find($this->repository->id)->path)->toBe('servers/1/repos/1');
+});
+
+it('audits a build failure for a malformed repository', function (): void {
+    $this->repository->update(['driver' => 'bogus']);
+
+    $wrapper = Mockery::mock(ResticWrapper::class);
+    $wrapper->shouldNotReceive('purgeRepository');
+
+    $runner = Mockery::mock(BackupRunner::class);
+
+    try {
+        (new PurgeBackupRepositoryJob($this->repository->id, $this->user->id))
+            ->handle($runner, new ResticRepository, $wrapper, app(AuditLogger::class));
+        $this->fail('Expected Throwable');
+    } catch (Throwable $e) {
+        expect($e->getMessage())->toContain('Unknown backup driver');
+    }
+
+    $log = AuditLog::where('action', AuditAction::REPOSITORY_PURGE)
+        ->where('result', AuditResult::FAILURE)
+        ->sole();
+
+    expect($log->user_id)->toBe($this->user->id)
+        ->and($log->resource_type)->toBe(BackupRepository::class)
+        ->and($log->resource_id)->toBe($this->repository->id)
+        ->and($log->resource_label)->toBe('servers/1/repos/1')
+        ->and($log->context['error'])->toContain('Unknown backup driver');
 
     expect(BackupRepository::find($this->repository->id)->path)->toBe('servers/1/repos/1');
 });

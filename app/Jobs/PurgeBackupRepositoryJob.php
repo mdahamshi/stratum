@@ -70,6 +70,16 @@ class PurgeBackupRepositoryJob implements ShouldBeUnique, ShouldQueue
 
         try {
             if ($repository->server->user_id !== $this->userId) {
+                $audit->record(
+                    AuditAction::REPOSITORY_PURGE,
+                    AuditResult::FAILURE,
+                    BackupRepository::class,
+                    $repository->id,
+                    $repository->path,
+                    ['error' => 'The repository does not belong to the acting user.'],
+                    $this->userId,
+                );
+
                 throw new RuntimeException('The repository does not belong to the acting user.');
             }
 
@@ -81,7 +91,21 @@ class PurgeBackupRepositoryJob implements ShouldBeUnique, ShouldQueue
                 throw new RuntimeException($refusal);
             }
 
-            $env = $resticRepository->build($repository)['env'];
+            try {
+                $env = $resticRepository->build($repository)['env'];
+            } catch (\Throwable $e) {
+                $audit->record(
+                    AuditAction::REPOSITORY_PURGE,
+                    AuditResult::FAILURE,
+                    BackupRepository::class,
+                    $repository->id,
+                    $repository->path,
+                    ['error' => $e->getMessage()],
+                    $this->userId,
+                );
+
+                throw $e;
+            }
 
             try {
                 $wrapper->purgeRepository($repository->server, $env);
