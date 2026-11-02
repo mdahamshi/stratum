@@ -555,3 +555,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-02 task-535 Document the permanent repository forget
 - 2026-11-02 task-536 Keep the in-flight bar on the running row
 - 2026-11-02 task-506 Cover the init-failure path and status branches
+- 2026-11-02 task-537 Stop the Flux progress element resetting the fill to zero
