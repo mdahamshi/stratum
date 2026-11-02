@@ -221,7 +221,12 @@ it('records the repository delete audit with counts', function (): void {
         ->assertSet('showDeleteRepositoryModal', true)
         ->set('consentDeleteRepository', true)
         ->call('deleteRepository')
-        ->assertDispatched('toast', text: 'Repository deleted', variant: 'success')
+        ->assertDispatched('toast-show', function ($name, $params) {
+            $text = $params['slots']['text'] ?? '';
+
+            return ($params['dataset']['variant'] ?? null) === 'success'
+                && str_contains($text, 'Repository deleted');
+        })
         ->assertSet('showDeleteRepositoryModal', false);
 
     expect(BackupRepository::find($this->repository->id))->toBeNull()
@@ -324,6 +329,12 @@ it('purge requires the typed path and dispatches the job', function (): void {
     // With typed path matching, dispatches
     $component->set('purgePathConfirmation', $this->repository->path)
         ->call('purgeRepository')
+        ->assertDispatched('toast-show', function ($name, $params) {
+            $text = $params['slots']['text'] ?? '';
+
+            return ($params['dataset']['variant'] ?? null) === 'success'
+                && str_contains($text, 'Repository purge queued');
+        })
         ->assertSet('showPurgeRepositoryModal', false);
 
     Queue::assertPushed(PurgeBackupRepositoryJob::class, function ($job) {

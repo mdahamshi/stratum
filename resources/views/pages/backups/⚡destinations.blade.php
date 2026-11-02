@@ -305,7 +305,7 @@ new #[Title('Backup Destinations')] class extends Component {
 
         $audit->record(AuditAction::DESTINATION_CREATE, AuditResult::SUCCESS, BackupDestination::class, $destination->id, $destination->name);
 
-        $this->dispatch('toast', text: 'Backup destination created', variant: 'success');
+        Flux::toast(text: 'Backup destination created', variant: 'success');
         $this->showCreateModal = false;
         $this->resetForm();
     }
@@ -375,7 +375,7 @@ new #[Title('Backup Destinations')] class extends Component {
 
         $audit->record(AuditAction::DESTINATION_UPDATE, AuditResult::SUCCESS, BackupDestination::class, $this->editingDestination->id, $this->editingDestination->name);
 
-        $this->dispatch('toast', text: 'Backup destination updated', variant: 'success');
+        Flux::toast(text: 'Backup destination updated', variant: 'success');
 
         // If we auto-ran a connection test, keep the modal open so the user
         // can see the result inline. Otherwise close and reset as usual.
@@ -511,7 +511,7 @@ new #[Title('Backup Destinations')] class extends Component {
             return;
         }
 
-        $this->dispatch('toast', text: 'Backup destination deleted', variant: 'success');
+        Flux::toast(text: 'Backup destination deleted', variant: 'success');
         $this->showDeleteModal = false;
         $this->deletingDestination = null;
         $this->backupCountForDelete = 0;
@@ -804,7 +804,7 @@ new #[Title('Backup Destinations')] class extends Component {
             Auth::id(),
         );
 
-        $this->dispatch('toast', text: 'Repository retention updated', variant: 'success');
+        Flux::toast(text: 'Repository retention updated', variant: 'success');
         $this->closeRetentionModal();
     }
 
@@ -855,7 +855,7 @@ new #[Title('Backup Destinations')] class extends Component {
 
         PurgeBackupRepositoryJob::dispatch($repository->id, Auth::id());
 
-        $this->dispatch('toast', text: 'Repository purge queued', variant: 'success');
+        Flux::toast(text: 'Repository purge queued', variant: 'success');
 
         $this->showPurgeRepositoryModal = false;
         $this->purgingRepository = null;
@@ -962,7 +962,7 @@ new #[Title('Backup Destinations')] class extends Component {
             Auth::id(),
         );
 
-        $this->dispatch('toast', text: 'Repository deleted', variant: 'success');
+        Flux::toast(text: 'Repository deleted', variant: 'success');
         $this->showDeleteRepositoryModal = false;
         $this->deletingRepository = null;
         $this->repositoryBackupCountForDelete = 0;
