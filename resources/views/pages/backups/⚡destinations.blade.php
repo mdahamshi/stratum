@@ -1743,7 +1743,7 @@ new #[Title('Backup Destinations')] class extends Component {
                     <flux:table.columns>
                         <flux:table.column>{{ __('Status') }}</flux:table.column>
                         <flux:table.column>{{ __('Server') }}</flux:table.column>
-                        <flux:table.column>{{ __('Destination') }}</flux:table.column>
+                        <flux:table.column>{{ __('Repository') }}</flux:table.column>
                         <flux:table.column>{{ __('Plan') }}</flux:table.column>
                         <flux:table.column>{{ __('Size') }}</flux:table.column>
                         <flux:table.column>{{ __('Started') }}</flux:table.column>
@@ -1779,7 +1779,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                     @endif
                                 </flux:table.cell>
                                 <flux:table.cell>{{ $backup->server?->name ?? '—' }}</flux:table.cell>
-                                <flux:table.cell>{{ $backup->repository?->destination?->name ?? '—' }}</flux:table.cell>
+                                <flux:table.cell><span class="font-mono text-xs">{{ $backup->repository?->path ?? '—' }}</span></flux:table.cell>
                                 <flux:table.cell>
                                     <span class="font-mono text-xs text-zinc-500 dark:text-zinc-400">
                                         {{ $backup->plan?->id ? 'Plan #' . $backup->plan->id : '—' }}
@@ -2053,8 +2053,8 @@ new #[Title('Backup Destinations')] class extends Component {
                         <span>{{ $deletingBackup->server?->name ?? '—' }}</span>
                     </div>
                     <div>
-                        <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Destination') }}: </span>
-                        <span>{{ $deletingBackup->repository?->destination?->name ?? '—' }}</span>
+                        <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Repository') }}: </span>
+                        <span class="font-mono text-xs">{{ $deletingBackup->repository?->path ?? '—' }}</span>
                     </div>
                     <div>
                         <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Snapshot ID') }}: </span>

@@ -703,9 +703,12 @@ it('shows failed badge in history when backup has failed status', function (): v
         'user_id' => $user->id,
     ]);
 
+    $server = Server::factory()->create(['user_id' => $destination->user_id]);
+    $repository = backup_repository_for($server, $destination);
+
     // Seed a FAILED backup row
     Backup::factory()->create([
-        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
+        'repository_id' => $repository->id,
         'status' => BackupStatus::FAILED,
     ]);
 
@@ -713,10 +716,7 @@ it('shows failed badge in history when backup has failed status', function (): v
     $component = Livewire::test('pages::backups.destinations')
         ->call('setActiveTab', 'history');
 
-    $component->assertSeeInOrder([
-        'Failed',
-        $destination->name,
-    ]);
+    $component->assertSee('Failed')->assertSee($repository->path);
 });
 
 it('shows a queued backup in history before any worker has started it', function (): void {
@@ -727,9 +727,12 @@ it('shows a queued backup in history before any worker has started it', function
         'user_id' => $user->id,
     ]);
 
+    $server = Server::factory()->create(['user_id' => $destination->user_id]);
+    $repository = backup_repository_for($server, $destination);
+
     // The row the dispatch site writes: QUEUED, no started_at, no completed_at.
     Backup::factory()->create([
-        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
+        'repository_id' => $repository->id,
         'status' => BackupStatus::QUEUED,
         'started_at' => null,
         'completed_at' => null,
@@ -738,10 +741,7 @@ it('shows a queued backup in history before any worker has started it', function
     $component = Livewire::test('pages::backups.destinations')
         ->call('setActiveTab', 'history');
 
-    $component->assertSeeInOrder([
-        'Queued',
-        $destination->name,
-    ]);
+    $component->assertSee('Queued')->assertSee($repository->path);
 });
 
 it('renders scanned, stored, and trigger info in run history', function (): void {
@@ -1015,8 +1015,11 @@ it('renders the note and restore count in the delete run modal', function (): vo
     $destination = BackupDestination::factory()->create(['user_id' => $user->id, 'name' => 'Test Dest']);
     $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Test Server']);
 
+    $repositoryServer = Server::factory()->create(['user_id' => $destination->user_id]);
+    $repository = backup_repository_for($repositoryServer, $destination);
+
     $backup = Backup::factory()->create([
-        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
+        'repository_id' => $repository->id,
         'server_id' => $server->id,
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'abc123def456789',
@@ -1035,7 +1038,7 @@ it('renders the note and restore count in the delete run modal', function (): vo
         ->call('confirmDeleteRun', $backup);
 
     $component->assertSee('Test Server')
-        ->assertSee('Test Dest')
+        ->assertSee($repository->path)
         ->assertSee('abc123def456')
         ->assertSee('3')
         ->assertSee('Deleting this run forgets its snapshot from the repository and deletes its restore records. Other runs are unaffected. Space is reclaimed by the next scheduled prune.');
@@ -2282,4 +2285,39 @@ it('pins the sidebar and page name and the repositories tab', function (): void 
     $this->actingAs($user);
 
     $this->get(route('backups.destinations'))->assertSee('Backup Destinations')->assertSee('Repositories');
+});
+
+it('names the repository in run history and the delete-run modal', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Test Server']);
+    $repository = backup_repository_for($server, $destination);
+
+    $backup = Backup::factory()->create([
+        'repository_id' => $repository->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'abc123def456789',
+        'started_at' => now()->subHour(),
+        'completed_at' => now()->subMinutes(30),
+    ]);
+
+    Restore::factory()->count(3)->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history');
+
+    $component->assertSee('Repository')
+        ->assertSee($repository->path);
+
+    $component->call('confirmDeleteRun', $backup);
+
+    $component->assertSee('Repository')
+        ->assertSee($repository->path);
 });

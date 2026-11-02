@@ -582,3 +582,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-03 task-528 Use Flux checkboxes for the destructive consents
 - 2026-11-03 task-529 Name the repository in the reveal-password modal
 - 2026-11-03 task-530 Show Historical only when a preferred destination exists
+- 2026-11-03 task-531 Name the repository in Run History and the delete-run modal
