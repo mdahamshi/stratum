@@ -534,3 +534,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-02 task-488 Route the destination success toasts through Flux
 - 2026-11-02 task-489 Assert the real disabled attribute in the destructive-modal tests
 - 2026-11-02 task-490 Use the icon prop on the server delete trigger
+- 2026-11-02 task-493 Refuse the account delete while a restore is in flight

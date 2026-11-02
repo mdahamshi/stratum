@@ -1839,3 +1839,75 @@ it('shows a repository count column instead of the repository path column in the
         ->assertSeeHtml('<span data-test="destination-repositories-'.$destination->id.'">2</span>')
         ->assertDontSee('rest:https://example.com/bucket/path');
 });
+
+it('refuses deleting a destination with in-flight restore runs', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'In-Flight Restore Destination',
+    ]);
+
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Active Server',
+    ]);
+
+    $repository = backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination);
+
+    // Completed backup (should not block on its own)
+    $backup = Backup::factory()->create([
+        'repository_id' => $repository->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap1',
+        'started_at' => now()->subDay(),
+        'completed_at' => now()->subDay()->addMinutes(30),
+    ]);
+
+    // RUNNING restore - this should block the destination delete
+    Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'status' => RestoreStatus::RUNNING,
+        'started_at' => now()->subMinutes(5),
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('confirmDelete', $destination)
+        ->assertSet('showDeleteModal', true)
+        ->set('consentDeleteDestination', true)
+        ->call('delete')
+        ->assertDispatched('toast-show', function ($name, $params): bool {
+            $text = $params['slots']['text'] ?? '';
+
+            return ($params['dataset']['variant'] ?? null) === 'danger'
+                && str_contains($text, 'in-flight restore')
+                && str_contains($text, 'QUEUED or RUNNING');
+        })
+        ->assertSet('showDeleteModal', true);
+
+    // Destination, repository, backup, and restore rows survive
+    expect(BackupDestination::find($destination->id))->not->toBeNull()
+        ->and(BackupRepository::where('backup_destination_id', $destination->id)->count())->toBe(1)
+        ->and(Backup::whereHas('repository', fn ($q) => $q->where('backup_destination_id', $destination->id))->count())->toBe(1)
+        ->and(Restore::whereIn('backup_id', [$backup->id])->count())->toBe(1);
+
+    // A DESTINATION_DELETE FAILURE audit exists with blocked_by_in_flight_restore context
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $user->id,
+        'action' => AuditAction::DESTINATION_DELETE->value,
+        'resource_type' => BackupDestination::class,
+        'resource_id' => $destination->id,
+        'resource_label' => 'In-Flight Restore Destination',
+        'result' => AuditResult::FAILURE->value,
+    ]);
+
+    // No SUCCESS audit log
+    $this->assertDatabaseMissing('audit_logs', [
+        'action' => AuditAction::DESTINATION_DELETE->value,
+        'resource_id' => $destination->id,
+        'result' => AuditResult::SUCCESS->value,
+    ]);
+});

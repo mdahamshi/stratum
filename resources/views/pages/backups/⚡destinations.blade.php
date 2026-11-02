@@ -473,6 +473,19 @@ new #[Title('Backup Destinations')] class extends Component {
             return;
         }
 
+        // Re-validate: fresh query for in-flight restores (QUEUED or RUNNING) on backups of this destination
+        $hasInFlightRestores = Restore::whereHas('backup.repository', fn($q) => $q->where('backup_destination_id', $destination->id))
+            ->whereIn('status', [RestoreStatus::QUEUED->value, RestoreStatus::RUNNING->value])
+            ->exists();
+
+        if ($hasInFlightRestores) {
+            $audit->record(AuditAction::DESTINATION_DELETE, AuditResult::FAILURE, BackupDestination::class, $destination->id, $destination->name, ['blocked_by_in_flight_restore' => true]);
+
+            Flux::toast(variant: 'danger', text: __('This destination cannot be deleted: it has in-flight restore(s) (QUEUED or RUNNING). Wait for them to finish or delete those restores first.'));
+
+            return;
+        }
+
         if (($this->backupCountForDelete > 0 || $this->repositoryCountForDelete > 0) && !$this->consentDeleteDestination) {
             Flux::toast(variant: 'danger', text: __('You must confirm that you understand this action deletes Storvanta records only.'));
 
