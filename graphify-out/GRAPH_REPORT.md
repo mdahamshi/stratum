@@ -1,17 +1,17 @@
 # Graph Report - stratum  (2026-11-02)
 
 ## Corpus Check
-- 938 files · ~632,534 words
+- 938 files · ~632,667 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 27 file(s) not represented in the graph (top: (none) 19, .shell 3, .example 1)
 
 ## Summary
-- 8694 nodes · 20482 edges · 487 communities (283 shown, 204 thin omitted)
+- 8694 nodes · 20484 edges · 487 communities (283 shown, 204 thin omitted)
 - Extraction: 88% EXTRACTED · 12% INFERRED · 0% AMBIGUOUS · INFERRED: 2407 edges (avg confidence: 0.88)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `51891f56`
+- Built from commit: `67eeb834`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -430,7 +430,7 @@
 6. `User` - 196 edges
 7. `Backup` - 158 edges
 8. `ResticWrapper` - 136 edges
-9. `ResticRepository` - 134 edges
+9. `ResticRepository` - 135 edges
 10. `BackupPlan` - 118 edges
 
 ## Surprising Connections (you probably didn't know these)
@@ -942,7 +942,7 @@ Nodes (5): Collection Best Practices, Cursor vs Lazy Iteration, Higher-Order Mes
 
 ### Community 121 - "PurgeBackupRepositoryJobTest.php"
 Cohesion: 0.08
-Nodes (23): PurgeBackupRepositoryJob, ResticRepository, {closure#10}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}() (+15 more)
+Nodes (24): PurgeBackupRepositoryJob, ResticRepository, {closure#10}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}() (+16 more)
 
 ### Community 122 - "psr-4"
 Cohesion: 0.40
@@ -1636,7 +1636,7 @@ Nodes (3): ID AUD-06-01 · bucket SHOULD-FIX · category: fixture invents keys t
 
 ## Knowledge Gaps
 - **656 isolated node(s):** `VOLUME_GROWTH`, `DISK_USAGE`, `REQUIRED_MOUNT_GONE`, `BACKUP_FAILED`, `RESTORE_FAILED` (+651 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 3470 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 3469 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **204 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
