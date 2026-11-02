@@ -103,6 +103,7 @@ new #[Title('Backup Destinations')] class extends Component {
 
     #[Locked]
     public $editingDestination = null;
+
     public $deletingDestination = null;
 
     public $backupCountForDelete = 0;
@@ -397,8 +398,9 @@ new #[Title('Backup Destinations')] class extends Component {
         $this->authorize('delete', $destination);
         $this->deletingDestination = $destination;
 
-        $this->backupCountForDelete = $destination->backups()->count();
-        $this->restoreCountForDelete = $destination->backups()->with('restores')->get()->sum(fn($b) => $b->restores()->count());
+        $counts = $destination->backupRestoreCounts();
+        $this->backupCountForDelete = $counts['backups'];
+        $this->restoreCountForDelete = $counts['restores'];
         $this->repositoryCountForDelete = BackupRepository::where('backup_destination_id', $destination->id)->count();
         $this->hasInFlightBackups = $destination
             ->backups()
@@ -899,8 +901,9 @@ new #[Title('Backup Destinations')] class extends Component {
         $this->authorize('delete', $repository);
 
         $this->deletingRepository = $repository;
-        $this->repositoryBackupCountForDelete = $repository->backups()->count();
-        $this->repositoryRestoreCountForDelete = Restore::whereIn('backup_id', $repository->backups()->pluck('id'))->count();
+        $counts = $repository->backupRestoreCounts();
+        $this->repositoryBackupCountForDelete = $counts['backups'];
+        $this->repositoryRestoreCountForDelete = $counts['restores'];
         $this->consentDeleteRepository = false;
         $this->resetDeleteOutcome();
         $this->showDeleteRepositoryModal = true;
@@ -965,8 +968,9 @@ new #[Title('Backup Destinations')] class extends Component {
             return;
         }
 
-        $deletedBackupCount = $repository->backups()->count();
-        $deletedRestoreCount = Restore::whereIn('backup_id', $repository->backups()->pluck('id'))->count();
+        $counts = $repository->backupRestoreCounts();
+        $deletedBackupCount = $counts['backups'];
+        $deletedRestoreCount = $counts['restores'];
 
         try {
             DB::transaction(function () use ($repository): void {

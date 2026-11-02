@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\BackupDriver;
+use App\Models\Concerns\HasBackupRestoreCounts;
 use Database\Factories\BackupDestinationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -47,6 +48,8 @@ use Illuminate\Support\Carbon;
 #[Hidden(['access_key', 'secret_key'])]
 class BackupDestination extends Model
 {
+    use HasBackupRestoreCounts;
+
     /** @use HasFactory<BackupDestinationFactory> */
     use HasFactory;
 

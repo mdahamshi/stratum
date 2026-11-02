@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\BackupStatus;
 use App\Enums\ServerConnectionStatus;
+use App\Models\Concerns\HasBackupRestoreCounts;
 use Database\Factories\BackupRepositoryFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -53,6 +54,8 @@ use Illuminate\Support\Carbon;
 #[Hidden(['repository_password'])]
 class BackupRepository extends Model
 {
+    use HasBackupRestoreCounts;
+
     /** @use HasFactory<BackupRepositoryFactory> */
     use HasFactory;
 
