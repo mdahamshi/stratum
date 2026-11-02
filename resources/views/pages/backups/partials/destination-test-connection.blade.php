@@ -11,7 +11,7 @@
     <flux:heading level="4" class="mb-2">{{ __('Test Connection') }}</flux:heading>
 
     <flux:text class="text-xs text-zinc-500 dark:text-zinc-400 mb-3">
-        {{ __('Tests the saved destination\'s repository for the selected server. Save and assign the destination before testing.') }}
+        {{ __('Tests the saved destination\'s repository for the selected server. Unsaved edits are not tested; save and assign the destination first.') }}
     </flux:text>
 
     <flux:field>

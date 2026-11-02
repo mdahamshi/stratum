@@ -1350,6 +1350,12 @@ new #[Title('Backup Destinations')] class extends Component {
                     'editingDestination' => $this->editingDestination,
                 ])
 
+                <div data-test="edit-pinned-location-note" class="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/40 ring-1 ring-zinc-200 dark:ring-zinc-700">
+                    <flux:text class="text-sm text-zinc-600 dark:text-zinc-300">
+                        {{ __('Existing repositories keep their pinned location, path (<prefix>/server-<id>), and retention values. Changing the account defaults here — including path_prefix — affects only repositories created afterward.') }}
+                    </flux:text>
+                </div>
+
                 @include('pages.backups.partials.destination-test-connection')
 
                 <div class="flex justify-end space-x-2 rtl:space-x-reverse">
