@@ -747,7 +747,7 @@ class ResticWrapper
         $cmd = $this->buildResticCommand($containerName, $env, $resticCmd, $resticImage);
 
         try {
-            $pollResult = $this->probe->runAndPoll($server, $containerName, $cmd, PollOptions::simple((int) Config::get('backup.purge_timeout_seconds', 7200)));
+            $pollResult = $this->probe->runAndPoll($server, $containerName, $cmd, PollOptions::simple((int) Config::get('backup.purge_timeout_seconds', 6900)));
 
             if ($pollResult->health_status === 'launch_failed') {
                 throw new \RuntimeException("Failed to launch restic purge container: {$pollResult->launch_error}");

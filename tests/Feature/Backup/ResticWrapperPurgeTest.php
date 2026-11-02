@@ -4,7 +4,11 @@ use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Models\Server;
 use App\Services\Backup\ResticWrapper;
+use App\Services\ContainerPollResult;
+use App\Services\PollOptions;
+use App\Services\RemoteContainerProbe;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Config;
 
 uses(RefreshDatabase::class);
 
@@ -85,4 +89,48 @@ it('throws on non-zero exit', function (): void {
 
     expect(fn () => $wrapper->purgeRepository($server, []))
         ->toThrow(RuntimeException::class, 'Restic purge failed with exit code 1:');
+});
+
+it('uses a 6900s purge budget when the config key is absent', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+    $executor = purgeRepoExecutor($executed);
+
+    $probe = new class($executor) extends RemoteContainerProbe
+    {
+        public ?PollOptions $captured = null;
+
+        public function runAndPoll(Server $server, string $containerName, string $launchCommand, PollOptions $options): ContainerPollResult
+        {
+            $this->captured = $options;
+
+            return new ContainerPollResult(
+                timed_out: false,
+                exit_code: 0,
+                health_status: 'exited',
+                state: ['running' => false, 'exit_code' => 0, 'health' => null],
+            );
+        }
+
+        public function cleanupContainer(Server $server, string $containerName): void
+        {
+            // no-op
+        }
+    };
+
+    $wrapper = new ResticWrapper($executor, $probe);
+
+    $originalBackupConfig = config('backup');
+    $backup = $originalBackupConfig;
+    unset($backup['purge_timeout_seconds']);
+    Config::set('backup', $backup);
+
+    try {
+        $wrapper->purgeRepository($server, []);
+    } finally {
+        Config::set('backup', $originalBackupConfig);
+    }
+
+    expect($probe->captured)->not->toBeNull();
+    expect($probe->captured->maxRunSeconds)->toBe(6900);
 });

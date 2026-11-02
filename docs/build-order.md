@@ -546,3 +546,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-02 task-499 Document the purge cutoff in the restore model
 - 2026-11-02 task-500 Tighten the init already-exists marker
 - 2026-11-02 task-501 Audit a foreign-user purge attempt
+- 2026-11-02 task-502 Fix the purge timeout fallback
