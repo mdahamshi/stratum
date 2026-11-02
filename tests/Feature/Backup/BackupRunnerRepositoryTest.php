@@ -300,3 +300,55 @@ it('refuses a queued row whose repository (or server/plan) differs', function ()
         ->and(Backup::count())->toBe($backupCountBefore)
         ->and($queued->fresh()->repository_id)->toBe($otherRepository->getKey());
 });
+
+it('stamps the repository with an error when initIfNeeded throws', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+
+    $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+
+    $result = new CommandResult(1, '', '');
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')->andReturn($result);
+    $executor->shouldReceive('disconnect')->andReturnNull();
+
+    $wrapper = Mockery::mock(ResticWrapper::class);
+    $wrapper->shouldReceive('initIfNeeded')->andThrow(new RuntimeException('init boom'));
+    $wrapper->shouldReceive('disconnect')->andReturnNull();
+
+    $dumpEngine = Mockery::mock(DatabaseDumpEngine::class);
+    $dumpEngine->shouldReceive('runDumps')->andReturn([]);
+    $composeEngine = Mockery::mock(ComposeStagingEngine::class);
+    $composeEngine->shouldReceive('runStaging')->andReturn([]);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        $dumpEngine,
+        $composeEngine,
+        $wrapper,
+        app(AuditLogger::class),
+    );
+
+    try {
+        $runner->run($server, $destination, $plan);
+    } catch (Throwable $e) {
+        // expected
+    }
+
+    $fresh = $repository->fresh();
+    expect($fresh->last_check_status)->toBe('error')
+        ->and($fresh->last_checked_at)->not->toBeNull();
+});

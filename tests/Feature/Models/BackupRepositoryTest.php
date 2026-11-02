@@ -115,3 +115,60 @@ test('returns null when the repository is purgeable', function (): void {
 
     expect($repository->purgeRefusal())->toBeNull();
 });
+
+test('status returns error when last_check_status is error', function (): void {
+    $user = User::factory()->create();
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $repository = BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'initialized_at' => now(),
+        'last_check_status' => 'error',
+    ]);
+
+    expect($repository->status())->toBe('error');
+});
+
+test('status returns not_initialized when never initialized', function (): void {
+    $user = User::factory()->create();
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $repository = BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'initialized_at' => null,
+        'last_check_status' => null,
+    ]);
+
+    expect($repository->status())->toBe('not_initialized');
+});
+
+test('status returns initialized when initialized_at is set', function (): void {
+    $user = User::factory()->create();
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $repository = BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'initialized_at' => now(),
+        'last_check_status' => 'ok',
+    ]);
+
+    expect($repository->status())->toBe('initialized');
+});
+
+test('status returns purged when purged and no completed backups after', function (): void {
+    $user = User::factory()->create();
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $repository = BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'purged_at' => now(),
+        'initialized_at' => now()->subDay(),
+        'last_check_status' => 'ok',
+    ]);
+
+    expect($repository->status())->toBe('purged');
+});
