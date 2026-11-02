@@ -544,3 +544,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-02 task-497 Test the contract migration's orphan purge
 - 2026-11-02 task-498 Make the migration existing-backup test prove its name
 - 2026-11-02 task-499 Document the purge cutoff in the restore model
+- 2026-11-02 task-500 Tighten the init already-exists marker

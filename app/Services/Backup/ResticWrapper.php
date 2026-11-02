@@ -98,7 +98,7 @@ class ResticWrapper
                 $lowerLogs = strtolower($initLogs);
 
                 if (
-                    str_contains($lowerLogs, 'already exists')
+                    str_contains($lowerLogs, 'repository already exists')
                     || str_contains($lowerLogs, 'already initialized')
                     || str_contains($lowerLogs, 'config file already exists')
                 ) {

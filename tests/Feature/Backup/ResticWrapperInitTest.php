@@ -61,3 +61,15 @@ it('still reports a generic init failure for a fresh path', function (): void {
     expect(fn () => $wrapper->initIfNeeded($server, ['RESTIC_PASSWORD' => 'secret']))
         ->toThrow(RuntimeException::class, 'restic init failed with exit code');
 });
+
+it('treats a non-repository already exists log as a generic init failure', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+
+    $server = Server::factory()->create();
+    $executed = [];
+    $executor = initRepoExecutor($executed, logs: 'Fatal: bucket already exists', exitCode: 1);
+    $wrapper = new ResticWrapper($executor);
+
+    expect(fn () => $wrapper->initIfNeeded($server, ['RESTIC_PASSWORD' => 'secret']))
+        ->toThrow(RuntimeException::class, 'restic init failed with exit code');
+});
