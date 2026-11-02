@@ -243,8 +243,13 @@ class BackupRunner
             return $backup->fresh();
 
         } catch (\Throwable $e) {
-            // D6: Exception safety - mark FAILED
+            // D6: Exception safety - mark FAILED, unless the row was canceled by
+            // the operator mid-run: a canceled run must stay CANCELED.
             if (isset($backup)) {
+                $freshBackup = $backup->fresh();
+                if ($freshBackup !== null && $freshBackup->status === BackupStatus::CANCELED) {
+                    throw $e;
+                }
                 $errorManifest = $backup->manifest ?? [];
                 // Include db_dumps results in the error manifest so the operator
                 // can see which dumps succeeded/failed even when the overall run fails.

@@ -591,10 +591,10 @@ new #[Title('Backup Destinations')] class extends Component {
 
         $this->authorize('delete', $backup);
 
-        // Re-validate: fresh query to ensure the run is still QUEUED at submit time
+        // Re-validate: fresh query to ensure the run is still cancelable at submit time
         $freshBackup = Backup::whereKey($backup->getKey())->first();
 
-        if ($freshBackup === null || $freshBackup->status !== BackupStatus::QUEUED) {
+        if ($freshBackup === null || !in_array($freshBackup->status, [BackupStatus::QUEUED, BackupStatus::RUNNING], true)) {
             Flux::toast(text: 'The run is no longer queued', variant: 'warning');
             $this->showCancelRunModal = false;
             $this->cancelingBackup = null;
@@ -1776,7 +1776,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                         $isQueued = $backup->status === \App\Enums\BackupStatus::QUEUED;
                                         $isInFlight = $isQueued || $backup->status === \App\Enums\BackupStatus::RUNNING;
                                     @endphp
-                                    @if ($isQueued)
+                                    @if ($isQueued || $backup->status === \App\Enums\BackupStatus::RUNNING)
                                         <flux:button variant="ghost" size="xs" color="amber" icon="x-circle" wire:click.stop="confirmCancelRun({{ $backup->id }})" data-test="cancel-run-{{ $backup->id }}">
                                             {{ __('Cancel') }}
                                         </flux:button>

@@ -1,5 +1,7 @@
 <?php
 
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
@@ -1342,4 +1344,59 @@ test('dismiss lifecycle: dismiss hides bar, new in-flight backup re-shows it', f
         ->assertSee('data-test="in-flight-backup"', false)
         ->assertSee('1 backup running for '.$this->server->name.' → '.$destination->name)
         ->assertSee('Queued');
+});
+
+test('sticky bar offers Cancel for a RUNNING backup and cancelInFlightRun flips the row to CANCELED', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    app(PlanFinalization::class)->finalize($plan);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $this->user->id,
+        'driver' => 's3',
+        'bucket' => 'my-bucket',
+        'region' => 'us-east-1',
+        'name' => 'Test Destination',
+    ]);
+
+    // A RUNNING in-flight backup
+    $runningBackup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $plan->id,
+        'repository_id' => backup_repository_for($this->server, $destination)->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now(),
+    ]);
+
+    // Mock the executor so the canceler's docker kill / disconnect are no-ops.
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')->andReturn(new CommandResult(0, ''));
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes();
+    app()->instance(ServerExecutor::class, $executor);
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::servers.plan', ['server' => $this->server])
+        ->assertSee('data-test="in-flight-backup"', false)
+        ->assertSee('data-test="cancel-in-flight-backup"', false);
+
+    $component->call('cancelInFlightRun');
+
+    $runningBackup->refresh();
+    expect($runningBackup->status)->toBe(BackupStatus::CANCELED)
+        ->and($runningBackup->completed_at)->not->toBeNull()
+        ->and($runningBackup->manifest['canceled_note'] ?? null)->toBe('Canceled by operator');
 });

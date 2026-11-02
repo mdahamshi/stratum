@@ -1,5 +1,7 @@
 <?php
 
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
@@ -98,7 +100,7 @@ it('cancels a queued run and frees the pair for a new backup', function (): void
  * @test
  * Service-level: cancel() on a RUNNING row throws RuntimeException and the row is untouched.
  */
-it('throws when canceling a running backup and leaves row untouched', function (): void {
+it('cancels a running backup, kills container, marks canceled', function (): void {
     $user = User::factory()->create();
     $this->actingAs($user);
 
@@ -118,40 +120,16 @@ it('throws when canceling a running backup and leaves row untouched', function (
         'manifest' => ['db_dumps' => [], 'snapshot' => null],
     ]);
 
-    $canceler = app(BackupRunCanceler::class);
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')->andReturn(new CommandResult(0, ''));
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes();
+    app()->instance(ServerExecutor::class, $executor);
 
-    $canceler->cancel($runningBackup);
-})->throws(RuntimeException::class, 'Only a QUEUED backup run can be canceled.');
-
-it('leaves running backup untouched after failed cancel', function (): void {
-    $user = User::factory()->create();
-    $this->actingAs($user);
-
-    $server = Server::factory()->create(['user_id' => $user->id]);
-    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
-    $plan = BackupPlan::factory()->create([
-        'server_id' => $server->id,
-        'finalized_at' => now(),
-    ]);
-
-    $runningBackup = Backup::create([
-        'server_id' => $server->id,
-        'plan_id' => $plan->id,
-        'repository_id' => backup_repository_for($server, $destination)->id,
-        'status' => BackupStatus::RUNNING,
-        'started_at' => now()->subMinutes(5),
-        'manifest' => ['db_dumps' => [], 'snapshot' => null],
-    ]);
-
-    try {
-        app(BackupRunCanceler::class)->cancel($runningBackup);
-    } catch (RuntimeException) {
-        // Expected
-    }
+    app(BackupRunCanceler::class)->cancel($runningBackup);
 
     $runningBackup->refresh();
-    expect($runningBackup->status)->toBe(BackupStatus::RUNNING)
-        ->and($runningBackup->completed_at)->toBeNull();
+    expect($runningBackup->status)->toBe(BackupStatus::CANCELED)
+        ->and($runningBackup->completed_at)->not->toBeNull();
 });
 
 /**
@@ -261,7 +239,7 @@ it('throws when canceling an already canceled backup and leaves row untouched', 
 
 /**
  * @test
- * Visibility: the Cancel action markup appears for a QUEUED row and does not for COMPLETED and RUNNING rows.
+ * Visibility: the Cancel action markup appears for QUEUED and RUNNING rows and does not for COMPLETED rows.
  */
 it('renders cancel button only for queued rows', function (): void {
     $user = User::factory()->create();
@@ -310,15 +288,15 @@ it('renders cancel button only for queued rows', function (): void {
     // Check QUEUED row has cancel button
     $component->assertSeeHtml("data-test=\"cancel-run-{$queuedBackup->id}\"");
 
-    // RUNNING and COMPLETED rows should NOT have cancel button
-    $component->assertDontSeeHtml("data-test=\"cancel-run-{$runningBackup->id}\"");
+    // COMPLETED rows should NOT have cancel button; RUNNING rows now do
+    $component->assertSeeHtml("data-test=\"cancel-run-{$runningBackup->id}\"");
     $component->assertDontSeeHtml("data-test=\"cancel-run-{$completedBackup->id}\"");
 });
 
 /**
  * @test
- * Re-validation: when the row flips to RUNNING before submit, the action toasts the warning
- * and leaves the row RUNNING.
+ * Re-validation: when the row is no longer cancelable before submit, the action toasts the warning
+ * and leaves the row unchanged.
  */
 it('shows warning toast and leaves row unchanged when backup is no longer queued at submit', function (): void {
     $user = User::factory()->create();
@@ -340,10 +318,11 @@ it('shows warning toast and leaves row unchanged when backup is no longer queued
         'manifest' => ['db_dumps' => [], 'snapshot' => null],
     ]);
 
-    // Simulate the row flipping to RUNNING before submit (e.g., job picked it up)
+    // Simulate the row flipping to a non-cancelable status before submit
     $queuedBackup->update([
-        'status' => BackupStatus::RUNNING,
-        'started_at' => now(),
+        'status' => BackupStatus::COMPLETED,
+        'started_at' => now()->subMinutes(5),
+        'completed_at' => now(),
     ]);
 
     // Try to cancel via Livewire - should show warning toast and not change the row
@@ -358,11 +337,9 @@ it('shows warning toast and leaves row unchanged when backup is no longer queued
         })
         ->assertSet('showCancelRunModal', false);
 
-    // Row should still be RUNNING
+    // Row should stay COMPLETED
     $queuedBackup->refresh();
-    expect($queuedBackup->status)->toBe(BackupStatus::RUNNING)
-        ->and($queuedBackup->started_at)->not->toBeNull()
-        ->and($queuedBackup->completed_at)->toBeNull();
+    expect($queuedBackup->status)->toBe(BackupStatus::COMPLETED);
 });
 
 /**

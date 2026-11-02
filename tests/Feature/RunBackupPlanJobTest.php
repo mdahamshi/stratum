@@ -339,6 +339,78 @@ it('sends BackupFailedNotification on real runner failure (manual path with back
         ->and($queued->started_at)->not->toBeNull();
 });
 
+it('leaves a CANCELED row CANCELED when the run is canceled mid-run, with no failure notification', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    Notification::fake();
+
+    $user = User::factory()->create();
+    $this->server->update(['user_id' => $user->id]);
+
+    // A QUEUED row the runner adopts to RUNNING, then the operator cancels
+    // mid-run (row flipped to CANCELED) and the run dies. The runner's catch
+    // must observe CANCELED and leave the row alone; the job's CANCELED branch
+    // must not flip to FAILED and must not send a failure notification.
+    $backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $this->plan->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')->andReturnUsing(function ($srv, $command) use (&$executed, $backup) {
+        $executed[] = $command;
+        // The first SSH command (staging mkdir) runs right after adoption:
+        // simulate the operator canceling mid-run, then the run failing.
+        if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
+            $backup->update(['status' => BackupStatus::CANCELED]);
+            throw new RuntimeException('simulated failure after operator cancel');
+        }
+
+        // Best-effort staging cleanup in the finally block.
+        if (str_contains($command, 'rm -rf')) {
+            return new CommandResult(0, '');
+        }
+
+        throw new RuntimeException("Unexpected command: {$command}");
+    });
+    $executor->shouldReceive('disconnect')
+        ->once()
+        ->with(Mockery::on(fn ($disconnected) => $disconnected->id === $this->server->id));
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ComposeStagingEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    $job = new RunBackupPlanJob($this->plan->id, $this->destination->id, $backup->id);
+
+    try {
+        $job->handle($runner);
+        $this->fail('Expected the runner to throw after the mid-run cancel');
+    } catch (Throwable) {
+        // expected — the run died; the row must stay CANCELED
+    }
+
+    // The row stays CANCELED: neither the runner's catch nor the job's exit
+    // handling flips it to FAILED.
+    expect($backup->refresh()->status)->toBe(BackupStatus::CANCELED)
+        ->and($backup->completed_at)->toBeNull();
+
+    // No failure notification for a canceled run.
+    Notification::assertNothingSent();
+
+    // No FAILURE audit row was written for this run.
+    expect(AuditLog::where('action', AuditAction::BACKUP_RUN)->where('result', AuditResult::FAILURE)->count())->toBe(0);
+});
+
 it('flips ONLY its own row to FAILED, never a sibling in-flight row of the same server', function (): void {
     config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
     Notification::fake();

@@ -4,6 +4,7 @@
     'badgeLabel' => null,
     'badgeColor' => null,
     'dismiss' => null,
+    'cancel' => null,
     'percent' => null,
     'bytesDone' => null,
     'bytesTotal' => null,
@@ -68,6 +69,11 @@ $isSticky = $variant === 'sticky';
                 <flux:icon.arrow-path variant="mini" class="animate-spin text-zinc-400" />
                 @if ($badgeLabel)
                     <flux:badge :color="$badgeColor ?? 'zinc'">{{ $badgeLabel }}</flux:badge>
+                @endif
+                @if ($cancel)
+                    <button type="button" wire:click="{{ $cancel }}" wire:confirm="{{ __('Cancel this backup run?') }}" aria-label="{{ __('Cancel') }}" data-test="cancel-in-flight-backup" class="p-1 rounded-md text-amber-500 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors">
+                        <flux:icon.x-circle variant="mini" class="size-4" />
+                    </button>
                 @endif
                 @if ($dismiss)
                     <button type="button" wire:click="{{ $dismiss }}" aria-label="{{ __('Dismiss') }}" class="p-1 rounded-md text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors">

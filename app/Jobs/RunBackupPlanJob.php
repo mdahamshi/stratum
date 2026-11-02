@@ -78,7 +78,9 @@ class RunBackupPlanJob implements ShouldQueue
             $freshBackup = Backup::whereKey($queuedBackup->getKey())->first();
 
             if ($freshBackup !== null) {
-                if ($freshBackup->status === BackupStatus::FAILED) {
+                if ($freshBackup->status === BackupStatus::CANCELED) {
+                    // Canceled by operator mid-run: leave the row CANCELED.
+                } elseif ($freshBackup->status === BackupStatus::FAILED) {
                     // Runner already flipped it — keep its error tail, just notify.
                     $this->sendBackupFailedNotificationIfNotAlreadySentToday($freshBackup);
                 } elseif ($freshBackup->status === BackupStatus::RUNNING) {
