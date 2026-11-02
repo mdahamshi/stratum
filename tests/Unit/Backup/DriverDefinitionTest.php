@@ -157,3 +157,27 @@ it('ignores the endpoint for the B2 definition', function (): void {
         return $definition->repositoryUrl($r);
     })())->toBe('b2:my-b2-bucket:');
 });
+
+it('omits credential env keys when access and secret keys are null or blank', function (): void {
+    $user = User::factory()->create();
+
+    $destination = BackupDestination::factory()->make([
+        'user_id' => $user->id,
+        'driver' => BackupDriver::S3->value,
+        'endpoint' => null,
+        'bucket' => 'my-bucket',
+        'path_prefix' => '',
+        'access_key' => null,
+        'secret_key' => '',
+        'region' => null,
+    ]);
+
+    $definition = DriverRegistry::for(BackupDriver::S3);
+
+    $repository = new BackupRepository(['driver' => $destination->driver, 'endpoint' => $destination->endpoint, 'bucket' => $destination->bucket, 'region' => $destination->region, 'path' => $destination->path_prefix]);
+    $repository->setRelation('destination', $destination);
+
+    expect($definition->environment($repository))->toBe([
+        'AWS_DEFAULT_REGION' => 'us-east-1',
+    ]);
+});

@@ -565,3 +565,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-02 task-512 Give the repository ownership predicate one home
 - 2026-11-02 task-513 Give the backup/restore counts one accessor
 - 2026-11-02 task-514 Give the recovery-kit downloads one helper
+- 2026-11-02 task-515 Share the driver environment assembly

@@ -4,9 +4,12 @@ namespace App\Services\Backup\Drivers;
 
 use App\Enums\BackupDriver;
 use App\Models\BackupRepository;
+use App\Services\Backup\Drivers\Concerns\BuildsDriverEnvironment;
 
 final class B2DriverDefinition implements BackupDriverDefinition
 {
+    use BuildsDriverEnvironment;
+
     public function __construct(
         private readonly BackupDriver $driver,
         bool $requiresEndpoint,
@@ -55,17 +58,10 @@ final class B2DriverDefinition implements BackupDriverDefinition
     {
         $destination = $repository->destination;
 
-        $env = [];
-
-        if ($destination->access_key !== null && $destination->access_key !== '') {
-            $env['B2_ACCOUNT_ID'] = $destination->access_key;
-        }
-
-        if ($destination->secret_key !== null && $destination->secret_key !== '') {
-            $env['B2_ACCOUNT_KEY'] = $destination->secret_key;
-        }
-
-        return $env;
+        return $this->buildEnvironment([
+            'B2_ACCOUNT_ID' => $destination->access_key,
+            'B2_ACCOUNT_KEY' => $destination->secret_key,
+        ]);
     }
 
     public function label(): string

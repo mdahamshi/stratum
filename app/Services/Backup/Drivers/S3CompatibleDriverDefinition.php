@@ -4,9 +4,12 @@ namespace App\Services\Backup\Drivers;
 
 use App\Enums\BackupDriver;
 use App\Models\BackupRepository;
+use App\Services\Backup\Drivers\Concerns\BuildsDriverEnvironment;
 
 final class S3CompatibleDriverDefinition implements BackupDriverDefinition
 {
+    use BuildsDriverEnvironment;
+
     public function __construct(
         private readonly BackupDriver $driver,
         private readonly bool $requiresEndpoint,
@@ -57,15 +60,10 @@ final class S3CompatibleDriverDefinition implements BackupDriverDefinition
     {
         $destination = $repository->destination;
 
-        $env = [];
-
-        if ($destination->access_key !== null && $destination->access_key !== '') {
-            $env['AWS_ACCESS_KEY_ID'] = $destination->access_key;
-        }
-
-        if ($destination->secret_key !== null && $destination->secret_key !== '') {
-            $env['AWS_SECRET_ACCESS_KEY'] = $destination->secret_key;
-        }
+        $env = $this->buildEnvironment([
+            'AWS_ACCESS_KEY_ID' => $destination->access_key,
+            'AWS_SECRET_ACCESS_KEY' => $destination->secret_key,
+        ]);
 
         // Use the pinned region from the repository, not the destination
         $region = $repository->region;
