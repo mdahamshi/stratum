@@ -1058,7 +1058,7 @@ it('deletes a destination with runs and restores after consent', function (): vo
         ->assertSet('showDeleteModal', false);
 
     expect(BackupDestination::find($destination->id))->toBeNull()
-        ->and(Backup::whereHas('repository', fn ($q) => $q->where('backup_destination_id', $destination->id))->count())->toBe(0)
+        ->and(Backup::whereIn('id', [$backup1->id, $backup2->id])->count())->toBe(0)
         ->and(Restore::whereIn('backup_id', [$backup1->id, $backup2->id])->count())->toBe(0);
 
     // Audit log with counts
