@@ -237,3 +237,66 @@ it('stamps the repository initialized after a successful init', function (): voi
         ->and($fresh->last_checked_at)->not->toBeNull()
         ->and($fresh->last_check_status)->toBe('ok');
 });
+
+it('refuses a queued row whose repository (or server/plan) differs', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+
+    $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+
+    // A foreign repository row: provisioned for a different destination.
+    $otherDestination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'other-bucket',
+    ]);
+    $otherRepository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $otherDestination);
+
+    $queued = Backup::create([
+        'server_id' => $server->id,
+        'plan_id' => $plan->id,
+        'repository_id' => $otherRepository->id,
+        'status' => BackupStatus::QUEUED,
+        'started_at' => null,
+        'manifest' => null,
+    ]);
+
+    $backupCountBefore = Backup::count();
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')->never();
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $runner = new BackupRunner(
+        $executor,
+        new ResticRepository,
+        new DatabaseDumpEngine($executor),
+        new ComposeStagingEngine($executor),
+        new ResticWrapper($executor),
+        app(AuditLogger::class),
+    );
+
+    try {
+        $runner->run($server, $destination, $plan, $queued);
+        $this->fail('Expected InvalidArgumentException');
+    } catch (InvalidArgumentException $e) {
+        expect($e->getMessage())->toContain('does not belong')
+            ->and($e->getMessage())->toContain('refusing to adopt');
+    }
+
+    expect($queued->fresh()->status)->toBe(BackupStatus::QUEUED)
+        ->and(Backup::count())->toBe($backupCountBefore)
+        ->and($queued->fresh()->repository_id)->toBe($otherRepository->getKey());
+});

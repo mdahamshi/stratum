@@ -549,3 +549,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-02 task-502 Fix the purge timeout fallback
 - 2026-11-02 task-503 Close the repository-delete in-flight race
 - 2026-11-02 task-504 Authorize and lock the account Test selector
+- 2026-11-02 task-505 Cover the adoption mismatch guard
