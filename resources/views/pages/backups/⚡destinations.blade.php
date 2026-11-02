@@ -953,21 +953,13 @@ new #[Title('Backup Destinations')] class extends Component {
             return;
         }
 
-        if (
-            Restore::whereHas('backup', fn($q) => $q->where('repository_id', $repository->id))
-                ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
-                ->exists()
-        ) {
+        if ($repository->hasInFlightRestore()) {
             Flux::toast(variant: 'danger', text: __('Cannot delete the repository while a restore is queued or running. Wait for it to finish or delete the restore first.'));
 
             return;
         }
 
-        if (
-            Backup::where('repository_id', $repository->id)
-                ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
-                ->exists()
-        ) {
+        if ($repository->hasInFlightBackup()) {
             Flux::toast(variant: 'danger', text: __('Cannot delete the repository while a backup is queued or running. Wait for it to finish or delete the backup first.'));
 
             return;

@@ -4,8 +4,6 @@ namespace App\Services\Backup;
 
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
-use App\Enums\BackupStatus;
-use App\Enums\RestoreStatus;
 use App\Models\Backup;
 use App\Services\AuditLogger;
 use Illuminate\Support\Facades\DB;
@@ -21,11 +19,11 @@ class BackupRunDeleter
 
     public function delete(Backup $backup): void
     {
-        if ($this->isInFlight($backup)) {
+        if ($backup->isInFlight()) {
             throw new RuntimeException('Cannot delete an in-flight backup run.');
         }
 
-        if ($backup->restores()->whereIn('status', [RestoreStatus::QUEUED->value, RestoreStatus::RUNNING->value])->exists()) {
+        if ($backup->restores()->inFlight()->exists()) {
             throw new RuntimeException('Cannot delete a run while one of its restores is queued or running.');
         }
 
@@ -62,7 +60,7 @@ class BackupRunDeleter
 
     public function deleteRecordOnly(Backup $backup): void
     {
-        if ($this->isInFlight($backup)) {
+        if ($backup->isInFlight()) {
             throw new RuntimeException('Cannot delete an in-flight backup run.');
         }
 
@@ -91,11 +89,5 @@ class BackupRunDeleter
                 ]
             );
         });
-    }
-
-    private function isInFlight(Backup $backup): bool
-    {
-        return $backup->status === BackupStatus::QUEUED
-            || $backup->status === BackupStatus::RUNNING;
     }
 }

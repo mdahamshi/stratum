@@ -49,6 +49,8 @@ use Illuminate\Support\Carbon;
 ])]
 class Backup extends Model
 {
+    public const IN_FLIGHT_STATUSES = [BackupStatus::QUEUED, BackupStatus::RUNNING];
+
     /** @use HasFactory<BackupFactory> */
     use HasFactory;
 
@@ -80,6 +82,19 @@ class Backup extends Model
     public function restores(): HasMany
     {
         return $this->hasMany(Restore::class);
+    }
+
+    public function isInFlight(): bool
+    {
+        return in_array($this->status, self::IN_FLIGHT_STATUSES, true);
+    }
+
+    /**
+     * @param  Builder<Backup>  $query
+     */
+    public function scopeInFlight(Builder $query): void
+    {
+        $query->whereIn('status', self::IN_FLIGHT_STATUSES);
     }
 
     /**

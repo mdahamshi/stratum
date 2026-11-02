@@ -50,6 +50,8 @@ use Illuminate\Support\Carbon;
 ])]
 class Restore extends Model
 {
+    public const IN_FLIGHT_STATUSES = [RestoreStatus::QUEUED, RestoreStatus::RUNNING];
+
     /** @use HasFactory<RestoreFactory> */
     use HasFactory;
 
@@ -69,6 +71,14 @@ class Restore extends Model
     public function targetServer(): BelongsTo
     {
         return $this->belongsTo(Server::class, 'target_server_id');
+    }
+
+    /**
+     * @param  Builder<Restore>  $query
+     */
+    public function scopeInFlight(Builder $query): void
+    {
+        $query->whereIn('status', self::IN_FLIGHT_STATUSES);
     }
 
     /**
