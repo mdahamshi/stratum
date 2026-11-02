@@ -43,11 +43,14 @@ beforeEach(function (): void {
         'secret_key' => 'secret...',
         'path_prefix' => 'test/repo',
     ]);
-    $this->repository = BackupRepository::factory()->create([
+    $this->repository = BackupRepository::create([
         'server_id' => $this->server->id,
         'backup_destination_id' => $this->destination->id,
         'path' => 'servers/1/repos/1',
         'repository_password' => 'repo-secret',
+        'keep_daily' => 7,
+        'keep_weekly' => 4,
+        'keep_monthly' => 12,
     ]);
 });
 
@@ -185,6 +188,20 @@ it('records the purge audit', function (): void {
         ->and($log->resource_label)->toBe('servers/1/repos/1')
         ->and($log->context['snapshot_scope'])->toBe('all')
         ->and($log->context['repository_id'])->toBe($this->repository->id);
+});
+
+it('stamps purged_at on successful purge', function (): void {
+    $wrapper = Mockery::mock(ResticWrapper::class);
+    $wrapper->shouldReceive('purgeRepository')->once();
+
+    $runner = Mockery::mock(BackupRunner::class);
+
+    (new PurgeBackupRepositoryJob($this->repository->id, $this->user->id))
+        ->handle($runner, new ResticRepository, $wrapper, app(AuditLogger::class));
+
+    $repository = $this->repository->fresh();
+    expect($repository->purged_at)->not->toBeNull()
+        ->and($repository->purged_at->diffInSeconds(now()))->toBeLessThan(5);
 });
 
 it('no-ops when the repository row is missing', function (): void {

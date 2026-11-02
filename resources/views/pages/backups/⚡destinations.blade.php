@@ -1430,7 +1430,9 @@ new #[Title('Backup Destinations')] class extends Component {
                                 </flux:table.cell>
                                 <flux:table.cell>
                                     <div class="flex items-center gap-2">
-                                        @if ($repository->status() === 'error')
+                                        @if ($repository->status() === 'purged')
+                                            <flux:badge color="gray">{{ __('Purged') }}</flux:badge>
+                                        @elseif ($repository->status() === 'error')
                                             <flux:badge color="red">{{ __('Error') }}</flux:badge>
                                         @elseif ($repository->status() === 'initialized')
                                             <flux:badge color="teal">{{ __('Initialized') }}</flux:badge>
@@ -1448,7 +1450,11 @@ new #[Title('Backup Destinations')] class extends Component {
                                     {{ $latestBackup?->completed_at ?? '—' }}
                                 </flux:table.cell>
                                 <flux:table.cell align="end">
-                                    <span class="font-mono text-sm">{{ \App\Support\ByteSize::from($latestBackup?->manifest['snapshot']['stored_bytes'] ?? null)->toNullableHuman() }}</span>
+                                    @if ($repository->status() === 'purged')
+                                        <span class="font-mono text-sm">—</span>
+                                    @else
+                                        <span class="font-mono text-sm">{{ \App\Support\ByteSize::from($latestBackup?->manifest['snapshot']['stored_bytes'] ?? null)->toNullableHuman() }}</span>
+                                    @endif
                                 </flux:table.cell>
                                 <flux:table.cell>
                                     {{ $repository->keep_daily }}/{{ $repository->keep_weekly }}/{{ $repository->keep_monthly }}

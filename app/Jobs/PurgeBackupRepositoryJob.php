@@ -15,6 +15,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -107,6 +108,8 @@ class PurgeBackupRepositoryJob implements ShouldBeUnique, ShouldQueue
                 ['snapshot_scope' => 'all', 'repository_id' => $repository->id],
                 $this->userId,
             );
+
+            $repository->update(['purged_at' => Carbon::now()]);
         } finally {
             $lock->release();
         }

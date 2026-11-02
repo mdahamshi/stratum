@@ -48,6 +48,7 @@ use Illuminate\Support\Carbon;
     'initialized_at',
     'last_checked_at',
     'last_check_status',
+    'purged_at',
 ])]
 #[Hidden(['repository_password'])]
 class BackupRepository extends Model
@@ -115,28 +116,6 @@ class BackupRepository extends Model
     }
 
     /**
-     * The repository's check status as a single display value.
-     *
-     * Three-way, derived from the persisted check columns — never a stored
-     * enum of its own, so a row that has never been checked (both columns null)
-     * reads as not-initialized instead of erroring on a null comparison.
-     *
-     * @return 'error'|'initialized'|'not_initialized'
-     */
-    public function status(): string
-    {
-        if ($this->last_check_status === 'error') {
-            return 'error';
-        }
-
-        if ($this->initialized_at !== null) {
-            return 'initialized';
-        }
-
-        return 'not_initialized';
-    }
-
-    /**
      * Get the attributes that should be cast.
      *
      * @return array<string, string>
@@ -150,6 +129,54 @@ class BackupRepository extends Model
             'keep_monthly' => 'integer',
             'initialized_at' => 'datetime',
             'last_checked_at' => 'datetime',
+            'purged_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Determine if the repository is in a purged state.
+     *
+     * A repository is considered purged when it has a purged_at timestamp
+     * and no COMPLETED backup has a completed_at after the purged_at.
+     */
+    public function isPurged(): bool
+    {
+        if ($this->purged_at === null) {
+            return false;
+        }
+
+        return ! $this->backups()
+            ->where('status', BackupStatus::COMPLETED)
+            ->where('completed_at', '>', $this->purged_at)
+            ->exists();
+    }
+
+    /**
+     * The repository's check status as a single display value.
+     *
+     * Three-way, derived from the persisted check columns — never a stored
+     * enum of its own, so a row that has never been checked (both columns null)
+     * reads as not-initialized instead of erroring on a null comparison.
+     *
+     * Returns 'purged' first when the repository has been purged and has no
+     * completed backups after the purge.
+     *
+     * @return 'purged'|'error'|'initialized'|'not_initialized'
+     */
+    public function status(): string
+    {
+        if ($this->isPurged()) {
+            return 'purged';
+        }
+
+        if ($this->last_check_status === 'error') {
+            return 'error';
+        }
+
+        if ($this->initialized_at !== null) {
+            return 'initialized';
+        }
+
+        return 'not_initialized';
     }
 }

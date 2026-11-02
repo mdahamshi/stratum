@@ -592,3 +592,67 @@ it('purge refuses a non-empty wrong path', function (): void {
 
     Queue::assertNothingPushed();
 });
+
+it('renders a gray Purged badge and hides the size for a purged repository', function (): void {
+    $this->repository->update(['purged_at' => now()]);
+    Backup::factory()->create([
+        'repository_id' => $this->repository->id,
+        'server_id' => $this->server->id,
+        'status' => BackupStatus::COMPLETED,
+        'completed_at' => now()->subHour(),
+        'manifest' => ['snapshot' => ['stored_bytes' => 104857600]], // 100 MB
+    ]);
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+
+    $component->assertSeeHtml('Purged')
+        ->assertSeeHtml('data-test="repositories-table-scroll"')
+        ->assertSeeHtml('—') // size column shows em dash
+        ->assertDontSee('100 MB'); // the hides-size branch removes the stored size
+});
+
+it('restores normal status and size when a backup completes after purged_at', function (): void {
+    $this->repository->update(['purged_at' => now()->subHour()]);
+    $this->actingAs($this->user);
+
+    // Repository shows purged initially
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->assertSeeHtml('Purged');
+
+    // Create a completed backup after the purge timestamp
+    Backup::factory()->create([
+        'repository_id' => $this->repository->id,
+        'server_id' => $this->server->id,
+        'status' => BackupStatus::COMPLETED,
+        'completed_at' => now(),
+        'manifest' => ['snapshot' => ['stored_bytes' => 1024 * 1024 * 100]], // 100 MB
+    ]);
+
+    // Refresh and verify status is no longer purged
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+
+    $component->assertDontSeeHtml('Purged')
+        ->assertSeeHtml('Initialized') // or error/not_initialized depending on state
+        ->assertSee('100 MB'); // size is shown again
+});
+
+it('a purged repository without completed backups after purge shows Purged badge', function (): void {
+    $this->repository->update([
+        'purged_at' => now()->subHour(),
+        'initialized_at' => now()->subDay(),
+        'last_check_status' => 'ok',
+    ]);
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+
+    // Should show Purged badge (gray) and Preferred/Historical badge
+    $component->assertSeeHtml('Purged')
+        ->assertSeeHtml('Historical')
+        ->assertSeeHtml('—'); // size is em dash
+});
