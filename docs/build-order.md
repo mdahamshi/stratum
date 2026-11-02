@@ -580,3 +580,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-03 task-526 Make the page and action naming consistent
 - 2026-11-03 task-527 Format the repository timestamps and retention labels
 - 2026-11-03 task-528 Use Flux checkboxes for the destructive consents
+- 2026-11-03 task-529 Name the repository in the reveal-password modal

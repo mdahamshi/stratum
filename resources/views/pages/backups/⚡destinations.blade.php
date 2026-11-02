@@ -287,6 +287,12 @@ new #[Title('Backup Destinations')] class extends Component {
         return BackupRepository::query()->whereHas('server', fn($q) => $q->where('user_id', Auth::id()))->exists();
     }
 
+    #[Computed]
+    public function revealedRepository(): ?BackupRepository
+    {
+        return $this->revealedRepositoryId === null ? null : BackupRepository::query()->with('server')->whereHas('server', fn($q) => $q->where('user_id', Auth::id()))->find($this->revealedRepositoryId);
+    }
+
     public function clearRepoFilters(): void
     {
         $this->repoSearch = '';
@@ -1582,6 +1588,10 @@ new #[Title('Backup Destinations')] class extends Component {
         <flux:modal name="reveal-repository-password" wire:model="showRevealPasswordModal" @close="closeRevealPasswordModal" class="max-w-md" x-data="{ copied: false }">
             <div class="space-y-4">
                 <flux:heading size="lg">{{ __('Repository password') }}</flux:heading>
+                <div class="space-y-1">
+                    <div data-test="reveal-repository-server">{{ $this->revealedRepository?->server?->name }}</div>
+                    <div class="font-mono text-xs" data-test="reveal-repository-path">{{ $this->revealedRepository?->path }}</div>
+                </div>
                 <div class="rounded-lg bg-zinc-100 dark:bg-zinc-800 px-4 py-3">
                     <span class="font-mono text-sm break-all">{{ $revealedPassword }}</span>
                 </div>

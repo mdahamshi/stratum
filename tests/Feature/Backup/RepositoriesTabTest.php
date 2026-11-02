@@ -119,6 +119,22 @@ it('reveals the repository password for the owner and audits it', function (): v
         ->and($log->result)->toBe(AuditResult::SUCCESS);
 });
 
+it('names the target in the reveal-password modal', function (): void {
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('revealPassword', $this->repository)
+        ->assertSet('showRevealPasswordModal', true);
+
+    $html = $component->html();
+    preg_match('/data-modal="reveal-repository-password".*?<\/ui-modal>/s', $html, $m);
+    $segment = $m[0] ?? '';
+
+    expect($segment)->toContain('Web Host')
+        ->and($segment)->toContain('/data/repo/path');
+});
+
 it('blocks deleting the preferred repository and deletes a historical one', function (): void {
     $this->actingAs($this->user);
 
