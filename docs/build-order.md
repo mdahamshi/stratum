@@ -540,3 +540,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-02 task-494 Keep a tombstone for record-only repository deletes
 - 2026-11-02 task-495 Reject an all-zero retention set
 - 2026-11-02 task-496 Reconcile cleanup-pruned snapshots with backup rows
+- 2026-11-02 task-532 Stop disabled destructive submits showing a loading spinner

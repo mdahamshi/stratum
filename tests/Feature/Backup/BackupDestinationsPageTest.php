@@ -1476,6 +1476,62 @@ it('refuses delete when a server is re-pointed to the destination after confirmD
     ]);
 });
 
+it('purge submit carries no loading indicator while typed path is unmatched', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $repository = BackupRepository::factory()->create([
+        'server_id' => $server->id,
+        'backup_destination_id' => $destination->id,
+        'path' => '/data/repo/path',
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmPurgeRepository', $repository)
+        ->assertSet('showPurgeRepositoryModal', true)
+        ->assertSeeHtml('data-test="confirm-purge-repository" disabled');
+
+    $html = $component->html();
+    preg_match('/<button[^>]*data-test="confirm-purge-repository"[^>]*>.*?<\/button>/s', $html, $matches);
+    expect($matches[0] ?? '')->not->toContain('data-flux-loading-indicator');
+});
+
+it('destination delete submit carries no loading indicator while records exist and consent unchecked', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Destination With Runs',
+    ]);
+
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Test Server',
+    ]);
+
+    Backup::factory()->create([
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination)->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap1',
+        'started_at' => now()->subDay(),
+        'completed_at' => now()->subDay()->addMinutes(30),
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('confirmDelete', $destination)
+        ->assertSet('showDeleteModal', true)
+        ->assertSeeHtml('data-test="confirm-delete-destination" disabled');
+
+    $html = $component->html();
+    preg_match('/<button[^>]*data-test="confirm-delete-destination"[^>]*>.*?<\/button>/s', $html, $matches);
+    expect($matches[0] ?? '')->not->toContain('data-flux-loading-indicator');
+});
+
 it('deletes destination on happy path and exercises RuntimeException catch backstop', function (): void {
     $user = User::factory()->create();
     $this->actingAs($user);

@@ -877,3 +877,46 @@ it('shows the existing empty-size state when a repository has only a pruned back
     $component->assertSeeHtml('—')
         ->assertDontSee('100 MB');
 });
+
+it('shows an inline danger note and no loading indicator for a preferred repository', function (): void {
+    $this->actingAs($this->user);
+
+    $this->server->update(['preferred_backup_destination_id' => $this->destination->id]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmDeleteRepository', $this->repository)
+        ->assertSet('showDeleteRepositoryModal', true);
+
+    $component->assertSee($this->server->name)
+        ->assertSee($this->repository->path)
+        ->assertSee('preferred')
+        ->assertSeeHtml('data-test="preferred-repository-note"')
+        ->assertSeeHtml('data-test="confirm-delete-repository" disabled');
+
+    $html = $component->html();
+    preg_match('/<button[^>]*data-test="confirm-delete-repository"[^>]*>.*?<\/button>/s', $html, $matches);
+    expect($matches[0] ?? '')->not->toContain('data-flux-loading-indicator');
+});
+
+it('carries no loading indicator when consent is unchecked or checked', function (): void {
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmDeleteRepository', $this->repository)
+        ->assertSet('showDeleteRepositoryModal', true);
+
+    $component->assertSeeHtml('data-test="confirm-delete-repository" disabled');
+
+    $html = $component->html();
+    preg_match('/<button[^>]*data-test="confirm-delete-repository"[^>]*>.*?<\/button>/s', $html, $matches);
+    expect($matches[0] ?? '')->not->toContain('data-flux-loading-indicator');
+
+    $component->set('consentDeleteRepository', true)
+        ->assertDontSeeHtml('data-test="confirm-delete-repository" disabled');
+
+    $html = $component->html();
+    preg_match('/<button[^>]*data-test="confirm-delete-repository"[^>]*>.*?<\/button>/s', $html, $matches);
+    expect($matches[0] ?? '')->not->toContain('data-flux-loading-indicator');
+});

@@ -1389,8 +1389,11 @@ new #[Title('Backup Destinations')] class extends Component {
                         <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
                     </flux:modal.close>
 
-                    <flux:button variant="danger" type="submit" loading="delete" data-test="confirm-delete-destination" :disabled="($backupCountForDelete > 0 || $repositoryCountForDelete > 0) && !$consentDeleteDestination">
-                        {{ __('Delete') }}
+                    <flux:button variant="danger" type="submit" :loading="false" wire:target="delete" data-test="confirm-delete-destination" :disabled="($backupCountForDelete > 0 || $repositoryCountForDelete > 0) && !$consentDeleteDestination">
+                        <span wire:loading wire:target="delete" class="absolute inset-0 flex items-center justify-center">
+                            <flux:icon.loading class="size-4" />
+                        </span>
+                        <span wire:loading.remove>{{ __('Delete') }}</span>
                     </flux:button>
                 </div>
             </form>
@@ -1572,8 +1575,11 @@ new #[Title('Backup Destinations')] class extends Component {
                     <flux:modal.close>
                         <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
                     </flux:modal.close>
-                    <flux:button variant="danger" type="submit" loading="purgeRepository" data-test="confirm-purge-repository" :disabled="$purgePathConfirmation !== $purgingRepository?->path">
-                        {{ __('Purge') }}
+                    <flux:button variant="danger" type="submit" :loading="false" wire:target="purgeRepository" data-test="confirm-purge-repository" :disabled="$purgePathConfirmation !== $purgingRepository?->path">
+                        <span wire:loading wire:target="purgeRepository" class="absolute inset-0 flex items-center justify-center">
+                            <flux:icon.loading class="size-4" />
+                        </span>
+                        <span wire:loading.remove>{{ __('Purge') }}</span>
                     </flux:button>
                 </div>
             </form>
@@ -1600,6 +1606,11 @@ new #[Title('Backup Destinations')] class extends Component {
                         </div>
                     </div>
                 @endif
+                @if ($deletingRepository !== null && $deletingRepository->backup_destination_id === $deletingRepository->server->preferred_backup_destination_id)
+                    <div class="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300" data-test="preferred-repository-note">
+                        {{ __('This repository is the preferred backup repository for server :server and cannot be deleted (repository path: :path).', ['server' => $deletingRepository->server->name, 'path' => $deletingRepository->path]) }}
+                    </div>
+                @endif
                 <div class="flex items-center gap-2">
                     <input type="checkbox" wire:model.live="consentDeleteRepository" id="consent-delete-repository" class="h-4 w-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500" data-test="consent-delete-repository">
                     <label for="consent-delete-repository" class="text-sm text-zinc-700 dark:text-zinc-300">
@@ -1610,8 +1621,11 @@ new #[Title('Backup Destinations')] class extends Component {
                     <flux:modal.close>
                         <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
                     </flux:modal.close>
-                    <flux:button variant="danger" type="submit" loading="deleteRepository" data-test="confirm-delete-repository" :disabled="$deletingRepository !== null && $deletingRepository->backup_destination_id === $deletingRepository->server->preferred_backup_destination_id || !$consentDeleteRepository">
-                        {{ __('Delete') }}
+                    <flux:button variant="danger" type="submit" :loading="false" wire:target="deleteRepository" data-test="confirm-delete-repository" :disabled="$deletingRepository !== null && $deletingRepository->backup_destination_id === $deletingRepository->server->preferred_backup_destination_id || !$consentDeleteRepository">
+                        <span wire:loading wire:target="deleteRepository" class="absolute inset-0 flex items-center justify-center">
+                            <flux:icon.loading class="size-4" />
+                        </span>
+                        <span wire:loading.remove>{{ __('Delete') }}</span>
                     </flux:button>
                 </div>
             </form>
