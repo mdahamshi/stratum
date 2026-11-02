@@ -4,8 +4,8 @@ use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupDriver;
 use App\Enums\BackupStatus;
-use App\Enums\RestoreStatus;
 use App\Enums\DestinationCheckStatus;
+use App\Enums\RestoreStatus;
 use App\Enums\ServerConnectionStatus;
 use App\Http\Requests\StoreBackupDestinationRequest;
 use App\Jobs\PurgeBackupRepositoryJob;
@@ -956,13 +956,21 @@ new #[Title('Backup Destinations')] class extends Component {
         $deletedBackupCount = $repository->backups()->count();
         $deletedRestoreCount = Restore::whereIn('backup_id', $repository->backups()->pluck('id'))->count();
 
-        DB::transaction(function () use ($repository): void {
-            foreach ($repository->backups()->get() as $backup) {
-                app(BackupRunDeleter::class)->deleteRecordOnly($backup);
-            }
+        try {
+            DB::transaction(function () use ($repository): void {
+                foreach ($repository->backups()->get() as $backup) {
+                    app(BackupRunDeleter::class)->deleteRecordOnly($backup);
+                }
 
-            $repository->delete();
-        });
+                $repository->delete();
+            });
+        } catch (RuntimeException $e) {
+            $audit->record(AuditAction::REPOSITORY_DELETE, AuditResult::FAILURE, BackupRepository::class, $repository->id, $repository->path, ['blocked_by_in_flight' => true], Auth::id());
+
+            Flux::toast(variant: 'danger', text: __('Cannot delete the repository while a backup is queued or running. Wait for it to finish or delete the backup first.'));
+
+            return;
+        }
 
         $audit->record(
             AuditAction::REPOSITORY_DELETE,

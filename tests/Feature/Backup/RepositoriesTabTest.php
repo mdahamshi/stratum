@@ -15,6 +15,7 @@ use App\Models\Server;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Backup\BackupRepositoryProvisioner;
+use App\Services\Backup\BackupRunDeleter;
 use App\Services\Backup\DestinationCheckResult;
 use App\Services\Backup\DestinationConnectionTester;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -200,6 +201,53 @@ it('refuses to delete a repository without consent', function (): void {
         ->assertSet('showDeleteRepositoryModal', false);
 
     expect(BackupRepository::find($this->repository->id))->toBeNull();
+});
+
+it('rolls back and audits a blocked in-flight delete', function (): void {
+    $this->actingAs($this->user);
+
+    $backup = Backup::factory()->create([
+        'repository_id' => $this->repository->id,
+        'server_id' => $this->server->id,
+        'status' => BackupStatus::COMPLETED,
+    ]);
+
+    $deleter = Mockery::mock(BackupRunDeleter::class);
+    $deleter->shouldReceive('deleteRecordOnly')
+        ->once()
+        ->with(Mockery::on(fn ($b) => $b->id === $backup->id))
+        ->andReturnUsing(function ($b) {
+            $b->delete();
+            throw new RuntimeException('Cannot delete an in-flight backup run.');
+        });
+    app()->instance(BackupRunDeleter::class, $deleter);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('confirmDeleteRepository', $this->repository)
+        ->assertSet('showDeleteRepositoryModal', true)
+        ->set('consentDeleteRepository', true)
+        ->call('deleteRepository')
+        ->assertDispatched('toast-show', function ($name, $params) {
+            $text = $params['slots']['text'] ?? '';
+
+            return ($params['dataset']['variant'] ?? null) === 'danger'
+                && str_contains($text, 'queued or running');
+        })
+        ->assertSet('showDeleteRepositoryModal', true);
+
+    expect(BackupRepository::find($this->repository->id))->not->toBeNull()
+        ->and(Backup::find($backup->id))->not->toBeNull();
+
+    $log = AuditLog::where('action', AuditAction::REPOSITORY_DELETE)
+        ->where('result', AuditResult::FAILURE)
+        ->first();
+
+    expect($log)->not->toBeNull()
+        ->and($log->resource_id)->toBe($this->repository->id)
+        ->and($log->resource_label)->toBe($this->repository->path)
+        ->and($log->user_id)->toBe($this->user->id)
+        ->and($log->context['blocked_by_in_flight'])->toBeTrue();
 });
 
 it('records the repository delete audit with counts', function (): void {
