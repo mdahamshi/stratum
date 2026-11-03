@@ -22,7 +22,7 @@ interface ServerExecutor {
   implementation, forcing `ConnectionProbe` to type-hint the concrete class and defeating the swap-for-an-agent
   purpose of the interface.
 - v1 implementation: `SshServerExecutor`.
-- `AgentServerExecutor` only gets built once continuous monitoring or SSH latency is a proven, not hypothetical, problem (deferred — see roadmap Phase 13 note).
+- `AgentServerExecutor` only gets built once continuous monitoring or SSH latency is a proven, not hypothetical, problem (deferred — see roadmap "Deliberately deferred", Go agent).
 - Implementation: `app/Contracts/ServerExecutor.php`, `app/Contracts/CommandResult.php`, `app/Services/SshServerExecutor.php`.
 - Every phase below (discovery, classification signal-gathering, backup, restore, verification) calls `ServerExecutor::execute()` — none of them know or care whether it's SSH or an agent underneath.
 
@@ -45,7 +45,7 @@ Storage discovery:  docker inspect (mounts) → du (sizes) → find/stat (signal
 Classification engine (see classification-model.md)
 ```
 
-Implementation: `app/Jobs/ServerDiscoveryJob.php` (orchestration), `app/Services/HostConnectionTester.php` + `app/Services/ConnectionProbe/*` (probe parsers), `app/Models/HostFact.php` (facts), `app/Services/StorageDiscoveryService.php` + `app/Services/StorageDiscovery/*` (parsers), `app/Services/ClassificationEngine.php`.
+Implementation: `app/Jobs/ServerDiscoveryJob.php` (orchestration), `app/Services/HostConnectionTester.php` (pre-save connectivity check), `app/Services/ConnectionProbe.php` + `app/Services/ConnectionProbe/*` (probe parsers), `app/Models/HostFact.php` (facts), `app/Services/StorageDiscoveryService.php` + `app/Services/StorageDiscovery/*` (parsers), `app/Services/ClassificationEngine.php`.
 
 ### Where Proxmox detection fits (Phase 4.5 dependency)
 
@@ -53,7 +53,7 @@ Proxmox-guest detection is a **host-level fact**, gathered once during the initi
 
 ```
 Connection probe adds:
-  dmidecode -s system-manufacturer  (or /proc/... signature)
+  cat /sys/class/dmi/id/sys_vendor + cat /run/systemd/container  (world-readable, no sudo)
   → host.is_proxmox_guest: bool
   → host.proxmox_guest_type: vm | lxc | null
   → host.proxmox_storage_pools: string[] | null
@@ -61,11 +61,11 @@ Connection probe adds:
 
 Implementation: `app/Services/ConnectionProbe/ProxmoxGuestDetector.php`, `app/Enums/ProxmoxGuestType.php`.
 
-This runs once per host (cached, re-checked only on manual re-scan), because it doesn't change between backups. The classification engine reads this fact — it never re-derives it — when deciding whether a CACHE-classified path needs to be escalated to the Disk Layout Advisor (see `classification-model.md` §4.3).
+This runs once per host (cached, re-checked only on manual re-scan), because it doesn't change between backups. The classification→advisor escalation check (`app/Services/DiskLayout/EscalationResolver.php`) reads this fact — it never re-derives it — when deciding whether a CACHE-classified path needs to be escalated to the Disk Layout Advisor (see `classification-model.md` §4.3).
 
 `proxmox_guest_type` is stored separately from the boolean because VM vs. LXC diverge later: the excluded-disk restore procedure is not the same for both (LXC mount points can be wiped on restore in a way plain VM disks aren't), and `verification-model.md`'s restore-safety check branches on this field.
 
-`proxmox_storage_pools` (e.g. `["local-lvm", "local-zfs"]`) is gathered the same way, only for hosts where `is_proxmox_guest` is true. This is what the Disk Layout Advisor's hypervisor-side script (`backup-model.md` §5.2) reads to let the user pick a target pool for the new excluded disk, instead of hardcoding one — pool naming isn't consistent across Proxmox installs. Note this fact describes the *hypervisor's* storage, gathered via a guest-side signal or asked at setup, not queried through a live Proxmox API connection — the platform still has no direct hypervisor access (see Non-goals below).
+`proxmox_storage_pools` (e.g. `["pve", "rpool"]` — the underlying VG/zpool names visible from inside the guest) is gathered the same way, only for hosts where `is_proxmox_guest` is true. This is what the Disk Layout Advisor's hypervisor-side script (`backup-model.md` §5.2) reads to let the user pick a target pool for the new excluded disk, instead of hardcoding one — pool naming isn't consistent across Proxmox installs. Note this fact describes the storage *visible from the guest* (PVE-side names like `local-lvm`/`local-zfs` are not exposed), gathered via a guest-side signal or asked at setup, not queried through a live Proxmox API connection — the platform still has no direct hypervisor access (see Non-goals below).
 
 ### Storage sizing: bind mounts vs. named volumes (Phase 1.4 follow-up)
 

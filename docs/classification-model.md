@@ -24,13 +24,13 @@ A path can be `DERIVED` + `CONFIDENT` (a Jellyfin transcode cache, matched by a 
 | **REGENERATABLE** | Derived data that's genuinely costly to rebuild (CPU-hours, re-scan time, re-encoding). | Excludable, but the recommendation step should surface the rebuild cost rather than silently dropping it. |
 | **DERIVED** | Derived data that's cheap and fast to rebuild. | Safe to exclude by default once tier allows it. |
 | **NOT_BACKABLE** | Data that can never be backed up: device nodes, sockets, pipes, or single-file bind mounts (e.g. `/var/run/docker.sock`, `/etc/localtime`). Nothing copyable; including it would fail or waste the run. | Always EXCLUDE. |
-| **UNRESOLVED** | No signal on what the data actually is. | Never defaults to any policy — always REVIEW. |
+| **UNRESOLVED** | No signal on what the data actually is. | Never defaults to any policy — always ASK. |
 
-`NOT_BACKABLE` comes from a host fact gathered during discovery — a batched `stat -c %F` probe (GNU coreutils) parsed on the Laravel side, never on the target host (`AGENTS.md` rule 2) — not from a curated app rule or a heuristic. It is a fact about the mount root's filesystem object type, recorded on the `StorageItem`.
+`NOT_BACKABLE` comes from a host fact gathered during discovery — a batched `stat -Lc '%F|%n'` probe (GNU coreutils) parsed on the Laravel side, never on the target host (`AGENTS.md` rule 2) — not from a curated app rule or a heuristic. It is a fact about the mount root's filesystem object type, recorded on the `StorageItem`.
 
 This replaces treating everything disposable as a single undifferentiated "CACHE" bucket. A Jellyfin `/cache/transcodes` directory and an Immich thumbnail cache both *look* like cache, but one regenerates in seconds and the other can cost real time on a large library — collapsing them into one category loses that distinction right when it matters for the backup decision. `data_nature` is deliberately not called a fifth tier, and not merged into the tier enum — see §4 for why keeping escalation-style distinctions as separate fields rather than new tiers matters architecturally.
 
-> **Naming note:** `DataNature::UNRESOLVED` is deliberately not named `UNKNOWN`, even though `Tier::UNKNOWN` exists. The two answer different questions — tier-`UNKNOWN` means "we don't know how confident to be," `data_nature`-`UNRESOLVED` means "we don't know what this is" — and giving them different names removes a bug surface (string comparisons, JSON payloads, log greps, enum casts) before any code is written against either one. `NOT_BACKABLE` is not `UNRESOLVED` — `UNRESOLVED` means *"we don't know what this is"* (a knowledge gap → REVIEW), while `NOT_BACKABLE` means *"we know exactly what this is, and it cannot be copied"* (a certainty → EXCLUDE).
+> **Naming note:** `DataNature::UNRESOLVED` is deliberately not named `UNKNOWN`, even though `Tier::UNKNOWN` exists. The two answer different questions — tier-`UNKNOWN` means "we don't know how confident to be," `data_nature`-`UNRESOLVED` means "we don't know what this is" — and giving them different names removes a bug surface (string comparisons, JSON payloads, log greps, enum casts) before any code is written against either one. `NOT_BACKABLE` is not `UNRESOLVED` — `UNRESOLVED` means *"we don't know what this is"* (a knowledge gap → ASK), while `NOT_BACKABLE` means *"we know exactly what this is, and it cannot be copied"* (a certainty → EXCLUDE).
 
 Note that `data_nature`'s value is unaffected by whether a host is a Proxmox guest or anything else host-specific — see §4.
 
@@ -58,7 +58,7 @@ Note that `data_nature`'s value is unaffected by whether a host is a Proxmox gue
 > the same write path (and epistemic weight) as resolving an UNKNOWN (§5); it is
 > never merged toward the curated rule table (§6).
 
-A confidence *number* is only ever a display detail within a tier — it never changes what the tier does. An adjustment can move a path from 85% to 95% LIKELY; it can't promote LIKELY to CONFIDENT. Only an actual rule match does that.
+A confidence *number* is only ever a display detail within a tier — it never changes what the tier does. An adjustment can move a path within the 50–75% LIKELY band; it can't promote LIKELY to CONFIDENT. Only an actual rule match does that.
 
 Implementation: confidence nudges within a tier live in `app/Services/Classification/WithinTierConfidenceAdjuster.php`.
 
@@ -129,7 +129,7 @@ Detected during discovery from `findmnt` fstype: `nfs`, `nfs4`, `cifs`, `smb2`/`
 
 ### 2.2 CONFIDENT — curated app table
 
-Hand-written rules for ~25 apps, matched via detected image/process name + known path:
+Hand-written rules for ~25 apps, matched via detected image name + known path:
 
 ```
 Databases:   PostgreSQL, MySQL/MariaDB, MongoDB, Redis
@@ -204,8 +204,9 @@ UserClassificationCorrection
 ├── path_signature                        (app_slug + normalized relative path — not a raw
 │                                           absolute path, since those won't match across hosts)
 ├── data_nature
-├── source_classification_resolution_id   (FK → the Classification model that logged
-                                            the original UNKNOWN answer, per §5)
+├── source_classification_resolution_id   (FK → the Classification row being corrected —
+                                            the original UNKNOWN answer per §5, or the
+                                            LIKELY/CONFIDENT row being confirmed/overridden)
 ```
 
 `path_signature` needs real normalization to be useful — matching on raw absolute path only works if the same host reappears, which defeats the point. The signature should be built from the detected app slug (when one exists) plus a normalized relative path (e.g. strip container-instance-specific prefixes), so a correction made on one Jellyfin host applies to the next Jellyfin host the same user connects, not just the same literal path string.
@@ -222,7 +223,7 @@ Resolution order becomes:
 5. UNKNOWN    — no signal, always ask                                               §2.4
 ```
 
-Implementation: one matcher class per resolution step, in resolution order — `app/Services/Classification/NotBackablePathMatcher.php` (host fact), `app/Services/Classification/ExplicitMetadataMatcher.php` (§2.1), `app/Services/Classification/UserClassificationCorrectionLookupMatcher.php` (§3.1), `app/Services/Classification/CuratedRuleMatcher.php` (§2.2), `app/Services/Classification/HeuristicPatternMatcher.php` (§2.3), `app/Services/Classification/UnknownFallbackMatcher.php` (§2.4). `app/Services/ClassificationRunner.php` wires them in order; `app/Services/PathSignatureBuilder.php` builds `path_signature`.
+Implementation: one matcher class per resolution step, in resolution order — `app/Services/Classification/NotBackablePathMatcher.php` (host fact), `app/Services/Classification/ExplicitMetadataMatcher.php` (§2.1), `app/Services/Classification/UserClassificationCorrectionLookupMatcher.php` (§3.1), `app/Services/Classification/CuratedRuleMatcher.php` (§2.2), `app/Services/Classification/HeuristicPatternMatcher.php` (§2.3), `app/Services/Classification/UnknownFallbackMatcher.php` (§2.4). `app/Services/ClassificationEngine.php` calls them in order (and `app/Services/ClassificationRunner.php` persists the result); `app/Services/PathSignatureBuilder.php` builds `path_signature`.
 
 A personal correction sits at EXPLICIT tier once matched — the user already resolved this exact shape of path once, so it isn't re-asked — but it is never merged into, or promoted toward, the shared curated table automatically. Promotion from logged corrections into `config/classification_rules.php` (§6) stays a manual, reviewed step you take across accounts, not something the app does on its own; if that stopped being true, personal corrections would function as backdoor crowdsourcing, which is explicitly deferred (see roadmap backlog).
 

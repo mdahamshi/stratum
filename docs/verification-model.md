@@ -23,20 +23,20 @@ The subject of the verified restore test is the owning application of the larges
 
 The scratch container boots with the owning application's runtime environment captured at discovery time, refreshed by each discovery scan AND each backup run (best-effort), and mounts each of the owning application's storage items that have a non-null `host_path` present in the restored tree, mapping the host-side path to its container-side `mount_path`.
 
-The verdict counts a container still running at the end of the test window as a passing boot proof — this covers images without a `HEALTHCHECK` that simply run their entrypoint and stay up. A test passes if the probe reports healthy, if the container is still running when the window ends (timeout with `killOnTimeout=false` or no-healthcheck running state), or if it exited 0 without a healthcheck. It fails on unhealthy, nonzero exit, or launch failure.
+The verdict counts a container still running at the end of the test window as a passing boot proof — this covers images without a `HEALTHCHECK` that simply run their entrypoint and stay up. A test passes if the probe reports healthy, if the container is still running when the window ends (timeout with `killOnTimeout=false` or no-healthcheck running state), or if it exited 0 without a healthcheck. It fails on unhealthy, nonzero exit, or launch failure. A failing test records why in `results.error` — launch stderr, the last health-check log line, or the exit code — and Verification History shows it on the failed run.
 
 ## 2. Recovery Score components
 
 | Component | Weight | Pass condition | Applies to |
 |---|---|---|---|
-| Backup completed | 20 | Latest scheduled restic snapshot succeeded | all |
+| Backup completed | 20 | Latest completed restic backup (scheduled or manual) succeeded | all |
 | DB dump integrity | 20 | `pg_dump`/`mysqldump` ran and restic checksum verified | hosts with a detected DB |
-| Persistent volumes backed up | 20 | All CONFIDENT + confirmed-LIKELY persistent paths present in snapshot | all |
+| Persistent volumes backed up | 20 | All `PERSISTENT` paths with `policy = required` present in snapshot (`PERSISTENT` is `REQUIRED` at any tier — see `backup-model.md` §1) | all |
 | Derived data correctly excluded | 10 | No `DERIVED`-classified bytes present in the snapshot (`REGENERATABLE` bytes are allowed to be present — they default to included, see `backup-model.md` §1) | all |
 | Restore-safety procedure verified | 10 | See §3 | Proxmox guests with a DERIVED/REGENERATABLE path escalated to the Disk Layout Advisor |
 | Verified restore test passed | 20 | Scratch-container boot + health check passed within the test-schedule window | all |
 
-Sums to 100 before the modifiers in §4. For hosts where the restore-safety row doesn't apply (no Proxmox, no escalated cache path), its 10 points fold back into "verified restore test passed" so the denominator stays 100 without a separate scoring path.
+Sums to 100 before the modifiers in §4. When a row doesn't apply — restore-safety (no Proxmox, no escalated cache path) or DB dump integrity (no detected DB) — its weight folds back into "verified restore test passed" (10 and 20 points respectively) so the denominator stays 100 without a separate scoring path.
 
 Implementation: persistable state owned by `app/Models/RecoveryScore.php` and `app/Models/VerificationRun.php`; run-kind/status tracked via `app/Enums/VerificationRunKind.php` / `app/Enums/VerificationRunStatus.php`. The scoring calculator (`app/Services/Verification/RecoveryScoreCalculator.php`) is implemented in Phase 8.
 
@@ -57,7 +57,7 @@ IF host.proxmox_guest_type == lxc:
 
 This check only runs as part of a verified restore test on a host that has an escalated cache path — it isn't a standing daily check, since it exercises the same expensive scratch-restore machinery as the main verified restore test.
 
-Implementation: `app/Services/Restore/RestoreRunner.php` (scratch restore), `app/Models/DiskLayoutAdvisory.php` (its `last_restore_safety_result_id` is the persisted hook §3 reads).
+Implementation: `app/Services/Verification/RestoreTestRunner.php` (scratch restore) and `app/Services/Verification/RestoreSafetyChecker.php` (the §3 branch), `app/Models/DiskLayoutAdvisory.php` (its `last_restore_safety_result_id` is the persisted hook §3 reads).
 
 ## 4. Modifiers (applied after the weighted sum)
 
