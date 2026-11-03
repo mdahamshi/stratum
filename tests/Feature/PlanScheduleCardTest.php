@@ -124,7 +124,7 @@ it('allows clearing the timezone to inherit the app timezone', function (): void
         ->call('updatePlanSchedule', $this->plan->id, 'schedule_timezone', '')
         ->assertHasNoErrors('plan.schedule_timezone');
 
-    expect($this->plan->refresh()->schedule_timezone)->toBe('');
+    expect($this->plan->refresh()->schedule_timezone)->toBeNull();
 });
 
 it('shows an invalid-timezone warning with a reset action when a stored timezone is not recognized', function (): void {

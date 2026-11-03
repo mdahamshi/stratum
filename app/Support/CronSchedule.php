@@ -30,7 +30,7 @@ class CronSchedule
             return null;
         }
 
-        $timezone = $tz ?? config('app.timezone', 'UTC');
+        $timezone = $tz ?: config('app.timezone', 'UTC');
 
         if (! self::isValidTimezone($timezone)) {
             return null;

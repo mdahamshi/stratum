@@ -217,3 +217,27 @@ test('all four latest-plan sites resolve the same newest finalized unblocked pla
 
     expect(Restore::query()->where('target_server_id', $target->id)->count())->toBe(1);
 });
+
+test('DuePlanScheduler dispatches a due plan whose schedule_timezone is empty without throwing', function (): void {
+    Queue::fake();
+    Carbon::setTestNow(Carbon::create(2026, 9, 11, 5, 0, 0, 'UTC'));
+
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server->update(['preferred_backup_destination_id' => $destination->id]);
+
+    BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'generated_at' => now()->subDay(),
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+        'schedule_enabled' => true,
+        'schedule_cron' => '0 2 * * *',
+        'schedule_timezone' => '',
+    ]);
+
+    app(DuePlanScheduler::class)->dispatchDuePlansForUser($user->id, CarbonImmutable::now());
+
+    Queue::assertPushed(RunBackupPlanJob::class);
+});

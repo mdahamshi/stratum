@@ -587,3 +587,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-03 task-542 Label the repository identity in the destructive modals
 - 2026-11-03 task-543 Add a modal-segment test helper
 - 2026-11-03 task-544 Give Run History timestamps an absolute title
+- 2026-11-03 task-545 Inherit the app timezone when schedule_timezone is empty

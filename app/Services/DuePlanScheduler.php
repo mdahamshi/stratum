@@ -65,7 +65,7 @@ class DuePlanScheduler
 
     protected function processPlan(BackupPlan $plan, int $userId, CarbonImmutable $now): void
     {
-        $tz = $plan->schedule_timezone ?? config('app.timezone', 'UTC');
+        $tz = $plan->schedule_timezone ?: config('app.timezone', 'UTC');
         $planNow = $now->copy()->setTimezone($tz);
 
         // Check if cron is due

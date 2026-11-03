@@ -77,6 +77,14 @@ class CronScheduleTest extends TestCase
         $this->assertTrue(CronSchedule::isValidTimezone(''));
     }
 
+    public function test_next_run_with_empty_timezone_inherits_app_timezone(): void
+    {
+        $next = CronSchedule::nextRun('0 2 * * *', '');
+
+        $this->assertNotNull($next);
+        $this->assertEquals(config('app.timezone'), $next->timezoneName);
+    }
+
     public function test_invalid_timezone_is_invalid(): void
     {
         $this->assertFalse(CronSchedule::isValidTimezone('il'));

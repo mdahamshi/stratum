@@ -502,6 +502,12 @@ new #[Title('Backup plan')] class extends Component {
             return;
         }
 
+        // An empty schedule_timezone means "inherit config('app.timezone')" — persist null,
+        // not an empty string, so the three consumers agree on the sentinel.
+        if ($field === 'schedule_timezone' && $value === '') {
+            $value = null;
+        }
+
         $plan->update([$field => $value]);
 
         // Clear error if validation passed
