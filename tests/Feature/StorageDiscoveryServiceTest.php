@@ -456,7 +456,7 @@ it('discovers applications and storage items end to end', function () use ($path
         ->and($pgdata->size_unresolved_reason)->toBeNull()
         ->and($pgdata->is_tmpfs)->toBeFalse();
 
-    $devShm = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/dev/shm')->firstOrFail();
+    $devShm = StorageItem::where('server_id', $this->server->id)->where('application_id', $postgres->id)->where('mount_path', '/dev/shm')->firstOrFail();
     expect($devShm->application_id)->toBe($postgres->id)
         ->and($devShm->host_path)->toBe('/dev/shm')
         ->and($devShm->docker_volume_name)->toBeNull()
