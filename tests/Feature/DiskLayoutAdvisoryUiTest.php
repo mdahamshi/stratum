@@ -850,3 +850,30 @@ it('keeps a stale advisory STALE when its item remains unescalated', function ()
 
     expect($advisory->refresh()->status)->toBe(DiskLayoutAdvisoryStatus::STALE);
 });
+
+it('keeps the advisory section readable and scrollable on small screens', function (): void {
+    $f = makeAdvisoryUiServer();
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
+        'host_script_content' => "host: zpool create tank\n",
+        'guest_script_content' => "guest: mkfs + mount\n",
+        'generated_at' => now(),
+    ]);
+
+    $this->actingAs($f['user']);
+
+    $response = $this->get(route('servers.show', $f['server']))
+        ->assertOk();
+
+    $html = $response->getContent();
+
+    expect($html)->toContain('data-test="advisory-stepper-scroll"')
+        ->and($html)->toContain('overflow-x-auto')
+        ->and($html)->toContain('min-w-max')
+        ->and(substr_count($html, 'flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between'))->toBe(2)
+        ->and($html)->toContain('break-all')
+        ->and($html)->toContain('flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between');
+});

@@ -1052,7 +1052,7 @@ new #[Title('Server')] class extends Component {
 
     @if ($this->hostFact?->is_proxmox_guest && count($this->flaggedItems) > 0)
         <div class="mt-10">
-            <div class="mb-3 flex items-center justify-between">
+            <div class="mb-3 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <flux:heading level="2">{{ __('Disk layout advisories') }}</flux:heading>
                 <flux:badge color="amber" size="lg">{{-- blade-formatter-disable --}}{{ __('⚠') }} {{ count($this->flaggedItems) }} {{ Str::plural('item', count($this->flaggedItems)) }} on the {{ __('vzdump') }} disk{{-- blade-formatter-enable --}}</flux:badge>
             </div>
@@ -1069,31 +1069,33 @@ new #[Title('Server')] class extends Component {
                 <flux:card class="mb-4 overflow-hidden">
                     <div class="p-4">
                         <div class="flex items-start justify-between gap-4">
-                            <div>
+                            <div class="min-w-0">
                                 <flux:heading level="3">{{ $item->name }}</flux:heading>
-                                <flux:text>{{ $item->mount_path }}</flux:text>
+                                <flux:text class="break-all">{{ $item->mount_path }}</flux:text>
                             </div>
-                            <flux:badge :color="$advisory->status->badgeColor()" size="lg">
+                            <flux:badge :color="$advisory->status->badgeColor()" size="lg" class="shrink-0">
                                 {{ $advisory->status->label() }}
                             </flux:badge>
                         </div>
 
                         @unless ($advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::STALE)
-                            <div class="mt-4 flex items-center gap-2 text-sm text-zinc-500">
-                                @foreach ($lifecycleSteps as $stepIndex => $step)
-                                    @php $isDone = $currentStepIndex !== false && $currentStepIndex >= $stepIndex; @endphp
-                                    <span :class="$isDone ? 'text-zinc-900 dark:text-white' : ''">
-                                        @if ($isDone)
-                                            <flux:icon.check-circle variant="mini" class="text-recovery-teal" />
-                                        @else
-                                            <flux:icon.circle variant="mini" class="text-zinc-300" />
+                            <div class="-mx-4 overflow-x-auto px-4" data-test="advisory-stepper-scroll">
+                                <div class="mt-4 flex min-w-max items-center gap-2 text-sm text-zinc-500">
+                                    @foreach ($lifecycleSteps as $stepIndex => $step)
+                                        @php $isDone = $currentStepIndex !== false && $currentStepIndex >= $stepIndex; @endphp
+                                        <span :class="$isDone ? 'text-zinc-900 dark:text-white' : ''">
+                                            @if ($isDone)
+                                                <flux:icon.check-circle variant="mini" class="text-recovery-teal" />
+                                            @else
+                                                <flux:icon.circle variant="mini" class="text-zinc-300" />
+                                            @endif
+                                            {{ $step->label() }}
+                                        </span>
+                                        @if (!$loop->last)
+                                            <flux:icon.arrow-right variant="mini" class="text-zinc-300" />
                                         @endif
-                                        {{ $step->label() }}
-                                    </span>
-                                    @if (!$loop->last)
-                                        <flux:icon.arrow-right variant="mini" class="text-zinc-300" />
-                                    @endif
-                                @endforeach
+                                    @endforeach
+                                </div>
                             </div>
                         @endunless
 
@@ -1189,9 +1191,9 @@ new #[Title('Server')] class extends Component {
                                         <pre x-ref="hostScript" class="max-h-72 overflow-y-auto overflow-x-auto whitespace-pre font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-100">{{ $advisory->host_script_content ?? $advisory->script_content }}</pre>
                                     </div>
 
-                                    <div class="flex items-center justify-between">
+                                    <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                                         <flux:text class="text-xs text-zinc-500">{{-- blade-formatter-disable --}}{{ __('Generated') }}: {{ $advisory->generated_at?->diffForHumans() }}{{-- blade-formatter-enable --}}</flux:text>
-                                        <div class="flex gap-2">
+                                        <div class="flex flex-wrap gap-2">
                                             <flux:button x-on:click="copy" variant="outline" size="sm" data-test="copy-host-script-{{ $advisory->id }}">
                                                 <flux:icon.clipboard variant="mini" />
                                                 <span x-text="copied ? '{{ __('Copied') }}' : '{{ __('Copy') }}'"></span>
@@ -1248,9 +1250,9 @@ new #[Title('Server')] class extends Component {
                                         <pre x-ref="guestScript" class="max-h-72 overflow-y-auto overflow-x-auto whitespace-pre font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-100">{{ $advisory->guest_script_content }}</pre>
                                     </div>
 
-                                    <div class="flex items-center justify-between">
+                                    <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                                         <flux:text class="text-xs text-zinc-500">{{-- blade-formatter-disable --}}{{ __('Generated') }}: {{ $advisory->generated_at?->diffForHumans() }}{{-- blade-formatter-enable --}}</flux:text>
-                                        <div class="flex gap-2">
+                                        <div class="flex flex-wrap gap-2">
                                             <flux:button x-on:click="copy" variant="outline" size="sm" data-test="copy-guest-script-{{ $advisory->id }}" :disabled="! $advisory->host_confirmed_at">
                                                 <flux:icon.clipboard variant="mini" />
                                                 <span x-text="copied ? '{{ __('Copied') }}' : '{{ __('Copy') }}'"></span>
