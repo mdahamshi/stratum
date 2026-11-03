@@ -131,7 +131,11 @@ it('names the target in the reveal-password modal', function (): void {
     preg_match('/data-modal="reveal-repository-password".*?<\/ui-modal>/s', $html, $m);
     $segment = $m[0] ?? '';
 
-    expect($segment)->toContain('Web Host')
+    expect($segment)->toContain('data-test="reveal-repository-server"')
+        ->and($segment)->toContain('data-test="reveal-repository-path"')
+        ->and($segment)->toContain('Server:')
+        ->and($segment)->toContain('Repository path:')
+        ->and($segment)->toContain('Web Host')
         ->and($segment)->toContain('/data/repo/path');
 });
 
@@ -1127,7 +1131,11 @@ it('names the target in the delete-repository modal', function (): void {
     preg_match('/data-modal="delete-repository".*?<\/ui-modal>/s', $html, $m);
     $segment = $m[0] ?? '';
 
-    expect($segment)->toContain('Web Host')
+    expect($segment)->toContain('data-test="delete-repository-server"')
+        ->and($segment)->toContain('data-test="delete-repository-path"')
+        ->and($segment)->toContain('Server:')
+        ->and($segment)->toContain('Repository path:')
+        ->and($segment)->toContain('Web Host')
         ->and($segment)->toContain('/data/repo/path');
 });
 

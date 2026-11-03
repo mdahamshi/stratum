@@ -1589,10 +1589,10 @@ new #[Title('Backup Destinations')] class extends Component {
         <flux:modal name="reveal-repository-password" wire:model="showRevealPasswordModal" @close="closeRevealPasswordModal" class="max-w-md" x-data="{ copied: false }">
             <div class="space-y-4">
                 <flux:heading size="lg">{{ __('Repository password') }}</flux:heading>
-                <div class="space-y-1">
-                    <div data-test="reveal-repository-server">{{ $this->revealedRepository?->server?->name }}</div>
-                    <div class="font-mono text-xs" data-test="reveal-repository-path">{{ $this->revealedRepository?->path }}</div>
-                </div>
+                @include('pages.backups.partials.repository-identity', [
+                    'repository' => $this->revealedRepository,
+                    'testPrefix' => 'reveal-repository',
+                ])
                 <div class="rounded-lg bg-zinc-100 dark:bg-zinc-800 px-4 py-3">
                     <span class="font-mono text-sm break-all">{{ $revealedPassword }}</span>
                 </div>
@@ -1671,10 +1671,10 @@ new #[Title('Backup Destinations')] class extends Component {
                         {{ __('Choose “Forget permanently” to hard-delete the Storvanta record instead; the restic repository and its snapshots remain in storage and must be removed manually or via the recovery kit.') }}
                     </p>
                 </div>
-                <div class="space-y-1">
-                    <div data-test="delete-repository-server">{{ $deletingRepository?->server?->name }}</div>
-                    <div class="font-mono text-xs" data-test="delete-repository-path">{{ $deletingRepository?->path }}</div>
-                </div>
+                @include('pages.backups.partials.repository-identity', [
+                    'repository' => $deletingRepository,
+                    'testPrefix' => 'delete-repository',
+                ])
                 @if ($repositoryBackupCountForDelete > 0 || $repositoryRestoreCountForDelete > 0)
                     <div class="space-y-3 text-sm">
                         <div>
@@ -2053,7 +2053,7 @@ new #[Title('Backup Destinations')] class extends Component {
                         <span>{{ $deletingBackup->server?->name ?? '—' }}</span>
                     </div>
                     <div>
-                        <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Repository') }}: </span>
+                        <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Repository path') }}: </span>
                         <span class="font-mono text-xs">{{ $deletingBackup->repository?->path ?? '—' }}</span>
                     </div>
                     <div>
