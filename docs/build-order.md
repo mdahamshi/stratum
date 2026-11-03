@@ -608,3 +608,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-03 task-563 Keep the disk-layout advisory name clear of its status badge
 - 2026-11-03 task-564 Put the dashboard's backup savings card first
 - 2026-11-03 task-565 Show the backup id as the first Run History column
+- 2026-11-03 task-566 Search Run History by backup id

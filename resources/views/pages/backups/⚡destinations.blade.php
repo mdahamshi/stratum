@@ -255,7 +255,8 @@ new #[Title('Backup Destinations')] class extends Component {
                     $query
                         ->whereHas('server', fn($sq) => $sq->where('name', 'like', "%{$this->historySearch}%"))
                         ->orWhereHas('repository.destination', fn($dq) => $dq->where('name', 'like', "%{$this->historySearch}%"))
-                        ->orWhere('snapshot_id', 'like', "%{$this->historySearch}%");
+                        ->orWhere('snapshot_id', 'like', "%{$this->historySearch}%")
+                        ->orWhereRaw('CAST(id AS TEXT) LIKE ?', ['%' . $this->historySearch . '%']);
                 });
             })
             // A QUEUED row has NULL started_at and Postgres orders NULLs FIRST

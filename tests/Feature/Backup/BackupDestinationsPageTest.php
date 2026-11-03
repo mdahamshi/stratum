@@ -1380,6 +1380,54 @@ it('renders consent checkbox with wire:model.live binding for reactivity', funct
         ->assertSeeHtml('data-flux-checkbox');
 });
 
+it('searches run history by backup id', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+    ]);
+
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Searchable Server',
+    ]);
+
+    $repository = backup_repository_for($server, $destination);
+
+    $backup1 = Backup::factory()->create([
+        'repository_id' => $repository->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'alpha-snapshot',
+        'started_at' => now()->subHours(2),
+        'completed_at' => now()->subHours(2)->addMinutes(30),
+    ]);
+
+    $backup2 = Backup::factory()->create([
+        'repository_id' => $repository->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'beta-snapshot',
+        'started_at' => now()->subHour(),
+        'completed_at' => now()->subHour()->addMinutes(30),
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->set('historySearch', (string) $backup1->id);
+
+    $component
+        ->assertSee('#'.$backup1->id)
+        ->assertDontSee('#'.$backup2->id);
+
+    // Existing search branches survive: a server-name match still returns rows.
+    $component
+        ->set('historySearch', 'Searchable Server')
+        ->assertSee('#'.$backup1->id)
+        ->assertSee('#'.$backup2->id);
+});
+
 it('re-enables delete button when consent checkbox is ticked and disables when unticked', function (): void {
     $user = User::factory()->create();
     $this->actingAs($user);
