@@ -65,6 +65,15 @@ class DuePlanScheduler
 
     protected function processPlan(BackupPlan $plan, int $userId, CarbonImmutable $now): void
     {
+        if (! CronSchedule::isValidTimezone($plan->schedule_timezone)) {
+            Log::warning('CreateBackupJob: invalid schedule timezone', [
+                'plan_id' => $plan->id,
+                'timezone' => $plan->schedule_timezone,
+            ]);
+
+            return;
+        }
+
         $tz = CronSchedule::resolveTimezone($plan->schedule_timezone);
         $planNow = $now->copy()->setTimezone($tz);
 

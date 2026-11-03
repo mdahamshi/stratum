@@ -250,6 +250,15 @@ it('handles invalid cron expressions without dispatching', function (): void {
     Queue::assertNotPushed(RunBackupPlanJob::class);
 });
 
+it('handles an invalid stored schedule timezone without dispatching', function (): void {
+    Queue::fake();
+    ['user' => $user] = dueBackupSetup(['schedule_timezone' => 'il']);
+
+    (new CreateBackupJob($user->id))->handle();
+
+    Queue::assertNotPushed(RunBackupPlanJob::class);
+});
+
 it('uses the plan timezone for due-gating when set', function (): void {
     Queue::fake();
     // 2026-09-10 23:00 UTC == 2026-09-11 01:00 in Europe/Berlin. With cron at
