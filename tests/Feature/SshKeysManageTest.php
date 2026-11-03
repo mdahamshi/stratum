@@ -179,3 +179,15 @@ test('the policy only allows the owning user to view, update and delete a key', 
         ->and(Gate::forUser($intruder)->denies('update', $key))->toBeTrue()
         ->and(Gate::forUser($intruder)->denies('delete', $key))->toBeTrue();
 });
+
+test('the ssh keys table renders as a horizontally scrollable region', function (): void {
+    $user = User::factory()->create();
+
+    $this->actingAs($user);
+
+    $html = $this->get(route('ssh-keys.index'))->getContent();
+
+    expect($html)->toContain('overflow-x-auto')
+        ->and($html)->toContain('role="region"')
+        ->and($html)->toContain('min-w-[48rem]');
+});

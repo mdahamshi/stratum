@@ -109,8 +109,8 @@ new #[Title('Activity')] class extends Component {
             </flux:text>
         </div>
     @else
-        <div @if ($this->inFlightCount > 0) wire:poll.3s @endif class="mt-6 overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" data-test="activity-table-wrapper">
-            <flux:table>
+        <div @if ($this->inFlightCount > 0) wire:poll.3s @endif class="mt-6 overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="Activity" data-test="activity-table-wrapper">
+            <flux:table class="min-w-[56rem]">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Type') }}</flux:table.column>
                     <flux:table.column>{{ __('Run') }}</flux:table.column>

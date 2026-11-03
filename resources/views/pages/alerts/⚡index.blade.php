@@ -152,8 +152,8 @@ new #[Title('Alerts')] class extends Component {
                         <flux:text class="text-zinc-400">{{ $server->hostname }}</flux:text>
                     </div>
 
-                    <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
-                        <flux:table>
+                    <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="Alerts">
+                        <flux:table class="min-w-[48rem]">
                             <flux:table.columns>
                                 <flux:table.column>{{ __('Type') }}</flux:table.column>
                                 <flux:table.column>{{ __('Message') }}</flux:table.column>

@@ -279,3 +279,18 @@ test('alert context growth bytes are formatted through ByteSize', function (): v
         ->assertOk()
         ->assertSee('test_volume grew 2 GB in 24 hours');
 });
+
+test('the alerts table renders as a horizontally scrollable region', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    Alert::factory()->create(['server_id' => $server->id]);
+
+    $this->actingAs($user);
+
+    $html = $this->get(route('alerts.index'))->getContent();
+
+    expect($html)->toContain('overflow-x-auto')
+        ->and($html)->toContain('role="region"')
+        ->and($html)->toContain('min-w-[48rem]');
+});

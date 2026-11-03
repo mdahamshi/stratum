@@ -275,3 +275,16 @@ test('empty state shows when no entries match filters', function (): void {
         ->assertSee('No audit log entries')
         ->assertSee('No entries match the current filters');
 });
+
+test('the audit log table renders as a horizontally scrollable region', function (): void {
+    $owner = User::factory()->create();
+
+    $this->actingAs($owner)
+        ->withSession(['auth.password_confirmed_at' => time()]);
+
+    $html = $this->get(route('audit-log.index'))->getContent();
+
+    expect($html)->toContain('overflow-x-auto')
+        ->and($html)->toContain('role="region"')
+        ->and($html)->toContain('min-w-[48rem]');
+});

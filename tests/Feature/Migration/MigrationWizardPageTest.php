@@ -1002,3 +1002,14 @@ test('a later completed unpruned backup is still offered in the migration picker
     $component->assertDontSee('#'.$prunedBackup->id, escape: false)
         ->assertSee('#'.$unprunedBackup->id, escape: false);
 });
+
+test('the migrate tables render as horizontally scrollable regions', function (): void {
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $html = $component->html();
+
+    expect($html)->toContain('overflow-x-auto')
+        ->and($html)->toContain('role="region"')
+        ->and($html)->toContain('min-w-[40rem]');
+});

@@ -628,8 +628,8 @@ new #[Title('Migrate')] class extends Component {
                 @if ($this->includedItems->isNotEmpty())
                     <div class="mt-4">
                         <flux:heading level="4" class="mb-2">{{ __('Persistent volumes') }}</flux:heading>
-                        <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
-                            <flux:table>
+                        <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="Persistent volumes">
+                            <flux:table class="min-w-[40rem]">
                                 <flux:table.columns>
                                     <flux:table.column>{{ __('Mount path') }}</flux:table.column>
                                     <flux:table.column>{{ __('Policy') }}</flux:table.column>
@@ -672,8 +672,8 @@ new #[Title('Migrate')] class extends Component {
                                 {{ __('Database dumps (pg_dump/mysqldump) run at migration time and are included in the restore.') }}
                             </flux:callout.text>
                         </flux:callout>
-                        <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
-                            <flux:table>
+                        <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="Databases">
+                            <flux:table class="min-w-[40rem]">
                                 <flux:table.columns>
                                     <flux:table.column>{{ __('Application') }}</flux:table.column>
                                     <flux:table.column>{{ __('Image') }}</flux:table.column>
@@ -703,8 +703,8 @@ new #[Title('Migrate')] class extends Component {
                                 {{ __('Never copied — excluded data is not moved') }}
                             </flux:callout.text>
                         </flux:callout>
-                        <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
-                            <flux:table>
+                        <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="Excluded items">
+                            <flux:table class="min-w-[40rem]">
                                 <flux:table.columns>
                                     <flux:table.column>{{ __('Mount path') }}</flux:table.column>
                                     <flux:table.column>{{ __('Policy') }}</flux:table.column>

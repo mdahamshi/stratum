@@ -239,3 +239,22 @@ test('non-empty feed at out-of-range page does not show No runs yet', function (
         ->assertOk()
         ->assertDontSee('No runs yet');
 });
+
+test('the activity table renders as a horizontally scrollable region', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
+    ]);
+
+    $this->actingAs($user);
+
+    $html = $this->get(route('activity.index'))->getContent();
+
+    expect($html)->toContain('overflow-x-auto')
+        ->and($html)->toContain('role="region"')
+        ->and($html)->toContain('min-w-[56rem]');
+});
