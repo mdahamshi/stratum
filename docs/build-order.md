@@ -615,3 +615,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-03 task-570 Drop the progress column from the Activity page
 - 2026-11-03 task-571 Keep the finalize-plan modal bound after a plan rebuild
 - 2026-11-03 task-572 Poll the plan page only while a backup is in flight
+- 2026-11-03 task-573 Name applications deterministically from stack, service, and a funny word
