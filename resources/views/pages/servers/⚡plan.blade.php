@@ -3,6 +3,7 @@
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
+use App\Enums\BackupTrigger;
 use App\Enums\Policy;
 use App\Exceptions\PlanBlockedException;
 use App\Jobs\RunBackupPlanJob;
@@ -10,10 +11,13 @@ use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
+use App\Models\BackupRepository;
 use App\Models\Classification;
+use App\Models\HostFact;
 use App\Models\Server;
 use App\Services\AuditLogger;
 use App\Services\Backup\BackupRepositoryProvisioner;
+use App\Services\Backup\BackupRunCanceler;
 use App\Services\Backup\StaleInFlightBackupReaper;
 use App\Services\BackupPlanBuilder;
 use App\Services\PathSignatureBuilder;
@@ -76,13 +80,13 @@ new #[Title('Backup plan')] class extends Component {
     {
         $backup = $this->inFlightBackups->first();
 
-        if (!$backup instanceof \App\Models\Backup) {
+        if (!$backup instanceof Backup) {
             return;
         }
 
         $this->authorize('delete', $backup);
 
-        app(\App\Services\Backup\BackupRunCanceler::class)->cancel($backup);
+        app(BackupRunCanceler::class)->cancel($backup);
 
         $this->inFlightBarDismissed = false;
     }
@@ -138,7 +142,7 @@ new #[Title('Backup plan')] class extends Component {
     }
 
     #[Computed]
-    public function hostFact(): ?\App\Models\HostFact
+    public function hostFact(): ?HostFact
     {
         return $this->server->hostFacts()->latest('probed_at')->first();
     }
@@ -347,13 +351,13 @@ new #[Title('Backup plan')] class extends Component {
         // transaction, so the unique-violation catch is safe at any transaction
         // level.
         try {
-            $backup = DB::transaction(function () use ($plan, $destination, $repository): Backup {
+            $backup = DB::transaction(function () use ($plan, $repository): Backup {
                 return Backup::create([
                     'server_id' => $plan->server_id,
                     'plan_id' => $plan->id,
                     'repository_id' => $repository->getKey(),
                     'status' => BackupStatus::QUEUED,
-                    'trigger' => \App\Enums\BackupTrigger::MANUAL,
+                    'trigger' => BackupTrigger::MANUAL,
                     'triggered_by' => Auth::id(),
                     'started_at' => null,
                     'manifest' => [
@@ -389,7 +393,7 @@ new #[Title('Backup plan')] class extends Component {
      */
     public function isBackupRunning(BackupPlan $plan, BackupDestination $destination): bool
     {
-        $repository = \App\Models\BackupRepository::where('server_id', $plan->server_id)->where('backup_destination_id', $destination->id)->first();
+        $repository = BackupRepository::where('server_id', $plan->server_id)->where('backup_destination_id', $destination->id)->first();
 
         if ($repository === null) {
             return false;
@@ -484,6 +488,7 @@ new #[Title('Backup plan')] class extends Component {
             $user = Auth::user();
             if (!$plan->server->resolvablePreferredDestination($user)) {
                 $this->dispatch('toast', text: __('Cannot enable schedule: no preferred destination configured for this server.'), variant: 'error');
+
                 return;
             }
         }
@@ -550,30 +555,32 @@ new #[Title('Backup plan')] class extends Component {
     </div>
 
     {{-- In-flight backup indicator (live polling) --}}
-    <div wire:poll.3s class="contents">
-        @if ($this->inFlightBackups->isNotEmpty() && !$this->inFlightBarDismissed)
-            @php
-                $latest = $this->inFlightBackups->first();
-                $count = $this->inFlightBackups->count();
-                $label =
-                    $count === 1
-                        ? __('1 backup running for :server → :destination', [
-                            'server' => $latest->plan->server->name,
-                            'destination' => $latest->repository?->destination?->name ?? '—',
-                        ])
-                        : __(':count backups running — latest: :server → :destination', [
-                            'count' => $count,
-                            'server' => $latest->plan->server->name,
-                            'destination' => $latest->repository?->destination?->name ?? '—',
-                        ]);
-                $badgeLabel = $latest->status->label();
-                $badgeColor = $latest->status->badgeColor();
-            @endphp
-            <x-ops.in-flight variant="sticky" :label="$label" :badgeLabel="$badgeLabel" :badgeColor="$badgeColor" :percent="$latest->progress_percent" :bytes-done="$latest->progress_bytes_done" :bytes-total="$latest->progress_total_bytes" :dismiss="'dismissInFlightBar'" :cancel="'cancelInFlightRun'" data-test="in-flight-backup">
-                {{ $latest->phase?->label() }} {{ __('refreshing live') }}
-            </x-ops.in-flight>
-        @endif
-    </div>
+    @if ($this->inFlightBackups->isNotEmpty())
+        <div wire:poll.3s class="contents">
+            @if ($this->inFlightBackups->isNotEmpty() && !$this->inFlightBarDismissed)
+                @php
+                    $latest = $this->inFlightBackups->first();
+                    $count = $this->inFlightBackups->count();
+                    $label =
+                        $count === 1
+                            ? __('1 backup running for :server → :destination', [
+                                'server' => $latest->plan->server->name,
+                                'destination' => $latest->repository?->destination?->name ?? '—',
+                            ])
+                            : __(':count backups running — latest: :server → :destination', [
+                                'count' => $count,
+                                'server' => $latest->plan->server->name,
+                                'destination' => $latest->repository?->destination?->name ?? '—',
+                            ]);
+                    $badgeLabel = $latest->status->label();
+                    $badgeColor = $latest->status->badgeColor();
+                @endphp
+                <x-ops.in-flight variant="sticky" :label="$label" :badgeLabel="$badgeLabel" :badgeColor="$badgeColor" :percent="$latest->progress_percent" :bytes-done="$latest->progress_bytes_done" :bytes-total="$latest->progress_total_bytes" :dismiss="'dismissInFlightBar'" :cancel="'cancelInFlightRun'" data-test="in-flight-backup">
+                    {{ $latest->phase?->label() }} {{ __('refreshing live') }}
+                </x-ops.in-flight>
+            @endif
+        </div>
+    @endif
 
     @php
         $plan = $this->plan;

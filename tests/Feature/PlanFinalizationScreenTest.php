@@ -1436,3 +1436,40 @@ test('sticky bar offers Cancel for a RUNNING backup and cancelInFlightRun flips 
         ->and($runningBackup->completed_at)->not->toBeNull()
         ->and($runningBackup->manifest['canceled_note'] ?? null)->toBe('Canceled by operator');
 });
+
+test('the plan page polls only while a backup is in flight', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $this->actingAs($this->user);
+
+    $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
+    expect($html)->not->toContain('wire:poll.3s');
+
+    $destination = BackupDestination::factory()->create(['user_id' => $this->user->id]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'plan_id' => $plan->id,
+        'repository_id' => backup_repository_for($this->server, $destination)->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now(),
+    ]);
+
+    $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
+    expect($html)->toContain('wire:poll.3s')
+        ->and($html)->toContain('data-test="in-flight-backup"');
+});
