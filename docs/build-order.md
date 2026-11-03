@@ -589,3 +589,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-03 task-544 Give Run History timestamps an absolute title
 - 2026-11-03 task-545 Inherit the app timezone when schedule_timezone is empty
 - 2026-11-03 task-546 Enforce the restorable guard in existing-backup migration
+- 2026-11-03 task-547 Advance an advisory to RESTORE_VERIFIED when the safety run passes

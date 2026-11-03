@@ -7,6 +7,7 @@ use App\Enums\AlertType;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\DataNature;
+use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\LxcMountOutcome;
 use App\Enums\RestoreSafetyResult;
 use App\Enums\RestoreTreeKind;
@@ -742,7 +743,14 @@ class RestoreTestRunner
             ],
         ]);
 
-        $advisory->update(['last_restore_safety_result_id' => $safetyRun->getKey()]);
+        $advisoryUpdate = ['last_restore_safety_result_id' => $safetyRun->getKey()];
+
+        if ($outcome->result === RestoreSafetyResult::PASS
+            && $advisory->status === DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN) {
+            $advisoryUpdate['status'] = DiskLayoutAdvisoryStatus::RESTORE_VERIFIED;
+        }
+
+        $advisory->update($advisoryUpdate);
 
         $run->update(['results' => array_merge($run->results ?? [], ['restore_safety' => $outcome->result->value])]);
     }

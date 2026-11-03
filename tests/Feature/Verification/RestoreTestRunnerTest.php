@@ -6,6 +6,7 @@ use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\DataNature;
+use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\MountType;
 use App\Enums\ProxmoxGuestType;
 use App\Enums\Tier;
@@ -330,6 +331,82 @@ it('RESTORE_SAFETY recorded only when an escalated advisory exists', function ()
 
     $advisory->refresh();
     expect($advisory->last_restore_safety_result_id)->not->toBeNull();
+});
+
+it('advances a USER_CONFIRMED_RUN advisory to RESTORE_VERIFIED after a passing safety run and keeps the FK', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $storageItem = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'mount_path' => '/srv/jellyfin/cache',
+    ]);
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $storageItem->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN,
+    ]);
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed);
+    $runner->run($run);
+
+    $advisory->refresh();
+    expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::RESTORE_VERIFIED)
+        ->and($advisory->last_restore_safety_result_id)->not->toBeNull();
+});
+
+it('keeps a SCRIPT_GENERATED advisory status after a passing safety run while setting the FK', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $storageItem = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'mount_path' => '/srv/jellyfin/cache',
+    ]);
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $storageItem->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
+    ]);
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed);
+    $runner->run($run);
+
+    $advisory->refresh();
+    expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::SCRIPT_GENERATED)
+        ->and($advisory->last_restore_safety_result_id)->not->toBeNull();
+});
+
+it('leaves the advisory status unchanged on a failing safety run while recording the FK', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $storageItem = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'mount_path' => '/srv/jellyfin/cache',
+    ]);
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $storageItem->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN,
+    ]);
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed, [
+        'health_inspects' => [
+            ['stdout' => '{"Running":true,"Health":{"Status":"unhealthy"}}'],
+        ],
+    ]);
+    $runner->run($run);
+
+    $advisory->refresh();
+    expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN)
+        ->and($advisory->last_restore_safety_result_id)->not->toBeNull();
 });
 
 it('container removed on every path: healthy, unhealthy, timeout', function (): void {
