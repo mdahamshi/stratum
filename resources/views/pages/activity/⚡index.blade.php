@@ -116,7 +116,6 @@ new #[Title('Activity')] class extends Component {
                     <flux:table.column>{{ __('Run') }}</flux:table.column>
                     <flux:table.column>{{ __('Server') }}</flux:table.column>
                     <flux:table.column>{{ __('Status') }}</flux:table.column>
-                    <flux:table.column>{{ __('Progress') }}</flux:table.column>
                     <flux:table.column>{{ __('Started') }}</flux:table.column>
                     <flux:table.column>{{ __('Duration') }}</flux:table.column>
                 </flux:table.columns>
@@ -138,15 +137,6 @@ new #[Title('Activity')] class extends Component {
                             <flux:table.cell>{{ $item->serverName }}</flux:table.cell>
                             <flux:table.cell>
                                 <flux:badge :color="$item->badgeColor">{{ $item->statusLabel }}</flux:badge>
-                            </flux:table.cell>
-                            <flux:table.cell>
-                                @if (in_array($item->type, [RunType::BACKUP, RunType::RESTORE]) && $item->progressPercent !== null)
-                                    <x-ops.progress-line :percent="$item->progressPercent" :bytes-done="$item->progressBytesDone" :bytes-total="$item->progressTotalBytes" />
-                                @elseif ($item->isInFlight())
-                                    {{ __('Preparing…') }}
-                                @else
-                                    —
-                                @endif
                             </flux:table.cell>
                             <flux:table.cell class="whitespace-nowrap">
                                 {{ $item->startedAt?->diffForHumans() ?? '—' }}
@@ -170,7 +160,7 @@ new #[Title('Activity')] class extends Component {
                         </flux:table.row>
                     @empty
                         <flux:table.row>
-                            <flux:table.cell colspan="7">{{ __('No runs match the current filters') }}</flux:table.cell>
+                            <flux:table.cell colspan="6">{{ __('No runs match the current filters') }}</flux:table.cell>
                         </flux:table.row>
                     @endforelse
                 </flux:table.rows>

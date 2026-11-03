@@ -170,7 +170,7 @@ test('in-flight bar and wire:poll.3s render only when a run is in flight', funct
     $response2->assertDontSee('wire:poll.3s', false);
 });
 
-test('a running backup or restore shows a progress bar while a terminal run shows none', function (): void {
+test('the activity table has no progress column or progress bars', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
@@ -180,37 +180,20 @@ test('a running backup or restore shows a progress bar while a terminal run show
         'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::RUNNING,
         'progress_percent' => 42.5,
-        'progress_bytes_done' => 100,
-        'progress_total_bytes' => 200,
     ]);
 
     Restore::factory()->create([
         'server_id' => $server->id,
         'status' => RestoreStatus::RUNNING,
         'progress_percent' => 10.0,
-        'progress_bytes_done' => 10,
-        'progress_total_bytes' => 100,
     ]);
 
     $this->actingAs($user);
 
     $html = $this->get(route('activity.index'))->getContent();
-    expect(substr_count($html, 'data-flux-progress'))->toBeGreaterThanOrEqual(2);
-    expect(substr_count($html, 'data-test="ops-progress"'))->toBeGreaterThanOrEqual(2);
-
-    // Terminal-only scenario
-    $user2 = User::factory()->create();
-    $server2 = Server::factory()->create(['user_id' => $user2->id]);
-    $dest2 = BackupDestination::factory()->create(['user_id' => $user2->id]);
-    Backup::factory()->create([
-        'server_id' => $server2->id,
-        'repository_id' => backup_repository_for($server2, $dest2)->id,
-        'status' => BackupStatus::COMPLETED,
-    ]);
-
-    $html2 = $this->actingAs($user2)->get(route('activity.index'))->getContent();
-    expect(substr_count($html2, 'data-flux-progress'))->toBe(0);
-    expect(substr_count($html2, 'data-test="ops-progress"'))->toBe(0);
+    expect(str_contains($html, 'Progress'))->toBeFalse();
+    expect(substr_count($html, 'data-test="ops-progress"'))->toBe(0);
+    expect(substr_count($html, 'data-flux-progress'))->toBe(0);
 });
 
 test('zero-run user selecting the All type filter sees No runs yet', function (): void {

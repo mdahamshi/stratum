@@ -63,9 +63,6 @@ class RunFeed
                 'b.server_id as server_id',
                 's.name as server_name',
                 'b.status as status',
-                'b.progress_percent as progress_percent',
-                'b.progress_bytes_done as progress_bytes_done',
-                'b.progress_total_bytes as progress_total_bytes',
                 'b.started_at as started_at',
                 'b.completed_at as completed_at',
                 'b.created_at as created_at',
@@ -87,9 +84,6 @@ class RunFeed
                 'r.server_id as server_id',
                 's.name as server_name',
                 'r.status as status',
-                'r.progress_percent as progress_percent',
-                'r.progress_bytes_done as progress_bytes_done',
-                'r.progress_total_bytes as progress_total_bytes',
                 'r.started_at as started_at',
                 'r.completed_at as completed_at',
                 'r.created_at as created_at',
@@ -111,9 +105,6 @@ class RunFeed
                 'v.server_id as server_id',
                 's.name as server_name',
                 'v.status as status',
-                DB::raw('CAST(NULL AS double precision) as progress_percent'),
-                DB::raw('CAST(NULL AS bigint) as progress_bytes_done'),
-                DB::raw('CAST(NULL AS bigint) as progress_total_bytes'),
                 'v.started_at as started_at',
                 'v.completed_at as completed_at',
                 'v.created_at as created_at',
@@ -138,9 +129,6 @@ class RunFeed
                 'r.server_id as server_id',
                 's.name as server_name',
                 'dep.status as status',
-                DB::raw('CAST(NULL AS double precision) as progress_percent'),
-                DB::raw('CAST(NULL AS bigint) as progress_bytes_done'),
-                DB::raw('CAST(NULL AS bigint) as progress_total_bytes'),
                 'dep.started_at as started_at',
                 'dep.completed_at as completed_at',
                 'dep.created_at as created_at',
@@ -171,24 +159,15 @@ class RunFeed
 
         $title = '';
         $context = '';
-        $progressPercent = null;
-        $progressBytesDone = null;
-        $progressTotalBytes = null;
 
         switch ($type) {
             case RunType::BACKUP:
                 $title = __('Backup #:id', ['id' => $row['id']]);
                 $context = (string) $row['destination_name'];
-                $progressPercent = $row['progress_percent'] !== null ? (float) $row['progress_percent'] : null;
-                $progressBytesDone = $row['progress_bytes_done'] !== null ? (int) $row['progress_bytes_done'] : null;
-                $progressTotalBytes = $row['progress_total_bytes'] !== null ? (int) $row['progress_total_bytes'] : null;
                 break;
             case RunType::RESTORE:
                 $title = __('Restore #:id', ['id' => $row['id']]);
                 $context = (string) $row['target_path'];
-                $progressPercent = $row['progress_percent'] !== null ? (float) $row['progress_percent'] : null;
-                $progressBytesDone = $row['progress_bytes_done'] !== null ? (int) $row['progress_bytes_done'] : null;
-                $progressTotalBytes = $row['progress_total_bytes'] !== null ? (int) $row['progress_total_bytes'] : null;
                 break;
             case RunType::VERIFICATION:
                 $title = VerificationRunKind::from($row['verification_kind'])->label();
@@ -217,9 +196,6 @@ class RunFeed
             statusLabel: $statusLabel,
             badgeColor: $badgeColor,
             state: $state,
-            progressPercent: $progressPercent,
-            progressBytesDone: $progressBytesDone,
-            progressTotalBytes: $progressTotalBytes,
             startedAt: $row['started_at'] !== null ? Carbon::parse($row['started_at']) : null,
             completedAt: $row['completed_at'] !== null ? Carbon::parse($row['completed_at']) : null,
             url: $url,

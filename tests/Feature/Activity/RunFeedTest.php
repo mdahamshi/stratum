@@ -128,7 +128,7 @@ it('paginates and counts in-flight', function (): void {
     expect(app(RunFeed::class)->inFlightCount($user))->toBe(1);
 });
 
-it('exposes progress and deep-link urls', function (): void {
+it('exposes deep-link urls', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
     $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
@@ -137,9 +137,6 @@ it('exposes progress and deep-link urls', function (): void {
         'server_id' => $server->id,
         'repository_id' => backup_repository_for($server, $destination)->id,
         'status' => BackupStatus::COMPLETED,
-        'progress_percent' => 42.5,
-        'progress_bytes_done' => 100,
-        'progress_total_bytes' => 200,
     ]);
 
     $restore = Restore::factory()->create([
@@ -147,9 +144,6 @@ it('exposes progress and deep-link urls', function (): void {
         'target_server_id' => $server->id,
         'status' => RestoreStatus::FAILED,
         'target_path' => '/mnt/restore',
-        'progress_percent' => 10.0,
-        'progress_bytes_done' => 10,
-        'progress_total_bytes' => 100,
     ]);
 
     $verification = VerificationRun::factory()->create([
@@ -167,9 +161,6 @@ it('exposes progress and deep-link urls', function (): void {
     $items = collect(app(RunFeed::class)->page($user, null, null, 25)->items());
 
     $b = $items->firstWhere('type', RunType::BACKUP);
-    expect($b->progressPercent)->toBe(42.5);
-    expect($b->progressBytesDone)->toBe(100);
-    expect($b->progressTotalBytes)->toBe(200);
     expect($b->url)->toBe(route('backups.destinations', ['tab' => 'history', 'backup' => $backup->id]));
     expect($b->statusLabel)->toBe('Completed');
     expect($b->badgeColor)->toBe('teal');
@@ -178,15 +169,11 @@ it('exposes progress and deep-link urls', function (): void {
     expect($b->serverName)->toBe($server->name);
 
     $r = $items->firstWhere('type', RunType::RESTORE);
-    expect($r->progressPercent)->toBe(10.0);
-    expect($r->progressBytesDone)->toBe(10);
-    expect($r->progressTotalBytes)->toBe(100);
     expect($r->url)->toBe(route('restores.create', ['restore' => $restore->id]));
     expect($r->statusLabel)->toBe('Failed');
     expect($r->badgeColor)->toBe('red');
 
     $v = $items->firstWhere('type', RunType::VERIFICATION);
-    expect($v->progressPercent)->toBeNull();
     expect($v->url)->toBe(route('servers.verification', ['server' => $server->id, 'run' => $verification->id]));
     expect($v->title)->toBe(VerificationRunKind::RESTORE_TEST->label());
     expect($v->context)->toBe(__('Run #:id', ['id' => $verification->id]));

@@ -612,3 +612,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-03 task-567 Show absolute times in Run History Started and Completed
 - 2026-11-03 task-568 Keep the server page renderable when a flagged item has no advisory yet
 - 2026-11-03 task-569 Restore full-width tables on desktop
+- 2026-11-03 task-570 Drop the progress column from the Activity page
