@@ -240,3 +240,43 @@ test('recordCheck FAILED leaves initialized_at untouched', function (): void {
         ->and($fresh->last_checked_at)->not->toBeNull()
         ->and($fresh->initialized_at->toDateTimeString())->toBe($before);
 });
+
+test('isPreferredForServer returns true when the repository destination is the server preferred destination', function (): void {
+    $user = User::factory()->create();
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'preferred_backup_destination_id' => $destination->id,
+    ]);
+    $repository = BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+    ]);
+
+    expect($repository->isPreferredForServer())->toBeTrue();
+});
+
+test('isPreferredForServer returns false when the repository destination is not the server preferred destination', function (): void {
+    $user = User::factory()->create();
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $otherDestination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'preferred_backup_destination_id' => $otherDestination->id,
+    ]);
+    $repository = BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+    ]);
+
+    expect($repository->isPreferredForServer())->toBeFalse();
+});
+
+test('isPreferredForServer returns false when the server is null', function (): void {
+    $repository = new BackupRepository([
+        'backup_destination_id' => 1,
+    ]);
+    $repository->setRelation('server', null);
+
+    expect($repository->isPreferredForServer())->toBeFalse();
+});

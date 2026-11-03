@@ -144,6 +144,15 @@ class BackupRepository extends Model
         return ($user instanceof User ? $user->getKey() : $user) === $this->server?->user_id;
     }
 
+    public function isPreferredForServer(): bool
+    {
+        if ($this->server === null) {
+            return false;
+        }
+
+        return $this->backup_destination_id === $this->server->preferred_backup_destination_id;
+    }
+
     public function purgeRefusal(): ?string
     {
         if ($this->server->connection_status !== ServerConnectionStatus::CONNECTED) {
