@@ -62,7 +62,7 @@ new #[Title('Servers')] class extends Component {
             </flux:button>
         </div>
     @else
-        <div class="mt-8 overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="Servers">
+        <x-table-scroll class="mt-8" :label="__('Servers')">
             <flux:table class="min-w-[48rem]">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Name') }}</flux:table.column>
@@ -114,6 +114,6 @@ new #[Title('Servers')] class extends Component {
                     @endforeach
                 </flux:table.rows>
             </flux:table>
-        </div>
+        </x-table-scroll>
     @endif
 </section>

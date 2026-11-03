@@ -180,7 +180,7 @@ new #[Title('Classification Results')] class extends Component {
         </div>
     </div>
 
-    <div class="mt-8 overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="{{ __('Servers') }}">
+    <x-table-scroll class="mt-8" :label="__('Servers')">
         @if ($this->servers->isEmpty())
             {{-- Empty state - no servers --}}
             <div class="mt-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">
@@ -251,7 +251,7 @@ new #[Title('Classification Results')] class extends Component {
                 </flux:table.rows>
             </flux:table>
         @endif
-    </div>
+    </x-table-scroll>
 
     <section class="w-full mt-16">
         <div class="flex items-center justify-between">
@@ -272,7 +272,7 @@ new #[Title('Classification Results')] class extends Component {
                 </flux:text>
             </div>
         @else
-            <div class="mt-6 overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="{{ __('Resolution log') }}">
+            <x-table-scroll class="mt-6" :label="__('Resolution log')">
                 <flux:table class="min-w-[64rem]">
                     <flux:table.columns>
                         <flux:table.column>{{ __('Path signature') }}</flux:table.column>
@@ -338,7 +338,7 @@ new #[Title('Classification Results')] class extends Component {
                         @endforeach
                     </flux:table.rows>
                 </flux:table>
-            </div>
+            </x-table-scroll>
         @endif
     </section>
 </section>

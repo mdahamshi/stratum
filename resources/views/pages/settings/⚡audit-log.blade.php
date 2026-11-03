@@ -163,7 +163,7 @@ new #[Title('Audit Log')] class extends Component {
             @endif
         </flux:card>
 
-        <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="Audit log">
+        <x-table-scroll :label="__('Audit log')">
             <flux:table class="min-w-[48rem]">
                 <flux:table.columns>
                     <flux:table.column>{{ __('User') }}</flux:table.column>
@@ -217,6 +217,6 @@ new #[Title('Audit Log')] class extends Component {
                     @endforelse
                 </flux:table.rows>
             </flux:table>
-        </div>
+        </x-table-scroll>
     </div>
 </section>

@@ -152,7 +152,7 @@ new #[Title('Alerts')] class extends Component {
                         <flux:text class="text-zinc-400">{{ $server->hostname }}</flux:text>
                     </div>
 
-                    <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="Alerts">
+                    <x-table-scroll :label="__('Alerts')">
                         <flux:table class="min-w-[48rem]">
                             <flux:table.columns>
                                 <flux:table.column>{{ __('Type') }}</flux:table.column>
@@ -186,7 +186,7 @@ new #[Title('Alerts')] class extends Component {
                                 @endforeach
                             </flux:table.rows>
                         </flux:table>
-                    </div>
+                    </x-table-scroll>
                 </div>
             @endif
         @endforeach

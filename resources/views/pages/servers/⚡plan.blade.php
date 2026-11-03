@@ -1121,7 +1121,7 @@ new #[Title('Backup plan')] class extends Component {
             @endif
         </div>
 
-        <div class="mt-6 overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" data-test="items-table" tabindex="0" role="region" aria-label="Plan items">
+        <x-table-scroll class="mt-6" data-test="items-table" :label="__('Plan items')">
             <flux:table class="min-w-[48rem]">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Application') }}</flux:table.column>
@@ -1196,7 +1196,7 @@ new #[Title('Backup plan')] class extends Component {
                     @endforeach
                 </flux:table.rows>
             </flux:table>
-        </div>
+        </x-table-scroll>
 
         @if ($plan->finalized_at === null && $blockingItems->isEmpty())
             <flux:modal name="finalize-plan-{{ $plan->id }}" class="max-w-lg">

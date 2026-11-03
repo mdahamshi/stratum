@@ -109,7 +109,7 @@ new #[Title('Activity')] class extends Component {
             </flux:text>
         </div>
     @else
-        <div @if ($this->inFlightCount > 0) wire:poll.3s @endif class="mt-6 overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="Activity" data-test="activity-table-wrapper">
+        <x-table-scroll class="mt-6" data-test="activity-table-wrapper" :label="__('Activity')" :poll="$this->inFlightCount > 0">
             <flux:table class="min-w-[56rem]">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Type') }}</flux:table.column>
@@ -175,7 +175,7 @@ new #[Title('Activity')] class extends Component {
                     @endforelse
                 </flux:table.rows>
             </flux:table>
-        </div>
+        </x-table-scroll>
 
         @if ($this->runs->hasPages())
             <div class="mt-4">

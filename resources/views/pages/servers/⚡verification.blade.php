@@ -414,7 +414,7 @@ new #[Title('Verification')] class extends Component {
         <flux:heading level="2" class="mb-3">{{ __('Verification History') }}</flux:heading>
 
         @if ($this->runs->isNotEmpty())
-            <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="Verification history">
+            <x-table-scroll :label="__('Verification history')">
                 <flux:table class="min-w-[48rem]">
                     <flux:table.columns>
                         <flux:table.column>{{ __('Kind') }}</flux:table.column>
@@ -506,7 +506,7 @@ new #[Title('Verification')] class extends Component {
                         @endforeach
                     </flux:table.rows>
                 </flux:table>
-            </div>
+            </x-table-scroll>
         @else
             <flux:card class="p-6 text-center" data-test="empty-runs">
                 <flux:icon.information-circle variant="mini" class="mx-auto text-zinc-400 mb-2" />

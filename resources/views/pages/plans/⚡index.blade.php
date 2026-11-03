@@ -202,7 +202,7 @@ new #[Title('Backup Plans')] class extends Component {
     </div>
 
     @if ($this->servers->isNotEmpty())
-        <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="{{ __('Plans') }}">
+        <x-table-scroll :label="__('Plans')">
             <flux:table class="min-w-[64rem]">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Name') }}</flux:table.column>
@@ -349,7 +349,7 @@ new #[Title('Backup Plans')] class extends Component {
                     @endforeach
                 </flux:table.rows>
             </flux:table>
-        </div>
+        </x-table-scroll>
     @else
         <div class="mt-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">
             <flux:icon.archive-box variant="solid" class="size-10 text-zinc-400 dark:text-zinc-500" />

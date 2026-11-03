@@ -628,7 +628,7 @@ new #[Title('Migrate')] class extends Component {
                 @if ($this->includedItems->isNotEmpty())
                     <div class="mt-4">
                         <flux:heading level="4" class="mb-2">{{ __('Persistent volumes') }}</flux:heading>
-                        <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="Persistent volumes">
+                        <x-table-scroll :label="__('Persistent volumes')">
                             <flux:table class="min-w-[40rem]">
                                 <flux:table.columns>
                                     <flux:table.column>{{ __('Mount path') }}</flux:table.column>
@@ -656,7 +656,7 @@ new #[Title('Migrate')] class extends Component {
                                     @endforeach
                                 </flux:table.rows>
                             </flux:table>
-                        </div>
+                        </x-table-scroll>
                     </div>
                 @endif
 
@@ -672,7 +672,7 @@ new #[Title('Migrate')] class extends Component {
                                 {{ __('Database dumps (pg_dump/mysqldump) run at migration time and are included in the restore.') }}
                             </flux:callout.text>
                         </flux:callout>
-                        <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="Databases">
+                        <x-table-scroll :label="__('Databases')">
                             <flux:table class="min-w-[40rem]">
                                 <flux:table.columns>
                                     <flux:table.column>{{ __('Application') }}</flux:table.column>
@@ -690,7 +690,7 @@ new #[Title('Migrate')] class extends Component {
                                     @endforeach
                                 </flux:table.rows>
                             </flux:table>
-                        </div>
+                        </x-table-scroll>
                     </div>
                 @endif
 
@@ -703,7 +703,7 @@ new #[Title('Migrate')] class extends Component {
                                 {{ __('Never copied — excluded data is not moved') }}
                             </flux:callout.text>
                         </flux:callout>
-                        <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="Excluded items">
+                        <x-table-scroll :label="__('Excluded items')">
                             <flux:table class="min-w-[40rem]">
                                 <flux:table.columns>
                                     <flux:table.column>{{ __('Mount path') }}</flux:table.column>
@@ -731,7 +731,7 @@ new #[Title('Migrate')] class extends Component {
                                     @endforeach
                                 </flux:table.rows>
                             </flux:table>
-                        </div>
+                        </x-table-scroll>
                     </div>
                 @endif
             </flux:card>

@@ -890,7 +890,7 @@ new #[Title('Server')] class extends Component {
                 </flux:card>
             </div>
 
-            <div class="mt-6 overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="Disk layout">
+            <x-table-scroll class="mt-6" :label="__('Disk layout')">
                 <flux:table class="min-w-[48rem]">
                     <flux:table.columns>
                         <flux:table.column>{{ __('Disk layout') }}</flux:table.column>
@@ -922,7 +922,7 @@ new #[Title('Server')] class extends Component {
                         @endforelse
                     </flux:table.rows>
                 </flux:table>
-            </div>
+            </x-table-scroll>
             <flux:text class="mt-2 text-sm text-zinc-500 dark:text-zinc-400" data-test="disk-layout-measured-at">
                 @if ($this->diskLayoutReadings['measured_at'] !== null)
                     {{ __('Usage measured :age', ['age' => $this->diskLayoutReadings['measured_at']->diffForHumans()]) }}
@@ -940,7 +940,7 @@ new #[Title('Server')] class extends Component {
     <div class="mt-10">
         <flux:heading level="2" class="mb-3">{{ __('Storage') }}</flux:heading>
 
-        <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="Storage items">
+        <x-table-scroll :label="__('Storage items')">
             <flux:table class="min-w-[48rem]">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Application') }}</flux:table.column>
@@ -990,7 +990,7 @@ new #[Title('Server')] class extends Component {
                     @endforelse
                 </flux:table.rows>
             </flux:table>
-        </div>
+        </x-table-scroll>
 
         @if ($this->staleItems->isNotEmpty())
             <div class="mt-4" data-test="stale-items-expander">
@@ -1001,7 +1001,7 @@ new #[Title('Server')] class extends Component {
 
                 @if ($this->showStaleItems)
                     <div class="mt-2">
-                        <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="Stale storage items">
+                        <x-table-scroll :label="__('Stale storage items')">
                             <flux:table class="min-w-[48rem]">
                                 <flux:table.columns>
                                     <flux:table.column>{{ __('Application') }}</flux:table.column>
@@ -1043,7 +1043,7 @@ new #[Title('Server')] class extends Component {
                                     @endforeach
                                 </flux:table.rows>
                             </flux:table>
-                        </div>
+                        </x-table-scroll>
                     </div>
                 @endif
             </div>

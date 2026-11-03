@@ -233,7 +233,7 @@ new #[Title('SSH Keys')] class extends Component {
             @endif
         </flux:card>
 
-        <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="SSH keys">
+        <x-table-scroll :label="__('SSH keys')">
             <flux:table class="min-w-[48rem]">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Label') }}</flux:table.column>
@@ -278,7 +278,7 @@ new #[Title('SSH Keys')] class extends Component {
                     @endforelse
                 </flux:table.rows>
             </flux:table>
-        </div>
+        </x-table-scroll>
     </div>
 
     <x-view-public-key-modal :viewingKeyId="$viewingKeyId" :showViewModal="$showViewModal" :keys="$this->keys" />
