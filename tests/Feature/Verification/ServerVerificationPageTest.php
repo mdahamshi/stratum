@@ -655,3 +655,30 @@ it('renders the verification history table as a horizontally scrollable region',
         ->and($html)->toContain('role="region"')
         ->and($html)->toContain('min-w-[48rem]');
 });
+
+it('restore-safety card header stacks on mobile', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_SAFETY,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now()->subMinutes(5),
+        'completed_at' => now(),
+    ]);
+
+    DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN,
+        'last_restore_safety_result_id' => $run->id,
+    ]);
+
+    $this->actingAs($f['user']);
+
+    $html = Livewire::test('pages::servers.verification', ['server' => $f['server']])->html();
+
+    expect($html)->toContain('flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between')
+        ->and($html)->toContain('break-all')
+        ->and($html)->toContain('flex flex-wrap items-center gap-2');
+});

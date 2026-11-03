@@ -7,6 +7,7 @@ use App\Enums\Policy;
 use App\Enums\RestoreStatus;
 use App\Enums\ServerConnectionStatus;
 use App\Jobs\RunDeploymentJob;
+use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
@@ -1285,6 +1286,69 @@ test('only __deployment__ failure renders failure block with retry button', func
     // Should have a retry button for the whole-run failure
     $component->assertSee('data-test="retry-deployment"', escape: false);
     $component->assertSee('Retry deployment');
+});
+
+test('relaunch commands header wraps on mobile', function (): void {
+    $storageItem = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'App Data',
+        'host_path' => '/var/lib/app',
+        'mount_path' => '/app',
+        'size_bytes' => 1024 * 1024 * 500,
+    ]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $this->source->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $storageItem->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 1024 * 1024 * 500,
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+        'plan_id' => $plan->id,
+    ]);
+
+    $application = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'My Application',
+        'image' => 'nginx:latest',
+        'runtime_env' => ['ENV1=value1'],
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'application_id' => $application->id,
+        'host_path' => '/var/lib/app',
+        'mount_path' => '/app',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => false,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $html = $component->html();
+
+    expect($html)->toContain('flex flex-wrap items-start justify-between gap-2')
+        ->and($html)->toContain('min-w-0 break-all')
+        ->and($html)->toContain('My Application (nginx:latest)');
 });
 
 /**

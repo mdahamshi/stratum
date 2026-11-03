@@ -599,3 +599,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-03 task-554 Scroll wide tables on mobile: backups, plans, classifications
 - 2026-11-03 task-555 Scroll wide tables on mobile: server pages
 - 2026-11-03 task-556 Scroll wide tables on mobile: activity, alerts, audit log, SSH keys, migrate
+- 2026-11-03 task-557 Stack clipped action rows on mobile

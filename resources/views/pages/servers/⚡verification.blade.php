@@ -531,12 +531,12 @@ new #[Title('Verification')] class extends Component {
 
                 <flux:card class="mb-4 overflow-hidden">
                     <div class="p-4">
-                        <div class="flex items-start justify-between gap-4">
-                            <div>
+                        <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                            <div class="min-w-0">
                                 <flux:heading level="3">{{ $advisory->storageItem->name }}</flux:heading>
-                                <flux:text>{{ $advisory->storageItem->mount_path }}</flux:text>
+                                <flux:text class="break-all">{{ $advisory->storageItem->mount_path }}</flux:text>
                             </div>
-                            <div class="flex items-center gap-2">
+                            <div class="flex flex-wrap items-center gap-2">
                                 <flux:badge :color="$guestType === ProxmoxGuestType::VM ? 'indigo' : 'violet'">
                                     {{ $guestType === ProxmoxGuestType::VM ? 'VM' : 'LXC' }}
                                 </flux:badge>

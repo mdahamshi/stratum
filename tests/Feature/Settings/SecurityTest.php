@@ -111,3 +111,25 @@ test('correct password must be provided to update password', function () {
 
     $response->assertHasErrors(['current_password']);
 });
+
+test('passkey row stacks on mobile', function () {
+    $user = User::factory()->create();
+
+    $user->passkeys()->create([
+        'name' => str_repeat('a', 120),
+        'credential_id' => 'cred-123',
+        'credential' => ['id' => 'cred-123'],
+    ]);
+
+    $this->actingAs($user)
+        ->withSession(['auth.password_confirmed_at' => time()]);
+
+    $component = Livewire::test('pages::settings.security');
+
+    $html = $component->html();
+
+    expect($html)->toContain('min-w-0')
+        ->and($html)->toContain('truncate')
+        ->and($html)->toContain('shrink-0')
+        ->and($html)->toContain('space-y-1 min-w-0');
+});
