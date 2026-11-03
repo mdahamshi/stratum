@@ -1079,7 +1079,7 @@ new #[Title('Server')] class extends Component {
                         </div>
 
                         @unless ($advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::STALE)
-                            <div class="-mx-4 overflow-x-auto px-4" data-test="advisory-stepper-scroll">
+                            <div class="-mx-4 overflow-x-auto px-4 focus-visible:ring-2 focus-visible:ring-blue-500" data-test="advisory-stepper-scroll" tabindex="0" role="region" aria-label="{{ __('Advisory lifecycle') }}">
                                 <div class="mt-4 flex min-w-max items-center gap-2 text-sm text-zinc-500">
                                     @foreach ($lifecycleSteps as $stepIndex => $step)
                                         @php $isDone = $currentStepIndex !== false && $currentStepIndex >= $stepIndex; @endphp

@@ -225,6 +225,34 @@ it('renders the lifecycle stepper across the advisory states', function (): void
         ->assertSeeText('I\'ve run this');
 });
 
+it('renders the advisory stepper scroll wrapper with keyboard access attributes', function (): void {
+    $f = makeAdvisoryUiServer();
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
+        'script_content' => '#!/usr/bin/env bash',
+        'generated_at' => now(),
+    ]);
+
+    $this->actingAs($f['user']);
+
+    $response = $this->get(route('servers.show', $f['server']))
+        ->assertOk();
+
+    $html = $response->getContent();
+
+    expect($html)->toContain('data-test="advisory-stepper-scroll"')
+        ->and($html)->toContain('tabindex="0"')
+        ->and($html)->toContain('role="region"')
+        ->and($html)->toContain('aria-label="Advisory lifecycle"')
+        ->and($html)->toContain('focus-visible:ring-2')
+        ->and($html)->toContain('Detected')
+        ->and($html)->toContain('Script generated')
+        ->and($html)->toContain('Confirmed run')
+        ->and($html)->toContain('Restore verified');
+});
 it('a non-owner gets a 403 and cannot generate scripts for another users advisory', function (): void {
     $f = makeAdvisoryUiServer();
     $otherUser = User::factory()->create();

@@ -602,3 +602,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-03 task-557 Stack clipped action rows on mobile
 - 2026-11-03 task-558 Let long paths and values break on mobile
 - 2026-11-03 task-559 Give the table scroll region one owner
+- 2026-11-03 task-560 Give the advisory lifecycle stepper keyboard access
