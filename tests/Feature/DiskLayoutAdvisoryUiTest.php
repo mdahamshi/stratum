@@ -801,3 +801,52 @@ it('keeps an advisory status when its item still meets the escalation condition'
 
     expect($advisory->refresh()->status)->toBe(DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN);
 });
+
+it('reopens a stale advisory to DETECTED when its item is escalated again', function (): void {
+    $f = makeAdvisoryUiServer();
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::STALE,
+        'host_script_content' => '#!/usr/bin/env bash\nhost',
+        'guest_script_content' => '#!/usr/bin/env bash\nguest',
+        'host_confirmed_at' => now()->subMinute(),
+        'confirmed_run_at' => now()->subMinute(),
+        'generated_at' => now()->subHour(),
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.show', $f['server']))
+        ->assertOk();
+
+    $advisory->refresh();
+
+    expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::DETECTED)
+        ->and($advisory->host_script_content)->toBe('#!/usr/bin/env bash\nhost')
+        ->and($advisory->guest_script_content)->toBe('#!/usr/bin/env bash\nguest')
+        ->and($advisory->host_confirmed_at)->not->toBeNull()
+        ->and($advisory->confirmed_run_at)->not->toBeNull();
+});
+
+it('keeps a stale advisory STALE when its item remains unescalated', function (): void {
+    $f = makeAdvisoryUiServer();
+
+    Classification::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+    ]);
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::STALE,
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.show', $f['server']))
+        ->assertOk();
+
+    expect($advisory->refresh()->status)->toBe(DiskLayoutAdvisoryStatus::STALE);
+});

@@ -112,6 +112,14 @@ new #[Title('Server')] class extends Component {
 
         foreach ($existingAdvisories as $advisory) {
             if ($advisory->status === DiskLayoutAdvisoryStatus::STALE) {
+                // Reopen a stale advisory when its storage item meets the
+                // escalation condition again: back to DETECTED for re-review.
+                // Leave STALE rows whose item is outside the flagged set
+                // untouched, and do not clear any stored content or timestamps.
+                if (in_array($advisory->storage_item_id, $flaggedIds, true)) {
+                    $advisory->update(['status' => DiskLayoutAdvisoryStatus::DETECTED]);
+                }
+
                 continue;
             }
 
