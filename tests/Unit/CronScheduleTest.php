@@ -96,6 +96,13 @@ class CronScheduleTest extends TestCase
         $this->assertNull(CronSchedule::nextRun('0 0 30 2 *', 'UTC'));
     }
 
+    public function test_resolve_timezone_falls_back_to_app_timezone(): void
+    {
+        $this->assertSame(config('app.timezone'), CronSchedule::resolveTimezone(null));
+        $this->assertSame(config('app.timezone'), CronSchedule::resolveTimezone(''));
+        $this->assertSame('Asia/Jerusalem', CronSchedule::resolveTimezone('Asia/Jerusalem'));
+    }
+
     public function test_invalid_cron_is_invalid(): void
     {
         $this->assertFalse(CronSchedule::isValid('bogus'));

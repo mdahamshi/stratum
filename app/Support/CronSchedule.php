@@ -30,7 +30,7 @@ class CronSchedule
             return null;
         }
 
-        $timezone = $tz ?: config('app.timezone', 'UTC');
+        $timezone = self::resolveTimezone($tz);
 
         if (! self::isValidTimezone($timezone)) {
             return null;
@@ -54,6 +54,18 @@ class CronSchedule
         }
 
         return CarbonImmutable::instance($nextRun)->setTimezone($timezone);
+    }
+
+    /**
+     * Resolve a nullable/empty timezone to the application default.
+     *
+     * Null and the empty string inherit the app timezone; any other value
+     * (valid or invalid) passes through unchanged so callers can still
+     * reject invalid identifiers downstream.
+     */
+    public static function resolveTimezone(?string $tz): string
+    {
+        return $tz ?: config('app.timezone', 'UTC');
     }
 
     /**

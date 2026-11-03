@@ -593,3 +593,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-03 task-548 Mark advisories STALE when they stop meeting the escalation condition
 - 2026-11-03 task-549 Trust only non-stale advisories for scoring and safety runs
 - 2026-11-03 task-550 Reopen a stale advisory when its item is escalated again
+- 2026-11-03 task-551 Give the schedule-timezone fallback one owner
