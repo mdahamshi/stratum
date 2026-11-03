@@ -319,3 +319,30 @@ it('leaves the default destinations tab for a foreign or unknown backup id', fun
             ->assertDontSeeHtml('data-test="backup-expanded-'.$id.'"');
     }
 });
+
+it('renders the expanded row nested tables as horizontally scrollable', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    Backup::factory()->create([
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'manifest' => [
+            'db_dumps' => [
+                ['container' => 'app-db', 'engine' => 'pg_dump', 'status' => 'ok'],
+            ],
+            'compose_files' => [
+                ['project' => 'app', 'files' => 'docker-compose.yml', 'status' => 'ok'],
+            ],
+        ],
+    ]);
+
+    $html = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->html();
+
+    expect(substr_count($html, 'overflow-x-auto'))->toBeGreaterThanOrEqual(2)
+        ->and(substr_count($html, 'min-w-[40rem]'))->toBe(2);
+});

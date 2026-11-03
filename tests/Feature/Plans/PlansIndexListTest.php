@@ -291,3 +291,13 @@ test('plans-index sticky bar keeps running backup progress when a higher-id queu
 
     expect($component->get('inFlightBackups')->first()->status)->toBe(BackupStatus::RUNNING);
 });
+
+it('renders the plans table as a horizontally scrollable region', function (): void {
+    $this->actingAs($this->user);
+
+    $html = Livewire::test('pages::plans.index')->html();
+
+    expect($html)->toContain('overflow-x-auto')
+        ->and($html)->toContain('role="region"')
+        ->and($html)->toContain('min-w-[64rem]');
+});

@@ -154,3 +154,18 @@ test('classifications index list shows empty state when user has no servers', fu
         ->assertSee('Add a server')
         ->assertSeeHtml('data-test="add-first-server"');
 });
+
+it('renders the servers and resolution log tables as horizontally scrollable', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    Server::factory()->create(['user_id' => $user->id, 'name' => 'Alpha Server']);
+
+    UserClassificationCorrection::factory()->create(['user_id' => $user->id]);
+
+    $html = Livewire::test('pages::classifications.index')->html();
+
+    expect($html)->toContain('min-w-[48rem]')
+        ->and($html)->toContain('min-w-[64rem]')
+        ->and(substr_count($html, 'overflow-x-auto'))->toBeGreaterThanOrEqual(2);
+});

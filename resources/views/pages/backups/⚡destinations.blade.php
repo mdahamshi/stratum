@@ -1268,8 +1268,8 @@ new #[Title('Backup Destinations')] class extends Component {
                 </flux:button>
             </div>
         @else
-            <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
-                <flux:table>
+            <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="{{ __('Backup destinations') }}">
+                <flux:table class="min-w-[56rem]">
                     <flux:table.columns>
                         <flux:table.column>{{ __('Name') }}</flux:table.column>
                         <flux:table.column>{{ __('Driver') }}</flux:table.column>
@@ -1738,8 +1738,8 @@ new #[Title('Backup Destinations')] class extends Component {
                 </flux:text>
             </div>
         @else
-            <div @if ($activeTab === 'history' && $this->hasInFlightBackupHistory) wire:poll.3s @endif class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
-                <flux:table>
+            <div @if ($activeTab === 'history' && $this->hasInFlightBackupHistory) wire:poll.3s @endif class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="{{ __('Backup run history') }}">
+                <flux:table class="min-w-[64rem]">
                     <flux:table.columns>
                         <flux:table.column>{{ __('Status') }}</flux:table.column>
                         <flux:table.column>{{ __('Server') }}</flux:table.column>
@@ -1946,8 +1946,8 @@ new #[Title('Backup Destinations')] class extends Component {
                                             <div>
                                                 <flux:heading level="4" class="text-sm font-medium text-zinc-500 dark:text-zinc-400 mb-2">
                                                     {{ __('Database Dumps') }}</flux:heading>
-                                                <div class="overflow-hidden rounded-lg ring-1 ring-zinc-200 dark:ring-zinc-700">
-                                                    <table class="w-full text-sm">
+                                                <div class="overflow-x-auto rounded-lg ring-1 ring-zinc-200 dark:ring-zinc-700">
+                                                    <table class="w-full text-sm min-w-[40rem]">
                                                         <thead class="bg-zinc-50 dark:bg-zinc-800">
                                                             <tr>
                                                                 <th class="px-4 py-2 text-left font-medium">
@@ -1988,8 +1988,8 @@ new #[Title('Backup Destinations')] class extends Component {
                                             <div>
                                                 <flux:heading level="4" class="text-sm font-medium text-zinc-500 dark:text-zinc-400 mb-2">
                                                     {{ __('Compose Files') }}</flux:heading>
-                                                <div class="overflow-hidden rounded-lg ring-1 ring-zinc-200 dark:ring-zinc-700">
-                                                    <table class="w-full text-sm">
+                                                <div class="overflow-x-auto rounded-lg ring-1 ring-zinc-200 dark:ring-zinc-700">
+                                                    <table class="w-full text-sm min-w-[40rem]">
                                                         <thead class="bg-zinc-50 dark:bg-zinc-800">
                                                             <tr>
                                                                 <th class="px-4 py-2 text-left font-medium">

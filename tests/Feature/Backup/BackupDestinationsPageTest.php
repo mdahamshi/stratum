@@ -2342,3 +2342,28 @@ it('renders a history timestamp with an absolute title', function (): void {
 
     $component->assertSeeHtml('title="2025-12-31 12:00:00"');
 });
+
+it('renders the destinations and run-history tables as horizontally scrollable regions', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $repository = backup_repository_for($server, $destination);
+
+    Backup::factory()->create([
+        'repository_id' => $repository->id,
+        'status' => BackupStatus::COMPLETED,
+    ]);
+
+    $destinationsHtml = Livewire::test('pages::backups.destinations')->html();
+    expect($destinationsHtml)->toContain('overflow-x-auto')
+        ->and($destinationsHtml)->toContain('role="region"')
+        ->and($destinationsHtml)->toContain('min-w-[56rem]');
+
+    $historyHtml = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->html();
+    expect($historyHtml)->toContain('overflow-x-auto')
+        ->and($historyHtml)->toContain('min-w-[64rem]');
+});

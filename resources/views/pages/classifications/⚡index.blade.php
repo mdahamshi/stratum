@@ -180,7 +180,7 @@ new #[Title('Classification Results')] class extends Component {
         </div>
     </div>
 
-    <div class="mt-8 overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
+    <div class="mt-8 overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="{{ __('Servers') }}">
         @if ($this->servers->isEmpty())
             {{-- Empty state - no servers --}}
             <div class="mt-8 flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">
@@ -199,7 +199,7 @@ new #[Title('Classification Results')] class extends Component {
             </div>
         @else
             {{-- Server list table --}}
-            <flux:table>
+            <flux:table class="min-w-[48rem]">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Name') }}</flux:table.column>
                     <flux:table.column>{{ __('Hostname') }}</flux:table.column>
@@ -272,8 +272,8 @@ new #[Title('Classification Results')] class extends Component {
                 </flux:text>
             </div>
         @else
-            <div class="mt-6 overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
-                <flux:table>
+            <div class="mt-6 overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="{{ __('Resolution log') }}">
+                <flux:table class="min-w-[64rem]">
                     <flux:table.columns>
                         <flux:table.column>{{ __('Path signature') }}</flux:table.column>
                         <flux:table.column>{{ __('Data nature') }}</flux:table.column>
