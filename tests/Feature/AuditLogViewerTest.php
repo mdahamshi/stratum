@@ -284,7 +284,5 @@ test('the audit log table renders as a horizontally scrollable region', function
 
     $html = $this->get(route('audit-log.index'))->getContent();
 
-    expect($html)->toContain('overflow-x-auto')
-        ->and($html)->toContain('role="region"')
-        ->and($html)->toContain('min-w-[48rem]');
+    assertScrollRegion($html, 'Audit log', 'min-w-[48rem]');
 });

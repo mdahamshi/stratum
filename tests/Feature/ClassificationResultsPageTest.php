@@ -562,7 +562,5 @@ test('the classifications table renders as a horizontally scrollable region', fu
 
     $html = Livewire::test('pages::servers.classifications', ['server' => $server])->html();
 
-    expect($html)->toContain('overflow-x-auto')
-        ->and($html)->toContain('role="region"')
-        ->and($html)->toContain('min-w-[56rem]');
+    assertScrollRegion($html, 'Classifications', 'min-w-[56rem]');
 });

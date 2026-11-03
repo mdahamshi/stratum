@@ -825,3 +825,15 @@ function modalSegment(string $html, string $name): string
 
     return $matches[0];
 }
+
+/**
+ * Assert that a rendered HTML document contains a horizontally scrollable
+ * table region with the given label and minimum width.
+ */
+function assertScrollRegion(string $html, string $label, string $minWidth): void
+{
+    expect($html)->toContain('overflow-x-auto')
+        ->and($html)->toContain('role="region"')
+        ->and($html)->toContain('aria-label="'.$label.'"')
+        ->and($html)->toContain($minWidth);
+}

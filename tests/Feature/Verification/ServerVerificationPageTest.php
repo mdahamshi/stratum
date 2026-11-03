@@ -652,9 +652,7 @@ it('renders the verification history table as a horizontally scrollable region',
 
     $html = Livewire::test('pages::servers.verification', ['server' => $f['server']])->html();
 
-    expect($html)->toContain('overflow-x-auto')
-        ->and($html)->toContain('role="region"')
-        ->and($html)->toContain('min-w-[48rem]');
+    assertScrollRegion($html, 'Verification history', 'min-w-[48rem]');
 });
 
 it('restore-safety card header stacks on mobile', function (): void {

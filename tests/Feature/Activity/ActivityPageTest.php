@@ -254,7 +254,5 @@ test('the activity table renders as a horizontally scrollable region', function 
 
     $html = $this->get(route('activity.index'))->getContent();
 
-    expect($html)->toContain('overflow-x-auto')
-        ->and($html)->toContain('role="region"')
-        ->and($html)->toContain('min-w-[56rem]');
+    assertScrollRegion($html, 'Activity', 'min-w-[56rem]');
 });

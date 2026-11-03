@@ -165,7 +165,8 @@ it('renders the servers and resolution log tables as horizontally scrollable', f
 
     $html = Livewire::test('pages::classifications.index')->html();
 
-    expect($html)->toContain('min-w-[48rem]')
-        ->and($html)->toContain('min-w-[64rem]')
-        ->and(substr_count($html, 'overflow-x-auto'))->toBeGreaterThanOrEqual(2);
+    assertScrollRegion($html, 'Servers', 'min-w-[48rem]');
+    assertScrollRegion($html, 'Resolution log', 'min-w-[64rem]');
+
+    expect(substr_count($html, 'overflow-x-auto'))->toBeGreaterThanOrEqual(2);
 });

@@ -106,7 +106,5 @@ test('the plan items table renders as a horizontally scrollable region', functio
 
     $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
 
-    expect($html)->toContain('overflow-x-auto')
-        ->and($html)->toContain('role="region"')
-        ->and($html)->toContain('min-w-[48rem]');
+    assertScrollRegion($html, 'Plan items', 'min-w-[48rem]');
 });

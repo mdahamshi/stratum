@@ -1011,9 +1011,9 @@ test('the migrate tables render as horizontally scrollable regions', function ()
 
     $html = $component->html();
 
-    expect($html)->toContain('overflow-x-auto')
-        ->and($html)->toContain('role="region"')
-        ->and($html)->toContain('min-w-[40rem]');
+    assertScrollRegion($html, 'Persistent volumes', 'min-w-[40rem]');
+    assertScrollRegion($html, 'Databases', 'min-w-[40rem]');
+    assertScrollRegion($html, 'Excluded items', 'min-w-[40rem]');
 });
 
 test('recent migrations deploy path renders block truncate', function (): void {

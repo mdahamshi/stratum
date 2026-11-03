@@ -188,9 +188,7 @@ test('the ssh keys table renders as a horizontally scrollable region', function 
 
     $html = $this->get(route('ssh-keys.index'))->getContent();
 
-    expect($html)->toContain('overflow-x-auto')
-        ->and($html)->toContain('role="region"')
-        ->and($html)->toContain('min-w-[48rem]');
+    assertScrollRegion($html, 'SSH keys', 'min-w-[48rem]');
 });
 
 test('the generate form wraps on mobile', function (): void {

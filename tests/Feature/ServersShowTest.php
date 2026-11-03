@@ -1004,7 +1004,5 @@ test('the disk-layout and storage tables render as horizontally scrollable regio
 
     $html = Livewire::test('pages::servers.show', ['server' => $server])->html();
 
-    expect($html)->toContain('overflow-x-auto')
-        ->and($html)->toContain('role="region"')
-        ->and($html)->toContain('min-w-[48rem]');
+    assertScrollRegion($html, 'Disk layout', 'min-w-[48rem]');
 });

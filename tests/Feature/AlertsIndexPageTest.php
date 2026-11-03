@@ -290,7 +290,5 @@ test('the alerts table renders as a horizontally scrollable region', function ()
 
     $html = $this->get(route('alerts.index'))->getContent();
 
-    expect($html)->toContain('overflow-x-auto')
-        ->and($html)->toContain('role="region"')
-        ->and($html)->toContain('min-w-[48rem]');
+    assertScrollRegion($html, 'Alerts', 'min-w-[48rem]');
 });

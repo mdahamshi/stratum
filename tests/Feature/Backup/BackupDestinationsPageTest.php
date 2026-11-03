@@ -2357,15 +2357,12 @@ it('renders the destinations and run-history tables as horizontally scrollable r
     ]);
 
     $destinationsHtml = Livewire::test('pages::backups.destinations')->html();
-    expect($destinationsHtml)->toContain('overflow-x-auto')
-        ->and($destinationsHtml)->toContain('role="region"')
-        ->and($destinationsHtml)->toContain('min-w-[56rem]');
+    assertScrollRegion($destinationsHtml, 'Backup destinations', 'min-w-[56rem]');
 
     $historyHtml = Livewire::test('pages::backups.destinations')
         ->call('setActiveTab', 'history')
         ->html();
-    expect($historyHtml)->toContain('overflow-x-auto')
-        ->and($historyHtml)->toContain('min-w-[64rem]');
+    assertScrollRegion($historyHtml, 'Backup run history', 'min-w-[64rem]');
 });
 
 it('repository identity partial and modal paths render break-all', function (): void {

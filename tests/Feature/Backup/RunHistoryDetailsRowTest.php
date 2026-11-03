@@ -343,6 +343,9 @@ it('renders the expanded row nested tables as horizontally scrollable', function
         ->call('setActiveTab', 'history')
         ->html();
 
+    assertScrollRegion($html, 'Database dumps', 'min-w-[40rem]');
+    assertScrollRegion($html, 'Compose files', 'min-w-[40rem]');
+
     expect(substr_count($html, 'overflow-x-auto'))->toBeGreaterThanOrEqual(2)
         ->and(substr_count($html, 'min-w-[40rem]'))->toBe(2);
 });
