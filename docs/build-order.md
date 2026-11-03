@@ -610,3 +610,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-03 task-565 Show the backup id as the first Run History column
 - 2026-11-03 task-566 Search Run History by backup id
 - 2026-11-03 task-567 Show absolute times in Run History Started and Completed
+- 2026-11-03 task-568 Keep the server page renderable when a flagged item has no advisory yet

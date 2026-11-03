@@ -69,7 +69,10 @@ new #[Title('Server')] class extends Component {
         $this->server = $server;
 
         $this->selectedPool = $this->defaultPoolSelections();
+    }
 
+    public function booted(): void
+    {
         $this->syncAdvisories();
     }
 

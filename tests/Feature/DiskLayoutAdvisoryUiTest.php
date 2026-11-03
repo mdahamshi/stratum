@@ -942,3 +942,31 @@ it('keeps a long advisory volume name clear of the status badge', function (): v
         ->and($html)->toContain('Detected')
         ->and($html)->toMatch('/<h3\b[^>]*break-words[^>]*>\s*'.preg_quote($longName, '/').'\s*<\/h3>/');
 });
+
+it('renders a flagged item discovered after mount on refresh', function (): void {
+    $f = makeAdvisoryUiServer();
+
+    $this->actingAs($f['user']);
+
+    $component = Livewire::test('pages::servers.show', ['server' => $f['server']]);
+
+    $newItem = StorageItem::factory()->create([
+        'server_id' => $f['server']->id,
+        'name' => 'deferred_cache',
+        'host_path' => '/var/lib/docker/deferred-cache',
+        'mount_path' => '/deferred-cache',
+        'size_bytes' => 10 * 1024 ** 3,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $newItem->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::CONFIDENT,
+    ]);
+
+    $component->call('$refresh')
+        ->assertSee('deferred_cache');
+
+    expect(DiskLayoutAdvisory::where('storage_item_id', $newItem->id)->exists())->toBeTrue()
+        ->and(DiskLayoutAdvisory::where('storage_item_id', $newItem->id)->first()->status)->toBe(DiskLayoutAdvisoryStatus::DETECTED);
+});
