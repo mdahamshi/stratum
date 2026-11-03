@@ -645,6 +645,60 @@ it('backup mode: rejects invalid backups without creating a Restore row', functi
     'foreign_user_destination' => ['foreign_user_destination'],
 ]);
 
+it('backup mode: rejects a pruned backup without creating a Restore row', function (): void {
+    Queue::fake();
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => $this->repository->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-pruned',
+        'pruned_at' => now(),
+    ]);
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldReceive('run')->never();
+
+    try {
+        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
+        $this->fail('Expected InvalidArgumentException');
+    } catch (InvalidArgumentException $e) {
+        expect($e->getMessage())->toContain("Backup {$backup->id}")
+            ->and($e->getMessage())->toContain('not restorable');
+    }
+
+    expect(Restore::count())->toBe(0);
+    Queue::assertNotPushed(RunRestoreJob::class);
+});
+
+it('backup mode: rejects a backup completed at or before its repository purge without creating a Restore row', function (): void {
+    Queue::fake();
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => $this->repository->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-purged',
+        'completed_at' => now()->subDays(2),
+    ]);
+
+    $this->repository->update(['purged_at' => now()->subDay()]);
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldReceive('run')->never();
+
+    try {
+        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
+        $this->fail('Expected InvalidArgumentException');
+    } catch (InvalidArgumentException $e) {
+        expect($e->getMessage())->toContain("Backup {$backup->id}")
+            ->and($e->getMessage())->toContain('not restorable');
+    }
+
+    expect(Restore::count())->toBe(0);
+    Queue::assertNotPushed(RunRestoreJob::class);
+});
+
 describe('deployAfterRestore parameter', function (): void {
     it('with deployAfterRestore false creates Restore with deploy_after_restore false', function (): void {
         Queue::fake();
@@ -812,6 +866,59 @@ it('refuses an existing backup whose repository is owned by another user', funct
         $this->fail('Expected InvalidArgumentException');
     } catch (InvalidArgumentException $e) {
         expect($e->getMessage())->toContain('destination is not owned by the source user');
+    }
+
+    expect(Restore::count())->toBe(0);
+    Queue::assertNotPushed(RunRestoreJob::class);
+});
+
+it('refuses a pruned backup in existing-backup mode', function (): void {
+    Queue::fake();
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => $this->repository->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-pruned',
+        'pruned_at' => now(),
+    ]);
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldReceive('run')->never();
+
+    try {
+        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
+        $this->fail('Expected InvalidArgumentException');
+    } catch (InvalidArgumentException $e) {
+        expect($e->getMessage())->toContain("Backup {$backup->getKey()} is not restorable");
+    }
+
+    expect(Restore::count())->toBe(0);
+    Queue::assertNotPushed(RunRestoreJob::class);
+});
+
+it('refuses a backup completed at or before repository purged_at in existing-backup mode', function (): void {
+    Queue::fake();
+
+    $purgedAt = now();
+    $this->repository->update(['purged_at' => $purgedAt]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => $this->repository->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-purged',
+        'completed_at' => $purgedAt,
+    ]);
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldReceive('run')->never();
+
+    try {
+        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
+        $this->fail('Expected InvalidArgumentException');
+    } catch (InvalidArgumentException $e) {
+        expect($e->getMessage())->toContain("Backup {$backup->getKey()} is not restorable");
     }
 
     expect(Restore::count())->toBe(0);

@@ -166,6 +166,12 @@ class RunMigrationJob implements ShouldQueue
                     "Backup {$backup->getKey()} destination is not owned by the source user"
                 );
             }
+
+            if (! Backup::restorable()->whereKey($backup->getKey())->exists()) {
+                throw new \InvalidArgumentException(
+                    "Backup {$backup->getKey()} is not restorable"
+                );
+            }
         }
 
         // Reap orphaned QUEUED/RUNNING restores for the target server BEFORE
