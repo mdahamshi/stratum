@@ -192,3 +192,13 @@ test('the ssh keys table renders as a horizontally scrollable region', function 
         ->and($html)->toContain('role="region"')
         ->and($html)->toContain('min-w-[48rem]');
 });
+
+test('the generate form wraps on mobile', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $this->get(route('ssh-keys.index'))
+        ->assertOk()
+        ->assertSeeHtml('flex flex-wrap items-end gap-3')
+        ->assertSee('Generate');
+});

@@ -199,7 +199,7 @@ new #[Title('SSH Keys')] class extends Component {
             <flux:text class="mb-4">
                 {{ __('The app creates the keypair — you only deploy the public key to each server.') }}</flux:text>
 
-            <form wire:submit="generate" class="flex items-end gap-3">
+            <form wire:submit="generate" class="flex flex-wrap items-end gap-3">
                 <flux:input wire:model="label" :label="__('Label')" placeholder="laptop, workstation, nas…" class="max-w-xs" required data-test="new-key-label" />
 
                 <flux:button variant="primary" type="submit" loading="generate" data-test="generate-key">

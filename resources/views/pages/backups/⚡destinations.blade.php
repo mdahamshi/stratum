@@ -1455,7 +1455,7 @@ new #[Title('Backup Destinations')] class extends Component {
 
     {{-- Repositories Panel --}}
     @if ($activeTab === 'repositories')
-        <div class="mb-4 flex items-center gap-4">
+        <div class="mb-4 flex flex-wrap items-center gap-4">
             <flux:input wire:model.live.debounce.300ms="repoSearch" placeholder="{{ __('Search repositories...') }}" icon="magnifying-glass" class="max-w-md" aria-label="Search repositories" />
             <flux:select wire:model="repoDestinationFilter" class="w-48" aria-label="Filter repositories by destination">
                 <flux:select.option value="">{{ __('All destinations') }}</flux:select.option>
@@ -1720,7 +1720,7 @@ new #[Title('Backup Destinations')] class extends Component {
 
     {{-- Run History Panel --}}
     @if ($activeTab === 'history')
-        <div class="mb-4 flex items-center gap-4">
+        <div class="mb-4 flex flex-wrap items-center gap-4">
             <flux:input wire:model.live.debounce.300ms="historySearch" placeholder="{{ __('Search history...') }}" icon="magnifying-glass" class="max-w-md" />
             <flux:select wire:model="historyPerPage" class="w-32">
                 <flux:select.option value="10">10 per page</flux:select.option>

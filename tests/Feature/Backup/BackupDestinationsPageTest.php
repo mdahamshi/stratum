@@ -2404,3 +2404,26 @@ it('repository identity partial and modal paths render break-all', function (): 
         ->assertSeeHtml('class="font-mono text-xs break-all">'.$repository->path.'</div>')
         ->assertSeeHtml('class="font-mono text-xs break-all">'.$repository->path.'</span>');
 });
+
+it('wraps the repositories filter row on mobile', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+
+    $component->assertSeeHtml('flex flex-wrap items-center gap-4')
+        ->assertSee('Search repositories...')
+        ->assertSee('All destinations');
+});
+
+it('wraps the history filter row on mobile', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history');
+
+    $component->assertSeeHtml('flex flex-wrap items-center gap-4')
+        ->assertSee('Search history...');
+});
