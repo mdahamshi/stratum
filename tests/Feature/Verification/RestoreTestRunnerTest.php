@@ -333,6 +333,75 @@ it('RESTORE_SAFETY recorded only when an escalated advisory exists', function ()
     expect($advisory->last_restore_safety_result_id)->not->toBeNull();
 });
 
+it('records no RESTORE_SAFETY run and updates no advisory FK for a stale-only server', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $storageItem = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'mount_path' => '/srv/jellyfin/cache',
+    ]);
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $storageItem->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::STALE,
+    ]);
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed);
+    $runner->run($run);
+
+    $safetyRuns = VerificationRun::where('kind', VerificationRunKind::RESTORE_SAFETY)
+        ->where('server_id', $server->getKey())
+        ->count();
+    expect($safetyRuns)->toBe(0);
+
+    $advisory->refresh();
+    expect($advisory->last_restore_safety_result_id)->toBeNull();
+});
+
+it('records the RESTORE_SAFETY run against the active advisory when stale and active coexist', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    // Stale advisory created first (lower id) to ensure selection skips it
+    $staleStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'mount_path' => '/srv/jellyfin/cache-stale',
+    ]);
+    $staleAdvisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $staleStorage->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::STALE,
+    ]);
+
+    $activeStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'mount_path' => '/srv/jellyfin/cache-active',
+    ]);
+    $activeAdvisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $activeStorage->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+    ]);
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed);
+    $runner->run($run);
+
+    $safetyRuns = VerificationRun::where('kind', VerificationRunKind::RESTORE_SAFETY)
+        ->where('server_id', $server->getKey())
+        ->count();
+    expect($safetyRuns)->toBe(1);
+
+    $activeAdvisory->refresh();
+    $staleAdvisory->refresh();
+    expect($activeAdvisory->last_restore_safety_result_id)->not->toBeNull()
+        ->and($staleAdvisory->last_restore_safety_result_id)->toBeNull();
+});
+
 it('advances a USER_CONFIRMED_RUN advisory to RESTORE_VERIFIED after a passing safety run and keeps the FK', function (): void {
     config(['verification.health_check_timeout_seconds' => 300]);
     [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();

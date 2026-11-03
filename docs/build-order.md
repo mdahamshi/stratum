@@ -591,3 +591,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-03 task-546 Enforce the restorable guard in existing-backup migration
 - 2026-11-03 task-547 Advance an advisory to RESTORE_VERIFIED when the safety run passes
 - 2026-11-03 task-548 Mark advisories STALE when they stop meeting the escalation condition
+- 2026-11-03 task-549 Trust only non-stale advisories for scoring and safety runs

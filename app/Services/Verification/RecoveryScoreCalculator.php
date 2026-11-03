@@ -186,6 +186,7 @@ class RecoveryScoreCalculator
         }
 
         $escalatedAdvisory = DiskLayoutAdvisory::query()
+            ->active()
             ->whereHas('storageItem', function ($query) use ($server) {
                 $query->where('server_id', $server->id);
             })
@@ -367,6 +368,7 @@ class RecoveryScoreCalculator
     protected function hasEscalatedAdvisory(Server $server): bool
     {
         return DiskLayoutAdvisory::query()
+            ->active()
             ->whereHas('storageItem', function ($query) use ($server) {
                 $query->where('server_id', $server->id);
             })

@@ -688,7 +688,8 @@ class RestoreTestRunner
         array $snapshotPaths,
         bool $healthPassed,
     ): void {
-        $advisory = DiskLayoutAdvisory::whereHas('storageItem', fn ($q) => $q->where('server_id', $server->getKey()))
+        $advisory = DiskLayoutAdvisory::active()
+            ->whereHas('storageItem', fn ($q) => $q->where('server_id', $server->getKey()))
             ->first();
 
         if ($advisory === null) {

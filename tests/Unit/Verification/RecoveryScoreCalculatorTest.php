@@ -2,6 +2,7 @@
 
 use App\Enums\BackupStatus;
 use App\Enums\DataNature;
+use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\Policy;
 use App\Enums\Tier;
 use App\Enums\VerificationRunKind;
@@ -508,6 +509,58 @@ describe('restoreSafetyScore', function (): void {
             'storage_item_id' => $storageItem->id,
             'last_restore_safety_result_id' => null,
         ]);
+
+        expect($this->calculator->restoreSafetyScore($this->server))->toBe(0);
+    });
+
+    it('returns null when server has only stale advisories', function (): void {
+        $storageItem = StorageItem::factory()->create(['server_id' => $this->server->id]);
+        $advisory = DiskLayoutAdvisory::factory()->create([
+            'storage_item_id' => $storageItem->id,
+            'status' => DiskLayoutAdvisoryStatus::STALE,
+            'last_restore_safety_result_id' => null,
+        ]);
+
+        $restoreSafetyRun = VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_SAFETY,
+            'status' => VerificationRunStatus::PASSED,
+            'completed_at' => now(),
+        ]);
+
+        $advisory->update(['last_restore_safety_result_id' => $restoreSafetyRun->id]);
+
+        expect($this->calculator->restoreSafetyScore($this->server))->toBeNull();
+    });
+
+    it('uses the active advisory last result when stale and active advisories coexist', function (): void {
+        $staleStorage = StorageItem::factory()->create(['server_id' => $this->server->id]);
+        $staleAdvisory = DiskLayoutAdvisory::factory()->create([
+            'storage_item_id' => $staleStorage->id,
+            'status' => DiskLayoutAdvisoryStatus::STALE,
+            'last_restore_safety_result_id' => null,
+        ]);
+
+        $staleRun = VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_SAFETY,
+            'status' => VerificationRunStatus::PASSED,
+            'completed_at' => now(),
+        ]);
+        $staleAdvisory->update(['last_restore_safety_result_id' => $staleRun->id]);
+
+        $activeStorage = StorageItem::factory()->create(['server_id' => $this->server->id]);
+        $activeAdvisory = DiskLayoutAdvisory::factory()->create([
+            'storage_item_id' => $activeStorage->id,
+            'status' => DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
+            'last_restore_safety_result_id' => null,
+        ]);
+
+        $activeRun = VerificationRun::factory()->failed()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_SAFETY,
+        ]);
+        $activeAdvisory->update(['last_restore_safety_result_id' => $activeRun->id]);
 
         expect($this->calculator->restoreSafetyScore($this->server))->toBe(0);
     });

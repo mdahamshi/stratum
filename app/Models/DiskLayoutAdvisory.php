@@ -6,6 +6,7 @@ use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\ProxmoxGuestType;
 use Database\Factories\DiskLayoutAdvisoryFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -53,6 +54,20 @@ class DiskLayoutAdvisory extends Model
     public function lastRestoreSafetyResult(): BelongsTo
     {
         return $this->belongsTo(VerificationRun::class, 'last_restore_safety_result_id');
+    }
+
+    /**
+     * Scope a query to only include advisories that are not stale.
+     *
+     * A stale advisory no longer meets the escalation condition and must not
+     * contribute to restore-safety scoring or be exercised by a safety run.
+     *
+     * @param  Builder<DiskLayoutAdvisory>  $query
+     * @return Builder<DiskLayoutAdvisory>
+     */
+    public function scopeActive(Builder $query): Builder
+    {
+        return $query->where('status', '!=', DiskLayoutAdvisoryStatus::STALE);
     }
 
     /**
