@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\BackupStatus;
+use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\Server;
@@ -348,4 +349,108 @@ it('renders the expanded row nested tables as horizontally scrollable', function
 
     expect(substr_count($html, 'overflow-x-auto'))->toBeGreaterThanOrEqual(2)
         ->and(substr_count($html, 'min-w-[40rem]'))->toBe(2);
+});
+
+it('renders application name for db dumps', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'termix-postgres',
+        'name' => 'termix-sunshine-postgres',
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'manifest' => [
+            'db_dumps' => [
+                ['container' => 'termix-postgres', 'engine' => 'postgres', 'status' => 'ok', 'reason' => 'done'],
+            ],
+        ],
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertSee('termix-sunshine-postgres')
+        ->assertDontSee('termix-postgres');
+});
+
+it('renders compose stack label', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'old',
+        'container_name' => 'termix-app-1',
+        'slug' => 'termix',
+        'image' => 'termix:latest',
+        'compose_project' => 'z9q8w7e6',
+        'compose_working_dir' => '/srv/termix',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'app']],
+    ]);
+    Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'old',
+        'container_name' => 'termix-postgres-1',
+        'slug' => 'postgres',
+        'image' => 'postgres:16',
+        'compose_project' => 'z9q8w7e6',
+        'compose_working_dir' => '/srv/termix',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'postgres']],
+    ]);
+
+    config(['application_naming.words' => ['sunshine']]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'manifest' => [
+            'compose_files' => [
+                ['project' => 'z9q8w7e6', 'working_dir' => '/srv/termix', 'files' => ['docker-compose.yml'], 'status' => 'ok', 'reason' => 'done'],
+            ],
+        ],
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertSee('termix-sunshine')
+        ->assertDontSee('z9q8w7e6');
+});
+
+it('renders unknown labels when no matching applications', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'manifest' => [
+            'db_dumps' => [
+                ['container' => 'termix-postgres', 'engine' => 'postgres', 'status' => 'ok', 'reason' => 'done'],
+            ],
+            'compose_files' => [
+                ['project' => 'termix', 'working_dir' => '/srv/termix', 'files' => ['docker-compose.yml'], 'status' => 'ok', 'reason' => 'done'],
+            ],
+        ],
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertSee('unknown-application')
+        ->assertSee('unknown-compose-project');
 });

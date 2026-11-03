@@ -617,3 +617,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-03 task-572 Poll the plan page only while a backup is in flight
 - 2026-11-03 task-573 Name applications deterministically from stack, service, and a funny word
 - 2026-11-04 task-574 Persist the friendly application names at discovery and backfill existing rows
+- 2026-11-04 task-575 Show application labels in Run History details

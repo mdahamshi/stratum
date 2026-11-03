@@ -249,7 +249,7 @@ new #[Title('Backup Destinations')] class extends Component {
     {
         $query = Backup::query()
             ->whereHas('repository.destination', fn($q) => $q->where('user_id', Auth::id()))
-            ->with(['server', 'repository.destination', 'plan', 'triggeredBy'])
+            ->with(['server.applications', 'repository.destination', 'plan', 'triggeredBy'])
             ->when($this->historySearch, function ($q) {
                 $q->where(function ($query) {
                     $query
@@ -1201,6 +1201,24 @@ new #[Title('Backup Destinations')] class extends Component {
         return $backup->manifest['db_dumps'];
     }
 
+    public function dbDumpApplicationLabel(\App\Models\Backup $backup, array $dump): string
+    {
+        $container = $dump['container'] ?? ($dump['slug'] ?? null);
+
+        $application = $backup->server?->applications?->firstWhere('container_name', $container);
+
+        return $application?->name ?? 'unknown-application';
+    }
+
+    public function composeStackLabel(\App\Models\Backup $backup, array $entry): string
+    {
+        $stacks = \App\Services\StorageDiscovery\ApplicationNaming::resolve($backup->server_id, \App\Services\StorageDiscovery\ApplicationNaming::factsFor($backup->server->applications))['stacks'];
+
+        $key = ($entry['project'] ?? 'unknown') . "\0" . ($entry['working_dir'] ?? '');
+
+        return $stacks[$key] ?? 'unknown-compose-project';
+    }
+
     public function getComposeFiles(Backup $backup): array
     {
         if (!$backup->manifest || !isset($backup->manifest['compose_files'])) {
@@ -1954,7 +1972,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                                         <thead class="bg-zinc-50 dark:bg-zinc-800">
                                                             <tr>
                                                                 <th class="px-4 py-2 text-left font-medium">
-                                                                    {{ __('Container') }}</th>
+                                                                    {{ __('Application') }}</th>
                                                                 <th class="px-4 py-2 text-left font-medium">
                                                                     {{ __('Engine') }}</th>
                                                                 <th class="px-4 py-2 text-left font-medium">
@@ -1967,7 +1985,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                                             @foreach ($dbDumps as $dump)
                                                                 <tr class="border-t border-zinc-200 dark:border-zinc-700">
                                                                     <td class="px-4 py-2 font-mono">
-                                                                        {{ $dump['container'] ?? ($dump['slug'] ?? '—') }}
+                                                                        {{ $this->dbDumpApplicationLabel($backup, $dump) }}
                                                                     </td>
                                                                     <td class="px-4 py-2 font-mono">
                                                                         {{ $dump['engine'] ?? '—' }}</td>
@@ -1996,7 +2014,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                                         <thead class="bg-zinc-50 dark:bg-zinc-800">
                                                             <tr>
                                                                 <th class="px-4 py-2 text-left font-medium">
-                                                                    {{ __('Project') }}</th>
+                                                                    {{ __('Stack') }}</th>
                                                                 <th class="px-4 py-2 text-left font-medium">
                                                                     {{ __('Files') }}</th>
                                                                 <th class="px-4 py-2 text-left font-medium">
@@ -2009,7 +2027,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                                             @foreach ($composeFiles as $entry)
                                                                 <tr class="border-t border-zinc-200 dark:border-zinc-700">
                                                                     <td class="px-4 py-2 font-mono">
-                                                                        {{ $entry['project'] ?? '—' }}
+                                                                        {{ $this->composeStackLabel($backup, $entry) }}
                                                                     </td>
                                                                     <td class="px-4 py-2 font-mono">
                                                                         {{ collect($entry['files'] ?? [])->map(fn($f) => basename($f))->implode(', ') ?:'—' }}</td>
