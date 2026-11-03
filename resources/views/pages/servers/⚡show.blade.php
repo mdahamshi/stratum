@@ -1068,9 +1068,9 @@ new #[Title('Server')] class extends Component {
 
                 <flux:card class="mb-4 overflow-hidden">
                     <div class="p-4">
-                        <div class="flex items-start justify-between gap-4">
+                        <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                             <div class="min-w-0">
-                                <flux:heading level="3">{{ $item->name }}</flux:heading>
+                                <flux:heading level="3" class="break-words">{{ $item->name }}</flux:heading>
                                 <flux:text class="break-all">{{ $item->mount_path }}</flux:text>
                             </div>
                             <flux:badge :color="$advisory->status->badgeColor()" size="lg" class="shrink-0">

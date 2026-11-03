@@ -905,3 +905,40 @@ it('keeps the advisory section readable and scrollable on small screens', functi
         ->and($html)->toContain('break-all')
         ->and($html)->toContain('flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between');
 });
+
+it('keeps a long advisory volume name clear of the status badge', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $hostFact = HostFact::factory()->proxmoxGuest(ProxmoxGuestType::VM)->create([
+        'server_id' => $server->id,
+        'proxmox_storage_pools' => ['local-zfs'],
+        ...makeAdvisoryUiHostFixture(),
+    ]);
+
+    $longName = str_repeat('X', 64);
+
+    $item = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => $longName,
+        'host_path' => '/var/lib/docker/cache',
+        'mount_path' => '/cache',
+        'size_bytes' => 10 * 1024 ** 3,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::CONFIDENT,
+    ]);
+
+    $this->actingAs($user);
+
+    $response = $this->get(route('servers.show', $server))->assertOk();
+
+    $html = $response->getContent();
+
+    expect($html)->toContain('flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between')
+        ->and($html)->toContain('Detected')
+        ->and($html)->toMatch('/<h3\b[^>]*break-words[^>]*>\s*'.preg_quote($longName, '/').'\s*<\/h3>/');
+});
