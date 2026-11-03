@@ -7,15 +7,17 @@ This is the second differentiator. Nothing at this price point does verified res
 Keep these separate internally even though they roll into one score — a backup that checksums clean but has never been booted is not the same risk profile as one that's actually been restored and health-checked:
 
 - **Integrity check** — does the backup data survive a checksum/hash pass (cheap, can run often).
-- **Verified restore test** — spin up a scratch container from the backup, restore volumes + db into it, start it, wait for health check, tear down (expensive, runs on a schedule or on-demand):
+- **Verified restore test** — spin up a scratch container from the application image, restore the snapshot into a scratch target, start it, wait for health check, tear down (expensive, runs on a schedule or on-demand):
 
 ```
-1. Spin up scratch container from the backed-up image
-2. Restore volumes + db into it
+1. Spin up a scratch container from the application's current image (images are not captured in the backup; the snapshot supplies the data)
+2. Restore the snapshot (volumes + dump files) into a scratch target and mount the app's volumes
 3. Start container, wait for health check
 4. Tear down
 5. Report: ✓ verified, RTO 4m12s
 ```
+
+A logical DB dump rides the snapshot as a file; this test does not import it into a running database.
 
 Tear down covers the scratch **data**, not just the container: a verified restore test materialises a second full copy of the snapshot on the host, so leaving it behind would leak a complete backup per run. A passing test deletes its tree; a failing one keeps it briefly (`restore.scratch_failed_retention_days`, default 7) so the failure stays inspectable, and a retention sweep reaps whatever ages out. The scratch container is booted with no network and hard memory/CPU caps — it exists to prove the data boots, never to serve traffic or be able to take the host down with it. Before a single byte is written, the free space on the scratch base dir's filesystem is checked against the snapshot size plus a configured floor, so an impossible restore fails immediately with the numbers instead of dying halfway through a full disk.
 
@@ -30,7 +32,7 @@ The verdict counts a container still running at the end of the test window as a 
 | Component | Weight | Pass condition | Applies to |
 |---|---|---|---|
 | Backup completed | 20 | Latest completed restic backup (scheduled or manual) succeeded | all |
-| DB dump integrity | 20 | `pg_dump`/`mysqldump` ran and restic checksum verified | hosts with a detected DB |
+| DB dump integrity | 20 | `pg_dump`/`mysqldump` ran and the dump directory is present in the restic snapshot | hosts with a detected DB |
 | Persistent volumes backed up | 20 | All `PERSISTENT` paths with `policy = required` present in snapshot (`PERSISTENT` is `REQUIRED` at any tier — see `backup-model.md` §1) | all |
 | Derived data correctly excluded | 10 | No `DERIVED`-classified bytes present in the snapshot (`REGENERATABLE` bytes are allowed to be present — they default to included, see `backup-model.md` §1) | all |
 | Restore-safety procedure verified | 10 | See §3 | Proxmox guests with a DERIVED/REGENERATABLE path escalated to the Disk Layout Advisor |
@@ -48,11 +50,12 @@ Pass condition, branching on `host.proxmox_guest_type` (from `architecture.md`):
 
 ```
 IF host.proxmox_guest_type == vm:
-    excluded disk recreated empty, remounted, app regenerated cache without manual intervention
+    no excluded path leaked into the restored tree AND the scratch container's
+    health check passed
 IF host.proxmox_guest_type == lxc:
-    mount point survived restore OR was correctly recreated per documented procedure,
-    with explicit confirmation the data that should have been excluded was NOT
-    silently wiped along with data that shouldn't have been
+    no excluded path leaked into the restored tree AND the mount outcome is
+    SURVIVED (mount present) or RECREATED_PER_PROCEDURE (mount absent but the
+    container booted healthy); mount absent + unhealthy = SILENTLY_WIPED
 ```
 
 This check only runs as part of a verified restore test on a host that has an escalated cache path — it isn't a standing daily check, since it exercises the same expensive scratch-restore machinery as the main verified restore test.

@@ -38,8 +38,10 @@ Connection probe:  uname, docker version, docker info, df, lsblk, findmnt
 Host fact table:  OS, kernel, Docker version, disk layout
         │
         ▼
-Storage discovery:  docker inspect (mounts) → du (sizes) → find/stat (signals)
-                    → .backup-policy file (EXPLICIT declarations, classification-model.md §2.1)
+Storage discovery:  docker inspect (mounts) → docker system df -v (named-volume sizes)
+                    / du (bind-mount sizes) → find (signals) → .backup-policy file
+                    (EXPLICIT declarations, classification-model.md §2.1) → stat -Lc
+                    (file-type signals for NOT_BACKABLE)
         │
         ▼
 Classification engine (see classification-model.md)
@@ -150,4 +152,4 @@ DiskLayoutAdvisory
 └── last_restore_safety_result_id          (FK → VerificationRun outcome)
 ```
 
-`status` tracks the advisory through its lifecycle: flagged by the classification escalation check (§4 in `classification-model.md`) → script generated → user has told the product they ran it → a subsequent verified restore has actually exercised and confirmed the restore-safety procedure against it. `STALE` covers the case where the underlying classification or disk layout has since changed and the advisory needs re-review before it can be trusted again. `last_restore_safety_result_id` is what `verification-model.md` §3 reads directly rather than re-deriving pass/fail from a raw verification log.
+`status` tracks the advisory through its lifecycle: flagged by the classification escalation check (§4 in `classification-model.md`) → script generated → user has told the product they ran it → a subsequent verified restore has actually exercised and confirmed the restore-safety procedure against it. `STALE` is set on a re-scan when the item no longer meets the escalation condition — its classification changed, the host is no longer a Proxmox guest, or the path no longer sits on the included disk — and the advisory needs re-review before it can be trusted again. `last_restore_safety_result_id` is what `verification-model.md` §3 reads directly rather than re-deriving pass/fail from a raw verification log.

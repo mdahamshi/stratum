@@ -38,7 +38,7 @@ Note that `data_nature`'s value is unaffected by whether a host is a Proxmox gue
 
 | Tier | Meaning | Behavior |
 |---|---|---|
-| **EXPLICIT** | User (or the app itself, via metadata) has directly declared intent | Final. Never asked again, never overridden by heuristics. |
+| **EXPLICIT** | The user or app metadata declared the intent, or a hard host fact settles the data's nature (`NOT_BACKABLE`) | Final. Never asked again, never overridden by heuristics. |
 | **CONFIDENT** | Known app + known path, matched against the curated rule table | Auto-classified, shown for review, not confirmation. |
 | **LIKELY** | Heuristic pattern match, no specific app rule | Ask for confirmation on first backup; remember the answer per exact path afterward. |
 | **UNKNOWN** | No rule fires | Always ask. Never auto-exclude. Logged — this is the growth mechanism for the rule table (Phase 13). |
@@ -141,8 +141,8 @@ Dev infra:   node_modules/.cache, .next/cache, build caches
 
 Confidence within this tier scales with match specificity:
 
-- Exact known path for a positively-identified app (e.g. `/config` on a detected Jellyfin container) → 95–99%
-- Partial/pattern match within a known app's directory tree → 85–94%
+- Exact known path for a positively-identified app (including a trailing `*` over its subpaths, e.g. `/config` or `/data*` on a detected app) → 95–99%
+- Broader partial/pattern match within a known app's directory tree (e.g. a subpath pattern such as `/data/thumbs*`) → 85–94%
 
 Example:
 ```
@@ -191,7 +191,6 @@ Confidence here is informational only (how close it came to tripping a heuristic
 These nudge confidence up or down inside the assigned tier — they never promote or demote a tier:
 
 - **Corroborating:** many small, frequently-modified files under a path matching a cache-like pattern → confidence up within LIKELY.
-- **Conflicting / anomaly flag:** a path matched by a CONFIDENT rule (e.g. expected to be a "hot" cache) shows zero growth over 30 days → don't silently override the rule, but surface a warning on the classification review screen. This is a flag, not a reclassification.
 - **User correction, personal scope:** if a user has already answered an UNKNOWN the same way for an identical path signature on a different host they manage, treat it as an EXPLICIT-tier rule *for that user's account only*. This is still deterministic and curated, not crowdsourced (crowdsourcing across users is explicitly deferred — see roadmap backlog). See §3.1 for where this lives and how it's looked up.
 
 ### 3.1 Where personal corrections live — `UserClassificationCorrection`, not the curated rule table

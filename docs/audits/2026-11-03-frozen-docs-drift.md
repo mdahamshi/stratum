@@ -148,3 +148,17 @@ repeats the 85–94 wildcard band (CLASS-6).
   code-divergence and ambiguous finding above is untouched and awaits a decision.
 - Audit passes were dispatched as four parallel read-only subagents; the master confirmed each
   applied edit by direct read of both the doc and the code.
+
+## 6. Decisions and follow-ups (2026-11-03, user)
+
+| finding | decision | artifact |
+|---|---|---|
+| CLASS-6 | Amend the confidence-band wording: a trailing glob over a known data dir counts as the 95–99 exact-path band; broader subpath patterns stay 85–94 | `classification-model.md` §2.2 + `.ai/rules/classification.md` |
+| CLASS-7 | Remove the zero-growth anomaly claim; no roadmap entry | `classification-model.md` §3 |
+| ARCH-7 | Implement both statuses | task-547 (`RESTORE_VERIFIED` from a passing safety run at `USER_CONFIRMED_RUN`), task-548 (`STALE` on a lost escalation condition) |
+| ARCH-2, CLASS-3, BACKUP-15, VERIF-4, VERIF-7, VERIF-8, VERIF-9 | Clarified to shipped behavior | the four frozen docs |
+| BACKUP-2 | Filed as a fix task | task-546 |
+| BACKUP-3 | Filed as a fix task | task-545 |
+
+The ARCH-7 `STALE` trigger is spelled out in `architecture.md`'s status paragraph (classification
+changed, host no longer a Proxmox guest, or path no longer on the included disk).
