@@ -974,3 +974,37 @@ test('closing the delete modal resets the typed name and acknowledgement', funct
     preg_match('/<button\b[^>]*data-test="confirm-delete-server"[^>]*>/', $html, $match);
     expect(preg_match('/\sdisabled(?=[\s>=])/', $match[0] ?? ''))->toBe(1);
 });
+
+test('the disk-layout and storage tables render as horizontally scrollable regions', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'probed_at' => now()->subDay(),
+        'disk_layout' => [
+            'lsblk' => [],
+            'findmnt' => [],
+            'df' => [
+                [
+                    'filesystem' => '/dev/sda1',
+                    'size' => '40G',
+                    'used' => '30G',
+                    'avail' => '10G',
+                    'use_percent' => '75%',
+                    'mounted_on' => '/var/www',
+                ],
+            ],
+        ],
+    ]);
+
+    StorageItem::factory()->create(['server_id' => $server->id, 'name' => 'app_data', 'mount_path' => '/data']);
+
+    $this->actingAs($user);
+
+    $html = Livewire::test('pages::servers.show', ['server' => $server])->html();
+
+    expect($html)->toContain('overflow-x-auto')
+        ->and($html)->toContain('role="region"')
+        ->and($html)->toContain('min-w-[48rem]');
+});

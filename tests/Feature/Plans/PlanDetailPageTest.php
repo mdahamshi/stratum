@@ -84,3 +84,29 @@ test('servers.show renders an anchor to servers.plan with data-test="view-plan"'
         ->assertSee('data-test="view-plan"', false)
         ->assertSee(route('servers.plan', $this->server), false);
 });
+
+test('the plan items table renders as a horizontally scrollable region', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    app(BackupPlanBuilder::class)->build($this->server);
+
+    $this->actingAs($this->user);
+
+    $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
+
+    expect($html)->toContain('overflow-x-auto')
+        ->and($html)->toContain('role="region"')
+        ->and($html)->toContain('min-w-[48rem]');
+});

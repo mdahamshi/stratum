@@ -4,6 +4,7 @@ use App\Enums\ProxmoxGuestType;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\User;
+use Livewire\Livewire;
 
 test('guests are redirected to login when visiting servers', function (): void {
     $this->get(route('servers.index'))->assertRedirect(route('login'));
@@ -78,4 +79,17 @@ test('the servers list shows a proxmox badge for a proxmox guest', function (): 
         ->assertOk()
         ->assertSee('Proxmox Host')
         ->assertSee('Proxmox VM');
+});
+
+test('the servers table renders as a horizontally scrollable region', function (): void {
+    $user = User::factory()->create();
+    Server::factory()->create(['user_id' => $user->id]);
+
+    $this->actingAs($user);
+
+    $html = Livewire::test('pages::servers.index')->html();
+
+    expect($html)->toContain('overflow-x-auto')
+        ->and($html)->toContain('role="region"')
+        ->and($html)->toContain('min-w-[48rem]');
 });

@@ -597,3 +597,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-03 task-552 Skip due plans with an invalid stored schedule timezone
 - 2026-11-03 task-553 Keep the disk-layout advisories readable on small screens
 - 2026-11-03 task-554 Scroll wide tables on mobile: backups, plans, classifications
+- 2026-11-03 task-555 Scroll wide tables on mobile: server pages

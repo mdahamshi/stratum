@@ -635,3 +635,23 @@ it('shows health_check and disk_space for passed run when present', function ():
         ->assertSee('ok')
         ->assertSee('disk_space');
 });
+
+it('renders the verification history table as a horizontally scrollable region', function (): void {
+    $f = makeVerificationPageServer();
+
+    VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+    ]);
+
+    $this->actingAs($f['user']);
+
+    $html = Livewire::test('pages::servers.verification', ['server' => $f['server']])->html();
+
+    expect($html)->toContain('overflow-x-auto')
+        ->and($html)->toContain('role="region"')
+        ->and($html)->toContain('min-w-[48rem]');
+});

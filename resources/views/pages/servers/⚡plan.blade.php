@@ -1121,8 +1121,8 @@ new #[Title('Backup plan')] class extends Component {
             @endif
         </div>
 
-        <div class="mt-6 overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" data-test="items-table">
-            <flux:table>
+        <div class="mt-6 overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" data-test="items-table" tabindex="0" role="region" aria-label="Plan items">
+            <flux:table class="min-w-[48rem]">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Application') }}</flux:table.column>
                     <flux:table.column>{{ __('Mount path') }}</flux:table.column>

@@ -543,3 +543,26 @@ test('clearFilters Livewire action empties both filter arrays', function (): voi
         ->assertSee('/config')
         ->assertSee('Jellyfin');
 });
+
+test('the classifications table renders as a horizontally scrollable region', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $application = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin']);
+    $item = StorageItem::factory()->forApplication($application, 'jellyfin_config', '/config')
+        ->create(['server_id' => $server->id]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $this->actingAs($user);
+
+    $html = Livewire::test('pages::servers.classifications', ['server' => $server])->html();
+
+    expect($html)->toContain('overflow-x-auto')
+        ->and($html)->toContain('role="region"')
+        ->and($html)->toContain('min-w-[56rem]');
+});

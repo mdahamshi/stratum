@@ -890,8 +890,8 @@ new #[Title('Server')] class extends Component {
                 </flux:card>
             </div>
 
-            <div class="mt-6 overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
-                <flux:table>
+            <div class="mt-6 overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="Disk layout">
+                <flux:table class="min-w-[48rem]">
                     <flux:table.columns>
                         <flux:table.column>{{ __('Disk layout') }}</flux:table.column>
                         <flux:table.column>{{ __('Mount') }}</flux:table.column>
@@ -940,8 +940,8 @@ new #[Title('Server')] class extends Component {
     <div class="mt-10">
         <flux:heading level="2" class="mb-3">{{ __('Storage') }}</flux:heading>
 
-        <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
-            <flux:table>
+        <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="Storage items">
+            <flux:table class="min-w-[48rem]">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Application') }}</flux:table.column>
                     <flux:table.column>{{ __('Mount path') }}</flux:table.column>
@@ -1001,8 +1001,8 @@ new #[Title('Server')] class extends Component {
 
                 @if ($this->showStaleItems)
                     <div class="mt-2">
-                        <div class="overflow-hidden rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20">
-                            <flux:table>
+                        <div class="overflow-x-auto rounded-xl px-4 ring-1 ring-zinc-800/10 dark:ring-white/20" tabindex="0" role="region" aria-label="Stale storage items">
+                            <flux:table class="min-w-[48rem]">
                                 <flux:table.columns>
                                     <flux:table.column>{{ __('Application') }}</flux:table.column>
                                     <flux:table.column>{{ __('Mount path') }}</flux:table.column>
