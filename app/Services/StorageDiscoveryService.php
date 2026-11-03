@@ -12,6 +12,7 @@ use App\Models\Application;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Services\StorageDiscovery\ApplicationNaming;
 use App\Services\StorageDiscovery\BackupPolicyDeclarationParser;
 use App\Services\StorageDiscovery\ContainerMountParser;
 use App\Services\StorageDiscovery\DockerVolumeSizeParser;
@@ -223,19 +224,38 @@ class StorageDiscoveryService
 
         $items = collect();
 
-        foreach (ContainerMountParser::parse($inspect->stdout) as $container) {
-            $labels = $container['labels'];
-            $composeProject = $labels['com.docker.compose.project'] ?? null;
-            $composeWorkingDir = $labels['com.docker.compose.project.working_dir'] ?? null;
-            $composeConfigFiles = isset($labels['com.docker.compose.project.config_files'])
-                ? array_map('trim', explode(',', $labels['com.docker.compose.project.config_files']))
+        $containers = ContainerMountParser::parse($inspect->stdout);
+
+        $facts = [];
+
+        foreach ($containers as $container) {
+            $containerLabels = $container['labels'];
+
+            $facts[] = [
+                'container_name' => $container['container_name'],
+                'slug' => $container['slug'] !== '' ? $container['slug'] : strtolower($container['container_name']),
+                'image' => $container['image'],
+                'compose_project' => $containerLabels['com.docker.compose.project'] ?? null,
+                'compose_working_dir' => $containerLabels['com.docker.compose.project.working_dir'] ?? null,
+                'compose_service' => $containerLabels['com.docker.compose.service'] ?? null,
+            ];
+        }
+
+        $labels = ApplicationNaming::resolve($server->getKey(), $facts)['labels'];
+
+        foreach ($containers as $container) {
+            $containerLabels = $container['labels'];
+            $composeProject = $containerLabels['com.docker.compose.project'] ?? null;
+            $composeWorkingDir = $containerLabels['com.docker.compose.project.working_dir'] ?? null;
+            $composeConfigFiles = isset($containerLabels['com.docker.compose.project.config_files'])
+                ? array_map('trim', explode(',', $containerLabels['com.docker.compose.project.config_files']))
                 : null;
 
             $application = Application::updateOrCreate(
                 ['server_id' => $server->getKey(), 'container_name' => $container['container_name']],
                 [
                     'slug' => $container['slug'] !== '' ? $container['slug'] : strtolower($container['container_name']),
-                    'name' => self::humanize($container['slug'] !== '' ? $container['slug'] : $container['container_name']),
+                    'name' => $labels[$container['container_name']],
                     'image' => $container['image'],
                     'metadata' => ['labels' => $container['labels']],
                     'runtime_env' => $container['env'],
@@ -935,10 +955,5 @@ class StorageDiscoveryService
         $path = $mount['type'] === 'tmpfs' ? $mount['destination'] : $mount['source'];
 
         return basename($path) !== '' ? basename($path) : $mount['destination'];
-    }
-
-    private static function humanize(string $slug): string
-    {
-        return ucfirst(str_replace('-', ' ', $slug));
     }
 }

@@ -382,6 +382,8 @@ it('discovers applications and storage items end to end', function () use ($path
         $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, executedTimeouts: $executedTimeouts,
     );
 
+    config(['application_naming.words' => ['sunshine']]);
+
     $items = (new StorageDiscoveryService($executor))->discover($this->server);
 
     expect($items)->toHaveCount(7)
@@ -402,7 +404,7 @@ it('discovers applications and storage items end to end', function () use ($path
     expect(Application::where('server_id', $this->server->id)->count())->toBe(3)
         ->and($jellyfin->image)->toBe('lscr.io/linuxserver/jellyfin:latest')
         ->and($jellyfin->slug)->toBe('jellyfin')
-        ->and($jellyfin->name)->toBe('Jellyfin')
+        ->and($jellyfin->name)->toBe('jellyfin-sunshine')
         ->and($jellyfin->metadata['labels']['com.docker.compose.service'])->toBe('jellyfin')
         ->and($postgres->slug)->toBe('postgres')
         ->and($worker->slug)->toBe('ffmpeg-worker')
