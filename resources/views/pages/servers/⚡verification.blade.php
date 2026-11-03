@@ -487,7 +487,7 @@ new #[Title('Verification')] class extends Component {
                                             <div class="p-4 rounded-lg bg-white dark:bg-zinc-900 ring-1 ring-zinc-200 dark:ring-zinc-700">
                                                 <flux:text class="text-xs uppercase tracking-wide text-zinc-400 mb-2">
                                                     {{ __('Results') }}</flux:text>
-                                                <div class="space-y-1 font-mono text-sm">
+                                                <div class="space-y-1 font-mono text-sm break-all">
                                                     @if (isset($runResults['health_check']))
                                                         <div><span class="text-zinc-500">health_check:</span> {{ $runResults['health_check'] }}</div>
                                                     @endif

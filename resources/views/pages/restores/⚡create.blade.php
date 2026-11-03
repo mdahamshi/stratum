@@ -668,7 +668,7 @@ new #[Title('Restore')] class extends Component {
                             <flux:text size="sm">
                                 {{ __('Data always lands in a fresh folder; your running data is never overwritten.') }}
                             </flux:text>
-                            <div class="mt-3 rounded-lg bg-zinc-100 px-3 py-2 font-mono text-sm dark:bg-zinc-800">
+                            <div class="mt-3 rounded-lg bg-zinc-100 px-3 py-2 font-mono text-sm dark:bg-zinc-800 break-all">
                                 {{ $this->targetPreview }}<span class="text-zinc-400">/…</span>
                             </div>
 

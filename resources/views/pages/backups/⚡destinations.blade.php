@@ -1610,7 +1610,7 @@ new #[Title('Backup Destinations')] class extends Component {
             <form wire:submit="saveRetention" class="space-y-6">
                 <div>
                     <flux:heading size="lg">{{ __('Edit retention') }}</flux:heading>
-                    <flux:subheading class="font-mono text-xs">{{ $editingRetentionRepository?->path }}</flux:subheading>
+                    <flux:subheading class="font-mono text-xs break-all">{{ $editingRetentionRepository?->path }}</flux:subheading>
                 </div>
                 <div class="space-y-4">
                     <flux:input type="number" wire:model="keepDaily" label="{{ __('Keep daily') }}" min="0" max="366" />
@@ -1638,7 +1638,7 @@ new #[Title('Backup Destinations')] class extends Component {
                     </flux:subheading>
                 </div>
                 <div class="space-y-1">
-                    <div class="font-mono text-xs">{{ $purgingRepository?->path }}</div>
+                    <div class="font-mono text-xs break-all">{{ $purgingRepository?->path }}</div>
                     <div class="text-sm text-zinc-500 dark:text-zinc-400">{{ __('Backup records referencing this repository') }}: <span data-test="purge-repository-backup-count">{{ $purgingRepository?->backups()->count() }}</span></div>
                 </div>
                 <flux:field>
@@ -1688,7 +1688,7 @@ new #[Title('Backup Destinations')] class extends Component {
                     </div>
                 @endif
                 @if ($deletingRepository !== null && $deletingRepository->isPreferredForServer())
-                    <div class="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300" data-test="preferred-repository-note">
+                    <div class="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300 break-words" data-test="preferred-repository-note">
                         {{ __('This repository is the preferred backup repository for server :server and cannot be deleted (repository path: :path).', ['server' => $deletingRepository->server->name, 'path' => $deletingRepository->path]) }}
                     </div>
                 @endif
@@ -2054,7 +2054,7 @@ new #[Title('Backup Destinations')] class extends Component {
                     </div>
                     <div>
                         <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Repository path') }}: </span>
-                        <span class="font-mono text-xs">{{ $deletingBackup->repository?->path ?? '—' }}</span>
+                        <span class="font-mono text-xs break-all">{{ $deletingBackup->repository?->path ?? '—' }}</span>
                     </div>
                     <div>
                         <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Snapshot ID') }}: </span>

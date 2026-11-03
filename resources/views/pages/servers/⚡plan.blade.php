@@ -704,10 +704,10 @@ new #[Title('Backup plan')] class extends Component {
                             @endphp
                             <div class="flex items-center gap-3 p-3 rounded-lg bg-zinc-50 dark:bg-zinc-800/50" data-test="diff-change-{{ $change->storageItemId }}">
                                 <div class="flex-1 min-w-0">
-                                    <div class="flex items-center gap-2">
+                                    <div class="flex items-center gap-2 min-w-0">
                                         <span class="font-mono text-sm text-zinc-700 dark:text-zinc-300">{{ $appName }}</span>
                                         <span class="text-zinc-400">/</span>
-                                        <span class="font-mono text-sm text-zinc-700 dark:text-zinc-300">{{ $mountPath }}</span>
+                                        <span class="font-mono text-sm text-zinc-700 dark:text-zinc-300 break-all">{{ $mountPath }}</span>
                                     </div>
                                     <div class="flex items-center gap-2 mt-1">
                                         @if ($change->change === 'added')
@@ -735,7 +735,7 @@ new #[Title('Backup plan')] class extends Component {
                                                 </flux:badge>
                                             </div>
                                             @if ($change->previous->reason !== $change->current->reason)
-                                                <div class="mt-1 text-xs text-zinc-500 dark:text-zinc-400 font-mono">
+                                                <div class="mt-1 text-xs text-zinc-500 dark:text-zinc-400 font-mono break-words">
                                                     {{ __('Reason changed:') }}
                                                     {{ $change->previous->reason }} →
                                                     {{ $change->current->reason }}
@@ -745,13 +745,13 @@ new #[Title('Backup plan')] class extends Component {
                                                 <div class="mt-1 text-xs text-zinc-500 dark:text-zinc-400 font-mono" data-test="diff-excludes-{{ $change->storageItemId }}">
                                                     {{ __('Excludes changed:') }}
                                                     @foreach ($currentExcludes as $exclude)
-                                                        <div>{{ $exclude['path'] }}@if (filled($exclude['reason'] ?? null))
+                                                        <div class="break-all">{{ $exclude['path'] }}@if (filled($exclude['reason'] ?? null))
                                                                 — {{ $exclude['reason'] }}
                                                             @endif
                                                         </div>
                                                     @endforeach
                                                     @foreach ($removedExcludes as $exclude)
-                                                        <div>{{ __('Removed:') }} {{ $exclude['path'] }}@if (filled($exclude['reason'] ?? null))
+                                                        <div class="break-all">{{ __('Removed:') }} {{ $exclude['path'] }}@if (filled($exclude['reason'] ?? null))
                                                                 — {{ $exclude['reason'] }}
                                                             @endif
                                                         </div>
@@ -999,7 +999,7 @@ new #[Title('Backup plan')] class extends Component {
                         <p class="font-medium">
                             {{ __('This plan includes :count regenerable path(s) flagged for review — they don\'t block finalization because rebuild cost is real:', ['count' => $reviewItems->count()]) }}
                         </p>
-                        <div class="mt-1 font-mono text-xs text-zinc-600 dark:text-zinc-400">
+                        <div class="mt-1 font-mono text-xs text-zinc-600 dark:text-zinc-400 break-all">
                             {{ $reviewItems->take(5)->map(fn($item) => $item->mount_path)->join(', ') }}
                             @if ($reviewItems->count() > 5)
                                 {{ '… +' . ($reviewItems->count() - 5) . ' more' }}
@@ -1098,7 +1098,7 @@ new #[Title('Backup plan')] class extends Component {
                                 <p class="font-medium">
                                     {{ __('This plan can\'t be finalized yet — :count UNKNOWN item(s) need classification:', ['count' => $blockingItems->count()]) }}
                                 </p>
-                                <div class="mt-1 font-mono text-xs text-zinc-600 dark:text-zinc-400">
+                                <div class="mt-1 font-mono text-xs text-zinc-600 dark:text-zinc-400 break-all">
                                     {{ $blockingItems->take(5)->map(fn($item) => $item->mount_path)->join(', ') }}
                                     @if ($blockingItems->count() > 5)
                                         {{ '… +' . ($blockingItems->count() - 5) . ' more' }}

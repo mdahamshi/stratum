@@ -633,7 +633,8 @@ it('shows health_check and disk_space for passed run when present', function ():
         ->assertSeeHtml('data-test="run-details-'.$run->id.'"')
         ->assertSee('health_check')
         ->assertSee('ok')
-        ->assertSee('disk_space');
+        ->assertSee('disk_space')
+        ->assertSee('space-y-1 font-mono text-sm break-all', false);
 });
 
 it('renders the verification history table as a horizontally scrollable region', function (): void {

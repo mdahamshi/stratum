@@ -226,7 +226,7 @@ new #[Title('SSH Keys')] class extends Component {
                         </flux:button>
                     </div>
 
-                    <flux:text class="mt-3 text-xs">
+                    <flux:text class="mt-3 text-xs break-all">
                         {{ __('Fingerprint:') }} {{ $newlyGenerated['key_fingerprint'] }}
                     </flux:text>
                 </div>

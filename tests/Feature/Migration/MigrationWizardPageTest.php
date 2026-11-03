@@ -4,6 +4,7 @@ use App\Contracts\ServerExecutor;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
+use App\Enums\DeploymentStatus;
 use App\Enums\Policy;
 use App\Enums\RestoreStatus;
 use App\Enums\ServerConnectionStatus;
@@ -14,6 +15,7 @@ use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
+use App\Models\Deployment;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Models\StorageItem;
@@ -1012,4 +1014,58 @@ test('the migrate tables render as horizontally scrollable regions', function ()
     expect($html)->toContain('overflow-x-auto')
         ->and($html)->toContain('role="region"')
         ->and($html)->toContain('min-w-[40rem]');
+});
+
+test('recent migrations deploy path renders block truncate', function (): void {
+    config(['backup.staging_dir' => '/var/tmp/stratum', 'backup.poll_interval_ms' => 1, 'backup.max_run_seconds' => 10, 'restore.browse_max_output_bytes' => 2097152]);
+
+    $composeYaml = 'services:
+  web:
+    image: nginx
+    volumes:
+      - /data/app:/var/www
+';
+
+    StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'app_data',
+        'mount_path' => '/data/app',
+        'size_bytes' => 1024,
+    ]);
+
+    $existingBackup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $existingBackup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'progress_percent' => 100,
+        'started_at' => now()->subMinutes(5),
+        'completed_at' => now()->subMinutes(1),
+    ]);
+
+    $deployment = Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'myproject',
+        'status' => DeploymentStatus::SUCCEEDED,
+        'deploy_path' => '/opt/stratum/deploy/very/long/deploy/path/that/should/be/truncated/on/mobile',
+        'started_at' => now()->subMinutes(2),
+        'completed_at' => now()->subMinute(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // The recent-migration detail row must truncate its own deploy path, not just
+    // rely on the summary line above it carrying the same classes.
+    expect($component->html())->toMatch(
+        '/data-test="deployment-row".*?block truncate font-mono text-recovery-teal" data-test="deploy-path"[^>]*>\s*'
+        .preg_quote($deployment->deploy_path, '/').'/s'
+    );
 });

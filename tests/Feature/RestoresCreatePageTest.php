@@ -2144,3 +2144,14 @@ test('restore sticky bar keeps running restore progress when a higher-id queued 
         ->and($component->get('newestInFlightRestore')?->status)->toBe(RestoreStatus::RUNNING)
         ->and($component->get('newestInFlightRestore')?->progress_percent)->toBe(80.0);
 });
+
+test('destination preview in confirmation modal renders break-all', function (): void {
+    Queue::fake();
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('openConfirm');
+
+    $component->assertSee('mt-3 rounded-lg bg-zinc-100 px-3 py-2 font-mono text-sm dark:bg-zinc-800 break-all', escape: false);
+});

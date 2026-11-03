@@ -8,5 +8,5 @@
 --}}
 <div class="space-y-1">
     <div data-test="{{ $testPrefix ?? '' }}-server">{{ __('Server') }}: {{ ($repository ?? null)?->server?->name }}</div>
-    <div class="font-mono text-xs" data-test="{{ $testPrefix ?? '' }}-path">{{ __('Repository path') }}: {{ ($repository ?? null)?->path }}</div>
+    <div class="font-mono text-xs break-all" data-test="{{ $testPrefix ?? '' }}-path">{{ __('Repository path') }}: {{ ($repository ?? null)?->path }}</div>
 </div>

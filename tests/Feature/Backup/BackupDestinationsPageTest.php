@@ -2367,3 +2367,40 @@ it('renders the destinations and run-history tables as horizontally scrollable r
     expect($historyHtml)->toContain('overflow-x-auto')
         ->and($historyHtml)->toContain('min-w-[64rem]');
 });
+
+it('repository identity partial and modal paths render break-all', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+    ]);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $repository = BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'path' => '/very/long/repository/path/that/should/wrap/0123456789/abcdefghijklmnopqrstuvwxyz',
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'repository_id' => $repository->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => '0123456789abcdef0123456789abcdef01234567',
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->call('revealPassword', $repository->id)
+        ->call('editRetention', $repository)
+        ->call('confirmPurgeRepository', $repository)
+        ->call('confirmDeleteRepository', $repository)
+        ->call('confirmDeleteRun', $backup);
+
+    $component->assertSeeHtml('class="font-mono text-xs break-all" data-test="reveal-repository-path"')
+        ->assertSeeHtml('class="font-mono text-xs break-all" data-test="delete-repository-path"')
+        ->assertSeeHtml('font-mono text-xs break-all" data-flux-subheading>')
+        ->assertSeeHtml('class="font-mono text-xs break-all">'.$repository->path.'</div>')
+        ->assertSeeHtml('class="font-mono text-xs break-all">'.$repository->path.'</span>');
+});

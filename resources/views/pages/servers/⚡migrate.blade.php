@@ -955,7 +955,7 @@ new #[Title('Migrate')] class extends Component {
                                                     @endif
                                                 </div>
                                                 @if ($showDeployPath && $deployment->deploy_path)
-                                                    <flux:text size="sm" class="font-mono text-recovery-teal" data-test="deploy-path">
+                                                    <flux:text size="sm" class="block truncate font-mono text-recovery-teal" data-test="deploy-path">
                                                         {{ $deployment->deploy_path }}
                                                     </flux:text>
                                                 @endif

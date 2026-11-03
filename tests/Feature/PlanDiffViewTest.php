@@ -51,6 +51,8 @@ test('plan with previous shows diff block with added/removed/changed rows', func
         ->create(['server_id' => $this->server->id, 'size_bytes' => 21474836480]);
     $newItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_new', '/new/path')
         ->create(['server_id' => $this->server->id, 'size_bytes' => 1073741824]);
+    $reviewItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_logs', '/review/path')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 1073741824]);
 
     // Previous plan: config (REQUIRED), cache (EXCLUDE), media (REVIEW)
     $previousPlan = BackupPlan::factory()->create([
@@ -125,6 +127,14 @@ test('plan with previous shows diff block with added/removed/changed rows', func
         'size_bytes' => 1073741824,
         'reason' => 'Jellyfin /new/path — UNRESOLVED / UNKNOWN — no rule matched',
     ]);
+    BackupPlanItem::factory()->create([
+        'plan_id' => $currentPlan->id,
+        'storage_item_id' => $reviewItem->id,
+        'policy' => Policy::REVIEW,
+        'included' => true,
+        'size_bytes' => 1073741824,
+        'reason' => 'Jellyfin /review/path — REGENERATABLE / CONFIDENT — rebuild cost is real',
+    ]);
 
     $this->actingAs($this->user);
 
@@ -155,7 +165,14 @@ test('plan with previous shows diff block with added/removed/changed rows', func
         ->assertSee('new reason')
         ->assertSee('/config')
         // Under the cap — no expander.
+        ->assertSee('font-mono text-sm text-zinc-700 dark:text-zinc-300 break-all', false)
+        ->assertSeeHtml('data-test="review-items"')
+        ->assertSeeHtml('data-test="blocking-items"')
         ->assertDontSee('Show all');
+
+    $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
+
+    expect(substr_count($html, 'mt-1 font-mono text-xs text-zinc-600 dark:text-zinc-400 break-all'))->toBe(2);
 });
 
 test('plan diff caps the inline list at five changes behind a per-plan toggle', function (): void {

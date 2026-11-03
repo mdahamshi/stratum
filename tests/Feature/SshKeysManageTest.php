@@ -39,7 +39,8 @@ test('a user can generate a new key and sees the public key export block', funct
         ->call('generate')
         ->assertHasNoErrors()
         ->assertSet('newlyGenerated.public_key', fn ($value) => str_starts_with($value, 'ssh-ed25519 '))
-        ->assertSee('backup-server', escape: false);
+        ->assertSee('backup-server', escape: false)
+        ->assertSee('mt-3 text-xs break-all', escape: false);
 
     $key = UserSshKey::query()->where('user_id', $user->id)->sole();
 
