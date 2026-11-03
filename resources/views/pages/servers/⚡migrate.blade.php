@@ -754,7 +754,23 @@ new #[Title('Migrate')] class extends Component {
                         $okDumps[] = $dump;
                     }
                 }
-                $composeProjects = array_column(app(ComposeBundleBuilder::class)->describe($backup), 'project');
+                $composeLabels = [];
+                $backupServer = $backup->server;
+                if ($backupServer !== null) {
+                    $backupServer->loadMissing('applications');
+                    $backupApplications = $backupServer->applications;
+                    if ($backupApplications instanceof \Illuminate\Support\Collection && !$backupApplications->isEmpty()) {
+                        $resolvedStacks = \App\Services\StorageDiscovery\ApplicationNaming::resolve($backupServer->getKey(), \App\Services\StorageDiscovery\ApplicationNaming::factsFor($backupApplications))['stacks'] ?? [];
+                        foreach ($resolvedStacks as $stackKey => $stackLabel) {
+                            $rawProject = strstr((string) $stackKey, "\0", true);
+                            if ($rawProject === false) {
+                                $rawProject = (string) $stackKey;
+                            }
+                            $composeLabels[$rawProject] = (string) $stackLabel;
+                        }
+                    }
+                }
+                $composeProjects = array_map(fn(array $entry): string => $composeLabels[$entry['project'] ?? ''] ?? 'unknown-compose-project', app(ComposeBundleBuilder::class)->describe($backup));
             @endphp
 
             <flux:card data-test="backup-preview">
@@ -872,7 +888,7 @@ new #[Title('Migrate')] class extends Component {
                                 </flux:text>
                             @endif
                             @if ($restore->status === RestoreStatus::COMPLETED)
-                                <x-restore.compose-downloads :restore="$restore" :entries="$this->composeArtifactsFor($restore)" :deploy-after-restore="$restore->deploy_after_restore" />
+                                <x-restore.compose-downloads :restore="$restore" :entries="$this->composeArtifactsFor($restore)" :labels="$this->composeProjectLabelsFor($restore)" :deploy-after-restore="$restore->deploy_after_restore" />
                                 @if ($showRelaunchCommand)
                                     <x-restore.relaunch-commands :restore="$restore" :applications="$this->relaunchApplicationsFor($restore)" :restored-paths="$this->restoredHostPathsFor($restore)" />
                                 @endif
@@ -881,7 +897,7 @@ new #[Title('Migrate')] class extends Component {
                                 <div class="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800" wire:poll.5s>
                                     @php
                                         $deployments = $restore->deployments;
-
+                                        $labels = $this->composeProjectLabelsFor($restore);
                                         // Separate __deployment__ sentinel from real project deployments
                                         $deploymentSentinel = $deployments->firstWhere('project', '__deployment__');
                                         $projectDeployments = $deployments->reject(fn($d) => $d->project === '__deployment__');
@@ -946,9 +962,9 @@ new #[Title('Migrate')] class extends Component {
                                             <div class="mt-2 @if ($this->deploymentId === $deployment->id) ring-2 ring-access-blue dark:ring-access-blue @endif" @if ($this->deploymentId === $deployment->id) data-test="deployment-highlight-{{ $deployment->id }}" x-init="$el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })" @else data-test="deployment-row" @endif>
                                                 <div class="flex items-center gap-2">
                                                     @if ($isInProgress)
-                                                        <x-ops.in-flight variant="row" :label="$deployment->project" :badgeLabel="$deployment->status->label()" :badgeColor="$deployment->status->badgeColor()" class="ml-2" data-test="deployment-status-{{ $deployment->status->value }}" />
+                                                        <x-ops.in-flight variant="row" :label="$labels[$deployment->project] ?? 'unknown-compose-project'" :badgeLabel="$deployment->status->label()" :badgeColor="$deployment->status->badgeColor()" class="ml-2" data-test="deployment-status-{{ $deployment->status->value }}" />
                                                     @else
-                                                        <span class="font-medium text-sm">{{ $deployment->project }}</span>
+                                                        <span class="font-medium text-sm">{{ $labels[$deployment->project] ?? 'unknown-compose-project' }}</span>
                                                         <flux:badge :color="$deployment->status->badgeColor()" class="ml-2" data-test="deployment-status-{{ $deployment->status->value }}">
                                                             {{ $deployment->status->label() }}
                                                         </flux:badge>

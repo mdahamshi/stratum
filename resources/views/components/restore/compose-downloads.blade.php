@@ -1,10 +1,10 @@
-@props(['restore', 'entries', 'deployAfterRestore' => false])
+@props(['restore', 'entries', 'labels' => [], 'deployAfterRestore' => false])
 
 @if (count($entries) > 0)
     <div class="mt-2" data-test="compose-downloads">
         @foreach ($entries as $entry)
             <div>
-                <span>{{ $entry['project'] }}</span>
+                <span>{{ $labels[$entry['project']] ?? 'unknown-compose-project' }}</span>
                 @foreach ($entry['files'] as $file)
                     <flux:button variant="ghost" size="xs" wire:click="downloadCompose({{ $restore->id }}, @js($entry['project']), @js($file))" data-test="download-compose" class="text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300">{{ __('Download :file', ['file' => $file]) }}</flux:button>
                 @endforeach

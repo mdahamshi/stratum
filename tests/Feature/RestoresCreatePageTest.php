@@ -19,6 +19,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
 use App\Services\Backup\ResticRepository;
+use App\Services\Restore\ComposeBundleBuilder;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
@@ -2154,4 +2155,58 @@ test('destination preview in confirmation modal renders break-all', function ():
         ->call('openConfirm');
 
     $component->assertSee('mt-3 rounded-lg bg-zinc-100 px-3 py-2 font-mono text-sm dark:bg-zinc-800 break-all', escape: false);
+});
+
+test('compose-downloads block renders stack label and download button carries raw project', function (): void {
+    config(['backup.staging_dir' => '/var/tmp/stratum', 'backup.poll_interval_ms' => 1, 'backup.max_run_seconds' => 10, 'restore.browse_max_output_bytes' => 2097152]);
+
+    $composeYaml = 'services:
+  web:
+    image: nginx
+';
+    Storage::fake('local');
+    Storage::disk('local')->put('backups/snap-restore-compose/docker-compose.yml', $composeYaml);
+
+    $snapshotId = str_repeat('d', 64);
+    $backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => $snapshotId,
+        'manifest' => [
+            'snapshot' => ['snapshot_id' => $snapshotId, 'stored_bytes' => 1024],
+            'compose_files' => [
+                ['project' => 'z9q8w7e6', 'working_dir' => '/opt/app', 'files' => ['/opt/app/docker-compose.yml']],
+            ],
+        ],
+    ]);
+
+    config(['application_naming.words' => ['sunshine']]);
+    Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'z9q8w7e6',
+        'slug' => 'web-app',
+        'image' => 'web-app:latest',
+        'container_name' => 'z9q8w7e6-1',
+        'compose_working_dir' => '/srv/web-app',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'app']],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->server->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/5',
+        'deploy_after_restore' => false,
+        'include_paths' => [app(ComposeBundleBuilder::class)->composeStagingDir($backup)],
+    ]);
+
+    $component = Livewire::test('pages::restores.create', ['server' => $this->server])
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $backup->id);
+
+    $component->assertSee('web-sunshine');
+    $component->assertSee('downloadCompose', escape: false);
+    $component->assertSee('z9q8w7e6', escape: false);
 });

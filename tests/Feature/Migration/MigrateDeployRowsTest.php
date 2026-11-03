@@ -90,6 +90,28 @@ beforeEach(function (): void {
     ]);
 
     $this->actingAs($this->user);
+
+    config(['application_naming.words' => ['sunshine']]);
+
+    $pairs = [
+        ['compose_project' => 'web', 'slug' => 'web'],
+        ['compose_project' => 'api', 'slug' => 'api'],
+        ['compose_project' => 'web-app', 'slug' => 'web-app'],
+        ['compose_project' => 'api-service', 'slug' => 'api-service'],
+        ['compose_project' => 'z9q8w7e6', 'slug' => 'web-app'],
+        ['compose_project' => 'z9q8w7e7', 'slug' => 'api-service'],
+    ];
+    foreach ($pairs as $pair) {
+        Application::factory()->create([
+            'server_id' => $this->source->id,
+            'compose_project' => $pair['compose_project'],
+            'slug' => $pair['slug'],
+            'image' => $pair['slug'].':latest',
+            'container_name' => $pair['compose_project'].'-1',
+            'compose_working_dir' => '/srv/'.$pair['slug'],
+            'metadata' => ['labels' => ['com.docker.compose.service' => 'app']],
+        ]);
+    }
 });
 
 /**
@@ -1090,7 +1112,7 @@ test('failed deployment with non-retryable error hides retry button but plain fa
     // Deployment with non-retryable error (explicit-name volume)
     Deployment::factory()->create([
         'restore_id' => $restore->id,
-        'project' => 'web-app',
+        'project' => 'z9q8w7e6',
         'status' => DeploymentStatus::FAILED,
         'phase' => DeploymentPhase::DUMPS,
         'error' => 'database volume shared_vol is not restore-scoped; deployment is not retryable',
@@ -1100,7 +1122,7 @@ test('failed deployment with non-retryable error hides retry button but plain fa
     // Deployment with plain error (retryable)
     Deployment::factory()->create([
         'restore_id' => $restore->id,
-        'project' => 'api-service',
+        'project' => 'z9q8w7e7',
         'status' => DeploymentStatus::FAILED,
         'phase' => DeploymentPhase::DUMPS,
         'error' => 'import failed: connection refused',
@@ -1110,8 +1132,8 @@ test('failed deployment with non-retryable error hides retry button but plain fa
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
     // Verify both deployments are rendered
-    $component->assertSee('web-app');
-    $component->assertSee('api-service');
+    $component->assertSee('web-sunshine');
+    $component->assertSee('api-service-sunshine');
     $component->assertSee('data-test="deployment-status-failed"', escape: false);
 
     // The non-retryable error deployment should NOT show retry button
@@ -1132,7 +1154,7 @@ test('failed deployment with non-retryable error hides retry button but plain fa
 
     Deployment::factory()->create([
         'restore_id' => $restore2->id,
-        'project' => 'api-service',
+        'project' => 'z9q8w7e7',
         'status' => DeploymentStatus::FAILED,
         'phase' => DeploymentPhase::DUMPS,
         'error' => 'import failed: connection refused',
@@ -1142,7 +1164,7 @@ test('failed deployment with non-retryable error hides retry button but plain fa
     $component2 = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
     // Verify the plain failed deployment shows retry button
-    $component2->assertSee('api-service');
+    $component2->assertSee('api-service-sunshine');
     $component2->assertSee('data-test="deployment-status-failed"', escape: false);
     $component2->assertSee('data-test="retry-deployment"', escape: false);
     $component2->assertSee('Retry deployment');
@@ -1182,7 +1204,7 @@ test('whole-run failure renders as failure block and failed project row still sh
     // Real project that also failed
     Deployment::factory()->create([
         'restore_id' => $restore->id,
-        'project' => 'web-app',
+        'project' => 'z9q8w7e6',
         'status' => DeploymentStatus::FAILED,
         'phase' => DeploymentPhase::VOLUMES,
         'error' => 'Volume mount failed: permission denied',
@@ -1201,7 +1223,7 @@ test('whole-run failure renders as failure block and failed project row still sh
     $component->assertSee('Retry deployment');
 
     // The real FAILED project row (web-app) should still render with its error and retry button
-    $component->assertSee('web-app');
+    $component->assertSee('web-sunshine');
     $component->assertSee('Volume mount failed: permission denied');
     $component->assertSee('data-test="deployment-status-failed"', escape: false);
     // The web-app project should have a deployment-row
@@ -1869,7 +1891,7 @@ test('failed project row with no started_at renders target_path not plan deploy_
     // (planning failure or failed at assertNotRunning before any container start)
     Deployment::factory()->create([
         'restore_id' => $restore->id,
-        'project' => 'web-app',
+        'project' => 'z9q8w7e6',
         'status' => DeploymentStatus::FAILED,
         'phase' => DeploymentPhase::VOLUMES,
         'deploy_path' => '/home/stratum/apps/web-app',
@@ -1893,7 +1915,7 @@ test('failed project row with no started_at renders target_path not plan deploy_
     $component->assertSee('border-t border-zinc-100 pt-3', escape: false);
 
     // The failed project row should still render with its error
-    $component->assertSee('web-app');
+    $component->assertSee('web-sunshine');
     $component->assertSee('Volume mount failed: permission denied');
     $component->assertSee('data-test="deployment-status-failed"', escape: false);
     $component->assertSee('data-test="deployment-row"', escape: false);

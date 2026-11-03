@@ -806,6 +806,22 @@ test('backup preview renders manifest-sourced contents and hides latest plan ite
         ],
     ]);
 
+    config(['application_naming.words' => ['sunshine']]);
+    foreach ([
+        ['compose_project' => 'web', 'slug' => 'web'],
+        ['compose_project' => 'api', 'slug' => 'api'],
+    ] as $pair) {
+        Application::factory()->create([
+            'server_id' => $this->source->id,
+            'compose_project' => $pair['compose_project'],
+            'slug' => $pair['slug'],
+            'image' => $pair['slug'].':latest',
+            'container_name' => $pair['compose_project'].'-1',
+            'compose_working_dir' => '/srv/'.$pair['slug'],
+            'metadata' => ['labels' => ['com.docker.compose.service' => 'app']],
+        ]);
+    }
+
     $planOnlyStorage = StorageItem::factory()->create([
         'server_id' => $this->source->id,
         'mount_path' => '/var/lib/plan-only',
@@ -1068,4 +1084,45 @@ test('recent migrations deploy path renders block truncate', function (): void {
         '/data-test="deployment-row".*?block truncate font-mono text-recovery-teal" data-test="deploy-path"[^>]*>\s*'
         .preg_quote($deployment->deploy_path, '/').'/s'
     );
+});
+
+test('backup compose summary renders stack label and not raw project', function (): void {
+    $snapshotId = str_repeat('b', 64);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => $snapshotId,
+        'completed_at' => now(),
+        'manifest' => [
+            'snapshot' => [
+                'snapshot_id' => $snapshotId,
+                'stored_bytes' => 2048,
+            ],
+            'db_dumps' => [],
+            'compose_files' => [
+                ['project' => 'z9q8w7e6', 'working_dir' => '/app', 'files' => ['/app/docker-compose.yml']],
+            ],
+        ],
+    ]);
+
+    config(['application_naming.words' => ['sunshine']]);
+    Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'z9q8w7e6',
+        'slug' => 'web-app',
+        'image' => 'web-app:latest',
+        'container_name' => 'z9q8w7e6-1',
+        'compose_working_dir' => '/srv/web-app',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'app']],
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup')
+        ->set('targetServerId', $this->target->id)
+        ->set('backupId', $backup->id);
+
+    $component->assertSee('web-sunshine')
+        ->assertDontSee('z9q8w7e6');
 });

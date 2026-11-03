@@ -734,7 +734,7 @@ new #[Title('Restore')] class extends Component {
                                         </flux:text>
                                     @endif
                                     @if ($restore->status === RestoreStatus::COMPLETED)
-                                        <x-restore.compose-downloads :restore="$restore" :entries="$this->composeArtifactsFor($restore)" :deploy-after-restore="$deployAfterRestore" />
+                                        <x-restore.compose-downloads :restore="$restore" :entries="$this->composeArtifactsFor($restore)" :labels="$this->composeProjectLabelsFor($restore)" :deploy-after-restore="$deployAfterRestore" />
                                     @endif
                                 </div>
                                 <flux:text size="sm" class="shrink-0 text-zinc-500">

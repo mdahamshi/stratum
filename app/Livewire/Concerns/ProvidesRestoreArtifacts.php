@@ -6,6 +6,7 @@ use App\Enums\RestoreStatus;
 use App\Models\Application;
 use App\Models\Restore;
 use App\Services\Restore\ComposeBundleBuilder;
+use App\Services\StorageDiscovery\ApplicationNaming;
 use App\Support\RestoreRelaunchCommandBuilder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -23,6 +24,51 @@ trait ProvidesRestoreArtifacts
         }
 
         return app(ComposeBundleBuilder::class)->describe($restore->backup);
+    }
+
+    /**
+     * Stack labels keyed by raw compose project for the restore's backup server.
+     *
+     * @return array<string, string>
+     */
+    public function composeProjectLabelsFor(Restore $restore): array
+    {
+        $backup = $restore->backup;
+
+        if ($backup === null) {
+            return [];
+        }
+
+        $server = $backup->server;
+
+        if ($server === null) {
+            return [];
+        }
+
+        $server->loadMissing('applications');
+
+        $applications = $server->applications;
+
+        if (! $applications instanceof Collection || $applications->isEmpty()) {
+            return [];
+        }
+
+        $resolved = ApplicationNaming::resolve($server->getKey(), ApplicationNaming::factsFor($applications));
+        $stacks = $resolved['stacks'] ?? [];
+
+        $labels = [];
+
+        foreach ($stacks as $key => $label) {
+            $rawProject = strstr((string) $key, "\0", true);
+
+            if ($rawProject === false) {
+                $rawProject = (string) $key;
+            }
+
+            $labels[$rawProject] = (string) $label;
+        }
+
+        return $labels;
     }
 
     private function composeDirRestored(Restore $restore): bool
