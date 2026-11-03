@@ -1789,10 +1789,10 @@ new #[Title('Backup Destinations')] class extends Component {
                                     <span class="font-mono text-sm">{{ $this->getManifestSize($backup) }}</span>
                                 </flux:table.cell>
                                 <flux:table.cell>
-                                    <span class="font-mono text-xs">{{ $backup->started_at?->diffForHumans() ?? '—' }}</span>
+                                    <span class="font-mono text-xs" title="{{ $backup->started_at?->toDateTimeString() }}">{{ $backup->started_at?->diffForHumans() ?? '—' }}</span>
                                 </flux:table.cell>
                                 <flux:table.cell>
-                                    <span class="font-mono text-xs">{{ $backup->completed_at?->diffForHumans() ?? '—' }}</span>
+                                    <span class="font-mono text-xs" title="{{ $backup->completed_at?->toDateTimeString() }}">{{ $backup->completed_at?->diffForHumans() ?? '—' }}</span>
                                 </flux:table.cell>
                                 <flux:table.cell>
                                     <span class="font-mono text-xs">
@@ -2062,7 +2062,7 @@ new #[Title('Backup Destinations')] class extends Component {
                     </div>
                     <div>
                         <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Started') }}: </span>
-                        <span>{{ $deletingBackup->started_at?->diffForHumans() ?? '—' }}</span>
+                        <span title="{{ $deletingBackup->started_at?->toDateTimeString() }}">{{ $deletingBackup->started_at?->diffForHumans() ?? '—' }}</span>
                     </div>
                     <div>
                         <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Restore records to be deleted') }}:

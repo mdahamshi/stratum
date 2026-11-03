@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Services\Backup\BackupRunDeleter;
 use App\Services\Backup\DestinationCheckResult;
 use App\Services\Backup\ResticWrapper;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 
@@ -2316,4 +2317,28 @@ it('names the repository in run history and the delete-run modal', function (): 
 
     $component->assertSee('Repository')
         ->assertSee($repository->path);
+});
+
+it('renders a history timestamp with an absolute title', function (): void {
+    $this->travelTo(Carbon::parse('2026-01-01 12:00:00'));
+
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $repository = backup_repository_for(Server::factory()->create(['user_id' => $destination->user_id]), $destination);
+
+    Backup::factory()->create([
+        'repository_id' => $repository->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'started_at' => now()->subDay(),
+        'completed_at' => now()->subDay()->addMinutes(30),
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history');
+
+    $component->assertSeeHtml('title="2025-12-31 12:00:00"');
 });
