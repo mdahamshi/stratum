@@ -1122,7 +1122,7 @@ new #[Title('Backup plan')] class extends Component {
         </div>
 
         <x-table-scroll class="mt-6" data-test="items-table" :label="__('Plan items')">
-            <flux:table class="min-w-[48rem]">
+            <flux:table class="min-w-[48rem] lg:min-w-full">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Application') }}</flux:table.column>
                     <flux:table.column>{{ __('Mount path') }}</flux:table.column>

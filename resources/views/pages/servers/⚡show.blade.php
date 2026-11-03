@@ -894,7 +894,7 @@ new #[Title('Server')] class extends Component {
             </div>
 
             <x-table-scroll class="mt-6" :label="__('Disk layout')">
-                <flux:table class="min-w-[48rem]">
+                <flux:table class="min-w-[48rem] lg:min-w-full">
                     <flux:table.columns>
                         <flux:table.column>{{ __('Disk layout') }}</flux:table.column>
                         <flux:table.column>{{ __('Mount') }}</flux:table.column>
@@ -944,7 +944,7 @@ new #[Title('Server')] class extends Component {
         <flux:heading level="2" class="mb-3">{{ __('Storage') }}</flux:heading>
 
         <x-table-scroll :label="__('Storage items')">
-            <flux:table class="min-w-[48rem]">
+            <flux:table class="min-w-[48rem] lg:min-w-full">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Application') }}</flux:table.column>
                     <flux:table.column>{{ __('Mount path') }}</flux:table.column>
@@ -1005,7 +1005,7 @@ new #[Title('Server')] class extends Component {
                 @if ($this->showStaleItems)
                     <div class="mt-2">
                         <x-table-scroll :label="__('Stale storage items')">
-                            <flux:table class="min-w-[48rem]">
+                            <flux:table class="min-w-[48rem] lg:min-w-full">
                                 <flux:table.columns>
                                     <flux:table.column>{{ __('Application') }}</flux:table.column>
                                     <flux:table.column>{{ __('Mount path') }}</flux:table.column>

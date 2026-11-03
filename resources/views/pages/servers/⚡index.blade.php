@@ -63,7 +63,7 @@ new #[Title('Servers')] class extends Component {
         </div>
     @else
         <x-table-scroll class="mt-8" :label="__('Servers')">
-            <flux:table class="min-w-[48rem]">
+            <flux:table class="min-w-[48rem] lg:min-w-full">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Name') }}</flux:table.column>
                     <flux:table.column>{{ __('Hostname') }}</flux:table.column>

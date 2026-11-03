@@ -110,7 +110,7 @@ new #[Title('Activity')] class extends Component {
         </div>
     @else
         <x-table-scroll class="mt-6" data-test="activity-table-wrapper" :label="__('Activity')" :poll="$this->inFlightCount > 0">
-            <flux:table class="min-w-[56rem]">
+            <flux:table class="min-w-[56rem] lg:min-w-full">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Type') }}</flux:table.column>
                     <flux:table.column>{{ __('Run') }}</flux:table.column>

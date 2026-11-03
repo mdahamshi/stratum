@@ -835,5 +835,6 @@ function assertScrollRegion(string $html, string $label, string $minWidth): void
     expect($html)->toContain('overflow-x-auto')
         ->and($html)->toContain('role="region"')
         ->and($html)->toContain('aria-label="'.$label.'"')
-        ->and($html)->toContain($minWidth);
+        ->and($html)->toContain($minWidth)
+        ->and($html)->toContain('lg:min-w-full');
 }

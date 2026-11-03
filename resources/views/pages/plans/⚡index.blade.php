@@ -203,7 +203,7 @@ new #[Title('Backup Plans')] class extends Component {
 
     @if ($this->servers->isNotEmpty())
         <x-table-scroll :label="__('Plans')">
-            <flux:table class="min-w-[64rem]">
+            <flux:table class="min-w-[64rem] lg:min-w-full">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Name') }}</flux:table.column>
                     <flux:table.column>{{ __('Hostname') }}</flux:table.column>

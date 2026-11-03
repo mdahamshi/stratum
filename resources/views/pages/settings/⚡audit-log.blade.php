@@ -164,7 +164,7 @@ new #[Title('Audit Log')] class extends Component {
         </flux:card>
 
         <x-table-scroll :label="__('Audit log')">
-            <flux:table class="min-w-[48rem]">
+            <flux:table class="min-w-[48rem] lg:min-w-full">
                 <flux:table.columns>
                     <flux:table.column>{{ __('User') }}</flux:table.column>
                     <flux:table.column>{{ __('Action') }}</flux:table.column>

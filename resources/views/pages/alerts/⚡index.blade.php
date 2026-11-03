@@ -153,7 +153,7 @@ new #[Title('Alerts')] class extends Component {
                     </div>
 
                     <x-table-scroll :label="__('Alerts')">
-                        <flux:table class="min-w-[48rem]">
+                        <flux:table class="min-w-[48rem] lg:min-w-full">
                             <flux:table.columns>
                                 <flux:table.column>{{ __('Type') }}</flux:table.column>
                                 <flux:table.column>{{ __('Message') }}</flux:table.column>

@@ -199,7 +199,7 @@ new #[Title('Classification Results')] class extends Component {
             </div>
         @else
             {{-- Server list table --}}
-            <flux:table class="min-w-[48rem]">
+            <flux:table class="min-w-[48rem] lg:min-w-full">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Name') }}</flux:table.column>
                     <flux:table.column>{{ __('Hostname') }}</flux:table.column>
@@ -273,7 +273,7 @@ new #[Title('Classification Results')] class extends Component {
             </div>
         @else
             <x-table-scroll class="mt-6" :label="__('Resolution log')">
-                <flux:table class="min-w-[64rem]">
+                <flux:table class="min-w-[64rem] lg:min-w-full">
                     <flux:table.columns>
                         <flux:table.column>{{ __('Path signature') }}</flux:table.column>
                         <flux:table.column>{{ __('Data nature') }}</flux:table.column>

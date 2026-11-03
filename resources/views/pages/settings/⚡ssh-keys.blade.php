@@ -234,7 +234,7 @@ new #[Title('SSH Keys')] class extends Component {
         </flux:card>
 
         <x-table-scroll :label="__('SSH keys')">
-            <flux:table class="min-w-[48rem]">
+            <flux:table class="min-w-[48rem] lg:min-w-full">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Label') }}</flux:table.column>
                     <flux:table.column>{{ __('Fingerprint') }}</flux:table.column>

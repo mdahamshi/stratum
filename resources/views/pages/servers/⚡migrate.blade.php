@@ -629,7 +629,7 @@ new #[Title('Migrate')] class extends Component {
                     <div class="mt-4">
                         <flux:heading level="4" class="mb-2">{{ __('Persistent volumes') }}</flux:heading>
                         <x-table-scroll :label="__('Persistent volumes')">
-                            <flux:table class="min-w-[40rem]">
+                            <flux:table class="min-w-[40rem] lg:min-w-full">
                                 <flux:table.columns>
                                     <flux:table.column>{{ __('Mount path') }}</flux:table.column>
                                     <flux:table.column>{{ __('Policy') }}</flux:table.column>
@@ -673,7 +673,7 @@ new #[Title('Migrate')] class extends Component {
                             </flux:callout.text>
                         </flux:callout>
                         <x-table-scroll :label="__('Databases')">
-                            <flux:table class="min-w-[40rem]">
+                            <flux:table class="min-w-[40rem] lg:min-w-full">
                                 <flux:table.columns>
                                     <flux:table.column>{{ __('Application') }}</flux:table.column>
                                     <flux:table.column>{{ __('Image') }}</flux:table.column>
@@ -704,7 +704,7 @@ new #[Title('Migrate')] class extends Component {
                             </flux:callout.text>
                         </flux:callout>
                         <x-table-scroll :label="__('Excluded items')">
-                            <flux:table class="min-w-[40rem]">
+                            <flux:table class="min-w-[40rem] lg:min-w-full">
                                 <flux:table.columns>
                                     <flux:table.column>{{ __('Mount path') }}</flux:table.column>
                                     <flux:table.column>{{ __('Policy') }}</flux:table.column>

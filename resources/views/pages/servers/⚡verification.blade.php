@@ -415,7 +415,7 @@ new #[Title('Verification')] class extends Component {
 
         @if ($this->runs->isNotEmpty())
             <x-table-scroll :label="__('Verification history')">
-                <flux:table class="min-w-[48rem]">
+                <flux:table class="min-w-[48rem] lg:min-w-full">
                     <flux:table.columns>
                         <flux:table.column>{{ __('Kind') }}</flux:table.column>
                         <flux:table.column>{{ __('Status') }}</flux:table.column>

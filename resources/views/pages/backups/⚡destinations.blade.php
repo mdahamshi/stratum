@@ -1270,7 +1270,7 @@ new #[Title('Backup Destinations')] class extends Component {
             </div>
         @else
             <x-table-scroll :label="__('Backup destinations')">
-                <flux:table class="min-w-[56rem]">
+                <flux:table class="min-w-[56rem] lg:min-w-full">
                     <flux:table.columns>
                         <flux:table.column>{{ __('Name') }}</flux:table.column>
                         <flux:table.column>{{ __('Driver') }}</flux:table.column>
@@ -1498,7 +1498,7 @@ new #[Title('Backup Destinations')] class extends Component {
         @else
             <p class="mb-2 text-xs text-zinc-500 dark:text-zinc-400">{{ __('Scroll sideways to see all columns.') }}</p>
             <x-table-scroll data-test="repositories-table-scroll" :label="__('Repositories')">
-                <flux:table class="min-w-[56rem]">
+                <flux:table class="min-w-[56rem] lg:min-w-full">
                     <flux:table.columns>
                         <flux:table.column>{{ __('Server') }}</flux:table.column>
                         <flux:table.column>{{ __('Repository') }}</flux:table.column>
@@ -1740,7 +1740,7 @@ new #[Title('Backup Destinations')] class extends Component {
             </div>
         @else
             <x-table-scroll :label="__('Backup run history')" :poll="$activeTab === 'history' && $this->hasInFlightBackupHistory">
-                <flux:table class="min-w-[68rem]">
+                <flux:table class="min-w-[68rem] lg:min-w-full">
                     <flux:table.columns>
                         <flux:table.column>{{ __('Backup ID') }}</flux:table.column>
                         <flux:table.column>{{ __('Status') }}</flux:table.column>

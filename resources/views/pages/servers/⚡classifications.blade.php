@@ -799,7 +799,7 @@ new #[Title('Classification results')] class extends Component {
                 </flux:callout>
             @else
                 <x-table-scroll :label="__('Classifications')">
-                    <flux:table class="min-w-[56rem]">
+                    <flux:table class="min-w-[56rem] lg:min-w-full">
                         <flux:table.columns>
                             <flux:table.column>{{ __('Application') }}</flux:table.column>
                             <flux:table.column>{{ __('Mount path') }}</flux:table.column>
