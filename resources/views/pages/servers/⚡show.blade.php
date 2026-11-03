@@ -62,6 +62,21 @@ new #[Title('Server')] class extends Component {
         $this->scanBarDismissed = true;
     }
 
+    public function volumeDisplayName(\App\Models\StorageItem $item): string
+    {
+        $composeProject = $item->application?->compose_project;
+
+        if (is_string($composeProject) && $composeProject !== '') {
+            $prefix = $composeProject . '_';
+
+            if (str_starts_with($item->name, $prefix)) {
+                return substr($item->name, strlen($prefix));
+            }
+        }
+
+        return $item->name;
+    }
+
     public function mount(Server $server): void
     {
         $this->authorize('view', $server);
@@ -958,7 +973,7 @@ new #[Title('Server')] class extends Component {
                         <flux:table.row :key="$item->id">
                             <flux:table.cell>{{ $item->application?->name ?? '—' }}</flux:table.cell>
                             <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
-                            <flux:table.cell>{{ $item->name }}</flux:table.cell>
+                            <flux:table.cell>{{ $this->volumeDisplayName($item) }}</flux:table.cell>
                             <flux:table.cell align="end">
                                 @if ($item->size_bytes !== null)
                                     {{ \App\Support\ByteSize::from($item->size_bytes)->toNullableHuman() }}
@@ -1019,7 +1034,7 @@ new #[Title('Server')] class extends Component {
                                         <flux:table.row :key="$item->id">
                                             <flux:table.cell>{{ $item->application?->name ?? '—' }}</flux:table.cell>
                                             <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
-                                            <flux:table.cell>{{ $item->name }}</flux:table.cell>
+                                            <flux:table.cell>{{ $this->volumeDisplayName($item) }}</flux:table.cell>
                                             <flux:table.cell align="end">
                                                 @if ($item->size_bytes !== null)
                                                     {{ \App\Support\ByteSize::from($item->size_bytes)->toNullableHuman() }}

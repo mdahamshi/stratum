@@ -619,3 +619,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-04 task-574 Persist the friendly application names at discovery and backfill existing rows
 - 2026-11-04 task-575 Show application labels in Run History details
 - 2026-11-04 task-576 Show stack labels wherever a compose project is listed
+- 2026-11-04 task-577 Strip the compose-project prefix from Storage volume names

@@ -1006,3 +1006,32 @@ test('the disk-layout and storage tables render as horizontally scrollable regio
 
     assertScrollRegion($html, 'Disk layout', 'min-w-[48rem]');
 });
+
+test('strips the compose project prefix from the storage volume name', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'compose_project' => 'e6qutscmfwqblrleknuox7vm',
+    ]);
+
+    $item = StorageItem::factory()->forApplication($application, 'e6qutscmfwqblrleknuox7vm_termix-data', '/data')->create([
+        'server_id' => $server->id,
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'sentinel',
+        'mount_path' => '/sentinel',
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk()
+        ->assertSeeText('termix-data')
+        ->assertDontSeeText('e6qutscmfwqblrleknuox7vm_termix-data')
+        ->assertSeeText('sentinel');
+
+    expect(StorageItem::find($item->id)->name)->toBe('e6qutscmfwqblrleknuox7vm_termix-data');
+});
