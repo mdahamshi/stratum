@@ -742,3 +742,62 @@ it('regenerateScript rejects invalid pool name with shell metacharacters', funct
     expect($advisory->host_script_content)->toContain('local-zfs')
         ->and($advisory->host_script_content)->not->toContain('curl evil.com');
 });
+
+it('marks an advisory at USER_CONFIRMED_RUN as STALE when its item no longer meets the escalation condition', function (): void {
+    $f = makeAdvisoryUiServer();
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN,
+        'confirmed_run_at' => now(),
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.show', $f['server']))
+        ->assertOk();
+
+    expect($advisory->refresh()->status)->toBe(DiskLayoutAdvisoryStatus::STALE);
+});
+
+it('marks an advisory as STALE when the latest host fact is not a proxmox guest', function (): void {
+    $f = makeAdvisoryUiServer();
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN,
+        'confirmed_run_at' => now(),
+    ]);
+
+    $f['hostFact']->update(['is_proxmox_guest' => false]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.show', $f['server']))
+        ->assertOk();
+
+    expect($advisory->refresh()->status)->toBe(DiskLayoutAdvisoryStatus::STALE);
+});
+
+it('keeps an advisory status when its item still meets the escalation condition', function (): void {
+    $f = makeAdvisoryUiServer();
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN,
+        'confirmed_run_at' => now(),
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.show', $f['server']))
+        ->assertOk();
+
+    expect($advisory->refresh()->status)->toBe(DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN);
+});

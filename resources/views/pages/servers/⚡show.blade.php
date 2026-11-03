@@ -84,26 +84,41 @@ new #[Title('Server')] class extends Component {
     {
         $hostFact = $this->server->hostFacts()->latest('probed_at')->first();
 
-        if ($hostFact === null || !$hostFact->is_proxmox_guest) {
-            return;
-        }
-
         $storageItems = $this->server->storageItems()->with('classifications')->get();
 
-        if ($storageItems->isEmpty()) {
-            return;
+        $flagged = [];
+
+        if ($hostFact !== null) {
+            $correctedNatures = UserClassificationCorrection::query()
+                ->where('user_id', Auth::id())
+                ->get(['path_signature', 'data_nature'])
+                ->mapWithKeys(
+                    fn(UserClassificationCorrection $c): array => [
+                        $c->path_signature => $c->data_nature,
+                    ],
+                );
+
+            $flagged = EscalationResolver::evaluate($hostFact, $storageItems, $correctedNatures);
         }
 
-        $correctedNatures = UserClassificationCorrection::query()
-            ->where('user_id', Auth::id())
-            ->get(['path_signature', 'data_nature'])
-            ->mapWithKeys(
-                fn(UserClassificationCorrection $c): array => [
-                    $c->path_signature => $c->data_nature,
-                ],
-            );
+        $flaggedIds = collect($flagged)->pluck('id')->all();
 
-        $flagged = EscalationResolver::evaluate($hostFact, $storageItems, $correctedNatures);
+        // Mark each existing non-STALE advisory as STALE when its storage item
+        // no longer meets the escalation condition (including missing/non-Proxmox
+        // host facts, which yield an empty flagged set). Leave STALE rows alone.
+        $serverStorageItemIds = $this->server->storageItems()->pluck('id');
+
+        $existingAdvisories = DiskLayoutAdvisory::query()->whereIn('storage_item_id', $serverStorageItemIds)->get();
+
+        foreach ($existingAdvisories as $advisory) {
+            if ($advisory->status === DiskLayoutAdvisoryStatus::STALE) {
+                continue;
+            }
+
+            if (!in_array($advisory->storage_item_id, $flaggedIds, true)) {
+                $advisory->update(['status' => DiskLayoutAdvisoryStatus::STALE]);
+            }
+        }
 
         if ($flagged === []) {
             return;
