@@ -250,7 +250,11 @@ new #[Title('Dashboard')] class extends Component {
         ];
     @endphp
 
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div>
+        <x-backup-savings-card :savings="$this->aggregateBackupSavings" />
+    </div>
+
+    <div class="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <a href="{{ route('servers.index') }}" class="block">
             <x-stat-card title="Servers" description="Total server count" value="{{ $this->serverCount }}" />
         </a>
@@ -293,10 +297,6 @@ new #[Title('Dashboard')] class extends Component {
                 @endif
             </x-stat-card>
         </a>
-    </div>
-
-    <div class="mt-6">
-        <x-backup-savings-card :savings="$this->aggregateBackupSavings" />
     </div>
 
     <div class="mt-6">
