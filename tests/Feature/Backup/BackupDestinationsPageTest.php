@@ -2233,8 +2233,7 @@ it('renders conditional credential placeholder copy on create vs edit forms', fu
         ->call('create')
         ->html();
 
-    preg_match('/data-modal="create-destination".*?<\/ui-modal>/s', $createHtml, $createModal);
-    $createModalHtml = $createModal[0] ?? $createHtml;
+    $createModalHtml = modalSegment($createHtml, 'create-destination');
 
     expect(substr_count($createModalHtml, 'placeholder="Required"'))->toBe(2)
         ->and(substr_count($createModalHtml, 'Leave blank to keep current'))->toBe(0);
@@ -2243,8 +2242,7 @@ it('renders conditional credential placeholder copy on create vs edit forms', fu
         ->call('edit', $destination)
         ->html();
 
-    preg_match('/data-modal="edit-destination".*?<\/ui-modal>/s', $editHtml, $editModal);
-    $editModalHtml = $editModal[0] ?? $editHtml;
+    $editModalHtml = modalSegment($editHtml, 'edit-destination');
 
     expect(substr_count($editModalHtml, 'placeholder="Leave blank to keep current"'))->toBe(2)
         ->and(substr_count($editModalHtml, 'placeholder="Required"'))->toBe(0);
@@ -2263,8 +2261,7 @@ it('shows the pinned location note only in the edit modal', function (): void {
 
     $createHtml = $component->html();
 
-    preg_match('/data-modal="create-destination".*?<\/ui-modal>/s', $createHtml, $createModal);
-    $createModalHtml = $createModal[0] ?? $createHtml;
+    $createModalHtml = modalSegment($createHtml, 'create-destination');
 
     expect(str_contains($createModalHtml, 'data-test="edit-pinned-location-note"'))->toBeFalse();
 
@@ -2272,8 +2269,7 @@ it('shows the pinned location note only in the edit modal', function (): void {
 
     $editHtml = $component->html();
 
-    preg_match('/data-modal="edit-destination".*?<\/ui-modal>/s', $editHtml, $editModal);
-    $editModalHtml = $editModal[0] ?? $editHtml;
+    $editModalHtml = modalSegment($editHtml, 'edit-destination');
 
     expect(str_contains($editModalHtml, 'data-test="edit-pinned-location-note"'))->toBeTrue()
         ->and(str_contains($editModalHtml, 'affects only repositories created afterward'))->toBeTrue()

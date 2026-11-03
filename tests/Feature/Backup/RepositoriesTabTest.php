@@ -128,8 +128,7 @@ it('names the target in the reveal-password modal', function (): void {
         ->assertSet('showRevealPasswordModal', true);
 
     $html = $component->html();
-    preg_match('/data-modal="reveal-repository-password".*?<\/ui-modal>/s', $html, $m);
-    $segment = $m[0] ?? '';
+    $segment = modalSegment($html, 'reveal-repository-password');
 
     expect($segment)->toContain('data-test="reveal-repository-server"')
         ->and($segment)->toContain('data-test="reveal-repository-path"')
@@ -1128,8 +1127,7 @@ it('names the target in the delete-repository modal', function (): void {
         ->assertSet('showDeleteRepositoryModal', true);
 
     $html = $component->html();
-    preg_match('/data-modal="delete-repository".*?<\/ui-modal>/s', $html, $m);
-    $segment = $m[0] ?? '';
+    $segment = modalSegment($html, 'delete-repository');
 
     expect($segment)->toContain('data-test="delete-repository-server"')
         ->and($segment)->toContain('data-test="delete-repository-path"')
@@ -1262,8 +1260,7 @@ it('renders the last backup relative time and a font-mono retention modal path',
     $component->call('editRetention', $this->repository)
         ->assertSet('showRetentionModal', true);
 
-    preg_match('/data-modal="retention-repository".*?<\/ui-modal>/s', $component->html(), $m);
-    expect($m[0] ?? '')->toContain('font-mono text-xs');
+    expect(modalSegment($component->html(), 'retention-repository'))->toContain('font-mono text-xs');
 });
 
 it('renders the repository row actions with consistent labels', function (): void {

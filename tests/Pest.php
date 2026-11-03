@@ -809,3 +809,19 @@ function backup_repository_for(Server $server, BackupDestination $destination): 
 {
     return app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
 }
+
+/**
+ * Extract the `data-modal="<name>" … </ui-modal>` segment from rendered HTML.
+ *
+ * Fails loudly when the segment is absent so a markup change breaks the test
+ * instead of silently falling back to the whole document.
+ */
+function modalSegment(string $html, string $name): string
+{
+    $pattern = '/data-modal="'.preg_quote($name, '/').'"'.'.*?<\/ui-modal>/s';
+    if (preg_match($pattern, $html, $matches) !== 1) {
+        throw new RuntimeException("Modal segment not found: {$name}");
+    }
+
+    return $matches[0];
+}
