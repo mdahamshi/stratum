@@ -2367,7 +2367,7 @@ it('names the repository in run history and the delete-run modal', function (): 
         ->assertSee($repository->path);
 });
 
-it('renders a history timestamp with an absolute title', function (): void {
+it('renders a history timestamp with an absolute visible time and relative title', function (): void {
     $this->travelTo(Carbon::parse('2026-01-01 12:00:00'));
 
     $user = User::factory()->create();
@@ -2381,14 +2381,17 @@ it('renders a history timestamp with an absolute title', function (): void {
         'repository_id' => $repository->id,
         'server_id' => $server->id,
         'status' => BackupStatus::COMPLETED,
-        'started_at' => now()->subDay(),
-        'completed_at' => now()->subDay()->addMinutes(30),
+        'started_at' => now()->subHours(2),
+        'completed_at' => now()->subHour(),
     ]);
 
     $component = Livewire::test('pages::backups.destinations')
         ->call('setActiveTab', 'history');
 
-    $component->assertSeeHtml('title="2025-12-31 12:00:00"');
+    $component->assertSeeHtml('title="2 hours ago"')
+        ->assertSeeHtml('2026-01-01 10:00:00')
+        ->assertSeeHtml('title="1 hour ago"')
+        ->assertSeeHtml('2026-01-01 11:00:00');
 });
 
 it('renders the destinations and run-history tables as horizontally scrollable regions', function (): void {
