@@ -1739,8 +1739,9 @@ new #[Title('Backup Destinations')] class extends Component {
             </div>
         @else
             <x-table-scroll :label="__('Backup run history')" :poll="$activeTab === 'history' && $this->hasInFlightBackupHistory">
-                <flux:table class="min-w-[64rem]">
+                <flux:table class="min-w-[68rem]">
                     <flux:table.columns>
+                        <flux:table.column>{{ __('Backup ID') }}</flux:table.column>
                         <flux:table.column>{{ __('Status') }}</flux:table.column>
                         <flux:table.column>{{ __('Server') }}</flux:table.column>
                         <flux:table.column>{{ __('Repository') }}</flux:table.column>
@@ -1756,6 +1757,7 @@ new #[Title('Backup Destinations')] class extends Component {
                     <flux:table.rows>
                         @foreach ($this->backupHistory as $backup)
                             <flux:table.row :key="$backup->id" class="cursor-pointer" wire:click="toggleDetails({{ $backup->id }})" {!! $expandedBackupId === $backup->id ? 'data-test="backup-row-' . $backup->id . '"' : '' !!}>
+                                <flux:table.cell><span class="font-mono text-xs">#{{ $backup->id }}</span></flux:table.cell>
                                 <flux:table.cell>
                                     <div class="flex items-center gap-2">
                                         <flux:badge :color="$backup->status->badgeColor()">
@@ -1829,7 +1831,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                  has to read the reactive property off $wire — a bare
                                  $expandedBackupId is not in scope and throws, hiding the row. --}}
                             <tr wire:show="$wire.expandedBackupId === {{ $backup->id }}" class="bg-zinc-50 dark:bg-zinc-800/50" {!! $expandedBackupId === $backup->id ? 'data-test="backup-expanded-' . $backup->id . '"' : '' !!}>
-                                <td colspan="10" class="px-4 py-4">
+                                <td colspan="11" class="px-4 py-4">
                                     <div class="space-y-4 dark:text-zinc-300">
                                         @php
                                             $dbDumps = $this->getDbDumpStatus($backup);

@@ -2362,7 +2362,7 @@ it('renders the destinations and run-history tables as horizontally scrollable r
     $historyHtml = Livewire::test('pages::backups.destinations')
         ->call('setActiveTab', 'history')
         ->html();
-    assertScrollRegion($historyHtml, 'Backup run history', 'min-w-[64rem]');
+    assertScrollRegion($historyHtml, 'Backup run history', 'min-w-[68rem]');
 });
 
 it('repository identity partial and modal paths render break-all', function (): void {
@@ -2423,4 +2423,32 @@ it('wraps the history filter row on mobile', function (): void {
 
     $component->assertSeeHtml('flex flex-wrap items-center gap-4')
         ->assertSee('Search history...');
+});
+
+it('renders the backup id as the first run-history column', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $repository = backup_repository_for($server, $destination);
+
+    $backup = Backup::factory()->create([
+        'repository_id' => $repository->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+    ]);
+
+    $html = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->html();
+
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+    libxml_clear_errors();
+    $xpath = new DOMXPath($dom);
+
+    expect(trim($xpath->query('//table//thead//th[1]')->item(0)?->textContent))->toBe('Backup ID');
+    expect(trim($xpath->query('//table//tbody//tr[1]/td[1]')->item(0)?->textContent))->toBe('#'.$backup->id);
 });
