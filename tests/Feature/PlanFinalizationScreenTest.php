@@ -1049,6 +1049,42 @@ it('shows warning banner in finalize modal when server has no resolvable preferr
     expect($plan->refresh()->blocked_reason)->toBeNull();
 });
 
+test('the finalize modal keeps a stable name and targets the current plan', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $unknownItem = StorageItem::factory()->forApplication($jellyfin, 'custom_data', '/data/custom')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 1073741824]);
+
+    Classification::factory()->unresolved()->create([
+        'storage_item_id' => $unknownItem->id,
+        'reason' => 'UNKNOWN: no signal matched',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
+        ->assertSee('data-modal="finalize-plan"', false)
+        ->assertSee('wire:submit="finalize('.$plan->id.')"', false)
+        ->assertDontSee('data-test="finalize-plan-'.$plan->id.'"', false);
+
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
+        ->call('togglePlanItemSkip', $plan->items->first()->id);
+
+    $newPlanId = $this->server->backupPlans()->latest('id')->first()->id;
+
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
+        ->assertSee('data-test="finalize-plan-'.$newPlanId.'"', false)
+        ->assertSee('data-modal="finalize-plan"', false)
+        ->assertSee('wire:submit="finalize('.$newPlanId.')"', false)
+        ->assertDontSee('data-modal="finalize-plan-'.$newPlanId.'"', false);
+});
+
 // ===== In-Flight Backup Indicator Tests (these 6 stay on pages::plans.index) =====
 
 test('in-flight indicator renders when a QUEUED backup exists for the user', function (): void {

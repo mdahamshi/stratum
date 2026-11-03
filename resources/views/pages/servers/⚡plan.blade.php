@@ -1112,7 +1112,7 @@ new #[Title('Backup plan')] class extends Component {
                         {{ __('Review pending') }}
                     </flux:badge>
 
-                    <flux:modal.trigger name="finalize-plan-{{ $plan->id }}">
+                    <flux:modal.trigger name="finalize-plan">
                         <flux:button variant="primary" data-test="finalize-plan-{{ $plan->id }}">
                             {{ __('Finalize plan') }}
                         </flux:button>
@@ -1198,52 +1198,50 @@ new #[Title('Backup plan')] class extends Component {
             </flux:table>
         </x-table-scroll>
 
-        @if ($plan->finalized_at === null && $blockingItems->isEmpty())
-            <flux:modal name="finalize-plan-{{ $plan->id }}" class="max-w-lg">
-                <form wire:submit="finalize({{ $plan->id }})" class="space-y-6">
-                    <div>
-                        <flux:heading size="lg">{{ __('Finalize this plan?') }}</flux:heading>
+        <flux:modal name="finalize-plan" class="max-w-lg">
+            <form wire:submit="finalize({{ $plan->id }})" class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Finalize this plan?') }}</flux:heading>
 
-                        <flux:subheading>
-                            {{ __('This will lock the manifest in for the server') }}
-                            <strong>{{ $server->name }}</strong>.
-                            {{ __('The plan will be marked as finalized and scheduled backups will use this exact policy set. UNKNOWN items (ASK policy) would block this action — there are currently none.') }}
-                        </flux:subheading>
+                    <flux:subheading>
+                        {{ __('This will lock the manifest in for the server') }}
+                        <strong>{{ $server->name }}</strong>.
+                        {{ __('The plan will be marked as finalized and scheduled backups will use this exact policy set. UNKNOWN items (ASK policy) would block this action — there are currently none.') }}
+                    </flux:subheading>
 
-                        @php
-                            $hasResolvableDestination = $plan->server->resolvablePreferredDestination(Auth::user());
-                        @endphp
-                        @if (!$hasResolvableDestination)
-                            <flux:callout variant="warning" class="mb-4" data-test="finalize-warning-{{ $plan->id }}">
-                                <div class="flex items-start gap-2">
-                                    <flux:icon.exclamation-triangle variant="solid" class="size-5 shrink-0 mt-0.5 text-amber-500" />
-                                    <div>
-                                        <p class="font-medium">
-                                            {{ __('Cannot guarantee backup destination — finalize anyway?') }}
-                                        </p>
-                                        <div class="mt-1">
-                                            <flux:link :href="route('servers.show', $plan->server)" wire:navigate>
-                                                {{ __('Edit server settings') }}
-                                            </flux:link>
-                                        </div>
+                    @php
+                        $hasResolvableDestination = $plan->server->resolvablePreferredDestination(Auth::user());
+                    @endphp
+                    @if (!$hasResolvableDestination)
+                        <flux:callout variant="warning" class="mb-4" data-test="finalize-warning-{{ $plan->id }}">
+                            <div class="flex items-start gap-2">
+                                <flux:icon.exclamation-triangle variant="solid" class="size-5 shrink-0 mt-0.5 text-amber-500" />
+                                <div>
+                                    <p class="font-medium">
+                                        {{ __('Cannot guarantee backup destination — finalize anyway?') }}
+                                    </p>
+                                    <div class="mt-1">
+                                        <flux:link :href="route('servers.show', $plan->server)" wire:navigate>
+                                            {{ __('Edit server settings') }}
+                                        </flux:link>
                                     </div>
                                 </div>
-                            </flux:callout>
-                        @endif
-                    </div>
+                            </div>
+                        </flux:callout>
+                    @endif
+                </div>
 
-                    <div class="flex justify-end space-x-2 rtl:space-x-reverse">
-                        <flux:modal.close>
-                            <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
-                        </flux:modal.close>
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:modal.close>
+                        <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
 
-                        <flux:button variant="primary" type="submit" loading="finalize" data-test="confirm-finalize-plan-{{ $plan->id }}">
-                            {{ __('Finalize plan') }}
-                        </flux:button>
-                    </div>
-                </form>
-            </flux:modal>
-        @endif
+                    <flux:button variant="primary" type="submit" loading="finalize" data-test="confirm-finalize-plan-{{ $plan->id }}">
+                        {{ __('Finalize plan') }}
+                    </flux:button>
+                </div>
+            </form>
+        </flux:modal>
     @endif
 
     {{-- Run Backup Now Modal --}}
