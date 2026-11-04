@@ -1,7 +1,7 @@
 # Graph Report - stratum  (2026-11-04)
 
 ## Corpus Check
-- 966 files · ~650,982 words
+- 966 files · ~651,000 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 27 file(s) not represented in the graph (top: (none) 19, .shell 3, .example 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `9fdfbfe9`
+- Built from commit: `da75781f`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1575,7 +1575,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `UserClassificationCorrection` be split into smaller, more focused modules?**
   _Cohesion score 0.0960960960960961 - nodes in this community are weakly interconnected._
 - **Why does `StorageItem` connect `StorageItem` to `UserClassificationCorrection`, `AlertsIndexPageTest.php`, `DeploymentPlanner`, `RecoveryScoreCalculatorTest.php`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `ClassificationEditCorrectionTest.php`, `Illuminate\Database\Eloquent\Model`, `SshConnection`, `Pest.php`, `VerificationCadence`, `ServerOwnedModelPoliciesTest.php`, `MigrationDeployerTest.php`, `.run`, `Feature/StorageDiscoveryServiceTest.php`, `Illuminate\Support\Facades\DB`, `PlanDiffViewTest.php`, `Findings`, `RemoteTreeSweeperTest.php`, `RunBackupPlanJob`, `DiskFootprintCalculatorTest.php`, `MetricsCollectorTest.php`, `ByteSize`, `RestoresCreatePageTest.php`, `ClassificationEngineTest.php`, `DataNature`, `CommandResult`, `PlanReviewSurfacingTest.php`, `.format`, `ActivityPageTest.php`, `HostFact`, `BackupPipelineLiveE2ETest.php`, `ServerConnectionStatus`, `MountType`, `Policy`, `RestoreSafetyCheckerTest.php`, `BackupPlanReviewScreenTest.php`, `DashboardTest.php`, `PlanFinalizationScreenTest.php`, `MigrateDeployCheckboxTest.php`, `BackupPlanItem`, `AlertEvaluatorTest.php`, `BackupRunnerTest.php`, `ContainerMountParser`, `ScriptGeneratorTest.php`, `MigrationWizardPageTest.php`, `.adjust`, `ClassificationsReclassifyTest.php`, `MigrateDeployRowsTest.php`, `ServersShowTest.php`, `Illuminate\Support\Collection`, `VerificationRun`, `DiskLayoutAdvisoryUiTest.php`, `ReportPreviewPageTest.php`, `ServerVerificationPageTest.php`, `ClassificationResolution`, `ConnectionProbe`, `Classification`, `StorageSignalParser`, `ResticRepository`, `StorageMeasurementStoreTest.php`?**
-  _High betweenness centrality (0.063) - this node is a cross-community bridge._
+  _High betweenness centrality (0.066) - this node is a cross-community bridge._
 
 ### Low-confidence Hints
 _AMBIGUOUS edges — the extractor was unsure. Verify before acting on these._
