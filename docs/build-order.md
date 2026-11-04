@@ -623,3 +623,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-04 task-581 Disambiguate the /dev/shm storage assertion by application
 - 2026-11-04 task-579 Derive the stack base from compose service names, not image slugs
 - 2026-11-04 task-580 Give the compose project label mapping one owner
+- 2026-11-04 task-582 Read the real DB dump container key in Run History

@@ -454,3 +454,33 @@ it('renders unknown labels when no matching applications', function (): void {
         ->assertSee('unknown-application')
         ->assertSee('unknown-compose-project');
 });
+
+it('resolves db dump application label from container_name manifest key', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'termix-postgres-1',
+        'name' => 'termix-sunshine-postgres',
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'manifest' => [
+            'db_dumps' => [
+                ['container_name' => 'termix-postgres-1', 'slug' => 'postgres', 'engine' => 'postgres', 'status' => 'ok', 'reason' => 'done'],
+            ],
+        ],
+    ]);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->assertSee('termix-sunshine-postgres')
+        ->assertDontSee('termix-postgres-1');
+});

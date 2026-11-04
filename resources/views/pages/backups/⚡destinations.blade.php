@@ -1203,7 +1203,7 @@ new #[Title('Backup Destinations')] class extends Component {
 
     public function dbDumpApplicationLabel(\App\Models\Backup $backup, array $dump): string
     {
-        $container = $dump['container'] ?? ($dump['slug'] ?? null);
+        $container = $dump['container_name'] ?? ($dump['container'] ?? ($dump['slug'] ?? null));
 
         $application = $backup->server?->applications?->firstWhere('container_name', $container);
 
