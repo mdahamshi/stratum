@@ -592,8 +592,7 @@ it('shows failure details for failed run with error', function (): void {
         ->assertSee('Restore failed: permission denied');
 
     $html = $component->html();
-    preg_match('/<[^>]*data-test="toggle-run-details-'.$run->id.'"[^>]*>/', $html, $matches);
-    expect($matches[0] ?? '')->toContain('row-action');
+    assertElementHasClass($html, 'toggle-run-details-'.$run->id, 'row-action');
 });
 
 it('shows placeholder for failed run without error', function (): void {

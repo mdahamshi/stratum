@@ -2515,9 +2515,6 @@ it('renders destination row actions with row-action and row-action-danger classe
     $component = Livewire::test('pages::backups.destinations');
     $html = $component->html();
 
-    preg_match('/<[^>]*data-test="edit-destination-'.$destination->id.'"[^>]*>/', $html, $editMatches);
-    preg_match('/<[^>]*data-test="delete-destination-'.$destination->id.'"[^>]*>/', $html, $deleteMatches);
-
-    expect($editMatches[0] ?? '')->toContain('row-action')
-        ->and($deleteMatches[0] ?? '')->toContain('row-action-danger');
+    assertElementHasClass($html, 'edit-destination-'.$destination->id, 'row-action');
+    assertElementHasClass($html, 'delete-destination-'.$destination->id, 'row-action-danger');
 });

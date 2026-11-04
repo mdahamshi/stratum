@@ -500,9 +500,6 @@ it('renders completed backup row actions with row-action and row-action-danger c
         ->call('setActiveTab', 'history');
     $html = $component->html();
 
-    preg_match('/<[^>]*data-test="toggle-details-'.$backup->id.'"[^>]*>/', $html, $toggleMatches);
-    preg_match('/<[^>]*data-test="delete-run-'.$backup->id.'"[^>]*>/', $html, $deleteMatches);
-
-    expect($toggleMatches[0] ?? '')->toContain('row-action')
-        ->and($deleteMatches[0] ?? '')->toContain('row-action-danger');
+    assertElementHasClass($html, 'toggle-details-'.$backup->id, 'row-action');
+    assertElementHasClass($html, 'delete-run-'.$backup->id, 'row-action-danger');
 });

@@ -209,9 +209,6 @@ test('ssh key row actions use row-action classes', function (): void {
 
     $html = Livewire::test('pages::settings.ssh-keys')->html();
 
-    preg_match('/<[^>]*data-test="view-public-'.$key->id.'"[^>]*>/', $html, $viewMatches);
-    preg_match('/<[^>]*data-test="revoke-trigger-'.$key->id.'"[^>]*>/', $html, $revokeMatches);
-
-    expect($viewMatches[0] ?? '')->toContain('row-action')
-        ->and($revokeMatches[0] ?? '')->toContain('row-action-danger');
+    assertElementHasClass($html, 'view-public-'.$key->id, 'row-action');
+    assertElementHasClass($html, 'revoke-trigger-'.$key->id, 'row-action-danger');
 });

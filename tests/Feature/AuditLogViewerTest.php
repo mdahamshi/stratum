@@ -298,7 +298,5 @@ test('clear filters button uses outline styling', function (): void {
     $component = Livewire::test('pages::settings.audit-log')
         ->set('filterAction', AuditAction::SERVER_CREATE->value);
 
-    preg_match('/<[^>]*data-test="clear-audit-filters"[^>]*>/', $component->html(), $matches);
-
-    expect($matches[0] ?? '')->toContain('border-zinc-200');
+    assertElementHasClass($component->html(), 'clear-audit-filters', 'border-zinc-200');
 });

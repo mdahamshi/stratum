@@ -1235,9 +1235,7 @@ it('the scroll region tag contains focus-visible:ring-2', function (): void {
         ->call('setActiveTab', 'repositories');
 
     $html = $component->html();
-    preg_match('/<[^>]*data-test="repositories-table-scroll"[^>]*>/', $html, $m);
-    $tag = $m[0] ?? '';
-    expect($tag)->toContain('focus-visible:ring-2');
+    assertElementHasClass($html, 'repositories-table-scroll', 'focus-visible:ring-2');
 });
 
 it('renders the last backup relative time and a font-mono retention modal path', function (): void {
@@ -1305,9 +1303,6 @@ it('renders repository row actions with row-action and row-action-danger classes
         ->call('setActiveTab', 'repositories');
     $html = $component->html();
 
-    preg_match('/<[^>]*data-test="test-repository-'.$this->repository->id.'"[^>]*>/', $html, $testMatches);
-    preg_match('/<[^>]*data-test="delete-repository-'.$this->repository->id.'"[^>]*>/', $html, $deleteMatches);
-
-    expect($testMatches[0] ?? '')->toContain('row-action')
-        ->and($deleteMatches[0] ?? '')->toContain('row-action-danger');
+    assertElementHasClass($html, 'test-repository-'.$this->repository->id, 'row-action');
+    assertElementHasClass($html, 'delete-repository-'.$this->repository->id, 'row-action-danger');
 });

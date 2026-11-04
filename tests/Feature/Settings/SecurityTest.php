@@ -120,10 +120,8 @@ test('passkey registration cancel button uses outline variant', function () {
 
     $component = Livewire::test('pages::settings.security');
 
-    preg_match('/<[^>]*data-test="cancel-passkey-registration"[^>]*>/', $component->html(), $matches);
-
-    expect($matches[0] ?? '')->toContain('border-zinc-200');
-    expect($matches[0] ?? '')->not->toContain('bg-transparent');
+    assertElementHasClass($component->html(), 'cancel-passkey-registration', 'border-zinc-200');
+    assertElementLacksClass($component->html(), 'cancel-passkey-registration', 'bg-transparent');
 });
 
 test('passkey row stacks on mobile', function () {

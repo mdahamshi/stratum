@@ -345,9 +345,8 @@ test('create page with one active key auto-selects it and renders view public ke
     $component->assertSee('View public key', false)
         ->assertSee('data-test="view-public-key"', false);
 
-    preg_match('/<[^>]*data-test="view-public-key"[^>]*>/', $component->html(), $viewPublicKeyMatches);
-    expect($viewPublicKeyMatches[0] ?? '')->toContain('border-zinc-200')
-        ->and($viewPublicKeyMatches[0] ?? '')->not->toContain('bg-transparent');
+    assertElementHasClass($component->html(), 'view-public-key', 'border-zinc-200');
+    assertElementLacksClass($component->html(), 'view-public-key', 'bg-transparent');
 
     // Invoke affordance -> modal shows public key
     $component->call('viewPublic')

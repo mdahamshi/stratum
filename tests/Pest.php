@@ -838,3 +838,25 @@ function assertScrollRegion(string $html, string $label, string $minWidth): void
         ->and($html)->toContain($minWidth)
         ->and($html)->toContain('lg:min-w-full');
 }
+
+/**
+ * Assert that the opening element carrying `data-test="<dataTest>"`
+ * (button or anchor) in $html contains $class.
+ */
+function assertElementHasClass(string $html, string $dataTest, string $class): void
+{
+    preg_match('/<[^>]*data-test="'.preg_quote($dataTest, '/').'"[^>]*>/', $html, $matches);
+
+    expect($matches[0] ?? '')->toContain($class);
+}
+
+/**
+ * Assert that the opening element carrying `data-test="<dataTest>"`
+ * (button or anchor) in $html does not contain $class.
+ */
+function assertElementLacksClass(string $html, string $dataTest, string $class): void
+{
+    preg_match('/<[^>]*data-test="'.preg_quote($dataTest, '/').'"[^>]*>/', $html, $matches);
+
+    expect($matches[0] ?? '')->not->toContain($class);
+}

@@ -144,10 +144,8 @@ it('renders the timezone reset button with an outline variant', function (): voi
 
     $component = Livewire::test('pages::servers.plan', ['server' => $this->server]);
 
-    preg_match('/<[^>]*data-test="schedule-timezone-reset-'.$this->plan->id.'"[^>]*>/', $component->html(), $matches);
-
-    expect($matches[0] ?? '')->toContain('border-zinc-200');
-    expect($matches[0] ?? '')->not->toContain('bg-transparent');
+    assertElementHasClass($component->html(), 'schedule-timezone-reset-'.$this->plan->id, 'border-zinc-200');
+    assertElementLacksClass($component->html(), 'schedule-timezone-reset-'.$this->plan->id, 'bg-transparent');
 });
 
 it('does not allow updating another user\'s plan schedule', function (): void {

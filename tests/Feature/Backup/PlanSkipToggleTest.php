@@ -76,7 +76,5 @@ test('renders skip-item button with row-action class for a REQUIRED item', funct
 
     $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
 
-    preg_match('/<[^>]*data-test="skip-item-'.$planItem->id.'"[^>]*>/', $html, $matches);
-
-    expect($matches[0] ?? '')->toContain('row-action');
+    assertElementHasClass($html, 'skip-item-'.$planItem->id, 'row-action');
 });

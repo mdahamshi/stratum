@@ -17,8 +17,7 @@ test('email verification screen can be rendered', function () {
 
     $response->assertOk();
 
-    preg_match('/<[^>]*data-test="logout-button"[^>]*>/', $response->getContent(), $logoutMatches);
-    expect($logoutMatches[0] ?? '')->toContain('border-zinc-200');
+    assertElementHasClass($response->getContent(), 'logout-button', 'border-zinc-200');
 
     $response->assertSee('Log out');
 });

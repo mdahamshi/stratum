@@ -100,7 +100,5 @@ test('the servers list renders the view row action with row-action class', funct
 
     $html = Livewire::test('pages::servers.index')->html();
 
-    preg_match('/<[^>]*data-test="view-server-'.$server->id.'"[^>]*>/', $html, $matches);
-
-    expect($matches[0] ?? '')->toContain('row-action');
+    assertElementHasClass($html, 'view-server-'.$server->id, 'row-action');
 });
