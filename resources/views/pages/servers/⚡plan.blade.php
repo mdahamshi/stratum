@@ -989,7 +989,7 @@ new #[Title('Backup plan')] class extends Component {
                         {{ __('Next run:') }}
                     </flux:text>
                     <span class="font-mono text-sm text-zinc-700 dark:text-zinc-300" data-test="schedule-next-run-{{ $plan->id }}">
-                        {{ $nextRun ? $nextRun->diffForHumans() . ' (' . $nextRun->format('Y-m-d H:i') . ')' : '—' }}
+                        {{ $nextRun ? $nextRun->diffForHumans() : '—' }}
                     </span>
                     @if (!$plan->schedule_enabled || !$plan->schedule_cron)
                         <flux:badge color="slate" class="text-xs">

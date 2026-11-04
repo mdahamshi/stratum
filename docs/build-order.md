@@ -648,3 +648,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-04 task-605 Add the user display timezone with a UTC fallback
 - 2026-11-04 task-606 Add the LocalTime presentation helper
 - 2026-11-04 task-607 Add the timezone selector to Appearance settings
+- 2026-11-04 task-608 Show the plan next-run as a relative duration

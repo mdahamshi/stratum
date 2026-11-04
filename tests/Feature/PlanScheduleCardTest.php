@@ -7,6 +7,7 @@ use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\Server;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 
@@ -383,4 +384,27 @@ it('renders the server-plan sticky bar progress when a running backup exists', f
         ->assertSee('data-test="in-flight-backup"', false)
         ->assertSee('data-flux-progress', false)
         ->assertSee('refreshing live');
+});
+
+it('renders the next run as a relative duration without an absolute date', function (): void {
+    $this->travelTo(Carbon::parse('2026-01-15 00:00:00', 'UTC'));
+
+    $this->plan->update([
+        'schedule_cron' => '0 2 * * *',
+        'schedule_timezone' => 'Europe/Berlin',
+    ]);
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::servers.plan', ['server' => $this->server]);
+
+    $html = $component->html();
+
+    preg_match('/<span[^>]*data-test="schedule-next-run-'.$this->plan->id.'"[^>]*>(.*?)<\/span>/s', $html, $matches);
+    $text = trim(strip_tags($matches[1] ?? ''));
+
+    expect($text)->toContain('hour');
+    expect($text)->not->toMatch('/\d{4}-\d{2}-\d{2}/');
+
+    $this->travelBack();
 });
