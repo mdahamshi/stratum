@@ -28,4 +28,7 @@ it('is immutable (readonly)', function (): void {
 
     expect($result->exitCode)->toBe(0)
         ->and($result->stdout)->toBe('data');
+
+    $reflection = new ReflectionProperty(CommandResult::class, 'exitCode');
+    expect(fn () => $reflection->setValue($result, 1))->toThrow(Error::class);
 });

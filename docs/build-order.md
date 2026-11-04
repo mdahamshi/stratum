@@ -663,3 +663,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-04 task-620 Clean the classification and policy unit tests
 - 2026-11-04 task-621 Clean the backup, restore, and verification unit tests
 - 2026-11-04 task-622 Clean the discovery, connection, and SSH unit tests
+- 2026-11-04 task-630 Clean the scheduling, jobs, and root plumbing unit tests

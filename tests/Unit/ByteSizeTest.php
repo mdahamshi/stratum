@@ -45,10 +45,6 @@ test('KB range values', function (int $bytes, string $expected): void {
     [1_048_575, '1024 KB'],
 ]);
 
-test('exactly 1 MB renders as 1 MB', function (): void {
-    expect(ByteSize::from(1024 * 1024)->toHuman())->toBe('1 MB');
-});
-
 test('MB range values', function (int $bytes, string $expected): void {
     expect(ByteSize::from($bytes)->toHuman())->toBe($expected);
 })->with([
@@ -57,10 +53,6 @@ test('MB range values', function (int $bytes, string $expected): void {
     [50_000_000, '47.68 MB'],
 ]);
 
-test('exactly 1 GB renders as 1 GB', function (): void {
-    expect(ByteSize::from(1024 * 1024 * 1024)->toHuman())->toBe('1 GB');
-});
-
 test('GB range values', function (int $bytes, string $expected): void {
     expect(ByteSize::from($bytes)->toHuman())->toBe($expected);
 })->with([
@@ -68,10 +60,6 @@ test('GB range values', function (int $bytes, string $expected): void {
     [1_610_612_736, '1.5 GB'],
     [100_000_000_000, '93.13 GB'],
 ]);
-
-test('exactly 1 TB renders as 1 TB', function (): void {
-    expect(ByteSize::from(1024 ** 4)->toHuman())->toBe('1 TB');
-});
 
 test('TB range values', function (int $bytes, string $expected): void {
     expect(ByteSize::from($bytes)->toHuman())->toBe($expected);
