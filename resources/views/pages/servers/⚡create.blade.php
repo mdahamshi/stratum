@@ -272,7 +272,7 @@ new #[Title('Add Server')] class extends Component {
             $selectedKey = $this->activeKeys->firstWhere('id', (int) $this->ssh_key_id);
         @endphp
         @if ($selectedKey !== null)
-            <flux:button variant="ghost" size="sm" type="button" wire:click="viewPublic" data-test="view-public-key" class="mt-2">
+            <flux:button size="sm" variant="outline" icon="key" type="button" wire:click="viewPublic" data-test="view-public-key" class="mt-2">
                 {{ __('View public key') }}
             </flux:button>
         @endif

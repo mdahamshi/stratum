@@ -105,7 +105,7 @@ new #[Title('Servers')] class extends Component {
 
                             <flux:table.cell align="end">
                                 <div class="flex items-center justify-end gap-2">
-                                    <flux:button :href="route('servers.show', $server)" variant="ghost" size="sm" wire:navigate>
+                                    <flux:button size="sm" variant="outline" icon="eye" class="row-action" :href="route('servers.show', $server)" wire:navigate data-test="view-server-{{ $server->id }}">
                                         {{ __('View') }}
                                     </flux:button>
                                 </div>

@@ -91,3 +91,16 @@ test('the servers table renders as a horizontally scrollable region', function (
 
     assertScrollRegion($html, 'Servers', 'min-w-[48rem]');
 });
+
+test('the servers list renders the view row action with row-action class', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $this->actingAs($user);
+
+    $html = Livewire::test('pages::servers.index')->html();
+
+    preg_match('/<[^>]*data-test="view-server-'.$server->id.'"[^>]*>/', $html, $matches);
+
+    expect($matches[0] ?? '')->toContain('row-action');
+});
