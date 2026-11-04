@@ -1,7 +1,5 @@
 <?php
 
-use App\Contracts\CommandResult;
-use App\Contracts\ServerExecutor;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
@@ -1383,7 +1381,7 @@ test('dismiss lifecycle: dismiss hides bar, new in-flight backup re-shows it', f
         ->assertSee('Queued');
 });
 
-test('sticky bar offers Cancel for a RUNNING backup and cancelInFlightRun flips the row to CANCELED', function (): void {
+test('the sticky in-flight bar does not offer a cancel action', function (): void {
     $jellyfin = Application::factory()->create([
         'server_id' => $this->server->id,
         'slug' => 'jellyfin',
@@ -1410,7 +1408,7 @@ test('sticky bar offers Cancel for a RUNNING backup and cancelInFlightRun flips 
     ]);
 
     // A RUNNING in-flight backup
-    $runningBackup = Backup::factory()->create([
+    Backup::factory()->create([
         'server_id' => $this->server->id,
         'plan_id' => $plan->id,
         'repository_id' => backup_repository_for($this->server, $destination)->id,
@@ -1418,24 +1416,12 @@ test('sticky bar offers Cancel for a RUNNING backup and cancelInFlightRun flips 
         'started_at' => now(),
     ]);
 
-    // Mock the executor so the canceler's docker kill / disconnect are no-ops.
-    $executor = Mockery::mock(ServerExecutor::class);
-    $executor->shouldReceive('execute')->andReturn(new CommandResult(0, ''));
-    $executor->shouldReceive('disconnect')->zeroOrMoreTimes();
-    app()->instance(ServerExecutor::class, $executor);
-
     $this->actingAs($this->user);
 
-    $component = Livewire::test('pages::servers.plan', ['server' => $this->server])
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->assertSee('data-test="in-flight-backup"', false)
-        ->assertSee('data-test="cancel-in-flight-backup"', false);
-
-    $component->call('cancelInFlightRun');
-
-    $runningBackup->refresh();
-    expect($runningBackup->status)->toBe(BackupStatus::CANCELED)
-        ->and($runningBackup->completed_at)->not->toBeNull()
-        ->and($runningBackup->manifest['canceled_note'] ?? null)->toBe('Canceled by operator');
+        ->assertDontSee('data-test="cancel-in-flight-backup"', false)
+        ->assertDontSee('wire:confirm="Cancel this backup run?"', false);
 });
 
 test('the plan page polls only while a backup is in flight', function (): void {

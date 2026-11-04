@@ -26,24 +26,6 @@ new #[Title('Backup Plans')] class extends Component {
     }
 
     /**
-     * Cancel the latest in-flight backup run (with confirmation from the UI).
-     */
-    public function cancelInFlightRun(): void
-    {
-        $backup = $this->inFlightBackups->first();
-
-        if (!$backup instanceof \App\Models\Backup) {
-            return;
-        }
-
-        $this->authorize('delete', $backup);
-
-        app(\App\Services\Backup\BackupRunCanceler::class)->cancel($backup);
-
-        $this->inFlightBarDismissed = false;
-    }
-
-    /**
      * Whether the sticky in-flight bar has been dismissed by the user.
      * Reset to false when a new in-flight backup appears.
      */
@@ -195,7 +177,7 @@ new #[Title('Backup Plans')] class extends Component {
                 $badgeLabel = $latest->status->label();
                 $badgeColor = $latest->status->badgeColor();
             @endphp
-            <x-ops.in-flight variant="sticky" :label="$label" :badgeLabel="$badgeLabel" :badgeColor="$badgeColor" :percent="$latest->progress_percent" :bytes-done="$latest->progress_bytes_done" :bytes-total="$latest->progress_total_bytes" :dismiss="'dismissInFlightBar'" :cancel="'cancelInFlightRun'" data-test="in-flight-backup">
+            <x-ops.in-flight variant="sticky" :label="$label" :badgeLabel="$badgeLabel" :badgeColor="$badgeColor" :percent="$latest->progress_percent" :bytes-done="$latest->progress_bytes_done" :bytes-total="$latest->progress_total_bytes" :dismiss="'dismissInFlightBar'" data-test="in-flight-backup">
                 {{ $latest->phase?->label() }} {{ __('refreshing live') }}
             </x-ops.in-flight>
         @endif
