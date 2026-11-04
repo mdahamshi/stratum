@@ -11,7 +11,7 @@ class ResticProgressPersisterTest extends TestCase
 {
     public function test_backup_holding_50_fed_percent_done_0_40_keeps_50_and_maps_bytes_and_files(): void
     {
-        $row = Backup::factory()->make(['progress_percent' => 50.00]);
+        $row = Backup::factory()->make(['progress_percent' => 50.00, 'server_id' => 1, 'plan_id' => 1, 'repository_id' => 1]);
 
         $attributes = ResticProgressPersister::attributes($row, [
             'percent_done' => 0.40,
@@ -32,7 +32,7 @@ class ResticProgressPersisterTest extends TestCase
 
     public function test_backup_holding_10_fed_percent_done_0_60_returns_60(): void
     {
-        $row = Backup::factory()->make(['progress_percent' => 10.00]);
+        $row = Backup::factory()->make(['progress_percent' => 10.00, 'server_id' => 1, 'plan_id' => 1, 'repository_id' => 1]);
 
         $attributes = ResticProgressPersister::attributes($row, [
             'percent_done' => 0.60,
@@ -43,7 +43,7 @@ class ResticProgressPersisterTest extends TestCase
 
     public function test_restore_holding_50_fed_percent_done_0_40_keeps_50(): void
     {
-        $row = Restore::factory()->make(['progress_percent' => 50.00]);
+        $row = Restore::factory()->make(['progress_percent' => 50.00, 'server_id' => 1, 'backup_id' => 1]);
 
         $attributes = ResticProgressPersister::attributes($row, [
             'percent_done' => 0.40,
