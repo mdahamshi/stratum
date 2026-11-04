@@ -3,6 +3,7 @@
 use Carbon\CarbonImmutable;
 use Flux\Flux;
 use App\Rules\Timezone;
+use App\Support\CronSchedule;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -34,7 +35,13 @@ new #[Title('Appearance settings')] class extends Component {
     #[Computed]
     public function currentTime(): string
     {
-        return CarbonImmutable::now($this->timezone ?: config('app.timezone', 'UTC'))->format('Y-m-d H:i');
+        $zone = $this->timezone;
+
+        if ($zone === null || $zone === '' || !CronSchedule::isValidTimezone($zone)) {
+            $zone = config('app.timezone', 'UTC');
+        }
+
+        return CarbonImmutable::now($zone)->format('Y-m-d H:i');
     }
 }; ?>
 
@@ -67,7 +74,7 @@ new #[Title('Appearance settings')] class extends Component {
             </flux:select>
 
             <flux:text class="text-sm text-zinc-500">
-                {{ __('Current time: :time', ['time' => $timezone === null || $timezone === '' || in_array($timezone, timezone_identifiers_list(), true) ? $this->currentTime : Carbon\CarbonImmutable::now(config('app.timezone', 'UTC'))->format('Y-m-d H:i')]) }}
+                {{ __('Current time: :time', ['time' => $this->currentTime]) }}
             </flux:text>
 
             <flux:button data-test="timezone-save" wire:click="updateTimezone" variant="primary">

@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use Carbon\Carbon;
 use Livewire\Livewire;
 
 test('appearance timezone is prefilled from the user', function () {
@@ -42,4 +43,16 @@ test('appearance timezone saves an empty string as null', function () {
         ->assertHasNoErrors();
 
     expect($user->refresh()->timezone)->toBeNull();
+});
+
+test('appearance timezone preview falls back to app UTC for invalid value', function () {
+    Carbon::setTestNow(Carbon::parse('2026-01-15 10:00:00', 'UTC'));
+
+    $user = User::factory()->create(['timezone' => 'Asia/Jerusalem']);
+
+    Livewire::actingAs($user)->test('pages::settings.appearance')
+        ->set('timezone', 'il')
+        ->assertSeeText('Current time: 2026-01-15 10:00');
+
+    Carbon::setTestNow();
 });
