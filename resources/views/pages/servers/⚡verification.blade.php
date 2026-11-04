@@ -454,9 +454,9 @@ new #[Title('Verification')] class extends Component {
                                     {{ $run->completed_at?->diffForHumans() ?? '—' }}
                                 </flux:table.cell>
                                 <flux:table.cell align="end">
-                                    <flux:button size="sm" variant="outline" icon="chevron-down" wire:click.stop="toggleRunDetails({{ $run->id }})" data-test="toggle-run-details-{{ $run->id }}" class="row-action">
+                                    <x-row-action icon="chevron-down" wire:click.stop="toggleRunDetails({{ $run->id }})" data-test="toggle-run-details-{{ $run->id }}">
                                         {{ __('Details') }}
-                                    </flux:button>
+                                    </x-row-action>
                                 </flux:table.cell>
                             </flux:table.row>
 

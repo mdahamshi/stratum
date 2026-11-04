@@ -1343,12 +1343,12 @@ new #[Title('Backup Destinations')] class extends Component {
                                 </flux:table.cell>
                                 <flux:table.cell align="end">
                                     <div class="flex items-center gap-2 justify-end">
-                                        <flux:button size="sm" variant="outline" icon="pencil-square" class="row-action" wire:click="edit({{ $destination->id }})" data-test="edit-destination-{{ $destination->id }}">
+                                        <x-row-action icon="pencil-square" wire:click="edit({{ $destination->id }})" data-test="edit-destination-{{ $destination->id }}">
                                             {{ __('Edit') }}
-                                        </flux:button>
-                                        <flux:button size="sm" variant="outline" icon="trash" class="row-action-danger" wire:click="confirmDelete({{ $destination->id }})" data-test="delete-destination-{{ $destination->id }}">
+                                        </x-row-action>
+                                        <x-row-action danger icon="trash" wire:click="confirmDelete({{ $destination->id }})" data-test="delete-destination-{{ $destination->id }}">
                                             {{ __('Delete') }}
-                                        </flux:button>
+                                        </x-row-action>
                                     </div>
                                 </flux:table.cell>
                             </flux:table.row>
@@ -1587,24 +1587,24 @@ new #[Title('Backup Destinations')] class extends Component {
                                 </flux:table.cell>
                                 <flux:table.cell align="end">
                                     <div class="flex items-center gap-2 justify-end">
-                                        <flux:button size="sm" variant="outline" icon="check-circle" class="row-action" wire:click="testRepository({{ $repository->id }})" data-test="test-repository-{{ $repository->id }}">
+                                        <x-row-action icon="check-circle" wire:click="testRepository({{ $repository->id }})" data-test="test-repository-{{ $repository->id }}">
                                             {{ __('Test') }}
-                                        </flux:button>
-                                        <flux:button size="sm" variant="outline" icon="cog" class="row-action" wire:click="editRetention({{ $repository->id }})" data-test="retention-repository-{{ $repository->id }}">
+                                        </x-row-action>
+                                        <x-row-action icon="cog" wire:click="editRetention({{ $repository->id }})" data-test="retention-repository-{{ $repository->id }}">
                                             {{ __('Edit retention') }}
-                                        </flux:button>
-                                        <flux:button size="sm" variant="outline" icon="eye" class="row-action" wire:click="revealPassword({{ $repository->id }})" data-test="reveal-repository-{{ $repository->id }}">
+                                        </x-row-action>
+                                        <x-row-action icon="eye" wire:click="revealPassword({{ $repository->id }})" data-test="reveal-repository-{{ $repository->id }}">
                                             {{ __('Reveal') }}
-                                        </flux:button>
-                                        <flux:button size="sm" variant="outline" icon="arrow-down-tray" class="row-action" href="{{ route('recovery-kit.destination', $repository->destination) }}" data-test="recovery-kit-{{ $repository->id }}">
+                                        </x-row-action>
+                                        <x-row-action icon="arrow-down-tray" href="{{ route('recovery-kit.destination', $repository->destination) }}" data-test="recovery-kit-{{ $repository->id }}">
                                             {{ __('Recovery kit') }}
-                                        </flux:button>
-                                        <flux:button size="sm" variant="outline" icon="trash" class="row-action-danger" wire:click="confirmPurgeRepository({{ $repository->id }})" data-test="purge-repository-{{ $repository->id }}">
+                                        </x-row-action>
+                                        <x-row-action danger icon="trash" wire:click="confirmPurgeRepository({{ $repository->id }})" data-test="purge-repository-{{ $repository->id }}">
                                             {{ __('Purge repository') }}
-                                        </flux:button>
-                                        <flux:button size="sm" variant="outline" icon="x-circle" class="row-action-danger" wire:click="confirmDeleteRepository({{ $repository->id }})" data-test="delete-repository-{{ $repository->id }}">
+                                        </x-row-action>
+                                        <x-row-action danger icon="x-circle" wire:click="confirmDeleteRepository({{ $repository->id }})" data-test="delete-repository-{{ $repository->id }}">
                                             {{ __('Delete records') }}
-                                        </flux:button>
+                                        </x-row-action>
                                     </div>
                                 </flux:table.cell>
                             </flux:table.row>
@@ -1836,9 +1836,9 @@ new #[Title('Backup Destinations')] class extends Component {
                                     {{-- `.stop` so the button is the only handler that fires: without
                                           it the click would also bubble to the row-level wire:click
                                           above and toggleDetails would run twice, collapsing the row. --}}
-                                    <flux:button size="sm" variant="outline" icon="chevron-down" class="row-action" wire:click.stop="toggleDetails({{ $backup->id }})" data-test="toggle-details-{{ $backup->id }}">
+                                    <x-row-action icon="chevron-down" wire:click.stop="toggleDetails({{ $backup->id }})" data-test="toggle-details-{{ $backup->id }}">
                                         {{ __('Details') }}
-                                    </flux:button>
+                                    </x-row-action>
                                 </flux:table.cell>
                                 <flux:table.cell align="end">
                                     @php
@@ -1846,13 +1846,13 @@ new #[Title('Backup Destinations')] class extends Component {
                                         $isInFlight = $isQueued || $backup->status === \App\Enums\BackupStatus::RUNNING;
                                     @endphp
                                     @if ($isQueued || $backup->status === \App\Enums\BackupStatus::RUNNING)
-                                        <flux:button size="sm" variant="outline" icon="x-circle" class="row-action" wire:click.stop="confirmCancelRun({{ $backup->id }})" data-test="cancel-run-{{ $backup->id }}">
+                                        <x-row-action icon="x-circle" wire:click.stop="confirmCancelRun({{ $backup->id }})" data-test="cancel-run-{{ $backup->id }}">
                                             {{ __('Cancel') }}
-                                        </flux:button>
+                                        </x-row-action>
                                     @elseif (!$isInFlight)
-                                        <flux:button size="sm" variant="outline" icon="trash" class="row-action-danger" wire:click.stop="confirmDeleteRun({{ $backup->id }})" data-test="delete-run-{{ $backup->id }}">
+                                        <x-row-action danger icon="trash" wire:click.stop="confirmDeleteRun({{ $backup->id }})" data-test="delete-run-{{ $backup->id }}">
                                             {{ __('Delete') }}
-                                        </flux:button>
+                                        </x-row-action>
                                     @endif
                                 </flux:table.cell>
                             </flux:table.row>

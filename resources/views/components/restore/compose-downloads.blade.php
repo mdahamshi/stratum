@@ -6,10 +6,10 @@
             <div>
                 <span>{{ $labels[$entry['project']] ?? 'unknown-compose-project' }}</span>
                 @foreach ($entry['files'] as $file)
-                    <flux:button size="sm" variant="outline" icon="arrow-down-tray" wire:click="downloadCompose({{ $restore->id }}, @js($entry['project']), @js($file))" data-test="download-compose" class="row-action">{{ __('Download :file', ['file' => $file]) }}</flux:button>
+                    <x-row-action icon="arrow-down-tray" wire:click="downloadCompose({{ $restore->id }}, @js($entry['project']), @js($file))" data-test="download-compose">{{ __('Download :file', ['file' => $file]) }}</x-row-action>
                 @endforeach
                 @if ($entry['has_env'])
-                    <flux:button size="sm" variant="outline" icon="arrow-down-tray" wire:click="downloadEnv({{ $restore->id }}, @js($entry['project']))" data-test="download-env" class="row-action">{{ __('Download .env') }}</flux:button>
+                    <x-row-action icon="arrow-down-tray" wire:click="downloadEnv({{ $restore->id }}, @js($entry['project']))" data-test="download-env">{{ __('Download .env') }}</x-row-action>
                 @endif
             </div>
         @endforeach

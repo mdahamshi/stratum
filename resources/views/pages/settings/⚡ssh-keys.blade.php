@@ -258,14 +258,14 @@ new #[Title('SSH Keys')] class extends Component {
                             <flux:table.cell>{{ $key->created_at?->diffForHumans() }}</flux:table.cell>
                             <flux:table.cell align="end">
                                 <div class="flex justify-end gap-1">
-                                    <flux:button size="sm" variant="outline" icon="eye" wire:click="viewPublic({{ $key->id }})" data-test="view-public-{{ $key->id }}" class="row-action">
+                                    <x-row-action icon="eye" wire:click="viewPublic({{ $key->id }})" data-test="view-public-{{ $key->id }}">
                                         {{ __('View public') }}
-                                    </flux:button>
+                                    </x-row-action>
 
                                     @if ($key->is_active)
-                                        <flux:button size="sm" variant="outline" icon="x-circle" wire:click="confirmRevoke({{ $key->id }})" data-test="revoke-trigger-{{ $key->id }}" class="row-action-danger">
+                                        <x-row-action danger icon="x-circle" wire:click="confirmRevoke({{ $key->id }})" data-test="revoke-trigger-{{ $key->id }}">
                                             {{ __('Revoke') }}
-                                        </flux:button>
+                                        </x-row-action>
                                     @endif
                                 </div>
                             </flux:table.cell>

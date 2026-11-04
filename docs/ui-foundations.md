@@ -276,18 +276,18 @@ Button matrix by view region:
 
 - Page-header and main actions: `variant="primary"` at Flux's default size.
 - Secondary and toolbar actions: variant="outline" or variant="filled" at the default size; compact filter toolbars and form helpers may use size="sm".
-- Table row actions: `size="sm" variant="outline"` plus `class="row-action"`, an `icon`, and a visible label.
-- Destructive table row actions: `size="sm" variant="outline"` plus `class="row-action-danger"`.
+- Table row actions render through `<x-row-action>` (it supplies `size="sm" variant="outline"` and `class="row-action"`), pass an `icon` and a visible label, and forward `wire:click`/`href`/`data-test` as ordinary attributes.
+- Destructive table row actions use `<x-row-action danger>`.
 - Inline micro-actions inside dense forms: `size="xs" variant="outline"`.
-- Icon-only row actions: `size="sm"` square `variant="outline"` plus `aria-label` and a `title` or tooltip.
+- Icon-only row actions use `<x-row-action square icon="…" aria-label="…" title="…">` with an empty slot.
 - Modal confirms: `variant="primary"` or `variant="danger"` at the default size.
 
 `variant="ghost"` is reserved for icon-only controls.
 
 Flux limitation: the `color` prop is applied only when `variant="primary"`
 (`vendor/livewire/flux/stubs/resources/views/flux/button/index.blade.php:147`), so
-colored outlines use `.row-action` and `.row-action-danger`, defined in
-`resources/css/app.css` unlayered so they override Flux's outline utilities.
+`.row-action` and `.row-action-danger` are emitted by `<x-row-action>` and defined
+unlayered in `resources/css/app.css` so they override Flux's outline utilities.
 
 ## General screen rules
 - **Responsive:** Flux sidebar owns mobile collapse; grids follow the `sm:grid-cols-2 lg:grid-cols-4` rhythm like the server host-facts grid. Tables scroll inside `ui-table-scroll-area`; never a separate mobile table layout.

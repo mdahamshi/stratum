@@ -257,7 +257,7 @@ new #[Title('Security settings')] class extends Component {
                                     </div>
                                 </div>
 
-                                <flux:button size="sm" square variant="outline" icon="trash" icon:variant="outline" wire:click="confirmDelete({{ $passkey['id'] }})" class="shrink-0 row-action-danger" aria-label="{{ __('Delete passkey') }}" title="{{ __('Delete passkey') }}" />
+                                <x-row-action danger square icon="trash" icon:variant="outline" wire:click="confirmDelete({{ $passkey['id'] }})" class="shrink-0" aria-label="{{ __('Delete passkey') }}" title="{{ __('Delete passkey') }}" />
                             </div>
                         @empty
                             <div class="p-8 text-center">

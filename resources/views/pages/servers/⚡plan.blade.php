@@ -775,13 +775,13 @@ new #[Title('Backup plan')] class extends Component {
                         @endforeach
 
                         @if ($hasDiffOverflow)
-                            <flux:button size="sm" variant="outline" wire:click="togglePlanDiff({{ $plan->id }})" data-test="plan-diff-toggle-{{ $plan->id }}" class="row-action">
+                            <x-row-action wire:click="togglePlanDiff({{ $plan->id }})" data-test="plan-diff-toggle-{{ $plan->id }}">
                                 @if ($planDiffExpanded)
                                     {{ __('Show fewer changes') }}
                                 @else
                                     {{ __('Show all :count changes', ['count' => $diff->count()]) }}
                                 @endif
-                            </flux:button>
+                            </x-row-action>
                         @endif
                     </div>
                 @else
@@ -1165,14 +1165,14 @@ new #[Title('Backup plan')] class extends Component {
                                         <flux:icon.arrow-path variant="mini" class="size-4 text-amber-500" data-test="review-row-{{ $item->id }}" />
                                     @endif
                                     @if (in_array($item->policy, [Policy::REQUIRED, Policy::REVIEW, Policy::ASK], true))
-                                        <flux:button size="sm" variant="outline" wire:click="togglePlanItemSkip({{ $item->id }})" data-test="skip-item-{{ $item->id }}" class="row-action">
+                                        <x-row-action wire:click="togglePlanItemSkip({{ $item->id }})" data-test="skip-item-{{ $item->id }}">
                                             {{ __('Skip') }}
-                                        </flux:button>
+                                        </x-row-action>
                                     @endif
                                     @if ($item->storageItem?->plan_skip)
-                                        <flux:button size="sm" variant="outline" wire:click="togglePlanItemSkip({{ $item->id }})" data-test="unskip-item-{{ $item->id }}" class="row-action">
+                                        <x-row-action wire:click="togglePlanItemSkip({{ $item->id }})" data-test="unskip-item-{{ $item->id }}">
                                             {{ __('Unskip') }}
-                                        </flux:button>
+                                        </x-row-action>
                                     @endif
                                 </div>
                             </flux:table.cell>
