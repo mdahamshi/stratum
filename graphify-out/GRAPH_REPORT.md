@@ -1,7 +1,7 @@
 # Graph Report - stratum  (2026-11-04)
 
 ## Corpus Check
-- 956 files · ~648,983 words
+- 956 files · ~649,005 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 27 file(s) not represented in the graph (top: (none) 19, .shell 3, .example 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `5893f819`
+- Built from commit: `4c31eda9`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1646,7 +1646,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `CommandResult` be split into smaller, more focused modules?**
   _Cohesion score 0.041471048513302036 - nodes in this community are weakly interconnected._
 - **Why does `User` connect `User` to `RunFeed.php`, `DeploymentPlanner`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `User`, `ReportExportsTest.php`, `BackupPlanItem`, `MigrationDeployerTest.php`, `ExecutionAlertsTest.php`, `VerificationRunStatus`, `ServerAddDestinationModalTest.php`, `RepositoriesTabTest.php`, `DashboardTest.php`, `SshServerExecutorTest.php`, `ClassificationResultsPageTest.php`, `BackupPlanBuilderTest.php`, `CollectStorageMeasurementsJob`, `BackupDestinationRequiredFieldsTest.php`, `DestinationTestConnectionUiTest.php`, `PlanScheduleCardTest.php`, `RunMigrationJobTest.php`, `VerificationCadenceTest.php`, `MigrateDeployRowsTest.php`, `DeployRecordingExecutor`, `BackupDestination`, `ServerVerificationPageTest.php`, `AuditLogger`, `ResticRepository`, `HostFact`, `RecoveryScoreCalculatorTest.php`, `ServersCreateTest.php`, `BackupRepository`, `BackupDestinationsPageTest.php`, `MetricsCollectorTest.php`, `RestoreAdversarialSweepTest.php`, `RestoresCreatePageTest.php`, `RetentionSetNotAllZero`, `ServerOwnedModelPoliciesTest.php`, `Illuminate\Contracts\Queue\ShouldQueue`, `ReportPreviewPageTest.php`, `SshKeyGenerator`, `Livewire\Livewire`, `PlanFinalizationScreenTest.php`, `AuditAction`, `Illuminate\Foundation\Testing\RefreshDatabase`, `RestoreFileBrowserTest.php`, `VerificationRunKind`, `ServersShowTest.php`, `DiskLayoutAdvisoryUiTest.php`, `PlanDiffServiceTest.php`, `EmailVerificationTest.php`, `SshKeysManageTest.php`, `AlertsIndexPageTest.php`, `ClassificationEditCorrectionTest.php`, `BackupFailureModesE2ETest.php`, `BackupRunner`, `ReportSnapshotBuilderTest.php`, `RestoreTargetServerTest.php`, `PlanReviewSurfacingTest.php`, `PlansIndexListTest.php`, `UserClassificationCorrection`, `RunBackupPlanJob`, `RunVerificationNowUiTest.php`, `BackupPipelineLiveE2ETest.php`, `Backup`, `AuditResult`, `BackupPlanReviewScreenTest.php`, `BackupRepositoryTest.php`, `BackupPlanLatestFinalizedTest.php`, `AlertEvaluatorTest.php`, `Findings`, `ActivityPageTest.php`, `BackupPlan`, `AuditLogViewerTest.php`, `ClassificationsReclassifyTest.php`, `MigrationWizardPageTest.php`, `BackupStatus`, `ServersEditTest.php`, `PlanDiffViewTest.php`, `BackupDriver`, `RestoreStatus`, `MetricsIndexPageTest.php`, `BackupDestinationEncryptionTest.php`, `BackupDestinationOwnershipTest.php`, `LivewireUpdateThrottleTest.php`, `PlanFinalizationTest.php`, `CleanupOldBackupsJob`, `ClassificationLikelyOverrideTest.php`, `ClassificationLikelyConfirmationTest.php`, `UserFactory.php`, `HostKeyAcceptUiTest.php`, `ClassificationConfidentOverrideTest.php`, `BackupPlanBuilderSharedMountTest.php`, `SweepRestoreTreesJobTest.php`, `ServerPreferredDestinationTest.php`, `StorageItem`, `Batch 2 — structural`, `SecurityTest.php`, `OwnsViaServerTest.php`, `BackupDestination`, `RestoreIncludePathsTest.php`, `CredentialLeakRegressionTest.php`, `DataNature`, `AuditLog`, `ClassificationRunnerTest.php`, `AuthenticationTest.php`, `UserSshKeyTest.php`?**
-  _High betweenness centrality (0.066) - this node is a cross-community bridge._
+  _High betweenness centrality (0.065) - this node is a cross-community bridge._
 
 ### Low-confidence Hints
 _AMBIGUOUS edges — the extractor was unsure. Verify before acting on these._
