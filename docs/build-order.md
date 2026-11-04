@@ -645,3 +645,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-04 task-602 Route every row action through one x-row-action component
 - 2026-11-04 task-603 Close the finalize modal after a successful finalize
 - 2026-11-04 task-604 Close the confirm-run modal after confirming the scripts
+- 2026-11-04 task-605 Add the user display timezone with a UTC fallback
