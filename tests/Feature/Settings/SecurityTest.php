@@ -131,5 +131,7 @@ test('passkey row stacks on mobile', function () {
     expect($html)->toContain('min-w-0')
         ->and($html)->toContain('truncate')
         ->and($html)->toContain('shrink-0')
-        ->and($html)->toContain('space-y-1 min-w-0');
+        ->and($html)->toContain('space-y-1 min-w-0')
+        ->and($html)->toContain('row-action-danger')
+        ->and($html)->toContain('aria-label="Delete passkey"');
 });

@@ -286,3 +286,19 @@ test('the audit log table renders as a horizontally scrollable region', function
 
     assertScrollRegion($html, 'Audit log', 'min-w-[48rem]');
 });
+
+test('clear filters button uses outline styling', function (): void {
+    $owner = User::factory()->create();
+
+    AuditLog::factory()->create(['user_id' => $owner->id, 'action' => AuditAction::SERVER_CREATE, 'resource_label' => 'entry-1']);
+
+    $this->actingAs($owner)
+        ->withSession(['auth.password_confirmed_at' => time()]);
+
+    $component = Livewire::test('pages::settings.audit-log')
+        ->set('filterAction', AuditAction::SERVER_CREATE->value);
+
+    preg_match('/<[^>]*data-test="clear-audit-filters"[^>]*>/', $component->html(), $matches);
+
+    expect($matches[0] ?? '')->toContain('border-zinc-200');
+});

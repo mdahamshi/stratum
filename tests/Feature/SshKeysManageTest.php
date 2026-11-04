@@ -200,3 +200,18 @@ test('the generate form wraps on mobile', function (): void {
         ->assertSeeHtml('flex flex-wrap items-end gap-3')
         ->assertSee('Generate');
 });
+
+test('ssh key row actions use row-action classes', function (): void {
+    $user = User::factory()->create();
+    $key = UserSshKey::factory()->create(['user_id' => $user->id]);
+
+    $this->actingAs($user);
+
+    $html = Livewire::test('pages::settings.ssh-keys')->html();
+
+    preg_match('/<[^>]*data-test="view-public-'.$key->id.'"[^>]*>/', $html, $viewMatches);
+    preg_match('/<[^>]*data-test="revoke-trigger-'.$key->id.'"[^>]*>/', $html, $revokeMatches);
+
+    expect($viewMatches[0] ?? '')->toContain('row-action')
+        ->and($revokeMatches[0] ?? '')->toContain('row-action-danger');
+});

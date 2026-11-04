@@ -632,3 +632,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-04 task-588 Give server list and key actions the standard button treatment
 - 2026-11-04 task-589 Give classification cancel actions the standard button treatment
 - 2026-11-04 task-590 Give verification and plan row actions the standard button treatment
+- 2026-11-04 task-591 Give settings action buttons the standard button treatment

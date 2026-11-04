@@ -157,7 +157,7 @@ new #[Title('Audit Log')] class extends Component {
             </div>
 
             @if ($this->filterUserId || $this->filterAction || $this->filterResult || $this->filterDate)
-                <flux:button variant="ghost" size="sm" wire:click="resetFilters">
+                <flux:button size="sm" variant="outline" icon="x-mark" wire:click="resetFilters" data-test="clear-audit-filters">
                     {{ __('Clear filters') }}
                 </flux:button>
             @endif
