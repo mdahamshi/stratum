@@ -62,3 +62,21 @@ test('a plan item from another user server is rejected', function (): void {
         ->call('togglePlanItemSkip', $otherPlanItem->id))
         ->toThrow(ModelNotFoundException::class);
 });
+
+test('renders skip-item button with row-action class for a REQUIRED item', function (): void {
+    $app = Application::factory()->create(['server_id' => $this->server->id, 'name' => 'App']);
+    $item = StorageItem::factory()->forApplication($app, 'data', '/data')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 1000]);
+    Classification::factory()->persistent()->create(['storage_item_id' => $item->id]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    $planItem = BackupPlanItem::where('plan_id', $plan->id)->where('storage_item_id', $item->id)->firstOrFail();
+
+    $this->actingAs($this->user);
+
+    $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
+
+    preg_match('/<[^>]*data-test="skip-item-'.$planItem->id.'"[^>]*>/', $html, $matches);
+
+    expect($matches[0] ?? '')->toContain('row-action');
+});

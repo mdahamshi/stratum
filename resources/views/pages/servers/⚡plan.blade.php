@@ -775,7 +775,7 @@ new #[Title('Backup plan')] class extends Component {
                         @endforeach
 
                         @if ($hasDiffOverflow)
-                            <flux:button variant="ghost" size="xs" wire:click="togglePlanDiff({{ $plan->id }})" data-test="plan-diff-toggle-{{ $plan->id }}">
+                            <flux:button size="sm" variant="outline" wire:click="togglePlanDiff({{ $plan->id }})" data-test="plan-diff-toggle-{{ $plan->id }}" class="row-action">
                                 @if ($planDiffExpanded)
                                     {{ __('Show fewer changes') }}
                                 @else
@@ -1165,12 +1165,12 @@ new #[Title('Backup plan')] class extends Component {
                                         <flux:icon.arrow-path variant="mini" class="size-4 text-amber-500" data-test="review-row-{{ $item->id }}" />
                                     @endif
                                     @if (in_array($item->policy, [Policy::REQUIRED, Policy::REVIEW, Policy::ASK], true))
-                                        <flux:button size="xs" variant="ghost" wire:click="togglePlanItemSkip({{ $item->id }})" data-test="skip-item-{{ $item->id }}">
+                                        <flux:button size="sm" variant="outline" wire:click="togglePlanItemSkip({{ $item->id }})" data-test="skip-item-{{ $item->id }}" class="row-action">
                                             {{ __('Skip') }}
                                         </flux:button>
                                     @endif
                                     @if ($item->storageItem?->plan_skip)
-                                        <flux:button size="xs" variant="ghost" wire:click="togglePlanItemSkip({{ $item->id }})" data-test="unskip-item-{{ $item->id }}">
+                                        <flux:button size="sm" variant="outline" wire:click="togglePlanItemSkip({{ $item->id }})" data-test="unskip-item-{{ $item->id }}" class="row-action">
                                             {{ __('Unskip') }}
                                         </flux:button>
                                     @endif

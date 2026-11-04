@@ -30,7 +30,9 @@ new #[Title('Verification')] class extends Component {
     public ?int $runId = null;
 
     public bool $verificationPending = false;
+
     public bool $integrityPending = false;
+
     public bool $opsBarDismissed = false;
 
     public ?int $expandedRunId = null;
@@ -452,7 +454,7 @@ new #[Title('Verification')] class extends Component {
                                     {{ $run->completed_at?->diffForHumans() ?? '—' }}
                                 </flux:table.cell>
                                 <flux:table.cell align="end">
-                                    <flux:button variant="ghost" size="xs" icon="chevron-down" wire:click.stop="toggleRunDetails({{ $run->id }})" data-test="toggle-run-details-{{ $run->id }}">
+                                    <flux:button size="sm" variant="outline" icon="chevron-down" wire:click.stop="toggleRunDetails({{ $run->id }})" data-test="toggle-run-details-{{ $run->id }}" class="row-action">
                                         {{ __('Details') }}
                                     </flux:button>
                                 </flux:table.cell>

@@ -585,11 +585,15 @@ it('shows failure details for failed run with error', function (): void {
     ]);
 
     $this->actingAs($f['user']);
-    Livewire::test('pages::servers.verification', ['server' => $f['server']])
-        ->call('toggleRunDetails', $run->id)
-        ->assertSeeHtml('data-test="toggle-run-details-'.$run->id.'"')
+    $component = Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleRunDetails', $run->id);
+    $component->assertSeeHtml('data-test="toggle-run-details-'.$run->id.'"')
         ->assertSeeHtml('data-test="run-details-'.$run->id.'"')
         ->assertSee('Restore failed: permission denied');
+
+    $html = $component->html();
+    preg_match('/<[^>]*data-test="toggle-run-details-'.$run->id.'"[^>]*>/', $html, $matches);
+    expect($matches[0] ?? '')->toContain('row-action');
 });
 
 it('shows placeholder for failed run without error', function (): void {
