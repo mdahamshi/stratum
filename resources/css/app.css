@@ -108,3 +108,32 @@ select:focus[data-flux-control] {
         color: #171717 !important;
     }
 }
+.row-action {
+    color: var(--color-access-blue);
+    border-color: color-mix(in oklab, var(--color-access-blue), transparent 65%);
+}
+
+.row-action:hover {
+    border-color: color-mix(in oklab, var(--color-access-blue), transparent 35%);
+    background-color: color-mix(in oklab, var(--color-access-blue), transparent 92%);
+}
+
+.row-action-danger {
+    color: var(--color-red-600);
+    border-color: color-mix(in oklab, var(--color-red-600), transparent 65%);
+}
+
+.dark .row-action-danger {
+    color: var(--color-red-400);
+    border-color: color-mix(in oklab, var(--color-red-400), transparent 65%);
+}
+
+.row-action-danger:hover {
+    border-color: color-mix(in oklab, var(--color-red-600), transparent 35%);
+    background-color: color-mix(in oklab, var(--color-red-600), transparent 92%);
+}
+
+.dark .row-action-danger:hover {
+    border-color: color-mix(in oklab, var(--color-red-400), transparent 35%);
+    background-color: color-mix(in oklab, var(--color-red-400), transparent 92%);
+}

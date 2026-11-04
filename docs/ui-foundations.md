@@ -263,20 +263,31 @@ Flux button slots wrap content in a `<span>` during loading, and the Tailwind pr
 **Unsafe: slot icons on `wire:click` buttons** — always use `icon=` prop instead. The 8 shipped-broken buttons are listed in `.ai/rules/pages.md` §Flux button icons.
 
 ## Buttons: variant & size hierarchy
-Variant encodes action weight per view region, not global page identity. (1) One
-primary per view region — the region's single main action. (2) primary is for:
-page-header main actions (Re-scan, Add Destination), form submits, empty-state CTAs,
-modal confirm buttons. (3) outline/filled for secondary actions beside a primary.
-(4) danger for destructive actions (delete, revoke). (5) Row-level/inline actions:
-size=xs + outline (or ghost for icon-only); never default-size buttons inside rows.
-(6) Sizes: size=xs is for row-level only — every other action renders at Flux's
-default size; no size=sm on page-level or modal-confirm buttons. (7) Same action
-family keeps the same icon everywhere (arrow-path for scan/classify, play for run
-actions) regardless of variant. Documented deliberate exception: a row's single
-corrective action may be size=xs variant=primary to draw the eye — currently only
-classifications/⚡index: Resolve N unresolved. Never add a second primary to the
-same row/region. Re-classify (xs outline, row header) vs Re-scan (primary, page
-header) is an intentional context difference, not drift.
+Variant encodes action weight per view region, not global page identity. One
+primary per view region — the region's single main action; primary is also for
+form submits, empty-state CTAs, page-header main actions (Re-scan, Add
+Destination), and modal confirm buttons. Same action family keeps the same
+icon everywhere (arrow-path for scan/classify, play for run actions) regardless
+of variant. Never add a second primary to the same row/region. Re-classify
+(xs outline, row header) vs Re-scan (primary, page header) is an intentional
+context difference, not drift.
+
+Button matrix by view region:
+
+- Page-header and main actions: `variant="primary"` at Flux's default size.
+- Secondary and toolbar actions: `variant="outline"` or `variant="filled"` at the default size.
+- Table row actions: `size="sm" variant="outline"` plus `class="row-action"`, an `icon`, and a visible label.
+- Destructive table row actions: `size="sm" variant="outline"` plus `class="row-action-danger"`.
+- Inline micro-actions inside dense forms: `size="xs" variant="outline"`.
+- Icon-only row actions: `size="sm"` square `variant="outline"` plus `aria-label` and a `title` or tooltip.
+- Modal confirms: `variant="primary"` or `variant="danger"` at the default size.
+
+`variant="ghost"` is reserved for icon-only controls.
+
+Flux limitation: the `color` prop is applied only when `variant="primary"`
+(`vendor/livewire/flux/stubs/resources/views/flux/button/index.blade.php:147`), so
+colored outlines use `.row-action` and `.row-action-danger`, defined in
+`resources/css/app.css` unlayered so they override Flux's outline utilities.
 
 ## General screen rules
 - **Responsive:** Flux sidebar owns mobile collapse; grids follow the `sm:grid-cols-2 lg:grid-cols-4` rhythm like the server host-facts grid. Tables scroll inside `ui-table-scroll-area`; never a separate mobile table layout.
