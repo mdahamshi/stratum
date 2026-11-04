@@ -640,3 +640,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-04 task-596 Align the button docs with the shipped compact actions
 - 2026-11-04 task-600 Make ResticProgressPersisterTest independent of the shared test database
 - 2026-11-04 task-601 Use the Access Blue token on the relaunch copy button
+- 2026-11-04 task-598 Label the repository delete row action as Delete records

@@ -1603,7 +1603,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                             {{ __('Purge repository') }}
                                         </flux:button>
                                         <flux:button size="sm" variant="outline" icon="x-circle" class="row-action-danger" wire:click="confirmDeleteRepository({{ $repository->id }})" data-test="delete-repository-{{ $repository->id }}">
-                                            {{ __('Delete') }}
+                                            {{ __('Delete records') }}
                                         </flux:button>
                                     </div>
                                 </flux:table.cell>

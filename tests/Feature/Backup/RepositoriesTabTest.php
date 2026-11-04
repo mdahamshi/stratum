@@ -1270,6 +1270,7 @@ it('renders the repository row actions with consistent labels', function (): voi
         ->call('setActiveTab', 'repositories')
         ->assertSee('Edit retention')
         ->assertSee('Purge repository')
+        ->assertSee('Delete records')
         ->assertDontSee('Purge snapshots');
 });
 
