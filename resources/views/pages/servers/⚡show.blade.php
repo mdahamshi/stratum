@@ -649,6 +649,8 @@ new #[Title('Server')] class extends Component {
 
         Flux::toast(variant: 'success', text: __('Marked as run. Restore-safety verification is part of Phase 8.'));
 
+        Flux::modal("confirm-run-{$advisoryId}")->close();
+
         unset($this->diskLayoutAdvisories, $this->flaggedItems);
     }
 

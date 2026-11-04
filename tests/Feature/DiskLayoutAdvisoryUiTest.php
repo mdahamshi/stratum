@@ -169,7 +169,8 @@ it('confirms the run and transitions to USER_CONFIRMED_RUN', function (): void {
 
     Livewire::test('pages::servers.show', ['server' => $f['server']])
         ->call('confirmRun', $advisory->id)
-        ->assertHasNoErrors();
+        ->assertHasNoErrors()
+        ->assertDispatched('modal-close', name: "confirm-run-{$advisory->id}");
 
     $advisory->refresh();
 
