@@ -956,7 +956,7 @@ new #[Title('Backup plan')] class extends Component {
 
                 <flux:field>
                     <flux:label>{{ __('Timezone') }}</flux:label>
-                    <flux:input :value="$plan->schedule_timezone" wire:change="$wire.updatePlanSchedule({{ $plan->id }}, 'schedule_timezone', $event.target.value)" placeholder="{{ config('app.timezone') }}" list="timezone-options" class="max-w-xs" data-test="schedule-timezone-{{ $plan->id }}" />
+                    <x-timezone-input :value="$plan->schedule_timezone" wire:change="$wire.updatePlanSchedule({{ $plan->id }}, 'schedule_timezone', $event.target.value)" placeholder="{{ config('app.timezone') }}" class="max-w-xs" data-test="schedule-timezone-{{ $plan->id }}" />
                     <flux:text class="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
                         {{ __('Optional. Uses server/app timezone when empty.') }}</flux:text>
                     <flux:error name="plan.schedule_timezone" />
@@ -1310,10 +1310,4 @@ new #[Title('Backup plan')] class extends Component {
         </form>
     </flux:modal>
 
-    {{-- Shared autocomplete source for schedule-timezone input --}}
-    <datalist id="timezone-options">
-        @foreach (timezone_identifiers_list() as $identifier)
-            <option value="{{ $identifier }}"></option>
-        @endforeach
-    </datalist>
 </section>

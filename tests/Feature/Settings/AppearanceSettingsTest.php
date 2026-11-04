@@ -56,3 +56,13 @@ test('appearance timezone preview falls back to app UTC for invalid value', func
 
     Carbon::setTestNow();
 });
+
+test('appearance timezone offers the IANA datalist', function () {
+    $user = User::factory()->create();
+
+    $html = Livewire::actingAs($user)->test('pages::settings.appearance')->html();
+
+    expect($html)->toContain('list="timezone-options"')
+        ->and($html)->toContain('<datalist id="timezone-options">')
+        ->and($html)->toContain('<option value="Asia/Jerusalem">');
+});

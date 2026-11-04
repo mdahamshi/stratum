@@ -66,12 +66,11 @@ new #[Title('Appearance settings')] class extends Component {
         </flux:text>
 
         <div class="mt-4 space-y-4">
-            <flux:select wire:model="timezone" :label="__('Timezone')">
-                <flux:select.option value="">{{ __('Use app default (:tz)', ['tz' => config('app.timezone', 'UTC')]) }}</flux:select.option>
-                @foreach (timezone_identifiers_list() as $identifier)
-                    <flux:select.option value="{{ $identifier }}">{{ $identifier }}</flux:select.option>
-                @endforeach
-            </flux:select>
+            <x-timezone-input wire:model="timezone" :value="$timezone" :label="__('Timezone')" data-test="appearance-timezone" />
+
+            <flux:text>
+                {{ __('Leave empty to use app default (:tz).', ['tz' => config('app.timezone', 'UTC')]) }}
+            </flux:text>
 
             <flux:text class="text-sm text-zinc-500">
                 {{ __('Current time: :time', ['time' => $this->currentTime]) }}
