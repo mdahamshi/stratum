@@ -113,6 +113,12 @@ select:focus[data-flux-control] {
     border-color: color-mix(in oklab, var(--color-access-blue), transparent 65%);
 }
 
+/* Midnight Navy surface (#14243a) keeps the dark Access Blue (#60a5fa) and red-400
+   (#f87171) labels above 4.5:1 contrast against Flux's dark:bg-zinc-700 (#404040). */
+.dark .row-action {
+    background-color: var(--color-midnight-navy);
+}
+
 .row-action:hover {
     border-color: color-mix(in oklab, var(--color-access-blue), transparent 35%);
     background-color: color-mix(in oklab, var(--color-access-blue), transparent 92%);
@@ -126,6 +132,7 @@ select:focus[data-flux-control] {
 .dark .row-action-danger {
     color: var(--color-red-400);
     border-color: color-mix(in oklab, var(--color-red-400), transparent 65%);
+    background-color: var(--color-midnight-navy);
 }
 
 .row-action-danger:hover {
