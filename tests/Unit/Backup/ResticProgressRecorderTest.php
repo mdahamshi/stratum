@@ -43,10 +43,12 @@ class ResticProgressRecorderTest extends TestCase
 
         $recorder = new ResticProgressRecorder($executor);
 
-        $recorder->capture($server, 'container', function (): void {
+        $persisted = false;
+        $recorder->capture($server, 'container', function () use (&$persisted): void {
+            $persisted = true;
             $this->fail('persist should not be called');
         });
 
-        $this->assertTrue(true);
+        expect($persisted)->toBeFalse();
     }
 }
