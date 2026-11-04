@@ -275,7 +275,7 @@ context difference, not drift.
 Button matrix by view region:
 
 - Page-header and main actions: `variant="primary"` at Flux's default size.
-- Secondary and toolbar actions: `variant="outline"` or `variant="filled"` at the default size.
+- Secondary and toolbar actions: variant="outline" or variant="filled" at the default size; compact filter toolbars and form helpers may use size="sm".
 - Table row actions: `size="sm" variant="outline"` plus `class="row-action"`, an `icon`, and a visible label.
 - Destructive table row actions: `size="sm" variant="outline"` plus `class="row-action-danger"`.
 - Inline micro-actions inside dense forms: `size="xs" variant="outline"`.

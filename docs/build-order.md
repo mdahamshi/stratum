@@ -637,3 +637,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-04 task-593 Give the passkey registration Cancel action a visible button
 - 2026-11-04 task-594 Give the plan timezone reset action a visible button
 - 2026-11-04 task-595 Meet contrast on dark row-action buttons
+- 2026-11-04 task-596 Align the button docs with the shipped compact actions

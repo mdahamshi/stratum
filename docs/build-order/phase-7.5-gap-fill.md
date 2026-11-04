@@ -361,6 +361,7 @@ unresolved…` — never a second primary in one row/region); rule is normative 
 `docs/ui-foundations.md` with a pointer bullet in `.ai/rules/pages.md`
 (dual-home pattern, same as the icons rule); normalize the shipped `size="sm"`
 deviants on `servers/⚡show.blade.php` in the same round.
+Superseded by task-585 (2026-11-04): the row-level xs primary exception is retired.
 
 - [x] **GF-24a — Button variant & size hierarchy rule.** New "Buttons: variant &
       size hierarchy" section in `docs/ui-foundations.md` (after the icons
