@@ -65,3 +65,19 @@ it('maps compose status colors including verified', function (): void {
     expect($component->instance()->getDbDumpStatusColor('failed'))->toBe('red');
     expect($component->instance()->getDbDumpStatusColor('unknown-value'))->toBe('gray');
 });
+
+it('returns unknown-compose-project when the backup server is missing', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    $backup = Backup::factory()->create([
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
+        'status' => BackupStatus::COMPLETED,
+    ]);
+
+    $backup->setRelation('server', null);
+
+    expect(Livewire::test('pages::backups.destinations')->instance()->composeStackLabel($backup, ['project' => 'termix']))->toBe('unknown-compose-project');
+});

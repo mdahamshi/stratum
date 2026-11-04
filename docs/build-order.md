@@ -625,3 +625,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-04 task-580 Give the compose project label mapping one owner
 - 2026-11-04 task-582 Read the real DB dump container key in Run History
 - 2026-11-04 task-583 Treat database images as auxiliary when deriving a stack base
+- 2026-11-04 task-584 Guard the compose stack label when the backup server is missing
