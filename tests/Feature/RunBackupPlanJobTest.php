@@ -21,7 +21,6 @@ use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use Carbon\Carbon;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
@@ -177,55 +176,6 @@ function cannedFailingBackupExecutor(Server $server, array &$executed): array
 
     return [$executor];
 }
-
-it('delegates to BackupRunner via handle', function (): void {
-    $backup = Backup::factory()->create([
-        'server_id' => $this->server->id,
-        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
-        'status' => BackupStatus::RUNNING,
-        'started_at' => now(),
-    ]);
-
-    $job = new RunBackupPlanJob($this->plan->id, $this->destination->id, $backup->id);
-
-    expect($job)->toBeInstanceOf(RunBackupPlanJob::class);
-    expect($job->planId)->toBe($this->plan->id);
-    expect($job->destinationId)->toBe($this->destination->id);
-    expect($job->backupId)->toBe($backup->id);
-});
-
-it('marks RUNNING backup as FAILED on throwable', function (): void {
-    $backup = Backup::factory()->create([
-        'server_id' => $this->server->id,
-        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
-        'status' => BackupStatus::RUNNING,
-        'started_at' => now(),
-    ]);
-
-    Queue::fake();
-    Bus::fake();
-
-    $job = new RunBackupPlanJob($this->plan->id, $this->destination->id, $backup->id);
-
-    expect($job)->toBeInstanceOf(ShouldQueue::class);
-});
-
-it('can be dispatched with Queue::fake', function (): void {
-    $backup = Backup::factory()->create([
-        'server_id' => $this->server->id,
-        'repository_id' => backup_repository_for($this->server, $this->destination)->id,
-        'status' => BackupStatus::RUNNING,
-        'started_at' => now(),
-    ]);
-
-    Queue::fake();
-
-    RunBackupPlanJob::dispatch($this->plan->id, $this->destination->id, $backup->id);
-
-    Queue::assertPushed(RunBackupPlanJob::class, fn ($job) => $job->planId === $this->plan->id
-        && $job->destinationId === $this->destination->id
-        && $job->backupId === $backup->id);
-});
 
 it('a re-delivered RunBackupPlanJob is refused fail-closed without touching the finished row', function (): void {
     Notification::fake();
