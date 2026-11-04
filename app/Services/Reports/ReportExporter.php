@@ -4,6 +4,7 @@ namespace App\Services\Reports;
 
 use App\Models\Report;
 use App\Support\ByteSize;
+use App\Support\LocalTime;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\View;
@@ -66,7 +67,7 @@ class ReportExporter
         $lines[] = '';
 
         // Generated line
-        $generatedLine = 'Generated '.$createdAt->format('Y-m-d H:i');
+        $generatedLine = 'Generated '.LocalTime::format($createdAt).' ('.LocalTime::timezone().')';
         if ($stratumVersion !== null) {
             $generatedLine .= ' · Storvanta '.$stratumVersion;
         }

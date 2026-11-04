@@ -678,7 +678,7 @@
                 <h1>Backup & Recovery Report</h1>
                 <p class="meta">
                     Report for {{ $serverName }} ·
-                    Generated {{ $createdAt->format('Y-m-d H:i') }}
+                    Generated {{ \App\Support\LocalTime::format($createdAt) }} ({{ \App\Support\LocalTime::timezone() }})
                 </p>
                 @if ($stratumVersion !== null)
                     <div class="version-badge">

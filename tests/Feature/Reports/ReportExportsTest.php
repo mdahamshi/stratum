@@ -207,7 +207,7 @@ describe('ReportExporter', function (): void {
         // Title
         expect($markdown)->toContain('# Backup & Recovery Report — '.$this->server->name);
         // Generated + version line
-        expect($markdown)->toMatch('/Generated \d{4}-\d{2}-\d{2} \d{2}:\d{2}/');
+        expect($markdown)->toMatch('/Generated \d{4}-\d{2}-\d{2} \d{2}:\d{2} \([^)]+\)/');
         expect($markdown)->toContain('Storvanta 1.2.3');
         // Section headings
         expect($markdown)->toContain('## Recovery Status');
@@ -230,6 +230,18 @@ describe('ReportExporter', function (): void {
         expect($markdown)->toContain('Needs review — classification could not determine data nature');
         // Exact markers
         expect($markdown)->toContain('Not measured');
+    });
+
+    it('renders report timestamps in the user timezone with the zone label', function (): void {
+        $this->user->update(['timezone' => 'Asia/Jerusalem']);
+        createFullFixture($this->server);
+        $report = $this->builder->build($this->server);
+        $report->forceFill(['created_at' => '2026-01-15 10:00:00'])->save();
+
+        $this->actingAs($this->user);
+
+        expect($this->exporter->html($report))->toContain('Generated 2026-01-15 12:00 (Asia/Jerusalem)');
+        expect($this->exporter->markdown($report))->toContain('Generated 2026-01-15 12:00 (Asia/Jerusalem)');
     });
 
     it('markdown(): renders Storage directly after Recovery Status', function (): void {
@@ -659,6 +671,15 @@ describe('Report Export Actions (Volt page)', function (): void {
             expect($auditLog->resource_id)->toBe($this->report->id);
             expect($auditLog->context['format'])->toBe('html');
             expect($auditLog->context['server_id'])->toBe($this->server->id);
+        });
+
+        it('uses the local date in the download filename', function (): void {
+            $this->user->update(['timezone' => 'Asia/Jerusalem']);
+            createFullFixture($this->server);
+            $report = $this->builder->build($this->server);
+            $report->forceFill(['created_at' => '2026-01-15 10:00:00'])->save();
+
+            Livewire::actingAs($this->user)->test('pages::servers.report', ['server' => $this->server, 'report' => $report])->call('downloadHtml')->assertFileDownloaded('stratum-test-server-2026-01-15.1200.html');
         });
     });
 

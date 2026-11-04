@@ -61,7 +61,7 @@ new #[Title('Report')] class extends Component {
 
         $audit->record(AuditAction::REPORT_EXPORTED, AuditResult::SUCCESS, Report::class, $reportId, "HTML export of {$serverName}", ['format' => 'html', 'server_id' => $serverId]);
 
-        $filename = 'stratum-' . Str::slug($serverName) . '-' . $this->report->created_at->format('Y-m-d.Hi') . '.html';
+        $filename = 'stratum-' . Str::slug($serverName) . '-' . \App\Support\LocalTime::format($this->report->created_at, 'Y-m-d.Hi') . '.html';
 
         return response()->streamDownload(fn() => print $exporter->html($this->report), $filename, ['Content-Type' => 'text/html; charset=UTF-8']);
     }
@@ -76,7 +76,7 @@ new #[Title('Report')] class extends Component {
 
         $audit->record(AuditAction::REPORT_EXPORTED, AuditResult::SUCCESS, Report::class, $reportId, "JSON export of {$serverName}", ['format' => 'json', 'server_id' => $serverId]);
 
-        $filename = 'stratum-' . Str::slug($serverName) . '-' . $this->report->created_at->format('Y-m-d.Hi') . '.json';
+        $filename = 'stratum-' . Str::slug($serverName) . '-' . \App\Support\LocalTime::format($this->report->created_at, 'Y-m-d.Hi') . '.json';
 
         return response()->streamDownload(fn() => print $exporter->json($this->report), $filename, ['Content-Type' => 'application/json; charset=UTF-8']);
     }
