@@ -656,3 +656,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-04 task-613 Document the LocalTime display convention
 - 2026-11-04 task-614 Give timezone validation one owner
 - 2026-11-04 task-615 Move the Appearance preview guard into currentTime
+- 2026-11-04 task-616 Name new backup plans in the account timezone

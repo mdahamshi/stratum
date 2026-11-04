@@ -14,6 +14,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Services\Classification\ClassificationResolution;
 use App\Services\StorageDiscovery\MountSourceResolver;
+use App\Support\LocalTime;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -45,7 +46,7 @@ class BackupPlanBuilder
             $plan = BackupPlan::create([
                 'server_id' => $server->id,
                 'previous_plan_id' => $previousPlan?->id,
-                'name' => 'Backup plan for '.$server->name.' — '.now()->format('Y-m-d H:i'),
+                'name' => 'Backup plan for '.$server->name.' — '.LocalTime::format(now(), 'Y-m-d H:i', $server->user),
                 'generated_at' => now(),
                 'total_size_bytes' => 0,
                 'required_size_bytes' => 0,

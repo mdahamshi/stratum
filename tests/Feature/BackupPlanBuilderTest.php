@@ -16,6 +16,7 @@ use App\Services\BackupPolicyResolver;
 use App\Services\ClassificationRunner;
 use App\Services\PlanFinalization;
 use App\Services\SharedMountPolicyResolver;
+use Carbon\Carbon;
 
 beforeEach(function (): void {
     $this->user = User::factory()->create();
@@ -905,4 +906,16 @@ test('clearing plan_skip restores the matrix policy', function (): void {
     expect($planItem2->policy)->toBe(Policy::REQUIRED)
         ->and($planItem2->included)->toBeTrue()
         ->and($planItem2->reason)->not->toContain('skipped by you');
+});
+
+test('names new backup plans in the account timezone', function (): void {
+    Carbon::setTestNow(Carbon::parse('2026-01-15 10:00:00', 'UTC'));
+
+    $this->user->update(['timezone' => 'Asia/Jerusalem']);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    expect($plan->name)->toEndWith('2026-01-15 12:00');
+
+    Carbon::setTestNow();
 });
