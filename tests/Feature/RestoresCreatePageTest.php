@@ -2210,3 +2210,37 @@ test('compose-downloads block renders stack label and download button carries ra
     $component->assertSee('downloadCompose', escape: false);
     $component->assertSee('z9q8w7e6', escape: false);
 });
+
+test('COMPLETED restore with restored compose directory renders download buttons with row-action', function (): void {
+    config(['backup.staging_dir' => '/var/tmp/stratum']);
+
+    $this->backup->update([
+        'manifest' => ['compose_files' => [['project' => 'myproject', 'files' => ['/docker-compose.yml', '/.env']]]],
+    ]);
+
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'restore_persistent' => true,
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $component->assertSee('data-test="download-compose"', escape: false)
+        ->assertSee('data-test="download-env"', escape: false);
+
+    $xpath = restoreCreatePageXPath($component->html());
+
+    $composeButtons = $xpath->query('//*[@data-test="download-compose"]');
+    expect($composeButtons->length)->toBeGreaterThan(0);
+    foreach ($composeButtons as $button) {
+        expect($button->getAttribute('class'))->toContain('row-action');
+    }
+
+    $envButton = $xpath->query('//*[@data-test="download-env"]')->item(0);
+    expect($envButton)->not->toBeNull();
+    expect($envButton->getAttribute('class'))->toContain('row-action');
+});

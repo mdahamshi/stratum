@@ -628,3 +628,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-04 task-584 Guard the compose stack label when the backup server is missing
 - 2026-11-04 task-585 Codify the button system and colored row-action classes
 - 2026-11-04 task-586 Give the backup destinations row actions the standard button treatment
+- 2026-11-04 task-587 Give compose download actions the standard button treatment
