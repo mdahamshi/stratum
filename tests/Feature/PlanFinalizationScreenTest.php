@@ -81,7 +81,8 @@ test('pending plan with no ASK items finalizes through the UI', function (): voi
     // Livewire action finalizes the plan
     Livewire::test('pages::servers.plan', ['server' => $this->server])
         ->call('finalize', $plan->id)
-        ->assertDispatched('toast', text: 'Plan finalized', variant: 'success');
+        ->assertDispatched('toast', text: 'Plan finalized', variant: 'success')
+        ->assertDispatched('modal-close', name: 'finalize-plan');
 
     $plan->refresh();
     expect($plan->finalized_at)->not->toBeNull()

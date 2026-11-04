@@ -27,6 +27,7 @@ use App\Services\PlanItemChange;
 use App\Support\BackupQueueHealth;
 use App\Support\ByteSize;
 use App\Support\CronSchedule;
+use Flux\Flux;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -270,6 +271,7 @@ new #[Title('Backup plan')] class extends Component {
             $audit->record(AuditAction::PLAN_FINALIZE, AuditResult::SUCCESS, BackupPlan::class, $plan->id, $plan->server->name, ['server_id' => $plan->server_id]);
 
             $this->dispatch('toast', text: 'Plan finalized', variant: 'success');
+            Flux::modal('finalize-plan')->close();
         } catch (PlanBlockedException $e) {
             $audit->record(AuditAction::PLAN_FINALIZE, AuditResult::FAILURE, BackupPlan::class, $plan->id, $plan->server->name, ['server_id' => $plan->server_id, 'error' => $e->getMessage()]);
             $this->dispatch('toast', text: $e->getMessage(), variant: 'error');
