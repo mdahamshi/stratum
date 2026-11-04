@@ -654,3 +654,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-04 task-611 Localize the remaining destination tooltips
 - 2026-11-04 task-612 Localize the recovery-kit filename and required-mount alert date
 - 2026-11-04 task-613 Document the LocalTime display convention
+- 2026-11-04 task-614 Give timezone validation one owner

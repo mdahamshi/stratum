@@ -2,8 +2,8 @@
 
 use Carbon\CarbonImmutable;
 use Flux\Flux;
+use App\Rules\Timezone;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -23,7 +23,7 @@ new #[Title('Appearance settings')] class extends Component {
         }
 
         $validated = $this->validate([
-            'timezone' => ['nullable', 'string', Rule::in(timezone_identifiers_list())],
+            'timezone' => ['nullable', 'string', new Timezone()],
         ]);
 
         Auth::user()->update(['timezone' => $validated['timezone'] ?? null]);
