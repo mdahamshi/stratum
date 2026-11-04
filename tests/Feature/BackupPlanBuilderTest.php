@@ -111,30 +111,6 @@ test('builds a plan with items for each policy bucket', function (): void {
         ->and($unknownPlanItem->reason)->toBe('Jellyfin /data/custom — UNRESOLVED / UNKNOWN — UNKNOWN: no signal matched');
 });
 
-test('reason template exact match for Jellyfin-style fixture', function (): void {
-    $jellyfin = Application::factory()->create([
-        'server_id' => $this->server->id,
-        'slug' => 'jellyfin',
-        'name' => 'Jellyfin',
-    ]);
-
-    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
-        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
-
-    Classification::factory()->persistent()->create([
-        'storage_item_id' => $configItem->id,
-        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
-    ]);
-
-    $plan = app(BackupPlanBuilder::class)->build($this->server);
-
-    $planItem = BackupPlanItem::where('plan_id', $plan->id)
-        ->where('storage_item_id', $configItem->id)
-        ->firstOrFail();
-
-    expect($planItem->reason)->toBe('Jellyfin /config — PERSISTENT / CONFIDENT — CONFIDENT via curated rule: jellyfin:/config');
-});
-
 test('skips stale items and unclassified items, includes the rest', function (): void {
     $jellyfin = Application::factory()->create([
         'server_id' => $this->server->id,

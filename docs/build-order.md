@@ -670,3 +670,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-04 task-633 Clean the backup runner and scheduler feature tests
 - 2026-11-04 task-634 Clean the backup repository and cleanup feature tests
 - 2026-11-04 task-635 Clean the backup execution-seam feature tests
+- 2026-11-04 task-636 Clean the backup plan-builder feature tests
