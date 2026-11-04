@@ -137,6 +137,19 @@ it('shows an invalid-timezone warning with a reset action when a stored timezone
         ->assertSee('Use app timezone (UTC)');
 });
 
+it('renders the timezone reset button with an outline variant', function (): void {
+    $this->plan->update(['schedule_timezone' => 'il']);
+
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::servers.plan', ['server' => $this->server]);
+
+    preg_match('/<[^>]*data-test="schedule-timezone-reset-'.$this->plan->id.'"[^>]*>/', $component->html(), $matches);
+
+    expect($matches[0] ?? '')->toContain('border-zinc-200');
+    expect($matches[0] ?? '')->not->toContain('bg-transparent');
+});
+
 it('does not allow updating another user\'s plan schedule', function (): void {
     $otherUser = User::factory()->create();
     $otherServer = Server::factory()->create(['user_id' => $otherUser->id]);

@@ -968,7 +968,7 @@ new #[Title('Backup plan')] class extends Component {
                                 <p class="font-medium">
                                     {{ __('Schedule timezone ":tz" is not recognized — next run can\'t be computed.', ['tz' => $plan->schedule_timezone]) }}
                                 </p>
-                                <flux:button size="xs" variant="subtle" class="mt-2" wire:click="$wire.updatePlanSchedule({{ $plan->id }}, 'schedule_timezone', '')" data-test="schedule-timezone-reset-{{ $plan->id }}">
+                                <flux:button size="xs" variant="outline" class="mt-2" wire:click="$wire.updatePlanSchedule({{ $plan->id }}, 'schedule_timezone', '')" data-test="schedule-timezone-reset-{{ $plan->id }}">
                                     {{ __('Use app timezone (:tz)', ['tz' => config('app.timezone', 'UTC')]) }}
                                 </flux:button>
                             </div>
