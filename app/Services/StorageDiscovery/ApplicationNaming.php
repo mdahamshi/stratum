@@ -3,6 +3,7 @@
 namespace App\Services\StorageDiscovery;
 
 use App\Models\Application;
+use App\Services\Backup\DatabaseContainerDetector;
 use Illuminate\Support\Collection;
 
 class ApplicationNaming
@@ -116,7 +117,10 @@ class ApplicationNaming
                 $slug = (string) ($fact['slug'] ?? '');
                 $identity = $service !== '' ? $service : $slug;
 
-                if (! in_array(strtolower($identity), $auxiliaryServices, true)) {
+                $isAuxiliary = in_array(strtolower($identity), $auxiliaryServices, true)
+                    || DatabaseContainerDetector::imageBaseMatchesDatabase((string) ($fact['image'] ?? ''));
+
+                if (! $isAuxiliary) {
                     $appFacts[] = $fact;
                 }
             }

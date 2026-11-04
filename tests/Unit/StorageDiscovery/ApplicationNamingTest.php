@@ -349,3 +349,55 @@ it('names a linkwarden stack from real service and image pairs', function (): vo
         ->and($result['labels']['linkwarden-postgresql'])->toBe('linkwarden-salsa-postgresql')
         ->and($result['stacks']["linkwarden\0"])->toBe('linkwarden-salsa');
 });
+
+it('treats a database image as auxiliary when deriving stack base', function (): void {
+    $facts = [
+        [
+            'container_name' => 'db-1',
+            'slug' => 'db',
+            'image' => 'postgres:15',
+            'compose_project' => 'myapp',
+            'compose_working_dir' => null,
+            'compose_service' => 'db',
+        ],
+        [
+            'container_name' => 'myapp-1',
+            'slug' => 'myapp',
+            'image' => 'myapp:latest',
+            'compose_project' => 'myapp',
+            'compose_working_dir' => null,
+            'compose_service' => 'myapp',
+        ],
+    ];
+
+    $result = ApplicationNaming::resolve(1, $facts);
+
+    expect($result['stacks']["myapp\0"])->toBe('myapp-sunshine')
+        ->and($result['labels']['db-1'])->toBe('myapp-sunshine-db')
+        ->and($result['labels']['myapp-1'])->toBe('myapp-sunshine');
+});
+
+it('limits image-based auxiliary detection to database engines', function (): void {
+    $facts = [
+        [
+            'container_name' => 'cache-1',
+            'slug' => 'cache',
+            'image' => 'redis:7',
+            'compose_project' => 'myapp',
+            'compose_working_dir' => null,
+            'compose_service' => 'cache',
+        ],
+        [
+            'container_name' => 'myapp-1',
+            'slug' => 'myapp',
+            'image' => 'myapp:latest',
+            'compose_project' => 'myapp',
+            'compose_working_dir' => null,
+            'compose_service' => 'myapp',
+        ],
+    ];
+
+    $result = ApplicationNaming::resolve(1, $facts);
+
+    expect($result['stacks']["myapp\0"])->toBe('cache-sunshine');
+});
