@@ -7,6 +7,7 @@ use App\Models\BackupDestination;
 use App\Models\BackupRepository;
 use App\Models\Server;
 use App\Models\User;
+use Carbon\Carbon;
 
 beforeEach(function (): void {
     $this->user = User::factory()->create();
@@ -181,4 +182,15 @@ test('the kit keeps the repository pinned location after the account location ch
     // But access_key and secret_key should still come from the destination (account)
     expect($entry['access_key'])->toBe($this->destination->access_key);
     expect($entry['secret_key'])->toBe($this->destination->secret_key);
+});
+
+test('the download filename uses the user local date', function (): void {
+    Carbon::setTestNow(Carbon::parse('2026-01-15 22:30:00', 'UTC'));
+
+    $this->user->update(['timezone' => 'Asia/Jerusalem']);
+
+    $response = $this->actingAs($this->user)->get(route('recovery-kit.server', $this->server));
+
+    $response->assertOk();
+    expect($response->headers->get('Content-Disposition'))->toContain('2026-01-16');
 });

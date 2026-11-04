@@ -8,6 +8,7 @@ use App\Models\BackupDestination;
 use App\Models\Server;
 use App\Services\AuditLogger;
 use App\Services\Backup\RecoveryKitBuilder;
+use App\Support\LocalTime;
 use Illuminate\Support\Facades\Gate;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -47,7 +48,7 @@ class BackupRecoveryKitController
 
         return response()->streamDownload(
             fn () => print json_encode($kit, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
-            'storvanta-recovery-kit-'.$kit['scope']['type'].'-'.$kit['scope']['id'].'-'.now()->format('Y-m-d').'.json',
+            'storvanta-recovery-kit-'.$kit['scope']['type'].'-'.$kit['scope']['id'].'-'.LocalTime::format(now(), 'Y-m-d').'.json',
             [
                 'Content-Type' => 'application/json',
                 'Cache-Control' => 'no-store, no-cache, must-revalidate',

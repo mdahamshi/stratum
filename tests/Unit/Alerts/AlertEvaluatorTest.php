@@ -759,3 +759,42 @@ describe('Combined evaluate() includes required mount gone', function (): void {
         expect($types)->toContain(AlertType::REQUIRED_MOUNT_GONE->value);
     });
 });
+
+describe('Required mount gone alert timezone', function (): void {
+    it('formats stale_since in the user local timezone', function (): void {
+        $user = User::factory()->create(['timezone' => 'Asia/Jerusalem']);
+        $server = Server::factory()->create(['user_id' => $user->id]);
+
+        $app = Application::factory()->create([
+            'server_id' => $server->id,
+            'name' => 'postgres',
+            'slug' => 'postgres',
+        ]);
+
+        $staleItem = StorageItem::factory()->create([
+            'server_id' => $server->id,
+            'application_id' => $app->id,
+            'name' => 'PostgreSQL data',
+            'mount_path' => '/var/lib/postgresql/data',
+            'host_path' => '/var/lib/docker/volumes/pg_data/_data',
+            'size_bytes' => 10 * (1024 ** 3),
+            'is_stale' => true,
+            'stale_since' => Carbon::parse('2026-01-15 22:30:00', 'UTC'),
+            'is_not_backable' => false,
+        ]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $staleItem->id,
+            'data_nature' => DataNature::PERSISTENT,
+        ]);
+
+        $measurements = new StorageMeasurementStore;
+        $evaluator = new AlertEvaluator($measurements);
+
+        $alerts = $evaluator->evaluateRequiredMountGone($server);
+
+        expect($alerts)->toHaveCount(1);
+        $alert = $alerts->first();
+        expect($alert->message)->toContain('2026-01-16');
+    });
+});

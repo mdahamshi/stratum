@@ -652,3 +652,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-04 task-609 Render absolute timestamps in the user timezone
 - 2026-11-04 task-610 Render report timestamps in the user timezone with the zone label
 - 2026-11-04 task-611 Localize the remaining destination tooltips
+- 2026-11-04 task-612 Localize the recovery-kit filename and required-mount alert date

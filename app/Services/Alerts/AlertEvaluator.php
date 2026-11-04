@@ -8,6 +8,7 @@ use App\Models\Alert;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Services\Measurements\StorageMeasurementStore;
+use App\Support\LocalTime;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
@@ -285,7 +286,7 @@ class AlertEvaluator
     protected function formatRequiredMountGoneMessage(StorageItem $item, Server $server): string
     {
         $mount = $item->host_path ?? $item->mount_path;
-        $staleSince = $item->stale_since?->format('Y-m-d') ?? 'unknown';
+        $staleSince = LocalTime::format($item->stale_since, 'Y-m-d', $server->user) ?? 'unknown';
 
         return "{$item->name} at {$mount} on {$server->name} has been stale since {$staleSince} — backup coverage gap";
     }
