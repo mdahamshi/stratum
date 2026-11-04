@@ -16,6 +16,11 @@ test('email verification screen can be rendered', function () {
     $response = $this->actingAs($user)->get(route('verification.notice'));
 
     $response->assertOk();
+
+    preg_match('/<[^>]*data-test="logout-button"[^>]*>/', $response->getContent(), $logoutMatches);
+    expect($logoutMatches[0] ?? '')->toContain('border-zinc-200');
+
+    $response->assertSee('Log out');
 });
 
 test('email can be verified', function () {
