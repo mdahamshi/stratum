@@ -87,8 +87,7 @@ it('no-ops when the repository row is missing', function (): void {
 
     (new CleanupBackupRepositoryJob(999999))->handle($runner);
 
-    // info log emitted
-    expect(true)->toBeTrue();
+    Log::shouldHaveReceived('info')->once();
 });
 
 it('one repository failure does not stop the dispatcher from enqueueing the others', function (): void {

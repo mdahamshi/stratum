@@ -70,7 +70,9 @@ it('treats an already-forgotten snapshot as success', function (): void {
 
     $wrapper->forgetSnapshot($server, [], 'snap-gone');
 
-    expect(true)->toBeTrue();
+    expect(collect($executed)->contains(
+        fn ($c) => str_starts_with($c, 'docker rm -f') && str_contains($c, 'stratum-restic-forget-snap-')
+    ))->toBeTrue();
 });
 
 it('throws on a non-zero exit with a non-matching tail', function (): void {

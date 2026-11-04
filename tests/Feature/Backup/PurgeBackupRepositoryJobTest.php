@@ -258,7 +258,7 @@ it('no-ops when the repository row is missing', function (): void {
     (new PurgeBackupRepositoryJob(999999, $this->user->id))
         ->handle($runner, new ResticRepository, $wrapper, app(AuditLogger::class));
 
-    expect(true)->toBeTrue();
+    Log::shouldHaveReceived('info')->once();
 });
 
 it('a guard refusal records a failure audit', function (): void {
