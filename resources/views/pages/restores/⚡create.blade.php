@@ -557,7 +557,7 @@ new #[Title('Restore')] class extends Component {
                             <flux:select.option value="">—</flux:select.option>
                             @foreach ($this->backups as $backupOption)
                                 <flux:select.option :value="$backupOption->id">
-                                    #{{ $backupOption->id }} · {{ $backupOption->created_at?->format('Y-m-d H:i') }} ·
+                                    #{{ $backupOption->id }} · {{ \App\Support\LocalTime::format($backupOption->created_at) }} ·
                                     {{ \Illuminate\Support\Str::limit($backupOption->snapshot_id, 16) }}
                                 </flux:select.option>
                             @endforeach

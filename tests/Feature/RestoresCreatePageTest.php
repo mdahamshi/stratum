@@ -2250,3 +2250,29 @@ test('COMPLETED restore with restored compose directory renders download buttons
     expect($envButton)->not->toBeNull();
     expect($envButton->getAttribute('class'))->toContain('row-action');
 });
+
+it('renders the backup created_at in the user timezone', function (): void {
+    $user = User::factory()->create(['timezone' => 'Asia/Jerusalem']);
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Home']);
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+        'driver' => 's3',
+        'bucket' => 'my-bucket',
+        'region' => 'us-east-1',
+    ]);
+    $repository = backup_repository_for($server, $destination);
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'repository_id' => $repository->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'abc123',
+        'manifest' => ['db_dumps' => [['status' => 'ok']]],
+        'created_at' => Carbon::parse('2026-01-15 10:00:00', 'UTC'),
+    ]);
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $server->id);
+
+    $component->assertSee('2026-01-15 12:00');
+});

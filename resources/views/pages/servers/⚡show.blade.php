@@ -1055,7 +1055,7 @@ new #[Title('Server')] class extends Component {
                                                 <div class="flex flex-col gap-1">
                                                     <flux:badge color="amber">{{ __('Stale') }}</flux:badge>
                                                     @if ($item->stale_since)
-                                                        <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{-- blade-formatter-disable --}}{{ __('Stale since') }} {{ $item->stale_since->format('M j, Y') }}{{-- blade-formatter-enable --}}</flux:text>
+                                                        <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{-- blade-formatter-disable --}}{{ __('Stale since') }} {{ \App\Support\LocalTime::format($item->stale_since, 'M j, Y') }}{{-- blade-formatter-enable --}}</flux:text>
                                                     @endif
                                                 </div>
                                             </flux:table.cell>
@@ -1297,7 +1297,7 @@ new #[Title('Server')] class extends Component {
                                     <flux:callout.heading>{{ __('Marked as run') }}</flux:callout.heading>
                                     <flux:callout.text>
                                         {{ __('You confirmed running this migrations on') }}
-                                        {{ $advisory->confirmed_run_at?->toDateTimeString() }}.
+                                        {{ \App\Support\LocalTime::format($advisory->confirmed_run_at) }}.
                                         {{ __('Actual restore-safety verification happens during Phase 8.') }}
                                     </flux:callout.text>
                                 </flux:callout>

@@ -1822,10 +1822,10 @@ new #[Title('Backup Destinations')] class extends Component {
                                     <span class="font-mono text-sm">{{ $this->getManifestSize($backup) }}</span>
                                 </flux:table.cell>
                                 <flux:table.cell>
-                                    <span class="font-mono text-xs" title="{{ $backup->started_at?->diffForHumans() }}">{{ $backup->started_at?->toDateTimeString() ?? '—' }}</span>
+                                    <span class="font-mono text-xs" title="{{ $backup->started_at?->diffForHumans() }}">{{ \App\Support\LocalTime::format($backup->started_at) ?? '—' }}</span>
                                 </flux:table.cell>
                                 <flux:table.cell>
-                                    <span class="font-mono text-xs" title="{{ $backup->completed_at?->diffForHumans() }}">{{ $backup->completed_at?->toDateTimeString() ?? '—' }}</span>
+                                    <span class="font-mono text-xs" title="{{ $backup->completed_at?->diffForHumans() }}">{{ \App\Support\LocalTime::format($backup->completed_at) ?? '—' }}</span>
                                 </flux:table.cell>
                                 <flux:table.cell>
                                     <span class="font-mono text-xs">

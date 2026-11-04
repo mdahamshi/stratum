@@ -2389,9 +2389,9 @@ it('renders a history timestamp with an absolute visible time and relative title
         ->call('setActiveTab', 'history');
 
     $component->assertSeeHtml('title="2 hours ago"')
-        ->assertSeeHtml('2026-01-01 10:00:00')
+        ->assertSeeHtml('2026-01-01 10:00')
         ->assertSeeHtml('title="1 hour ago"')
-        ->assertSeeHtml('2026-01-01 11:00:00');
+        ->assertSeeHtml('2026-01-01 11:00');
 });
 
 it('renders the destinations and run-history tables as horizontally scrollable regions', function (): void {
@@ -2517,4 +2517,27 @@ it('renders destination row actions with row-action and row-action-danger classe
 
     assertElementHasClass($html, 'edit-destination-'.$destination->id, 'row-action');
     assertElementHasClass($html, 'delete-destination-'.$destination->id, 'row-action-danger');
+});
+
+it('renders history timestamps in the user timezone', function (): void {
+    $user = User::factory()->create(['timezone' => 'Asia/Jerusalem']);
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $repository = backup_repository_for($server, $destination);
+
+    Backup::factory()->create([
+        'repository_id' => $repository->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'started_at' => Carbon::parse('2026-01-15 10:00:00', 'UTC'),
+        'completed_at' => Carbon::parse('2026-01-15 10:05:00', 'UTC'),
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history');
+
+    $component->assertSee('2026-01-15 12:00')
+        ->assertSee('2026-01-15 12:05');
 });

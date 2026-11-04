@@ -12,6 +12,7 @@ use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
+use Carbon\Carbon;
 use Livewire\Livewire;
 
 /**
@@ -970,4 +971,27 @@ it('renders a flagged item discovered after mount on refresh', function (): void
 
     expect(DiskLayoutAdvisory::where('storage_item_id', $newItem->id)->exists())->toBeTrue()
         ->and(DiskLayoutAdvisory::where('storage_item_id', $newItem->id)->first()->status)->toBe(DiskLayoutAdvisoryStatus::DETECTED);
+});
+
+it('renders the confirmed run timestamp in the user timezone', function (): void {
+    Carbon::setTestNow(Carbon::parse('2026-01-15 10:00:00', 'UTC'));
+
+    $f = makeAdvisoryUiServer();
+    $f['user']->update(['timezone' => 'Asia/Jerusalem']);
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $f['item']->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::SCRIPT_GENERATED,
+        'script_content' => '#!/usr/bin/env bash',
+        'generated_at' => now(),
+    ]);
+
+    $this->actingAs($f['user']);
+
+    Livewire::test('pages::servers.show', ['server' => $f['server']])
+        ->call('confirmRun', $advisory->id)
+        ->assertSee('2026-01-15 12:00');
+
+    Carbon::setTestNow();
 });

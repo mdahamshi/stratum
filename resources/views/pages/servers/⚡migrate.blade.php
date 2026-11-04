@@ -536,7 +536,7 @@ new #[Title('Migrate')] class extends Component {
                                 <flux:select.option value="">—</flux:select.option>
                                 @foreach ($this->availableBackups as $availableBackup)
                                     <flux:select.option :value="$availableBackup->id">
-                                        #{{ $availableBackup->id }} · {{ $availableBackup->completed_at?->toDayDateTimeString() ?? '—' }} · {{ $availableBackup->repository?->destination?->name ?? '—' }}
+                                        #{{ $availableBackup->id }} · {{ \App\Support\LocalTime::format($availableBackup->completed_at, 'D, M j, Y g:i A') ?? '—' }} · {{ $availableBackup->repository?->destination?->name ?? '—' }}
                                     </flux:select.option>
                                 @endforeach
                             </flux:select>
@@ -773,7 +773,7 @@ new #[Title('Migrate')] class extends Component {
 
                 <div class="mt-4 space-y-3 text-sm">
                     <div>
-                        {{ __('Backup #') }}{{ $backup->id }} · {{ $backup->completed_at?->toDayDateTimeString() ?? '—' }} · {{ $backup->repository?->destination?->name ?? '—' }}
+                        {{ __('Backup #') }}{{ $backup->id }} · {{ \App\Support\LocalTime::format($backup->completed_at, 'D, M j, Y g:i A') ?? '—' }} · {{ $backup->repository?->destination?->name ?? '—' }}
                     </div>
 
                     <div>
