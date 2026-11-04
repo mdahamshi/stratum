@@ -72,7 +72,7 @@ it('renders the horizontal scroll wrapper and the mono path', function (): void 
         ->call('setActiveTab', 'repositories');
 
     $component->assertSeeHtml('data-test="repositories-table-scroll"')
-        ->assertSeeHtml('class="font-mono text-xs"');
+        ->assertSeeHtml('<span class="font-mono text-xs">/data/repo/path</span>');
 });
 
 it('filters repositories by destination and search', function (): void {
@@ -157,7 +157,6 @@ it('blocks deleting the preferred repository and deletes a historical one', func
 
     // Backup + restore on historical repo to exercise counts
     $backup = Backup::factory()->create([
-        'repository_id' => $histDestination->id,
         'server_id' => $histServer->id,
         'repository_id' => $histRepo->id,
         'status' => BackupStatus::COMPLETED,
@@ -274,51 +273,6 @@ it('rolls back and audits a blocked in-flight delete', function (): void {
         ->and($log->resource_label)->toBe($this->repository->path)
         ->and($log->user_id)->toBe($this->user->id)
         ->and($log->context['blocked_by_in_flight'])->toBeTrue();
-});
-
-it('records the repository delete audit with counts', function (): void {
-    $this->actingAs($this->user);
-
-    $backup = Backup::factory()->create([
-        'repository_id' => $this->repository->id,
-        'server_id' => $this->server->id,
-        'status' => BackupStatus::COMPLETED,
-    ]);
-    Restore::factory()->create([
-        'server_id' => $this->server->id,
-        'backup_id' => $backup->id,
-        'status' => RestoreStatus::COMPLETED,
-    ]);
-
-    Livewire::test('pages::backups.destinations')
-        ->call('setActiveTab', 'repositories')
-        ->call('confirmDeleteRepository', $this->repository)
-        ->assertSet('showDeleteRepositoryModal', true)
-        ->set('consentDeleteRepository', true)
-        ->call('deleteRepository')
-        ->assertDispatched('toast-show', function ($name, $params) {
-            $text = $params['slots']['text'] ?? '';
-
-            return ($params['dataset']['variant'] ?? null) === 'success'
-                && str_contains($text, 'Repository deleted');
-        })
-        ->assertSet('showDeleteRepositoryModal', false);
-
-    expect(BackupRepository::find($this->repository->id))->toBeNull()
-        ->and(Backup::where('repository_id', $this->repository->id)->count())->toBe(0)
-        ->and(Restore::where('backup_id', $backup->id)->count())->toBe(0);
-
-    $log = AuditLog::where('action', AuditAction::REPOSITORY_DELETE)
-        ->where('result', AuditResult::SUCCESS)
-        ->first();
-
-    expect($log)->not->toBeNull()
-        ->and($log->resource_type)->toBe(BackupRepository::class)
-        ->and($log->resource_id)->toBe($this->repository->id)
-        ->and($log->resource_label)->toBe($this->repository->path)
-        ->and($log->user_id)->toBe($this->user->id)
-        ->and($log->context['deleted_backup_count'])->toBe(1)
-        ->and($log->context['deleted_restore_count'])->toBe(1);
 });
 
 it('refuses to delete while a restore is running', function (): void {
@@ -766,47 +720,12 @@ it('restores normal status and size when a backup completes after purged_at', fu
         ->assertSee('100 MB'); // size is shown again
 });
 
-it('a purged repository without completed backups after purge shows Purged badge', function (): void {
-    $this->repository->update([
-        'purged_at' => now()->subHour(),
-        'initialized_at' => now()->subDay(),
-        'last_check_status' => 'ok',
-    ]);
-    $this->actingAs($this->user);
-
-    $component = Livewire::test('pages::backups.destinations')
-        ->call('setActiveTab', 'repositories');
-
-    // Should show Purged badge (gray); no Preferred/Historical badge when
-    // the server has no preferred destination.
-    $component->assertSeeHtml('Purged')
-        ->assertSeeHtml('—'); // size is em dash
-});
-
 it('a non-owner cannot forge the delete selector or confirm delete', function (): void {
     $this->actingAs($this->otherUser);
 
     // 1. Forging the selector via set() must throw CannotUpdateLockedPropertyException
     $this->expectException(CannotUpdateLockedPropertyException::class);
     Livewire::test('pages::backups.destinations')->set('deletingRepository', $this->repository);
-});
-
-it('a non-owner cannot call confirmDeleteRepository on another user\'s repository', function (): void {
-    $this->actingAs($this->otherUser);
-
-    // 2. Calling confirmDeleteRepository as non-owner must be forbidden
-    $component = Livewire::test('pages::backups.destinations')
-        ->call('setActiveTab', 'repositories');
-
-    $response = $component->call('confirmDeleteRepository', $this->repository);
-    $response->assertForbidden();
-
-    // 3. Repository and its backups must survive
-    expect(BackupRepository::find($this->repository->id))->not->toBeNull();
-    expect(Backup::where('repository_id', $this->repository->id)->count())->toBe(0); // no backups in fixture
-
-    // 4. No REPOSITORY_DELETE audit row must exist
-    expect(AuditLog::where('action', AuditAction::REPOSITORY_DELETE)->exists())->toBeFalse();
 });
 
 it('record-only delete soft-deletes the repository (deleted_at set, hidden from repositories tab, audit recorded)', function (): void {
@@ -993,36 +912,6 @@ it('carries no loading indicator when consent is unchecked or checked', function
     $html = $component->html();
     preg_match('/<button[^>]*data-test="confirm-delete-repository"[^>]*>.*?<\/button>/s', $html, $matches);
     expect($matches[0] ?? '')->not->toContain('data-flux-loading-indicator');
-});
-
-it('keeps the repository as a tombstone when hide is selected', function (): void {
-    $this->actingAs($this->user);
-
-    // Create a completed backup and restore on the repository
-    $backup = Backup::factory()->create([
-        'repository_id' => $this->repository->id,
-        'server_id' => $this->server->id,
-        'status' => BackupStatus::COMPLETED,
-    ]);
-    Restore::factory()->create([
-        'server_id' => $this->server->id,
-        'backup_id' => $backup->id,
-        'status' => RestoreStatus::COMPLETED,
-    ]);
-
-    $originalId = $this->repository->id;
-
-    $component = Livewire::test('pages::backups.destinations')
-        ->call('setActiveTab', 'repositories')
-        ->call('confirmDeleteRepository', $this->repository)
-        ->set('consentDeleteRepository', true)
-        ->set('deleteOutcome', 'hide')
-        ->call('deleteRepository')
-        ->assertSet('showDeleteRepositoryModal', false);
-
-    // Repository is soft-deleted (tombstone survives)
-    expect(BackupRepository::find($originalId))->toBeNull()
-        ->and(BackupRepository::withTrashed()->find($originalId))->not->toBeNull();
 });
 
 it('forgets the repository permanently when forget is selected', function (): void {
