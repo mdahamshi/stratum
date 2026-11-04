@@ -49,7 +49,7 @@ it('names a termix stack with services app, postgres, and redis', function (): v
         ],
         [
             'container_name' => 'termix-redis',
-            'slug' => 'termix-redis',
+            'slug' => 'redis',
             'image' => 'redis:7',
             'compose_project' => 'termix',
             'compose_working_dir' => null,
@@ -132,4 +132,203 @@ it('maps applications via factsFor', function (): void {
         ->and($facts[0]['container_name'])->toBe('sentinel')
         ->and($facts[0]['compose_service'])->toBe('web')
         ->and($facts[0]['compose_working_dir'])->toBe('/tmp');
+});
+
+it('names a termix stack from real service and image pairs', function (): void {
+    config(['application_naming.words' => ['kangaroo']]);
+
+    $facts = [
+        [
+            'container_name' => 'termix-1',
+            'slug' => 'guacd',
+            'image' => 'guacd:latest',
+            'compose_project' => 'termix',
+            'compose_working_dir' => null,
+            'compose_service' => 'termix',
+        ],
+        [
+            'container_name' => 'guacd-1',
+            'slug' => 'guacd',
+            'image' => 'guacd:latest',
+            'compose_project' => 'termix',
+            'compose_working_dir' => null,
+            'compose_service' => 'guacd',
+        ],
+        [
+            'container_name' => 'postgres-1',
+            'slug' => 'postgres',
+            'image' => 'postgres:15',
+            'compose_project' => 'termix',
+            'compose_working_dir' => null,
+            'compose_service' => 'postgres',
+        ],
+    ];
+
+    $result = ApplicationNaming::resolve(1, $facts);
+
+    expect($result['labels']['termix-1'])->toBe('termix-kangaroo')
+        ->and($result['labels']['guacd-1'])->toBe('termix-kangaroo-guacd')
+        ->and($result['labels']['postgres-1'])->toBe('termix-kangaroo-postgres')
+        ->and($result['stacks']["termix\0"])->toBe('termix-kangaroo');
+});
+
+it('names a twenty stack from real service and image pairs', function (): void {
+    config(['application_naming.words' => ['kangaroo']]);
+
+    $facts = [
+        [
+            'container_name' => 'twenty-1',
+            'slug' => 'twenty',
+            'image' => 'twenty:latest',
+            'compose_project' => 'twenty',
+            'compose_working_dir' => null,
+            'compose_service' => 'twenty',
+        ],
+        [
+            'container_name' => 'worker-1',
+            'slug' => 'worker',
+            'image' => 'worker:latest',
+            'compose_project' => 'twenty',
+            'compose_working_dir' => null,
+            'compose_service' => 'worker',
+        ],
+        [
+            'container_name' => 'redis-1',
+            'slug' => 'redis',
+            'image' => 'redis:7',
+            'compose_project' => 'twenty',
+            'compose_working_dir' => null,
+            'compose_service' => 'redis',
+        ],
+        [
+            'container_name' => 'postgres-1',
+            'slug' => 'postgres',
+            'image' => 'postgres:15',
+            'compose_project' => 'twenty',
+            'compose_working_dir' => null,
+            'compose_service' => 'postgres',
+        ],
+    ];
+
+    $result = ApplicationNaming::resolve(1, $facts);
+
+    expect($result['labels']['twenty-1'])->toBe('twenty-kangaroo')
+        ->and($result['labels']['worker-1'])->toBe('twenty-kangaroo-worker')
+        ->and($result['labels']['redis-1'])->toBe('twenty-kangaroo-redis')
+        ->and($result['labels']['postgres-1'])->toBe('twenty-kangaroo-postgres')
+        ->and($result['stacks']["twenty\0"])->toBe('twenty-kangaroo');
+});
+
+it('names an authentik stack from real service and image pairs', function (): void {
+    config(['application_naming.words' => ['waffle']]);
+
+    $facts = [
+        [
+            'container_name' => 'authentik-server',
+            'slug' => 'server',
+            'image' => 'goauthentik/server:latest',
+            'compose_project' => 'authentik',
+            'compose_working_dir' => null,
+            'compose_service' => 'authentik-server',
+        ],
+        [
+            'container_name' => 'authentik-worker',
+            'slug' => 'server',
+            'image' => 'goauthentik/server:latest',
+            'compose_project' => 'authentik',
+            'compose_working_dir' => null,
+            'compose_service' => 'authentik-worker',
+        ],
+        [
+            'container_name' => 'authentik-postgresql',
+            'slug' => 'postgresql',
+            'image' => 'postgres:15',
+            'compose_project' => 'authentik',
+            'compose_working_dir' => null,
+            'compose_service' => 'postgresql',
+        ],
+        [
+            'container_name' => 'authentik-redis',
+            'slug' => 'redis',
+            'image' => 'redis:7',
+            'compose_project' => 'authentik',
+            'compose_working_dir' => null,
+            'compose_service' => 'redis',
+        ],
+    ];
+
+    $result = ApplicationNaming::resolve(1, $facts);
+
+    expect($result['labels']['authentik-server'])->toBe('authentik-waffle-server')
+        ->and($result['labels']['authentik-worker'])->toBe('authentik-waffle-worker')
+        ->and($result['labels']['authentik-postgresql'])->toBe('authentik-waffle-postgresql')
+        ->and($result['labels']['authentik-redis'])->toBe('authentik-waffle-redis')
+        ->and($result['stacks']["authentik\0"])->toBe('authentik-waffle');
+});
+
+it('names a jenkins stack from real service and image pairs', function (): void {
+    config(['application_naming.words' => ['noodle']]);
+
+    $facts = [
+        [
+            'container_name' => 'jenkins-1',
+            'slug' => 'jenkins-kubectl',
+            'image' => 'jenkins-kubectl:latest',
+            'compose_project' => 'jenkins',
+            'compose_working_dir' => null,
+            'compose_service' => 'jenkins',
+        ],
+        [
+            'container_name' => 'kubectl-1',
+            'slug' => 'kubectl',
+            'image' => 'kubectl:latest',
+            'compose_project' => 'jenkins',
+            'compose_working_dir' => null,
+            'compose_service' => 'kubectl',
+        ],
+    ];
+
+    $result = ApplicationNaming::resolve(1, $facts);
+
+    expect($result['labels']['jenkins-1'])->toBe('jenkins-noodle')
+        ->and($result['labels']['kubectl-1'])->toBe('jenkins-noodle-kubectl')
+        ->and($result['stacks']["jenkins\0"])->toBe('jenkins-noodle');
+});
+
+it('names a linkwarden stack from real service and image pairs', function (): void {
+    config(['application_naming.words' => ['salsa']]);
+
+    $facts = [
+        [
+            'container_name' => 'linkwarden-app',
+            'slug' => 'linkwarden',
+            'image' => 'linkwarden:latest',
+            'compose_project' => 'linkwarden',
+            'compose_working_dir' => null,
+            'compose_service' => 'linkwarden',
+        ],
+        [
+            'container_name' => 'linkwarden-meilisearch',
+            'slug' => 'meilisearch',
+            'image' => 'getmeili/meilisearch:latest',
+            'compose_project' => 'linkwarden',
+            'compose_working_dir' => null,
+            'compose_service' => 'meilisearch',
+        ],
+        [
+            'container_name' => 'linkwarden-postgresql',
+            'slug' => 'postgresql',
+            'image' => 'postgres:15',
+            'compose_project' => 'linkwarden',
+            'compose_working_dir' => null,
+            'compose_service' => 'postgresql',
+        ],
+    ];
+
+    $result = ApplicationNaming::resolve(1, $facts);
+
+    expect($result['labels']['linkwarden-app'])->toBe('linkwarden-salsa')
+        ->and($result['labels']['linkwarden-meilisearch'])->toBe('linkwarden-salsa-meilisearch')
+        ->and($result['labels']['linkwarden-postgresql'])->toBe('linkwarden-salsa-postgresql')
+        ->and($result['stacks']["linkwarden\0"])->toBe('linkwarden-salsa');
 });

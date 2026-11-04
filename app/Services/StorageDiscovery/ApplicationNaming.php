@@ -3,7 +3,6 @@
 namespace App\Services\StorageDiscovery;
 
 use App\Models\Application;
-use App\Services\Backup\DatabaseContainerDetector;
 use Illuminate\Support\Collection;
 
 class ApplicationNaming
@@ -98,26 +97,52 @@ class ApplicationNaming
             $composeProject = (string) $group['project'];
             $groupFacts = $group['facts'];
 
-            $nonDbFacts = array_values(array_filter(
-                $groupFacts,
-                static fn (array $fact): bool => ! DatabaseContainerDetector::imageBaseMatchesDatabase(
-                    (string) ($fact['image'] ?? '')
-                ),
-            ));
+            $auxiliaryServices = [
+                'redis', 'valkey', 'keydb', 'memcached', 'guacd', 'kubectl',
+                'meilisearch', 'postgres', 'postgresql', 'mysql', 'mariadb',
+                'nginx', 'caddy', 'traefik', 'rabbitmq', 'elasticsearch', 'minio',
+            ];
 
-            if ($nonDbFacts !== []) {
+            $genericRoles = [
+                'app', 'web', 'server', 'worker', 'backend', 'frontend', 'api',
+                'scheduler', 'queue', 'cron', 'daemon', 'sidecar',
+            ];
+
+            // App facts are those not treated as auxiliary.
+            $appFacts = [];
+
+            foreach ($groupFacts as $fact) {
+                $service = (string) ($fact['compose_service'] ?? '');
+                $slug = (string) ($fact['slug'] ?? '');
+                $identity = $service !== '' ? $service : $slug;
+
+                if (! in_array(strtolower($identity), $auxiliaryServices, true)) {
+                    $appFacts[] = $fact;
+                }
+            }
+
+            if ($appFacts !== []) {
                 $candidates = [];
 
-                foreach ($nonDbFacts as $fact) {
+                foreach ($appFacts as $fact) {
                     $service = (string) ($fact['compose_service'] ?? '');
                     $slug = (string) ($fact['slug'] ?? '');
-                    $candidate = $slug;
 
-                    if ($service !== '' && str_ends_with($slug, '-'.$service)) {
-                        $remainder = substr($slug, 0, -(strlen($service) + 1));
+                    if ($service !== '' && ! in_array(strtolower($service), $genericRoles, true)) {
+                        $candidate = $service;
+                    } else {
+                        $candidate = $slug;
 
-                        if ($remainder !== '') {
-                            $candidate = $remainder;
+                        if ($service !== '' && str_ends_with($slug, '-'.$service)) {
+                            $remainder = substr($slug, 0, -(strlen($service) + 1));
+
+                            if ($remainder !== '') {
+                                $candidate = $remainder;
+                            }
+                        }
+
+                        if ($candidate === '' && $service !== '') {
+                            $candidate = $service;
                         }
                     }
 
@@ -128,7 +153,7 @@ class ApplicationNaming
                 $prefix = self::longestCommonHyphenPrefix($candidateStrings);
 
                 if ($prefix === '') {
-                    // Lowest container_name among non-db facts.
+                    // Lowest container_name among app facts.
                     usort($candidates, static fn (array $a, array $b): int => strcmp(
                         (string) ($a['fact']['container_name'] ?? ''),
                         (string) ($b['fact']['container_name'] ?? ''),
@@ -139,7 +164,7 @@ class ApplicationNaming
                     $stackBase = $prefix;
                 }
             } else {
-                // No non-database fact: use slug of fact with lowest container_name.
+                // No app facts: keep the current fallback (slug of fact with lowest container_name).
                 $sorted = $groupFacts;
                 usort($sorted, static fn (array $a, array $b): int => strcmp(
                     (string) ($a['container_name'] ?? ''),
@@ -160,16 +185,16 @@ class ApplicationNaming
                 $slug = (string) ($fact['slug'] ?? '');
                 $composeService = (string) ($fact['compose_service'] ?? '');
 
-                if ($composeService !== '') {
-                    $segment = $composeService;
-                } else {
-                    $segment = $slug;
+                $segment = $composeService;
+
+                if ($segment !== '' && str_starts_with($segment, $stackBase.'-')) {
+                    $segment = substr($segment, strlen($stackBase) + 1);
                 }
 
-                if (strcasecmp($segment, $stackBase) !== 0) {
-                    $labels[$containerName] = $stackLabel.'-'.$segment;
-                } else {
+                if ($segment === '' || strcasecmp($segment, $stackBase) === 0) {
                     $labels[$containerName] = $stackLabel;
+                } else {
+                    $labels[$containerName] = $stackLabel.'-'.$segment;
                 }
             }
         }

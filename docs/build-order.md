@@ -621,3 +621,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-04 task-576 Show stack labels wherever a compose project is listed
 - 2026-11-04 task-577 Strip the compose-project prefix from Storage volume names
 - 2026-11-04 task-581 Disambiguate the /dev/shm storage assertion by application
+- 2026-11-04 task-579 Derive the stack base from compose service names, not image slugs
