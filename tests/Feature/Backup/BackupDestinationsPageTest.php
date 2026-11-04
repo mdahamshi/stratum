@@ -2541,3 +2541,31 @@ it('renders history timestamps in the user timezone', function (): void {
     $component->assertSee('2026-01-15 12:00')
         ->assertSee('2026-01-15 12:05');
 });
+
+it('renders destination tooltips in the user timezone', function (): void {
+    $user = User::factory()->create(['timezone' => 'Asia/Jerusalem']);
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $repository = backup_repository_for($server, $destination);
+
+    $backup = Backup::factory()->create([
+        'repository_id' => $repository->id,
+        'server_id' => $server->id,
+        'status' => BackupStatus::COMPLETED,
+        'started_at' => Carbon::parse('2026-01-15 10:00:00', 'UTC'),
+        'completed_at' => Carbon::parse('2026-01-15 10:05:00', 'UTC'),
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+
+    $component->assertSeeHtml('title="2026-01-15 12:05"');
+
+    $component->call('confirmDeleteRun', $backup);
+
+    $modalHtml = modalSegment($component->html(), 'delete-run');
+
+    expect($modalHtml)->toContain('title="2026-01-15 12:00"');
+});

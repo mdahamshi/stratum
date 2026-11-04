@@ -1253,7 +1253,7 @@ it('renders the last backup relative time and a font-mono retention modal path',
         ->call('setActiveTab', 'repositories');
 
     $component->assertSee('1 day ago')
-        ->assertSeeHtml('title="2025-12-31 12:00:00"');
+        ->assertSeeHtml('title="2025-12-31 12:00"');
 
     $component->call('editRetention', $this->repository)
         ->assertSet('showRetentionModal', true);

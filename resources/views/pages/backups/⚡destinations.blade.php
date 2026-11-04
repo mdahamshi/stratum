@@ -1570,7 +1570,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                 </flux:table.cell>
                                 <flux:table.cell>
                                     @if ($latestBackup?->completed_at)
-                                        <span title="{{ $latestBackup->completed_at->toDateTimeString() }}">{{ $latestBackup->completed_at->diffForHumans() }}</span>
+                                        <span title="{{ \App\Support\LocalTime::format($latestBackup->completed_at) }}">{{ $latestBackup->completed_at->diffForHumans() }}</span>
                                     @else
                                         —
                                     @endif
@@ -2095,7 +2095,7 @@ new #[Title('Backup Destinations')] class extends Component {
                     </div>
                     <div>
                         <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Started') }}: </span>
-                        <span title="{{ $deletingBackup->started_at?->toDateTimeString() }}">{{ $deletingBackup->started_at?->diffForHumans() ?? '—' }}</span>
+                        <span title="{{ \App\Support\LocalTime::format($deletingBackup->started_at) }}">{{ $deletingBackup->started_at?->diffForHumans() ?? '—' }}</span>
                     </div>
                     <div>
                         <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Restore records to be deleted') }}:
