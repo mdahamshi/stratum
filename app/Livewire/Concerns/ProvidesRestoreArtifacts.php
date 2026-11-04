@@ -53,22 +53,7 @@ trait ProvidesRestoreArtifacts
             return [];
         }
 
-        $resolved = ApplicationNaming::resolve($server->getKey(), ApplicationNaming::factsFor($applications));
-        $stacks = $resolved['stacks'] ?? [];
-
-        $labels = [];
-
-        foreach ($stacks as $key => $label) {
-            $rawProject = strstr((string) $key, "\0", true);
-
-            if ($rawProject === false) {
-                $rawProject = (string) $key;
-            }
-
-            $labels[$rawProject] = (string) $label;
-        }
-
-        return $labels;
+        return ApplicationNaming::projectLabels($server->getKey(), ApplicationNaming::factsFor($applications));
     }
 
     private function composeDirRestored(Restore $restore): bool

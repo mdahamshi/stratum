@@ -1212,11 +1212,9 @@ new #[Title('Backup Destinations')] class extends Component {
 
     public function composeStackLabel(\App\Models\Backup $backup, array $entry): string
     {
-        $stacks = \App\Services\StorageDiscovery\ApplicationNaming::resolve($backup->server_id, \App\Services\StorageDiscovery\ApplicationNaming::factsFor($backup->server->applications))['stacks'];
+        $labels = \App\Services\StorageDiscovery\ApplicationNaming::projectLabels($backup->server_id, \App\Services\StorageDiscovery\ApplicationNaming::factsFor($backup->server->applications));
 
-        $key = ($entry['project'] ?? 'unknown') . "\0" . ($entry['working_dir'] ?? '');
-
-        return $stacks[$key] ?? 'unknown-compose-project';
+        return $labels[$entry['project'] ?? 'unknown'] ?? 'unknown-compose-project';
     }
 
     public function getComposeFiles(Backup $backup): array

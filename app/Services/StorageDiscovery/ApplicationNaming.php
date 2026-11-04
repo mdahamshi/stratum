@@ -215,6 +215,31 @@ class ApplicationNaming
     }
 
     /**
+     * Stack labels keyed by raw compose project (the part before the NUL separator).
+     *
+     * @param  array<int|string, array<string, mixed>>  $facts
+     * @return array<string, string>
+     */
+    public static function projectLabels(int $serverId, array $facts): array
+    {
+        $stacks = self::resolve($serverId, $facts)['stacks'];
+
+        $labels = [];
+
+        foreach ($stacks as $key => $label) {
+            $rawProject = strstr((string) $key, "\0", true);
+
+            if ($rawProject === false) {
+                $rawProject = (string) $key;
+            }
+
+            $labels[$rawProject] = (string) $label;
+        }
+
+        return $labels;
+    }
+
+    /**
      * @param  list<string>  $words
      */
     private static function wordFor(int $serverId, string $key, array $words): string

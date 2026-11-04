@@ -760,14 +760,7 @@ new #[Title('Migrate')] class extends Component {
                     $backupServer->loadMissing('applications');
                     $backupApplications = $backupServer->applications;
                     if ($backupApplications instanceof \Illuminate\Support\Collection && !$backupApplications->isEmpty()) {
-                        $resolvedStacks = \App\Services\StorageDiscovery\ApplicationNaming::resolve($backupServer->getKey(), \App\Services\StorageDiscovery\ApplicationNaming::factsFor($backupApplications))['stacks'] ?? [];
-                        foreach ($resolvedStacks as $stackKey => $stackLabel) {
-                            $rawProject = strstr((string) $stackKey, "\0", true);
-                            if ($rawProject === false) {
-                                $rawProject = (string) $stackKey;
-                            }
-                            $composeLabels[$rawProject] = (string) $stackLabel;
-                        }
+                        $composeLabels = \App\Services\StorageDiscovery\ApplicationNaming::projectLabels($backupServer->getKey(), \App\Services\StorageDiscovery\ApplicationNaming::factsFor($backupApplications));
                     }
                 }
                 $composeProjects = array_map(fn(array $entry): string => $composeLabels[$entry['project'] ?? ''] ?? 'unknown-compose-project', app(ComposeBundleBuilder::class)->describe($backup));

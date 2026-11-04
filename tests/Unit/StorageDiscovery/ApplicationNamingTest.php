@@ -116,6 +116,23 @@ it('names a project with only a database fact using its slug', function (): void
     expect($result['stacks']["dbproj\0"])->toBe('dbapp-sunshine');
 });
 
+it('returns project labels keyed by raw compose project', function (): void {
+    $facts = [
+        [
+            'container_name' => 'termix-app',
+            'slug' => 'termix-app',
+            'image' => 'nginx:latest',
+            'compose_project' => 'termix',
+            'compose_working_dir' => null,
+            'compose_service' => 'app',
+        ],
+    ];
+
+    $result = ApplicationNaming::projectLabels(1, $facts);
+
+    expect($result)->toBe(['termix' => 'termix-sunshine']);
+});
+
 it('maps applications via factsFor', function (): void {
     $app = new Application([
         'container_name' => 'sentinel',
