@@ -1343,10 +1343,10 @@ new #[Title('Backup Destinations')] class extends Component {
                                 </flux:table.cell>
                                 <flux:table.cell align="end">
                                     <div class="flex items-center gap-2 justify-end">
-                                        <flux:button variant="ghost" size="sm" wire:click="edit({{ $destination->id }})" data-test="edit-destination-{{ $destination->id }}">
+                                        <flux:button size="sm" variant="outline" icon="pencil-square" class="row-action" wire:click="edit({{ $destination->id }})" data-test="edit-destination-{{ $destination->id }}">
                                             {{ __('Edit') }}
                                         </flux:button>
-                                        <flux:button variant="ghost" size="sm" color="danger" wire:click="confirmDelete({{ $destination->id }})" data-test="delete-destination-{{ $destination->id }}">
+                                        <flux:button size="sm" variant="outline" icon="trash" class="row-action-danger" wire:click="confirmDelete({{ $destination->id }})" data-test="delete-destination-{{ $destination->id }}">
                                             {{ __('Delete') }}
                                         </flux:button>
                                     </div>
@@ -1587,22 +1587,22 @@ new #[Title('Backup Destinations')] class extends Component {
                                 </flux:table.cell>
                                 <flux:table.cell align="end">
                                     <div class="flex items-center gap-2 justify-end">
-                                        <flux:button size="xs" variant="ghost" wire:click="testRepository({{ $repository->id }})" data-test="test-repository-{{ $repository->id }}">
+                                        <flux:button size="sm" variant="outline" icon="check-circle" class="row-action" wire:click="testRepository({{ $repository->id }})" data-test="test-repository-{{ $repository->id }}">
                                             {{ __('Test') }}
                                         </flux:button>
-                                        <flux:button size="xs" variant="ghost" wire:click="editRetention({{ $repository->id }})" data-test="retention-repository-{{ $repository->id }}">
+                                        <flux:button size="sm" variant="outline" icon="cog" class="row-action" wire:click="editRetention({{ $repository->id }})" data-test="retention-repository-{{ $repository->id }}">
                                             {{ __('Edit retention') }}
                                         </flux:button>
-                                        <flux:button size="xs" variant="ghost" wire:click="revealPassword({{ $repository->id }})" data-test="reveal-repository-{{ $repository->id }}">
+                                        <flux:button size="sm" variant="outline" icon="eye" class="row-action" wire:click="revealPassword({{ $repository->id }})" data-test="reveal-repository-{{ $repository->id }}">
                                             {{ __('Reveal') }}
                                         </flux:button>
-                                        <flux:button size="xs" variant="ghost" href="{{ route('recovery-kit.destination', $repository->destination) }}" data-test="recovery-kit-{{ $repository->id }}">
+                                        <flux:button size="sm" variant="outline" icon="arrow-down-tray" class="row-action" href="{{ route('recovery-kit.destination', $repository->destination) }}" data-test="recovery-kit-{{ $repository->id }}">
                                             {{ __('Recovery kit') }}
                                         </flux:button>
-                                        <flux:button size="xs" variant="danger" wire:click="confirmPurgeRepository({{ $repository->id }})" data-test="purge-repository-{{ $repository->id }}">
+                                        <flux:button size="sm" variant="outline" icon="trash" class="row-action-danger" wire:click="confirmPurgeRepository({{ $repository->id }})" data-test="purge-repository-{{ $repository->id }}">
                                             {{ __('Purge repository') }}
                                         </flux:button>
-                                        <flux:button size="xs" variant="ghost" color="danger" wire:click="confirmDeleteRepository({{ $repository->id }})" data-test="delete-repository-{{ $repository->id }}">
+                                        <flux:button size="sm" variant="outline" icon="x-circle" class="row-action-danger" wire:click="confirmDeleteRepository({{ $repository->id }})" data-test="delete-repository-{{ $repository->id }}">
                                             {{ __('Delete') }}
                                         </flux:button>
                                     </div>
@@ -1836,7 +1836,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                     {{-- `.stop` so the button is the only handler that fires: without
                                           it the click would also bubble to the row-level wire:click
                                           above and toggleDetails would run twice, collapsing the row. --}}
-                                    <flux:button variant="ghost" size="xs" icon="chevron-down" wire:click.stop="toggleDetails({{ $backup->id }})" data-test="toggle-details-{{ $backup->id }}">
+                                    <flux:button size="sm" variant="outline" icon="chevron-down" class="row-action" wire:click.stop="toggleDetails({{ $backup->id }})" data-test="toggle-details-{{ $backup->id }}">
                                         {{ __('Details') }}
                                     </flux:button>
                                 </flux:table.cell>
@@ -1846,11 +1846,11 @@ new #[Title('Backup Destinations')] class extends Component {
                                         $isInFlight = $isQueued || $backup->status === \App\Enums\BackupStatus::RUNNING;
                                     @endphp
                                     @if ($isQueued || $backup->status === \App\Enums\BackupStatus::RUNNING)
-                                        <flux:button variant="ghost" size="xs" color="amber" icon="x-circle" wire:click.stop="confirmCancelRun({{ $backup->id }})" data-test="cancel-run-{{ $backup->id }}">
+                                        <flux:button size="sm" variant="outline" icon="x-circle" class="row-action" wire:click.stop="confirmCancelRun({{ $backup->id }})" data-test="cancel-run-{{ $backup->id }}">
                                             {{ __('Cancel') }}
                                         </flux:button>
                                     @elseif (!$isInFlight)
-                                        <flux:button variant="ghost" size="xs" color="danger" icon="trash" wire:click.stop="confirmDeleteRun({{ $backup->id }})" data-test="delete-run-{{ $backup->id }}">
+                                        <flux:button size="sm" variant="outline" icon="trash" class="row-action-danger" wire:click.stop="confirmDeleteRun({{ $backup->id }})" data-test="delete-run-{{ $backup->id }}">
                                             {{ __('Delete') }}
                                         </flux:button>
                                     @endif

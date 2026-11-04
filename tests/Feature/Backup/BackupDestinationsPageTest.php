@@ -2503,3 +2503,21 @@ it('renders the backup id as the first run-history column', function (): void {
     expect(trim($xpath->query('//table//thead//th[1]')->item(0)?->textContent))->toBe('Backup ID');
     expect(trim($xpath->query('//table//tbody//tr[1]/td[1]')->item(0)?->textContent))->toBe('#'.$backup->id);
 });
+
+it('renders destination row actions with row-action and row-action-danger classes', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create([
+        'user_id' => $user->id,
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations');
+    $html = $component->html();
+
+    preg_match('/<[^>]*data-test="edit-destination-'.$destination->id.'"[^>]*>/', $html, $editMatches);
+    preg_match('/<[^>]*data-test="delete-destination-'.$destination->id.'"[^>]*>/', $html, $deleteMatches);
+
+    expect($editMatches[0] ?? '')->toContain('row-action')
+        ->and($deleteMatches[0] ?? '')->toContain('row-action-danger');
+});

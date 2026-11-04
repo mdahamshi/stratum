@@ -484,3 +484,25 @@ it('resolves db dump application label from container_name manifest key', functi
         ->assertSee('termix-sunshine-postgres')
         ->assertDontSee('termix-postgres-1');
 });
+
+it('renders completed backup row actions with row-action and row-action-danger classes', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    $backup = Backup::factory()->create([
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
+        'status' => BackupStatus::COMPLETED,
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history');
+    $html = $component->html();
+
+    preg_match('/<[^>]*data-test="toggle-details-'.$backup->id.'"[^>]*>/', $html, $toggleMatches);
+    preg_match('/<[^>]*data-test="delete-run-'.$backup->id.'"[^>]*>/', $html, $deleteMatches);
+
+    expect($toggleMatches[0] ?? '')->toContain('row-action')
+        ->and($deleteMatches[0] ?? '')->toContain('row-action-danger');
+});

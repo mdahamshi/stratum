@@ -1296,3 +1296,17 @@ it('renders Historical for the fixture repository when a preferred destination d
 
     $component->assertSee('Historical');
 });
+
+it('renders repository row actions with row-action and row-action-danger classes', function (): void {
+    $this->actingAs($this->user);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories');
+    $html = $component->html();
+
+    preg_match('/<[^>]*data-test="test-repository-'.$this->repository->id.'"[^>]*>/', $html, $testMatches);
+    preg_match('/<[^>]*data-test="delete-repository-'.$this->repository->id.'"[^>]*>/', $html, $deleteMatches);
+
+    expect($testMatches[0] ?? '')->toContain('row-action')
+        ->and($deleteMatches[0] ?? '')->toContain('row-action-danger');
+});
