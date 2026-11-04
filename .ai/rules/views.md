@@ -24,3 +24,9 @@ A blade expression inside a class attribute (`text-{{ $size }}`) builds the fina
 
 ## Row actions
 Table row actions render through `<x-row-action>` (it supplies `size="sm" variant="outline"` and `class="row-action"`), pass an `icon` and a visible label, and forward `wire:click`/`href`/`data-test` as ordinary attributes; destructive row actions use `<x-row-action danger>`; icon-only row actions use `<x-row-action square icon="…" aria-label="…" title="…">` with an empty slot. Secondary/toolbar actions use `variant="outline"`/`"filled"` at default size; compact filter toolbars and form helpers may use size="sm"; page-header/main and modal confirms use `variant="primary"`/`"danger"` at default size. `variant="ghost"` is reserved for icon-only controls. Flux applies `color` only with `variant="primary"` (`vendor/livewire/flux/stubs/resources/views/flux/button/index.blade.php:147`), so `.row-action` and `.row-action-danger` are emitted by `<x-row-action>` and defined unlayered in `resources/css/app.css`.
+
+## Absolute timestamps render through LocalTime
+- User-facing absolute timestamps in Blade use `\App\Support\LocalTime::format(...)`.
+- Storage, calculations, logs, and JSON/API payloads stay UTC.
+- Relative `diffForHumans()` is timezone-agnostic and stays.
+- The per-plan `schedule_timezone` is the scheduling anchor and the account timezone does not affect it.

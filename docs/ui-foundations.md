@@ -294,6 +294,11 @@ unlayered in `resources/css/app.css` so they override Flux's outline utilities.
 - **Dark/light:** Flux native `dark:` variants — every color carries its `dark:` pair. `html.dark` is the default shell; appearance via `window.Flux.applyAppearance`. Eyeball every new screen in both themes.
 - **Copy:** wrap every user-facing string in `__()` (`{{ __('Storage optimization') }}`), passing dynamic values as named parameters (`{{ __('Measured :age', ['age' => $age]) }}`) — never string concatenation, so the string stays one translatable unit.
 
+### Dates and timezones
+- The account timezone is set in Appearance and affects display only.
+- Per-plan schedules keep their own timezone.
+- Human-facing report exports carry a zone label while JSON stays ISO-8601 UTC.
+
 ## What NOT to do
 
 - Don't install a second UI kit "just this once."
