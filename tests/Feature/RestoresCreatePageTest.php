@@ -733,6 +733,12 @@ test('COMPLETED restore row shows Relaunch command section when applications hav
         ->assertSee("-e 'ENV2=value2'")
         ->assertSee("-v '/var/tmp/stratum/restores/1/1/1/data/config':'/etc/nginx'")
         ->assertSee('data-test="copy-relaunch-command"', escape: false);
+
+    $html = $component->html();
+    preg_match('/<button\\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*data-test="copy-relaunch-command"(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/s', $html, $matches);
+    $copyButton = $matches[0] ?? '';
+    expect($copyButton)->toContain('text-[var(--color-access-blue)]')
+        ->and($copyButton)->not->toContain('text-blue-600');
 });
 
 test('COMPLETED restore row does NOT show -v flag for storage items excluded from the plan (included=false)', function (): void {
