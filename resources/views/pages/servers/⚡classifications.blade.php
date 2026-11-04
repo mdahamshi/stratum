@@ -903,7 +903,7 @@ new #[Title('Classification results')] class extends Component {
                                                     <flux:button size="xs" variant="outline" wire:click="overrideLikely({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')" loading="overrideLikely" data-test="likely-override-derived">
                                                         {{ __('Mark as derived') }}
                                                     </flux:button>
-                                                    <flux:button size="xs" variant="ghost" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-cancel">
+                                                    <flux:button size="xs" variant="outline" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-cancel">
                                                         {{ __('Cancel') }}
                                                     </flux:button>
                                                 </div>
@@ -945,7 +945,7 @@ new #[Title('Classification results')] class extends Component {
                                                     <flux:button size="xs" variant="outline" wire:click="resolveUnknown({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')" loading="resolveUnknown" data-test="mark-derived">
                                                         {{ __('Mark as derived') }}
                                                     </flux:button>
-                                                    <flux:button size="xs" variant="ghost" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-cancel">
+                                                    <flux:button size="xs" variant="outline" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-cancel">
                                                         {{ __('Cancel') }}
                                                     </flux:button>
                                                 </div>
@@ -993,7 +993,7 @@ new #[Title('Classification results')] class extends Component {
                                                     <flux:button size="xs" variant="outline" wire:click="overrideConfident({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')" loading="overrideConfident" data-test="confident-override-derived">
                                                         {{ __('Mark as derived') }}
                                                     </flux:button>
-                                                    <flux:button size="xs" variant="ghost" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-cancel">
+                                                    <flux:button size="xs" variant="outline" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-cancel">
                                                         {{ __('Cancel') }}
                                                     </flux:button>
                                                 </div>
@@ -1023,7 +1023,7 @@ new #[Title('Classification results')] class extends Component {
                                                     <flux:button size="xs" variant="outline" wire:click="editCorrection({{ $classification->id }}, '{{ \App\Enums\DataNature::DERIVED->value }}')" loading="editCorrection" data-test="mark-derived">
                                                         {{ __('Mark as derived') }}
                                                     </flux:button>
-                                                    <flux:button size="xs" variant="ghost" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-cancel">
+                                                    <flux:button size="xs" variant="outline" wire:click="toggleEdit('{{ $signature }}')" data-test="edit-cancel">
                                                         {{ __('Cancel') }}
                                                     </flux:button>
                                                 </div>

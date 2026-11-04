@@ -59,6 +59,10 @@ test('editing a confirmed LIKELY row opens the picker and updating changes the c
         ->assertSeeHtml('data-test="likely-override-derived"', false)
         ->assertSeeHtml('data-test="edit-cancel"', false);
 
+    preg_match('/<[^>]*data-test="edit-cancel"[^>]*>/', $component->html(), $cancelMatch);
+    expect($cancelMatch[0] ?? '')->toContain('border-zinc-200');
+    expect($cancelMatch[0] ?? '')->not->toContain('bg-transparent');
+
     // Pick a new nature (Persistent) -> updates correction in place AND re-classifies
     $component->call('overrideLikely', $classification->id, 'persistent')
         ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'Updated your override'))
