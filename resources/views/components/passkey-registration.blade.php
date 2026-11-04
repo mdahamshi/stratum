@@ -87,7 +87,7 @@
                     <span x-show="!loading">{{ __('Register passkey') }}</span>
                     <span x-show="loading" x-cloak>{{ __('Registering...') }}</span>
                 </flux:button>
-                <flux:button variant="ghost" x-on:click="cancel()">
+                <flux:button variant="outline" x-on:click="cancel()" data-test="cancel-passkey-registration">
                     {{ __('Cancel') }}
                 </flux:button>
             </div>

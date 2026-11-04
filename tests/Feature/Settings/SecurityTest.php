@@ -112,6 +112,20 @@ test('correct password must be provided to update password', function () {
     $response->assertHasErrors(['current_password']);
 });
 
+test('passkey registration cancel button uses outline variant', function () {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->withSession(['auth.password_confirmed_at' => time()]);
+
+    $component = Livewire::test('pages::settings.security');
+
+    preg_match('/<[^>]*data-test="cancel-passkey-registration"[^>]*>/', $component->html(), $matches);
+
+    expect($matches[0] ?? '')->toContain('border-zinc-200');
+    expect($matches[0] ?? '')->not->toContain('bg-transparent');
+});
+
 test('passkey row stacks on mobile', function () {
     $user = User::factory()->create();
 
