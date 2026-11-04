@@ -114,24 +114,7 @@ test('latestFor returns latest classification by id when relation loaded', funct
         ->and($result->data_nature)->toBe(DataNature::PERSISTENT);
 });
 
-test('effectiveNatureFor returns UNRESOLVED when no classification loaded and no correction', function (): void {
-    makeClassifications($this->item, []);
-
-    $resolution = new ClassificationResolution(collect());
-    $result = $resolution->effectiveNatureFor($this->item);
-
-    expect($result)->toBe(DataNature::UNRESOLVED);
-});
-
-test('effectiveTierFor returns UNKNOWN when no classification loaded and no correction', function (): void {
-    makeClassifications($this->item, []);
-
-    $resolution = new ClassificationResolution(collect());
-    $result = $resolution->effectiveTierFor($this->item);
-
-    expect($result)->toBe(Tier::UNKNOWN);
-});
-
+// (empty-case coverage folded into 'empty classifications collection returns UNRESOLVED/UNKNOWN')
 test('correction overrides nature and promotes tier to EXPLICIT matching page behavior byte-for-byte', function (): void {
     makeClassifications($this->item, [
         makeClassification(['data_nature' => DataNature::UNRESOLVED, 'tier' => Tier::UNKNOWN]),

@@ -119,14 +119,4 @@ it('falls through to null for a regular directory (is_not_backable = false)', fu
     expect($classification)->toBeNull();
 });
 
-// is_not_backable explicitly false (not just unset) — same as above
-
-it('falls through to null when is_not_backable is explicitly false', function () use ($matcher): void {
-    $classification = $matcher->resolve(notBackableItem([
-        'mount_path' => '/data',
-        'host_path' => '/var/lib/docker/volumes/data/_data',
-        'is_not_backable' => false,
-    ]));
-
-    expect($classification)->toBeNull();
-});
+// (duplicate fall-through case removed — covered by the test above)
