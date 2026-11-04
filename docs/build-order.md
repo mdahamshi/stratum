@@ -666,3 +666,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-04 task-630 Clean the scheduling, jobs, and root plumbing unit tests
 - 2026-11-04 task-631 Clean the services, support, and environment unit tests
 - 2026-11-04 task-624 Clean the backup feature tests
+- 2026-11-04 task-632 Clean the backup destination and connection UI feature tests
