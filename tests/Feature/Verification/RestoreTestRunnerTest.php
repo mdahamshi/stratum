@@ -710,8 +710,8 @@ it('launches the scratch container with network isolation and resource caps', fu
     [$server, , , $application, $run] = createRestoreTestFixtures();
 
     $executed = [];
-    makeRestoreTestRunner($server, $executed)->run($run);
-
+    $runner = makeRestoreTestRunner($server, $executed);
+    runShippedRestoreTest($runner, $run);
     $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
 
     expect($launch)->not->toBeNull()
@@ -734,8 +734,8 @@ it('honours configured scratch network and caps', function (): void {
     [$server, , , , $run] = createRestoreTestFixtures();
 
     $executed = [];
-    makeRestoreTestRunner($server, $executed)->run($run);
-
+    $runner = makeRestoreTestRunner($server, $executed);
+    runShippedRestoreTest($runner, $run);
     $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
 
     expect($launch)->toContain('--network bridge')
@@ -752,8 +752,8 @@ it('falls back to the default caps when a configured value is not a docker flag 
     [$server, , , , $run] = createRestoreTestFixtures();
 
     $executed = [];
-    makeRestoreTestRunner($server, $executed)->run($run);
-
+    $runner = makeRestoreTestRunner($server, $executed);
+    runShippedRestoreTest($runner, $run);
     $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
 
     expect($launch)->toContain('--memory 1g')
@@ -769,8 +769,8 @@ it('falls back to 1g when the config value is invalid', function (): void {
     [$server, , , $application, $run] = createRestoreTestFixtures();
 
     $executed = [];
-    makeRestoreTestRunner($server, $executed)->run($run);
-
+    $runner = makeRestoreTestRunner($server, $executed);
+    runShippedRestoreTest($runner, $run);
     $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
 
     expect($launch)->toContain('--memory 1g')
@@ -785,8 +785,8 @@ it('launches with --memory 768m from a valid non-default restore.scratch_memory_
     [$server, , , $application, $run] = createRestoreTestFixtures();
 
     $executed = [];
-    makeRestoreTestRunner($server, $executed)->run($run);
-
+    $runner = makeRestoreTestRunner($server, $executed);
+    runShippedRestoreTest($runner, $run);
     $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
 
     expect($launch)->not->toBeNull()
@@ -802,8 +802,8 @@ it('falls back to 1g when restore.scratch_memory_limit is 0', function (): void 
     [$server, , , $application, $run] = createRestoreTestFixtures();
 
     $executed = [];
-    makeRestoreTestRunner($server, $executed)->run($run);
-
+    $runner = makeRestoreTestRunner($server, $executed);
+    runShippedRestoreTest($runner, $run);
     $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
 
     expect($launch)->not->toBeNull()
@@ -818,8 +818,8 @@ it('falls back to 1g when restore.scratch_memory_limit is 0g', function (): void
     [$server, , , $application, $run] = createRestoreTestFixtures();
 
     $executed = [];
-    makeRestoreTestRunner($server, $executed)->run($run);
-
+    $runner = makeRestoreTestRunner($server, $executed);
+    runShippedRestoreTest($runner, $run);
     $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
 
     expect($launch)->not->toBeNull()
@@ -838,7 +838,8 @@ it('aborts before the restore when the scratch base dir lacks space', function (
     $backup->update(['manifest' => ['snapshot' => ['total_bytes' => 10 * 1024 ** 3]]]);
 
     $executed = [];
-    makeRestoreTestRunner($server, $executed, ['free_bytes' => 1024 ** 3])->run($run);
+    $runner = makeRestoreTestRunner($server, $executed, ['free_bytes' => 1024 ** 3]);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
@@ -860,7 +861,8 @@ it('runs the restore when the scratch base dir has enough space', function (): v
     $backup->update(['manifest' => ['snapshot' => ['total_bytes' => 10 * 1024 ** 3]]]);
 
     $executed = [];
-    makeRestoreTestRunner($server, $executed, ['free_bytes' => 20 * 1024 ** 3])->run($run);
+    $runner = makeRestoreTestRunner($server, $executed, ['free_bytes' => 20 * 1024 ** 3]);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
@@ -876,7 +878,8 @@ it('does not block the run when the free-space probe cannot be read', function (
     $backup->update(['manifest' => ['snapshot' => ['total_bytes' => 10 * 1024 ** 3]]]);
 
     $executed = [];
-    makeRestoreTestRunner($server, $executed, ['free_bytes' => null])->run($run);
+    $runner = makeRestoreTestRunner($server, $executed, ['free_bytes' => null]);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
@@ -903,8 +906,8 @@ it('a PASSED verification run writes one SUCCESS audit row, attributed to the se
     [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
 
     $executed = [];
-    makeRestoreTestRunner($server, $executed)->run($run);
-
+    $runner = makeRestoreTestRunner($server, $executed);
+    runShippedRestoreTest($runner, $run);
     $log = AuditLog::where('action', AuditAction::VERIFICATION_RUN)->sole();
 
     expect($log->result)->toBe(AuditResult::SUCCESS)
@@ -922,11 +925,12 @@ it('an unhealthy scratch container writes one FAILURE audit row from the health-
     [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
 
     $executed = [];
-    makeRestoreTestRunner($server, $executed, [
+    $runner = makeRestoreTestRunner($server, $executed, [
         'health_inspects' => [
             ['stdout' => '{"Running":true,"Health":{"Status":"unhealthy"}}'],
         ],
-    ])->run($run);
+    ]);
+    runShippedRestoreTest($runner, $run);
 
     $log = AuditLog::where('action', AuditAction::VERIFICATION_RUN)->sole();
 
@@ -943,8 +947,8 @@ it('a run rejected before the restore writes one FAILURE audit row from the fail
     $backup->update(['status' => BackupStatus::RUNNING]);
 
     $executed = [];
-    makeRestoreTestRunner($server, $executed)->run($run);
-
+    $runner = makeRestoreTestRunner($server, $executed);
+    runShippedRestoreTest($runner, $run);
     $log = AuditLog::where('action', AuditAction::VERIFICATION_RUN)->sole();
 
     expect($log->result)->toBe(AuditResult::FAILURE)
