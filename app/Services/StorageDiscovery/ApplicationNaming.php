@@ -16,6 +16,7 @@ class ApplicationNaming
      *     container_name: string,
      *     slug: string,
      *     image: string,
+     *     image_title: string|null,
      *     compose_project: string|null,
      *     compose_working_dir: string|null,
      *     compose_service: string|null
@@ -35,11 +36,13 @@ class ApplicationNaming
             }
 
             $composeService = $labels['com.docker.compose.service'] ?? null;
+            $imageTitle = $labels['org.opencontainers.image.title'] ?? null;
 
             $facts[] = [
                 'container_name' => (string) $application->container_name,
                 'slug' => (string) $application->slug,
                 'image' => (string) $application->image,
+                'image_title' => $imageTitle !== null ? (string) $imageTitle : null,
                 'compose_project' => $application->compose_project !== null
                     ? (string) $application->compose_project
                     : null,
@@ -104,11 +107,6 @@ class ApplicationNaming
                 'nginx', 'caddy', 'traefik', 'rabbitmq', 'elasticsearch', 'minio',
             ];
 
-            $genericRoles = [
-                'app', 'web', 'server', 'worker', 'backend', 'frontend', 'api',
-                'scheduler', 'queue', 'cron', 'daemon', 'sidecar',
-            ];
-
             // App facts are those not treated as auxiliary.
             $appFacts = [];
 
@@ -131,9 +129,16 @@ class ApplicationNaming
                 foreach ($appFacts as $fact) {
                     $service = (string) ($fact['compose_service'] ?? '');
                     $slug = (string) ($fact['slug'] ?? '');
+                    $imageTitle = self::sanitizeTitle($fact['image_title'] ?? null);
 
-                    if ($service !== '' && ! in_array(strtolower($service), $genericRoles, true)) {
+                    $serviceIsReadable = $service !== ''
+                        && ! in_array(strtolower($service), self::genericRoles(), true)
+                        && ! self::looksMachineGenerated($service);
+
+                    if ($serviceIsReadable) {
                         $candidate = $service;
+                    } elseif ($imageTitle !== null) {
+                        $candidate = $imageTitle;
                     } else {
                         $candidate = $slug;
 
@@ -207,9 +212,10 @@ class ApplicationNaming
         foreach ($standalone as $fact) {
             $containerName = (string) ($fact['container_name'] ?? '');
             $slug = (string) ($fact['slug'] ?? '');
+            $imageTitle = self::sanitizeTitle($fact['image_title'] ?? null);
 
             $word = self::wordFor($serverId, $containerName, $words);
-            $labels[$containerName] = $slug.'-'.$word;
+            $labels[$containerName] = ($imageTitle ?? $slug).'-'.$word;
         }
 
         return [
@@ -241,6 +247,42 @@ class ApplicationNaming
         }
 
         return $labels;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function genericRoles(): array
+    {
+        return [
+            'app', 'web', 'server', 'worker', 'backend', 'frontend', 'api',
+            'scheduler', 'queue', 'cron', 'daemon', 'sidecar',
+        ];
+    }
+
+    private static function sanitizeTitle(mixed $title): ?string
+    {
+        if (! is_string($title)) {
+            return null;
+        }
+
+        $slug = strtolower($title);
+        $slug = preg_replace('/[^a-z0-9]+/', '-', $slug) ?? '';
+        $slug = trim($slug, '-');
+        $slug = substr($slug, 0, 40);
+        $slug = rtrim($slug, '-');
+
+        if ($slug === '' || in_array($slug, self::genericRoles(), true)) {
+            return null;
+        }
+
+        return $slug;
+    }
+
+    private static function looksMachineGenerated(string $value): bool
+    {
+        return preg_match('/(?<![a-z0-9])[a-z0-9]{12,}(?![a-z0-9])/', strtolower($value)) === 1
+            && preg_match('/[0-9]/', $value) === 1;
     }
 
     /**

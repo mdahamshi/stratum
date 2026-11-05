@@ -693,3 +693,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-05 task-673 Sweep the stale verification claims and comments
 - 2026-11-05 task-675 Make the bulk-resolve modal responsive on mobile
 - 2026-11-05 task-674 Use touch() for the verification runner heartbeat
+- 2026-11-05 task-676 Name applications from the OCI image title

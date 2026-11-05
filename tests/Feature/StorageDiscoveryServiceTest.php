@@ -479,6 +479,35 @@ it('discovers applications and storage items end to end', function () use ($path
     expect(StorageItem::where('server_id', $this->server->id)->count())->toBe(7);
 });
 
+it('names a discovered application from the OCI image title', function (): void {
+    $dockerPs = "acme-app\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"acme-app","Name":"/acme-app","Config":{"Hostname":"acme-app","Image":"ghcr.io/acme/acme-app:latest","Labels":{"org.opencontainers.image.title":"Babble"},"Env":[]},"Mounts":[]}
+TXT;
+
+    $paths = [];
+    $sizes = [];
+    $cacheHits = [];
+    $counts = [];
+    $backupPolicies = [];
+    $dfOutput = '';
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, expectsDf: false,
+    );
+
+    config(['application_naming.words' => ['sunshine']]);
+
+    (new StorageDiscoveryService($executor))->discover($this->server);
+
+    $application = Application::where('server_id', $this->server->id)->where('container_name', 'acme-app')->firstOrFail();
+
+    expect($application->name)->toBe('babble-sunshine')
+        ->and($application->metadata['labels']['org.opencontainers.image.title'])->toBe('Babble');
+});
+
 it('upserts captured runtime_env on the Application record', function () use ($paths, $dockerPs, $inspectOutput, $dfOutput, $tmpfsFindmnt): void {
     HostFact::factory()->create([
         'server_id' => $this->server->id,

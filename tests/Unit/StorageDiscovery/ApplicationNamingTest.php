@@ -138,7 +138,10 @@ it('maps applications via factsFor', function (): void {
         'container_name' => 'sentinel',
         'slug' => 'sentinel',
         'image' => 'nginx:latest',
-        'metadata' => ['labels' => ['com.docker.compose.service' => 'web']],
+        'metadata' => ['labels' => [
+            'com.docker.compose.service' => 'web',
+            'org.opencontainers.image.title' => 'Babble',
+        ]],
         'compose_project' => 'proj',
         'compose_working_dir' => '/tmp',
     ]);
@@ -148,7 +151,101 @@ it('maps applications via factsFor', function (): void {
     expect($facts)->toHaveCount(1)
         ->and($facts[0]['container_name'])->toBe('sentinel')
         ->and($facts[0]['compose_service'])->toBe('web')
-        ->and($facts[0]['compose_working_dir'])->toBe('/tmp');
+        ->and($facts[0]['compose_working_dir'])->toBe('/tmp')
+        ->and($facts[0]['image_title'])->toBe('Babble');
+});
+
+it('names a generic compose service from the OCI image title', function (): void {
+    $facts = [
+        [
+            'container_name' => 'acme-app',
+            'slug' => 'acme-app',
+            'image' => 'ghcr.io/acme/app:latest',
+            'compose_project' => 'acme',
+            'compose_working_dir' => null,
+            'compose_service' => 'app',
+            'image_title' => 'Babble',
+        ],
+    ];
+
+    $result = ApplicationNaming::resolve(1, $facts);
+
+    expect($result['stacks']["acme\0"])->toBe('babble-sunshine')
+        ->and($result['labels']['acme-app'])->toBe('babble-sunshine-app');
+});
+
+it('sanitizes the OCI image title into a kebab-case name', function (): void {
+    $facts = [
+        [
+            'container_name' => 'acme-app',
+            'slug' => 'acme-app',
+            'image' => 'ghcr.io/acme/app:latest',
+            'compose_project' => 'acme',
+            'compose_working_dir' => null,
+            'compose_service' => 'app',
+            'image_title' => 'My App!',
+        ],
+    ];
+
+    $result = ApplicationNaming::resolve(1, $facts);
+
+    expect($result['stacks']["acme\0"])->toBe('my-app-sunshine');
+});
+
+it('truncates a sanitized OCI image title to 40 characters and drops a trailing dash', function (): void {
+    $facts = [
+        [
+            'container_name' => 'acme-app',
+            'slug' => 'acme-app',
+            'image' => 'ghcr.io/acme/app:latest',
+            'compose_project' => 'acme',
+            'compose_working_dir' => null,
+            'compose_service' => 'app',
+            'image_title' => str_repeat('a', 39).'!b',
+        ],
+    ];
+
+    $result = ApplicationNaming::resolve(1, $facts);
+
+    expect($result['stacks']["acme\0"])->toBe(str_repeat('a', 39).'-sunshine');
+});
+
+it('falls back to the image slug when the OCI title is a generic role', function (): void {
+    $facts = [
+        [
+            'container_name' => 'acme-app',
+            'slug' => 'acme-app',
+            'image' => 'ghcr.io/acme/app:latest',
+            'compose_project' => 'acme',
+            'compose_working_dir' => null,
+            'compose_service' => 'app',
+            'image_title' => 'app',
+        ],
+    ];
+
+    $result = ApplicationNaming::resolve(1, $facts);
+
+    expect($result['stacks']["acme\0"])->toBe('acme-sunshine');
+});
+
+it('uses the OCI image title when the compose service is machine-generated', function (): void {
+    $service = 'y0o4kk4wskswo4sco0g00s08-20261105T174631';
+
+    $facts = [
+        [
+            'container_name' => $service,
+            'slug' => $service,
+            'image' => 'ghcr.io/acme/app:latest',
+            'compose_project' => 'acme',
+            'compose_working_dir' => null,
+            'compose_service' => $service,
+            'image_title' => 'Babble',
+        ],
+    ];
+
+    $result = ApplicationNaming::resolve(1, $facts);
+
+    expect($result['stacks']["acme\0"])->toBe('babble-sunshine');
 });
 
 it('names a termix stack from real service and image pairs', function (): void {

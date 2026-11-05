@@ -235,6 +235,7 @@ class StorageDiscoveryService
                 'container_name' => $container['container_name'],
                 'slug' => $container['slug'] !== '' ? $container['slug'] : strtolower($container['container_name']),
                 'image' => $container['image'],
+                'image_title' => $containerLabels['org.opencontainers.image.title'] ?? null,
                 'compose_project' => $containerLabels['com.docker.compose.project'] ?? null,
                 'compose_working_dir' => $containerLabels['com.docker.compose.project.working_dir'] ?? null,
                 'compose_service' => $containerLabels['com.docker.compose.service'] ?? null,
