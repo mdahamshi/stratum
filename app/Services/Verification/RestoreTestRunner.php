@@ -311,7 +311,7 @@ class RestoreTestRunner
         }
 
         return "docker run -d --name {$scratchContainer}"
-            .$this->scratchIsolationFlags()
+            .$this->scratchIsolationFlags($application)
             .$envFlags
             .$mountFlags
             .' -v '.ShellQuote::quote($target).':'.ShellQuote::quote($target)
@@ -610,10 +610,28 @@ class RestoreTestRunner
      * nor smuggle a second flag or a shell metacharacter into the command: the
      * patterns below admit no whitespace, no glob, and no leading dash.
      */
-    private function scratchIsolationFlags(): string
+    private function scratchIsolationFlags(?Application $application = null): string
     {
+        $pattern = '/^\d+[bkmg]?$/i';
+
+        $memory = '1g';
+
+        $override = $application?->verification_memory_limit;
+
+        if (is_string($override) && preg_match($pattern, $override) === 1) {
+            $memory = $override;
+        } else {
+            $configValue = config('restore.scratch_memory_limit');
+
+            if (is_string($configValue) && preg_match($pattern, $configValue) === 1) {
+                $memory = $configValue;
+            } else {
+                $memory = '1g';
+            }
+        }
+
         return ' --network '.$this->scratchFlag('restore.scratch_network', 'none', '/^[a-z][a-z0-9:._-]*$/i')
-            .' --memory '.$this->scratchFlag('restore.scratch_memory_limit', '512m', '/^\d+[bkmg]?$/i')
+            .' --memory '.$memory
             .' --cpus '.$this->scratchFlag('restore.scratch_cpu_limit', '1.0', '/^\d+(\.\d+)?$/');
     }
 

@@ -637,7 +637,7 @@ it('launches the scratch container with network isolation and resource caps', fu
 
     expect($launch)->not->toBeNull()
         ->and($launch)->toContain('--network none')
-        ->and($launch)->toContain('--memory 512m')
+        ->and($launch)->toContain('--memory 1g')
         ->and($launch)->toContain('--cpus 1.0');
 
     $target = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}";
@@ -677,8 +677,70 @@ it('falls back to the default caps when a configured value is not a docker flag 
 
     $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
 
-    expect($launch)->toContain('--memory 512m')
+    expect($launch)->toContain('--memory 1g')
         ->and($launch)->toContain('--cpus 1.0')
+        ->and($launch)->not->toContain('pwned');
+});
+
+it('uses a valid application verification_memory_limit override', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, , , $application, $run] = createRestoreTestFixtures();
+    $application->update(['verification_memory_limit' => '2g']);
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed)->run($run);
+
+    $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
+
+    expect($launch)->toContain('--memory 2g');
+});
+
+it('falls back to a valid config value when the application override is invalid', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'restore.scratch_memory_limit' => '768m',
+    ]);
+    [$server, , , $application, $run] = createRestoreTestFixtures();
+    $application->update(['verification_memory_limit' => 'not-a-cap']);
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed)->run($run);
+
+    $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
+
+    expect($launch)->toContain('--memory 768m');
+});
+
+it('uses the config value when the application override is null', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'restore.scratch_memory_limit' => '384m',
+    ]);
+    [$server, , , $application, $run] = createRestoreTestFixtures();
+    $application->update(['verification_memory_limit' => null]);
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed)->run($run);
+
+    $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
+
+    expect($launch)->toContain('--memory 384m');
+});
+
+it('falls back to 1g when the config value is invalid', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'restore.scratch_memory_limit' => '512m; touch /tmp/pwned',
+    ]);
+    [$server, , , $application, $run] = createRestoreTestFixtures();
+    $application->update(['verification_memory_limit' => null]);
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed)->run($run);
+
+    $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
+
+    expect($launch)->toContain('--memory 1g')
         ->and($launch)->not->toContain('pwned');
 });
 
