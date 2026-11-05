@@ -2,6 +2,7 @@
 
 use App\Enums\AuditAction;
 use App\Enums\BackupStatus;
+use App\Enums\MountType;
 use App\Enums\ServerConnectionStatus;
 use App\Enums\SizeUnresolvedReason;
 use App\Jobs\ServerDiscoveryJob;
@@ -472,6 +473,62 @@ test('stale items expander shows singular label when only one stale item exists'
         ->assertOk()
         ->assertSee('1 stale mount')
         ->assertDontSee('1 stale mounts');
+});
+
+test('stale storage rows render the mount type and shared badges', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'os' => 'Linux',
+        'kernel' => '6.8.0-51-generic',
+        'probed_at' => now()->subDay(),
+    ]);
+
+    // BIND/shared_remote stale item
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'stale_bind_shared',
+        'mount_path' => '/stale_bind_shared',
+        'mount_type' => MountType::BIND,
+        'mount_scope' => 'shared_remote',
+        'is_stale' => true,
+        'stale_since' => now()->subDay(),
+    ]);
+
+    // VOLUME/local stale item
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'stale_volume_local',
+        'mount_path' => '/stale_volume_local',
+        'mount_type' => MountType::VOLUME,
+        'mount_scope' => 'local',
+        'is_stale' => true,
+        'stale_since' => now()->subDay(),
+    ]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('toggleStaleItems');
+
+    $html = $component->html();
+
+    // Assert two storage-mount-type badges (one for each stale item)
+    expect(substr_count($html, 'data-test="storage-mount-type"'))->toBe(2);
+
+    // One Bind badge
+    expect(preg_match_all('/data-test="storage-mount-type"[^>]*>\s*Bind\s*</', $html))->toBe(1);
+
+    // One Volume badge
+    expect(preg_match_all('/data-test="storage-mount-type"[^>]*>\s*Volume\s*</', $html))->toBe(1);
+
+    // Exactly one storage-shared-badge (from the shared_remote item)
+    expect(substr_count($html, 'data-test="storage-shared-badge"'))->toBe(1);
+
+    // The shared badge renders "Shared"
+    expect(preg_match('/data-test="storage-shared-badge"[^>]*>\s*Shared\s*</', $html))->toBe(1);
 });
 
 test('a DISCOVERING server renders the sticky in-flight bar with correct label', function (): void {
