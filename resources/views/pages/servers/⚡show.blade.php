@@ -980,11 +980,18 @@ new #[Title('Server')] class extends Component {
                                 <x-storage-size :item="$item" />
                             </flux:table.cell>
                             <flux:table.cell>
-                                @if ($item->is_tmpfs)
-                                    <flux:badge color="zinc">{{ __('tmpfs') }}</flux:badge>
-                                @else
-                                    <flux:badge color="blue">{{ __('Volume') }}</flux:badge>
-                                @endif
+                                <div class="flex flex-wrap gap-1">
+                                    @if ($item->is_tmpfs)
+                                        <flux:badge color="zinc" data-test="storage-mount-type">{{ __('tmpfs') }}</flux:badge>
+                                    @elseif ($item->mount_type !== null)
+                                        <flux:badge color="blue" data-test="storage-mount-type">{{ $item->mount_type->label() }}</flux:badge>
+                                    @else
+                                        <span class="text-zinc-400">—</span>
+                                    @endif
+                                    @if ($item->mount_scope === 'shared_remote')
+                                        <flux:badge color="slate" size="sm" data-test="storage-shared-badge" title="Host-managed — back up at the source host">{{ __('Shared') }}</flux:badge>
+                                    @endif
+                                </div>
                             </flux:table.cell>
                         </flux:table.row>
                     @empty
@@ -1031,6 +1038,18 @@ new #[Title('Server')] class extends Component {
                                             </flux:table.cell>
                                             <flux:table.cell>
                                                 <div class="flex flex-col gap-1">
+                                                    <div class="flex flex-wrap gap-1">
+                                                        @if ($item->is_tmpfs)
+                                                            <flux:badge color="zinc" data-test="storage-mount-type">{{ __('tmpfs') }}</flux:badge>
+                                                        @elseif ($item->mount_type !== null)
+                                                            <flux:badge color="blue" data-test="storage-mount-type">{{ $item->mount_type->label() }}</flux:badge>
+                                                        @else
+                                                            <span class="text-zinc-400">—</span>
+                                                        @endif
+                                                        @if ($item->mount_scope === 'shared_remote')
+                                                            <flux:badge color="slate" size="sm" data-test="storage-shared-badge" title="Host-managed — back up at the source host">{{ __('Shared') }}</flux:badge>
+                                                        @endif
+                                                    </div>
                                                     <flux:badge color="amber">{{ __('Stale') }}</flux:badge>
                                                     @if ($item->stale_since)
                                                         <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{-- blade-formatter-disable --}}{{ __('Stale since') }} {{ \App\Support\LocalTime::format($item->stale_since, 'M j, Y') }}{{-- blade-formatter-enable --}}</flux:text>

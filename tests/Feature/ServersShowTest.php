@@ -1067,3 +1067,66 @@ test('strips the compose project prefix from the storage volume name', function 
 
     expect(StorageItem::find($item->id)->name)->toBe('e6qutscmfwqblrleknuox7vm_termix-data');
 });
+
+test('storage table renders mount type and shared scope badges correctly', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    // BIND/local item
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'bind_local',
+        'mount_path' => '/bind_local',
+        'mount_type' => 'bind',
+        'mount_scope' => 'local',
+    ]);
+
+    // VOLUME/local item
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'volume_local',
+        'mount_path' => '/volume_local',
+        'mount_type' => 'volume',
+        'mount_scope' => 'local',
+    ]);
+
+    // BIND/shared_remote item
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'bind_shared',
+        'mount_path' => '/bind_shared',
+        'mount_type' => 'bind',
+        'mount_scope' => 'shared_remote',
+    ]);
+
+    // is_tmpfs item (mount_type null)
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'tmpfs_item',
+        'mount_path' => '/tmpfs_item',
+        'mount_type' => null,
+        'mount_scope' => 'local',
+        'is_tmpfs' => true,
+    ]);
+
+    $response = $this->actingAs($user)->get(route('servers.show', $server));
+
+    $response->assertOk();
+
+    $html = $response->getContent();
+
+    // Assert four storage-mount-type badges: Bind twice, Volume once, tmpfs once
+    expect(substr_count($html, 'data-test="storage-mount-type"'))->toBe(4);
+
+    // Check the badge texts (Bind appears twice, Volume once, tmpfs once)
+    // The badges render with whitespace: data-test="storage-mount-type">\n        Bind\n    </div>
+    // Use preg_match_all to count occurrences with flexible whitespace
+    expect(preg_match_all('/data-test="storage-mount-type"[^>]*>\s*Bind\s*</', $html))->toBe(2)
+        ->and(preg_match_all('/data-test="storage-mount-type"[^>]*>\s*Volume\s*</', $html))->toBe(1)
+        ->and(preg_match_all('/data-test="storage-mount-type"[^>]*>\s*tmpfs\s*</', $html))->toBe(1);
+
+    // Assert exactly one storage-shared-badge
+    expect(substr_count($html, 'data-test="storage-shared-badge"'))->toBe(1);
+    expect(preg_match('/data-test="storage-shared-badge"[^>]*>\s*Shared\s*</', $html))->toBe(1);
+    expect($html)->toContain('title="Host-managed — back up at the source host"');
+});
