@@ -198,6 +198,8 @@ it('keeps the verification timeout budget above the restore poll ceiling', funct
 
     expect($job->timeout)->toBe(7800)
         ->and(config('horizon.defaults.verification.timeout'))->toBe(7800)
+        ->and(config('horizon.environments.*.verification.timeout'))->toBe(7800)
         ->and(config('queue.connections.redis-long.retry_after'))->toBe(8100)
-        ->and(config('verification.max_run_seconds'))->toBe(7800);
+        ->and(config('verification.max_run_seconds'))->toBe(7800)
+        ->and(config('backup.max_run_seconds'))->toBe(7200);
 });

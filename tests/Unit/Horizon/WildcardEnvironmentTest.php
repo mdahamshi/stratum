@@ -143,5 +143,5 @@ it('wildcard supervisors have correct local-like option values', function (): vo
 
     $verification = $plan->optionsFor('*', 'verification');
     expect($verification->maxProcesses)->toBe(3)
-        ->and($verification->timeout)->toBe(7200);
+        ->and($verification->timeout)->toBe(7800);
 });
