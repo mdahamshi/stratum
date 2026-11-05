@@ -674,3 +674,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-05 task-650 Document all-application verified restore coverage
 - 2026-11-05 task-655 Stop finalizing a run that verifyNext failed
 - 2026-11-05 task-656 Record a throwing verified application as FAILED
+- 2026-11-05 task-657 Use one restored-path presence rule for the slice and mounts

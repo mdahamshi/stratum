@@ -1454,3 +1454,105 @@ it('verifyApplication cleans up container on passed path and on throwing path', 
     $rmCmds2 = collect($executed2)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'stratum-restore-test-'));
     expect($rmCmds2->count())->toBeGreaterThanOrEqual(1);
 });
+
+it('verifyApplication include and mount agree when include slice is non-empty', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    // A matching item whose host_path is restored (forces a non-empty include slice).
+    $matchingItem = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'name' => 'jellyfin-matching',
+        'mount_path' => '/data/match',
+        'host_path' => '/var/lib/docker/volumes/match/_data',
+        'docker_volume_name' => 'match',
+        'mount_type' => MountType::VOLUME,
+    ]);
+    Classification::factory()->create([
+        'storage_item_id' => $matchingItem->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+    ]);
+
+    // A second matching item, also restored.
+    $matchingItem2 = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'name' => 'jellyfin-matching2',
+        'mount_path' => '/data/match2',
+        'host_path' => '/var/lib/docker/volumes/match2/_data',
+        'docker_volume_name' => 'match2',
+        'mount_type' => MountType::VOLUME,
+    ]);
+    Classification::factory()->create([
+        'storage_item_id' => $matchingItem2->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+    ]);
+
+    // A mount_path-only item: its mount_path matches a restored snapshot path,
+    // but its host_path is not restored.
+    $mountPathOnlyItem = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'name' => 'jellyfin-mountpath-only',
+        'mount_path' => '/srv/jellyfin',
+        'host_path' => '/var/lib/docker/volumes/mountonly/_data',
+        'docker_volume_name' => 'mountonly',
+        'mount_type' => MountType::VOLUME,
+    ]);
+    Classification::factory()->create([
+        'storage_item_id' => $mountPathOnlyItem->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+    ]);
+
+    // A non-matching item: appears in neither include nor mount.
+    $nonMatchingItem = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'name' => 'jellyfin-nonmatching',
+        'mount_path' => '/data/nomatch',
+        'host_path' => '/var/lib/docker/volumes/nomatch/_data',
+        'docker_volume_name' => 'nomatch',
+        'mount_type' => MountType::VOLUME,
+    ]);
+    Classification::factory()->create([
+        'storage_item_id' => $nonMatchingItem->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+    ]);
+
+    $base = rtrim((string) config('restore.base_dir', '/var/tmp/stratum/restores'), '/');
+    $target = $base."/scratch-test/{$server->getKey()}/{$run->getKey()}/{$application->getKey()}";
+
+    $snapshotPaths = ['/srv/jellyfin', '/var/lib/docker/volumes/match/_data', '/var/lib/docker/volumes/match2/_data'];
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed, [
+        'snapshot_paths' => $snapshotPaths,
+    ]);
+
+    $runner->verifyApplication($server, $run, $backup, $application, $target, $snapshotPaths, false);
+
+    $restoreCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_contains($c, 'restore') && str_contains($c, '--target'));
+    expect($restoreCmds)->toHaveCount(1);
+    $restoreCmd = $restoreCmds->first();
+    expect($restoreCmd)->toContain('--include');
+    expect($restoreCmd)->toContain('/var/lib/docker/volumes/match/_data');
+    expect($restoreCmd)->toContain('/var/lib/docker/volumes/match2/_data');
+    expect($restoreCmd)->not->toContain('/var/lib/docker/volumes/mountonly/_data');
+    expect($restoreCmd)->not->toContain('/var/lib/docker/volumes/nomatch/_data');
+
+    $runCmd = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
+    expect($runCmd)->not->toBeNull();
+    expect($runCmd)->toContain("-v '{$target}/var/lib/docker/volumes/match/_data':'/data/match'");
+    expect($runCmd)->toContain("-v '{$target}/var/lib/docker/volumes/match2/_data':'/data/match2'");
+    expect($runCmd)->not->toContain("{$target}/var/lib/docker/volumes/mountonly/_data");
+    expect($runCmd)->not->toContain("{$target}/var/lib/docker/volumes/nomatch/_data");
+});

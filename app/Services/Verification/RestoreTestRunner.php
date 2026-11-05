@@ -32,6 +32,7 @@ use App\Services\Restore\RestoreTreeRetention;
 use App\Support\ByteSize;
 use App\Support\OutputLines;
 use App\Support\ShellQuote;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Config;
 
 /**
@@ -468,25 +469,55 @@ class RestoreTestRunner
             // Step 1: restore data from backup into scratch target
             $env = $this->resticRepository->build($backup->repository)['env'];
 
-            $includes = [];
-            $hostPaths = StorageItem::where('application_id', $application->getKey())
+            // Compute the application's present storage items once from the restored
+            // slice: an item is present when its host_path is restored. The same set
+            // drives both the restic --include host_path list and the volume mounts,
+            // so a mounted source path can never lie outside the restored tree.
+            $storageItems = StorageItem::where('application_id', $application->getKey())
                 ->whereNotNull('host_path')
-                ->pluck('host_path')
-                ->all();
+                ->get();
 
-            foreach ($hostPaths as $hostPath) {
-                if (in_array($hostPath, $snapshotPaths, true)) {
-                    $includes[] = $hostPath;
+            $includes = [];
+            foreach ($storageItems as $storageItem) {
+                if (in_array($storageItem->host_path, $snapshotPaths, true)) {
+                    $includes[] = $storageItem->host_path;
                 }
             }
             $includes = array_values(array_unique($includes));
+
+            if (count($includes) > 0) {
+                // Non-empty include slice: only items whose host_path was actually
+                // restored are present. An item that matches only via mount_path or
+                // a host_path prefix (and whose host_path is not restored) is
+                // excluded.
+                $presentItems = $storageItems->filter(
+                    fn (StorageItem $item): bool => in_array($item->host_path, $includes, true)
+                )->values();
+                // Keep the include list in lockstep with the present set.
+                $includes = array_values(array_unique($presentItems->pluck('host_path')->all()));
+            } else {
+                // Whole-snapshot fallback: keep the existing mount predicate.
+                $presentItems = $storageItems->filter(function (StorageItem $item) use ($target, $snapshotPaths): bool {
+                    $hostPathInTarget = $target.$item->host_path;
+
+                    foreach ($snapshotPaths as $snapshotPath) {
+                        if (str_starts_with($hostPathInTarget, $target.$snapshotPath)
+                            || str_starts_with($target.$snapshotPath, $hostPathInTarget)
+                            || $item->mount_path === $snapshotPath) {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                })->values();
+            }
 
             $this->resticWrapper->restore($server, $backup->snapshot_id, $target, $env, $includes, null, function () use ($run): void {
                 $run->update(['updated_at' => now()]);
             });
 
             // Step 2: spin up scratch container from application image and poll health
-            $cmd = $this->buildScratchContainerCommand($server, $application, $scratchContainer, $target, $snapshotPaths);
+            $cmd = $this->buildScratchContainerCommand($server, $application, $scratchContainer, $target, $presentItems);
 
             $pollResult = $this->probe->runAndPoll($server, $scratchContainer, $cmd, PollOptions::forHealthCheck());
 
@@ -532,20 +563,20 @@ class RestoreTestRunner
      * captured at discovery time) and mounts the subject app's storage items that have
      * a non-null host_path present in the restored tree.
      *
-     * @param  list<string>  $snapshotPaths
+     * @param  Collection<int, StorageItem>|array<int, StorageItem>  $presentItems
      */
     private function buildScratchContainerCommand(
         Server $server,
         Application $application,
         string $scratchContainer,
         string $target,
-        array $snapshotPaths
+        Collection|array $presentItems
     ): string {
         // Get the captured runtime env from the application record
         $envVars = $this->getCapturedRuntimeEnv($application);
 
-        // Build volume mounts for storage items with host_path in the restored tree
-        $volumeMounts = $this->buildVolumeMounts($server, $application, $target, $snapshotPaths);
+        // Build volume mounts from the same present-items set used for --include
+        $volumeMounts = $this->buildVolumeMounts($server, $application, $target, $presentItems);
 
         $envFlags = '';
         foreach ($envVars as $envVar) {
@@ -587,45 +618,25 @@ class RestoreTestRunner
     }
 
     /**
-     * Build volume mounts for storage items with host_path present in the restored tree.
+     * Build volume mounts from the present-items set computed in verifyApplication().
      *
-     * @param  list<string>  $snapshotPaths
+     * @param  Collection<int, StorageItem>|array<int, StorageItem>  $presentItems
      * @return list<array{source: string, target: string}>
      */
     private function buildVolumeMounts(
         Server $server,
         Application $application,
         string $target,
-        array $snapshotPaths
+        Collection|array $presentItems
     ): array {
-        $storageItems = StorageItem::where('application_id', $application->getKey())
-            ->whereNotNull('host_path')
-            ->get();
-
         $mounts = [];
 
-        foreach ($storageItems as $item) {
+        foreach ($presentItems as $item) {
             // Query filters whereNotNull('host_path'), and mount_path is non-nullable per model
-            $hostPathInTarget = $target.$item->host_path;
-
-            // Check if this host_path is present in the restored snapshot paths
-            $presentInRestore = false;
-            foreach ($snapshotPaths as $snapshotPath) {
-                // The snapshot path should be the mount_path, which maps to the host_path in the target
-                if (str_starts_with($hostPathInTarget, $target.$snapshotPath)
-                    || str_starts_with($target.$snapshotPath, $hostPathInTarget)
-                    || $item->mount_path === $snapshotPath) {
-                    $presentInRestore = true;
-                    break;
-                }
-            }
-
-            if ($presentInRestore) {
-                $mounts[] = [
-                    'source' => $hostPathInTarget,
-                    'target' => $item->mount_path,
-                ];
-            }
+            $mounts[] = [
+                'source' => $target.$item->host_path,
+                'target' => $item->mount_path,
+            ];
         }
 
         return $mounts;
