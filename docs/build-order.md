@@ -670,3 +670,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-05 task-646 Advance a multi-application run one job at a time
 - 2026-11-05 task-647 Heartbeat a live verification run during restores
 - 2026-11-05 task-648 Show per-application results in the verification run details
+- 2026-11-05 task-649 Set the verification memory limit on an application
