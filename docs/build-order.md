@@ -672,3 +672,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-05 task-648 Show per-application results in the verification run details
 - 2026-11-05 task-649 Set the verification memory limit on an application
 - 2026-11-05 task-650 Document all-application verified restore coverage
+- 2026-11-05 task-655 Stop finalizing a run that verifyNext failed

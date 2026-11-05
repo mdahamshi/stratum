@@ -1,11 +1,13 @@
 <?php
 
+use App\Enums\AuditAction;
 use App\Enums\BackupStatus;
 use App\Enums\VerificationRunApplicationStatus;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
 use App\Jobs\RunVerificationJob;
 use App\Models\Application;
+use App\Models\AuditLog;
 use App\Models\RecoveryScore;
 use App\Models\Server;
 use App\Models\VerificationRun;
@@ -250,4 +252,40 @@ it('keeps the INTEGRITY path unchanged', function (): void {
     );
 
     expect($run->fresh()->status)->toBe(VerificationRunStatus::RUNNING);
+});
+
+it('stops finalizing when verifyNext fails the run on a missing pinned backup', function (): void {
+    Queue::fake();
+    [$server, $backup, $run, $apps] = multiAppSetup(3);
+
+    // Pin the run to a backup that does not exist.
+    $run->update(['results' => ['backup_id' => 999999]]);
+
+    $calculator = Mockery::mock(RecoveryScoreCalculator::class);
+    $calculator->shouldNotReceive('calculate');
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed);
+
+    (new RunVerificationJob($run->id))->handle(
+        $runner,
+        Mockery::mock(IntegrityRunner::class),
+        $calculator,
+        app(StaleInFlightVerificationReaper::class),
+        app(AuditLogger::class),
+        app(VerificationRunLifecycle::class),
+    );
+
+    $run->refresh();
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->results['error'])->toContain('No completed restorable backup found')
+        ->and($run->results['error'])->not->toContain('Failed applications:');
+
+    $logs = AuditLog::where('action', AuditAction::VERIFICATION_RUN)
+        ->where('resource_id', $run->id)
+        ->get();
+
+    expect($logs)->toHaveCount(1);
+
+    Mockery::close();
 });

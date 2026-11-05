@@ -100,6 +100,12 @@ class RunVerificationJob implements ShouldQueue
 
                 $more = $restoreTestRunner->verifyNext($verificationRun);
 
+                $verificationRun->refresh();
+
+                if ($verificationRun->status !== VerificationRunStatus::RUNNING) {
+                    return;
+                }
+
                 if ($more) {
                     dispatch(new RunVerificationJob($verificationRun->id));
 
