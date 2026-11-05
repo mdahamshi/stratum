@@ -668,3 +668,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-05 task-644 Finalize a multi-application run from its child rows
 - 2026-11-05 task-645 Verify the next pending application in the run
 - 2026-11-05 task-646 Advance a multi-application run one job at a time
+- 2026-11-05 task-647 Heartbeat a live verification run during restores

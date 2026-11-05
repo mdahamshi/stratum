@@ -179,7 +179,7 @@ it('routes onto the redis-long connection and verification queue with a bounded 
     expect($job->connection)->toBe('redis-long')
         ->and($job->queue)->toBe('verification')
         ->and($job->tries)->toBe(1)
-        ->and($job->timeout)->toBe(7200);
+        ->and($job->timeout)->toBe(7800);
 });
 
 it('declares a verification supervisor that consumes the verification queue', function (): void {
@@ -191,4 +191,13 @@ it('declares a verification supervisor that consumes the verification queue', fu
         ->and($config['defaults']['verification']['queue'])->toBe(['verification'])
         ->and($config['defaults']['verification']['connection'])->toBe('redis-long')
         ->and($config['environments']['production']['verification'])->toBeArray();
+});
+
+it('keeps the verification timeout budget above the restore poll ceiling', function (): void {
+    $job = new RunVerificationJob(1);
+
+    expect($job->timeout)->toBe(7800)
+        ->and(config('horizon.defaults.verification.timeout'))->toBe(7800)
+        ->and(config('queue.connections.redis-long.retry_after'))->toBe(8100)
+        ->and(config('verification.max_run_seconds'))->toBe(7800);
 });

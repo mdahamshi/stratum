@@ -461,7 +461,9 @@ class RestoreTestRunner
             }
             $includes = array_values(array_unique($includes));
 
-            $this->resticWrapper->restore($server, $backup->snapshot_id, $target, $env, $includes);
+            $this->resticWrapper->restore($server, $backup->snapshot_id, $target, $env, $includes, null, function () use ($run): void {
+                $run->update(['updated_at' => now()]);
+            });
 
             // Step 2: spin up scratch container from application image and poll health
             $cmd = $this->buildScratchContainerCommand($server, $application, $scratchContainer, $target, $snapshotPaths);

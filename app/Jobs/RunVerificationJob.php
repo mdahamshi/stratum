@@ -42,7 +42,7 @@ class RunVerificationJob implements ShouldQueue
     public int $tries = 1;
 
     /** Wall-clock ceiling; matches the `verification` Horizon supervisor. */
-    public int $timeout = 7200;
+    public int $timeout = 7800;
 
     public function __construct(
         public int $verificationRunId,

@@ -569,6 +569,7 @@ class ResticWrapper
         array $env,
         array $includes = [],
         ?int $restoreId = null,
+        ?callable $onHeartbeat = null,
     ): void {
         $resticImage = Config::get('backup.restic_image');
         $containerName = 'stratum-restic-restore-'.uniqid();
@@ -584,7 +585,11 @@ class ResticWrapper
 
         // Build an onPoll closure that captures restic progress (best-effort, never fails the run).
         $recorder = new ResticProgressRecorder($this->executor);
-        $onPoll = function () use ($server, $containerName, $restoreId, $recorder): void {
+        $onPoll = function () use ($server, $containerName, $restoreId, $recorder, $onHeartbeat): void {
+            if ($onHeartbeat !== null) {
+                ($onHeartbeat)();
+            }
+
             if ($restoreId === null) {
                 return;
             }

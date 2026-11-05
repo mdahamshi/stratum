@@ -46,7 +46,7 @@ return [
      *
      * @see StaleInFlightVerificationReaper
      */
-    'max_run_seconds' => env('VERIFICATION_MAX_RUN_SECONDS', 7200),
+    'max_run_seconds' => env('VERIFICATION_MAX_RUN_SECONDS', 7800),
 
     /**
      * Age in seconds after which StaleInFlightVerificationReaper force-fails a
