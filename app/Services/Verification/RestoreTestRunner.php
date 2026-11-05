@@ -355,6 +355,7 @@ class RestoreTestRunner
         if (! $passed) {
             $this->alerts->failure(AlertType::VERIFICATION_FAILED, $run, 'Verification failed', [
                 'error' => $results['error'],
+                'health_check' => $results['health_check'],
             ]);
         }
     }

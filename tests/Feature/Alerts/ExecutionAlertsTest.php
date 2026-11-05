@@ -557,7 +557,11 @@ it('a runner write and a lifecycle write for the same run still land exactly one
     app()->instance(ExecutionAlerts::class, $spy);
 
     $executed = [];
-    $executor = jobCannedRestoreTestExecutor($server, $executed, ['free_bytes' => 0]);
+    $executor = jobCannedRestoreTestExecutor($server, $executed, [
+        'health_inspects' => [
+            ['stdout' => '{"Running":true,"Health":{"Status":"unhealthy"}}'],
+        ],
+    ]);
 
     $runner = new RestoreTestRunner(
         $executor,

@@ -113,26 +113,27 @@ it('unblocks isDue() once the queued run reaches a terminal status', function ()
     expect($cadence->isDue($plan, VerificationRunKind::RESTORE_TEST))->toBeTrue();
 });
 
-it('refuses to adopt a row that is not QUEUED', function (): void {
+it('continues a RUNNING run without re-adopting or throwing', function (): void {
     $server = Server::factory()->create();
 
     $run = VerificationRun::factory()->create([
         'server_id' => $server->id,
-        'kind' => VerificationRunKind::RESTORE_TEST,
+        'kind' => VerificationRunKind::INTEGRITY,
         'status' => VerificationRunStatus::RUNNING,
+        'started_at' => now(),
     ]);
 
-    $runner = Mockery::mock(RestoreTestRunner::class);
-    $runner->shouldNotReceive('run');
+    $integrity = Mockery::mock(IntegrityRunner::class);
+    $integrity->shouldReceive('run')->once();
 
     expect(fn () => (new RunVerificationJob($run->id))->handle(
-        $runner,
-        Mockery::mock(IntegrityRunner::class),
+        Mockery::mock(RestoreTestRunner::class),
+        $integrity,
         app(RecoveryScoreCalculator::class),
         app(StaleInFlightVerificationReaper::class),
         app(AuditLogger::class),
         app(VerificationRunLifecycle::class),
-    ))->toThrow(InvalidArgumentException::class);
+    ))->not->toThrow(Throwable::class);
 });
 
 it('routes an INTEGRITY run through IntegrityRunner, never the restore-test path', function (): void {

@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Enums\VerificationRunKind;
+use App\Enums\VerificationRunStatus;
 use App\Models\VerificationRun;
 use App\Services\AuditLogger;
 use App\Services\Verification\IntegrityRunner;
@@ -67,27 +68,52 @@ class RunVerificationJob implements ShouldQueue
         // that could clear it.
         $reaper->reap($server, $kind);
 
-        // Adopt the QUEUED row: flip to RUNNING with started_at.
-        // Fails closed on a row that isn't actually a QUEUED row; the lifecycle
-        // adopt() enforces the QUEUED guard and race-guards the unique index.
-        $adopted = $lifecycle->adopt($verificationRun);
+        $verificationRun->refresh();
 
-        if (! $adopted) {
+        // Branch on status: adopt QUEUED, continue RUNNING, return otherwise.
+        if ($verificationRun->status === VerificationRunStatus::QUEUED) {
+            $adopted = $lifecycle->adopt($verificationRun);
+
+            if (! $adopted) {
+                return;
+            }
+        } elseif ($verificationRun->status === VerificationRunStatus::RUNNING) {
+            // Continue without adopting.
+        } else {
             return;
         }
 
-        try {
-            match ($kind) {
-                VerificationRunKind::RESTORE_TEST => $restoreTestRunner->run($verificationRun),
-                VerificationRunKind::INTEGRITY => $integrityRunner->run($verificationRun),
-                default => $lifecycle->terminalizeUnsupportedKind($verificationRun),
-            };
+        $verificationRun->refresh();
+        $server = $verificationRun->server;
+        $kind = $verificationRun->kind;
 
-            // Refresh Recovery Score after RESTORE_TEST runs only.
-            // INTEGRITY runs do not recalculate the Recovery Score — the
-            // calculator keeps its restore-test-only wiring (verification-model.md §2).
+        try {
             if ($kind === VerificationRunKind::RESTORE_TEST) {
+                $restoreTestRunner->prepare($verificationRun);
+
+                // Reload the run; prepare may have failed it.
+                $verificationRun->refresh();
+
+                if ($verificationRun->status !== VerificationRunStatus::RUNNING) {
+                    return;
+                }
+
+                $more = $restoreTestRunner->verifyNext($verificationRun);
+
+                if ($more) {
+                    dispatch(new RunVerificationJob($verificationRun->id));
+
+                    return;
+                }
+
+                $restoreTestRunner->finalize($verificationRun);
+
+                // Refresh Recovery Score after the run finalizes.
                 $calculator->calculate($server);
+            } elseif ($kind === VerificationRunKind::INTEGRITY) {
+                $integrityRunner->run($verificationRun);
+            } else {
+                $lifecycle->terminalizeUnsupportedKind($verificationRun);
             }
         } catch (\Throwable $e) {
             // Single failure-handling path:
