@@ -397,15 +397,35 @@ class RestoreTestRunner
 
         $child->update(['started_at' => now()]);
 
-        $result = $this->verifyApplication(
-            $server,
-            $run,
-            $backup,
-            $child->application,
-            $this->buildScratchTarget($server, $run)."/{$child->application_id}",
-            $snapshotPaths,
-            $child->id === $run->applications()->orderBy('id')->value('id'),
-        );
+        if ($child->application === null) {
+            $child->update([
+                'status' => VerificationRunApplicationStatus::FAILED,
+                'error' => 'Application no longer exists',
+                'completed_at' => now(),
+            ]);
+
+            throw new \RuntimeException('Application no longer exists');
+        }
+
+        try {
+            $result = $this->verifyApplication(
+                $server,
+                $run,
+                $backup,
+                $child->application,
+                $this->buildScratchTarget($server, $run)."/{$child->application_id}",
+                $snapshotPaths,
+                $child->id === $run->applications()->orderBy('id')->value('id'),
+            );
+        } catch (\Throwable $e) {
+            $child->update([
+                'status' => VerificationRunApplicationStatus::FAILED,
+                'error' => $e->getMessage(),
+                'completed_at' => now(),
+            ]);
+
+            throw $e;
+        }
 
         $passed = $result['status'] === VerificationRunStatus::PASSED;
 

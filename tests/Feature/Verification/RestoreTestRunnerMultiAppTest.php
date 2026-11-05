@@ -551,3 +551,71 @@ it('verifyNext uses the pinned backup even when a newer backup exists', function
     expect($commands)->toContain('pinned-snapshot')
         ->and($commands)->not->toContain('newer-snapshot');
 });
+
+it('verifyNext marks the child FAILED when verifyApplication throws', function (): void {
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $run->update(['results' => ['backup_id' => $backup->getKey()]]);
+
+    // Force a real throw from inside verifyApplication.
+    $application->update(['runtime_env' => null]);
+
+    $child = VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_id' => $application->id,
+        'application_name' => $application->name,
+        'status' => VerificationRunApplicationStatus::PENDING,
+    ]);
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed);
+
+    $thrown = null;
+    try {
+        $runner->verifyNext($run);
+    } catch (Throwable $e) {
+        $thrown = $e;
+    }
+
+    expect($thrown)->not->toBeNull();
+
+    $child->refresh();
+
+    expect($child->status)->toBe(VerificationRunApplicationStatus::FAILED)
+        ->and($child->error)->toBe($thrown->getMessage())
+        ->and($child->completed_at)->not->toBeNull();
+});
+
+it('verifyNext marks a child FAILED with the deleted message when its application is gone', function (): void {
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $run->update(['results' => ['backup_id' => $backup->getKey()]]);
+
+    $child = VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_id' => $application->id,
+        'application_name' => $application->name,
+        'status' => VerificationRunApplicationStatus::PENDING,
+    ]);
+
+    $application->delete();
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed);
+
+    $thrown = null;
+    try {
+        $runner->verifyNext($run);
+    } catch (RuntimeException $e) {
+        $thrown = $e;
+    }
+
+    expect($thrown)->not->toBeNull()
+        ->and($thrown->getMessage())->toBe('Application no longer exists');
+
+    $child->refresh();
+
+    expect($child->status)->toBe(VerificationRunApplicationStatus::FAILED)
+        ->and($child->error)->toBe('Application no longer exists')
+        ->and($child->completed_at)->not->toBeNull();
+});

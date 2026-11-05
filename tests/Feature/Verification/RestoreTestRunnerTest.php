@@ -1433,14 +1433,24 @@ it('verifyApplication cleans up container on passed path and on throwing path', 
         'completed_at' => null,
     ]);
     $target2 = $base."/scratch-test/{$server->getKey()}/{$run2->getKey()}/{$application->getKey()}";
-    $runner2 = makeRestoreTestRunner($server, $executed2, [
-        'scratch_launch_stderr' => 'docker: Error response from daemon: boom',
+
+    // Force a real throw from inside verifyApplication (missing runtime env).
+    $throwingApplication = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/jellyfin:latest',
+        'container_name' => 'jellyfin',
+        'runtime_env' => null,
     ]);
+
+    $runner2 = makeRestoreTestRunner($server, $executed2);
+    $thrown = null;
     try {
-        $runner2->verifyApplication($server, $run2, $backup, $application, $target2, ['/srv/jellyfin'], false);
+        $runner2->verifyApplication($server, $run2, $backup, $throwingApplication, $target2, ['/srv/jellyfin'], false);
     } catch (Throwable $e) {
-        // expected
+        $thrown = $e;
     }
+    expect($thrown)->not->toBeNull();
+
     $rmCmds2 = collect($executed2)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'stratum-restore-test-'));
     expect($rmCmds2->count())->toBeGreaterThanOrEqual(1);
 });
