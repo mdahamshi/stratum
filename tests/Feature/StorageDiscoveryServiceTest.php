@@ -2104,3 +2104,216 @@ it('preserves plan_skip on re-discovery', function () use ($paths, $dockerPs, $i
     $config = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/config')->firstOrFail();
     expect($config->plan_skip)->toBeTrue();
 });
+
+it('a renamed container with the same compose project+service+number re-links and keeps the application id', function (): void {
+    $dockerPs = "myapp-1\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"myapp-1","Name":"/myapp-1","Config":{"Hostname":"myapp-1","Image":"myapp:latest","Labels":{"com.docker.compose.project":"myproject","com.docker.compose.service":"web","com.docker.compose.container-number":"1","com.docker.compose.project.working_dir":"/home/user/myproject"},"Env":[]},"Mounts":[{"Type":"volume","Name":"myapp_data","Source":"/var/lib/docker/volumes/myapp_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $paths = [
+        'data' => '/var/lib/docker/volumes/myapp_data/_data',
+    ];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+VOLUME NAME   LINKS   SIZE
+myapp_data 1 100 B
+TXT;
+    $sizes = [];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
+    );
+
+    $service = new StorageDiscoveryService($executor);
+    $service->discover($this->server);
+
+    $app = Application::where('server_id', $this->server->id)->where('container_name', 'myapp-1')->firstOrFail();
+    $appId = $app->id;
+    $dataItem = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/data')->firstOrFail();
+
+    // Second run: container renamed to myapp-2 but same compose project/service/number
+    $dockerPs = "myapp-2\n";
+    $inspectOutput = <<<'TXT'
+{"Id":"myapp-2","Name":"/myapp-2","Config":{"Hostname":"myapp-2","Image":"myapp:latest","Labels":{"com.docker.compose.project":"myproject","com.docker.compose.service":"web","com.docker.compose.container-number":"1","com.docker.compose.project.working_dir":"/home/user/myproject"},"Env":[]},"Mounts":[{"Type":"volume","Name":"myapp_data","Source":"/var/lib/docker/volumes/myapp_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $service->discover($this->server);
+
+    // Application should be the same (same ID), just container_name updated
+    $app = Application::where('server_id', $this->server->id)->where('container_name', 'myapp-2')->firstOrFail();
+    expect($app->id)->toBe($appId)
+        ->and($app->container_name)->toBe('myapp-2')
+        ->and($app->compose_project)->toBe('myproject')
+        ->and($app->compose_service)->toBe('web')
+        ->and($app->compose_container_number)->toBe(1)
+        ->and(Application::where('server_id', $this->server->id)->count())->toBe(1)
+        ->and(StorageItem::where('server_id', $this->server->id)->count())->toBe(1)
+        ->and($dataItem->fresh()->application_id)->toBe($appId);
+});
+
+it('a container with the operator label re-links', function (): void {
+    $dockerPs = "myapp-1\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"myapp-1","Name":"/myapp-1","Config":{"Hostname":"myapp-1","Image":"myapp:latest","Labels":{"com.stratum.application":"myapp-key-123"},"Env":[]},"Mounts":[{"Type":"volume","Name":"myapp_data","Source":"/var/lib/docker/volumes/myapp_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $paths = [
+        'data' => '/var/lib/docker/volumes/myapp_data/_data',
+    ];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+VOLUME NAME   LINKS   SIZE
+myapp_data 1 100 B
+TXT;
+    $sizes = [];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
+    );
+
+    $service = new StorageDiscoveryService($executor);
+    $service->discover($this->server);
+
+    $app = Application::where('server_id', $this->server->id)->where('container_name', 'myapp-1')->firstOrFail();
+    $appId = $app->id;
+    $dataItem = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/data')->firstOrFail();
+
+    // Second run: different container name, different image, but same operator label
+    $dockerPs = "myapp-new\n";
+    $inspectOutput = <<<'TXT'
+{"Id":"myapp-new","Name":"/myapp-new","Config":{"Hostname":"myapp-new","Image":"myapp:v2","Labels":{"com.stratum.application":"myapp-key-123"},"Env":[]},"Mounts":[{"Type":"volume","Name":"myapp_data","Source":"/var/lib/docker/volumes/myapp_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $service->discover($this->server);
+
+    // Application should be the same (same ID), container_name updated
+    $app = Application::where('server_id', $this->server->id)->where('container_name', 'myapp-new')->firstOrFail();
+    expect($app->id)->toBe($appId)
+        ->and($app->container_name)->toBe('myapp-new')
+        ->and($app->image)->toBe('myapp:v2')
+        ->and($app->identity_key)->toBe('myapp-key-123')
+        ->and(Application::where('server_id', $this->server->id)->count())->toBe(1)
+        ->and(StorageItem::where('server_id', $this->server->id)->count())->toBe(1)
+        ->and($dataItem->fresh()->application_id)->toBe($appId);
+});
+
+it('a one-off container creates a new row', function (): void {
+    $dockerPs = "myapp-1\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"myapp-1","Name":"/myapp-1","Config":{"Hostname":"myapp-1","Image":"myapp:latest","Labels":{"com.docker.compose.project":"myproject","com.docker.compose.service":"web","com.docker.compose.container-number":"1","com.docker.compose.oneoff":"True"},"Env":[]},"Mounts":[{"Type":"volume","Name":"myapp_data","Source":"/var/lib/docker/volumes/myapp_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $paths = [
+        'data' => '/var/lib/docker/volumes/myapp_data/_data',
+    ];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+VOLUME NAME   LINKS   SIZE
+myapp_data 1 100 B
+TXT;
+    $sizes = [];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
+    );
+
+    $service = new StorageDiscoveryService($executor);
+    $service->discover($this->server);
+
+    $app = Application::where('server_id', $this->server->id)->where('container_name', 'myapp-1')->firstOrFail();
+    $appId = $app->id;
+
+    // Second run: another one-off container with same compose labels
+    $dockerPs = "myapp-2\n";
+    $inspectOutput = <<<'TXT'
+{"Id":"myapp-2","Name":"/myapp-2","Config":{"Hostname":"myapp-2","Image":"myapp:latest","Labels":{"com.docker.compose.project":"myproject","com.docker.compose.service":"web","com.docker.compose.container-number":"1","com.docker.compose.oneoff":"True"},"Env":[]},"Mounts":[{"Type":"volume","Name":"myapp_data","Source":"/var/lib/docker/volumes/myapp_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $service->discover($this->server);
+
+    // Both one-off containers should create separate application rows
+    expect(Application::where('server_id', $this->server->id)->count())->toBe(2)
+        ->and(Application::where('server_id', $this->server->id)->where('container_name', 'myapp-1')->count())->toBe(1)
+        ->and(Application::where('server_id', $this->server->id)->where('container_name', 'myapp-2')->count())->toBe(1);
+});
+
+it('two existing applications matching the same key produce a new row', function (): void {
+    // First, create an application with compose project/service/number
+    $dockerPs = "myapp-1\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"myapp-1","Name":"/myapp-1","Config":{"Hostname":"myapp-1","Image":"myapp:latest","Labels":{"com.docker.compose.project":"myproject","com.docker.compose.service":"web","com.docker.compose.container-number":"1"},"Env":[]},"Mounts":[{"Type":"volume","Name":"myapp_data","Source":"/var/lib/docker/volumes/myapp_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $paths = [
+        'data' => '/var/lib/docker/volumes/myapp_data/_data',
+    ];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+VOLUME NAME   LINKS   SIZE
+myapp_data 1 100 B
+TXT;
+    $sizes = [];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
+    );
+
+    $service = new StorageDiscoveryService($executor);
+    $service->discover($this->server);
+
+    // Now manually create a SECOND application with the same identity key
+    // (simulating a pre-existing duplicate in the database)
+    $firstApp = Application::where('server_id', $this->server->id)->where('container_name', 'myapp-1')->firstOrFail();
+    Application::factory()->create([
+        'server_id' => $this->server->id,
+        'container_name' => 'myapp-old',
+        'slug' => 'myapp-old',
+        'name' => 'myapp-old',
+        'image' => 'myapp:latest',
+        'compose_project' => 'myproject',
+        'compose_service' => 'web',
+        'compose_container_number' => 1,
+        'metadata' => ['labels' => [
+            'com.docker.compose.project' => 'myproject',
+            'com.docker.compose.service' => 'web',
+            'com.docker.compose.container-number' => '1',
+        ]],
+    ]);
+
+    // Second run: new container with same compose project/service/number
+    $dockerPs = "myapp-new\n";
+    $inspectOutput = <<<'TXT'
+{"Id":"myapp-new","Name":"/myapp-new","Config":{"Hostname":"myapp-new","Image":"myapp:latest","Labels":{"com.docker.compose.project":"myproject","com.docker.compose.service":"web","com.docker.compose.container-number":"1"},"Env":[]},"Mounts":[{"Type":"volume","Name":"myapp_data","Source":"/var/lib/docker/volumes/myapp_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $service->discover($this->server);
+
+    // Should create a new row (not update either existing one) because there are multiple matches
+    expect(Application::where('server_id', $this->server->id)->count())->toBe(3)
+        ->and(Application::where('server_id', $this->server->id)->where('container_name', 'myapp-new')->count())->toBe(1);
+});

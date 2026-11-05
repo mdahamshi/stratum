@@ -12,6 +12,7 @@ use App\Models\Application;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Services\StorageDiscovery\ApplicationIdentityMatcher;
 use App\Services\StorageDiscovery\ApplicationNaming;
 use App\Services\StorageDiscovery\BackupPolicyDeclarationParser;
 use App\Services\StorageDiscovery\ContainerMountParser;
@@ -245,6 +246,10 @@ class StorageDiscoveryService
 
         $labels = ApplicationNaming::resolve($server->getKey(), $facts)['labels'];
 
+        // Track application IDs that have been claimed in this discovery run
+        // to prevent cross-matching between different containers in the same run
+        $claimedApplicationIds = [];
+
         foreach ($containers as $container) {
             $containerLabels = $container['labels'];
             $composeProject = $containerLabels['com.docker.compose.project'] ?? null;
@@ -252,20 +257,63 @@ class StorageDiscoveryService
             $composeConfigFiles = isset($containerLabels['com.docker.compose.project.config_files'])
                 ? array_map('trim', explode(',', $containerLabels['com.docker.compose.project.config_files']))
                 : null;
+            $composeService = $containerLabels['com.docker.compose.service'] ?? null;
+            $composeContainerNumber = $containerLabels['com.docker.compose.container-number'] ?? null;
 
-            $application = Application::updateOrCreate(
-                ['server_id' => $server->getKey(), 'container_name' => $container['container_name']],
-                [
-                    'slug' => $container['slug'] !== '' ? $container['slug'] : strtolower($container['container_name']),
-                    'name' => $labels[$container['container_name']],
+            // Use the identity matcher to find or create the application
+            $matchResult = ApplicationIdentityMatcher::match(
+                $server,
+                $containerLabels,
+                $container['container_name'],
+                $container['image'],
+                $container['mounts'],
+                $claimedApplicationIds
+            );
+
+            $application = $matchResult['application'];
+            $candidates = $matchResult['candidates'];
+
+            $slug = $container['slug'] !== '' ? $container['slug'] : strtolower($container['container_name']);
+            $name = $labels[$container['container_name']];
+            $identityKey = $containerLabels['com.stratum.application'] ?? null;
+
+            if ($application !== null) {
+                // Unique match found — update in place, preserving the application id
+                $application->update([
+                    'container_name' => $container['container_name'],
+                    'slug' => $slug,
+                    'name' => $name,
                     'image' => $container['image'],
                     'metadata' => ['labels' => $container['labels']],
                     'runtime_env' => $container['env'],
                     'compose_project' => $composeProject,
                     'compose_working_dir' => $composeWorkingDir,
                     'compose_config_files' => $composeConfigFiles,
-                ],
-            );
+                    'compose_service' => $composeService,
+                    'compose_container_number' => $composeContainerNumber !== null ? (int) $composeContainerNumber : null,
+                    'identity_key' => $identityKey,
+                ]);
+            } else {
+                // No unique match (either no candidates or multiple) — create new row
+                $application = Application::create([
+                    'server_id' => $server->getKey(),
+                    'container_name' => $container['container_name'],
+                    'slug' => $slug,
+                    'name' => $name,
+                    'image' => $container['image'],
+                    'metadata' => ['labels' => $container['labels']],
+                    'runtime_env' => $container['env'],
+                    'compose_project' => $composeProject,
+                    'compose_working_dir' => $composeWorkingDir,
+                    'compose_config_files' => $composeConfigFiles,
+                    'compose_service' => $composeService,
+                    'compose_container_number' => $composeContainerNumber !== null ? (int) $composeContainerNumber : null,
+                    'identity_key' => $identityKey,
+                ]);
+            }
+
+            // Mark this application as claimed for this discovery run
+            $claimedApplicationIds[] = $application->getKey();
 
             foreach ($container['mounts'] as $mount) {
                 $items->push($this->upsertMount($server, $application, $mount, $findmnt));

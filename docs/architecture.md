@@ -85,6 +85,23 @@ This means `StorageDiscoveryService`'s sizing step cannot use one strategy for e
 
 Implementation: `app/Enums/MountType.php`, `app/Services/StorageDiscovery/MountTypeDetector.php`, `app/Services/StorageDiscovery/DockerVolumePath.php`, `app/Services/StorageDiscovery/DockerVolumeSizeParser.php`, `app/Services/StorageDiscovery/ContainerMountParser.php`, `app/Services/StorageDiscovery/DuSizeParser.php`.
 
+### Application identity matching (Phase 2.5)
+
+Storage discovery must recognize when a container has been recreated, renamed, or updated — so that its `Application` record (and associated `StorageItem` history) is preserved instead of duplicated. This is done by `ApplicationIdentityMatcher`, which applies a six-rung ladder of stable Docker identity facts. The first rung with any candidate wins; if multiple candidates match at a rung, a new row is created (the ambiguity is recorded for operator review).
+
+1. **Operator label** — `com.stratum.application` matched against `Application.identity_key`. An operator can set this label on any container to force a stable identity across image changes, renames, or compose project changes.
+2. **Compose project + service + container number** — `com.docker.compose.project`, `com.docker.compose.service`, `com.docker.compose.container-number`.
+3. **Compose working_dir + service + container number** — `com.docker.compose.project.working_dir`, `com.docker.compose.service`, `com.docker.compose.container-number`.
+4. **First compose config file + service + container number** — the first file from `com.docker.compose.project.config_files`, plus service and container number.
+5. **Exact `container_name`** — the Docker container name.
+6. **Last resort: `slug` + sorted mount destinations** — only when exactly one existing application shares the same image slug and the same set of mount destination paths.
+
+A container whose `com.docker.compose.oneoff` label is `True`/`true` skips matching entirely and always creates a new row (one-off jobs like `docker compose run` must not re-link).
+
+The matched (or new) `Application` row is updated in place with the latest `container_name`, `slug`, `name`, `image`, `metadata`, `runtime_env`, `compose_project`, `compose_working_dir`, `compose_config_files`, `compose_service`, `compose_container_number`, and `identity_key` — preserving its primary key so `StorageItem` foreign keys remain valid.
+
+Implementation: `app/Services/StorageDiscovery/ApplicationIdentityMatcher.php`, `app/Services/StorageDiscoveryService.php`, `app/Models/Application.php`, migration `2026_11_05_000005_add_identity_columns_to_applications_table.php`.
+
 ## Data flow summary
 
 ```

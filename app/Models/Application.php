@@ -19,10 +19,16 @@ use Illuminate\Support\Carbon;
  * @property string|null $image
  * @property string|null $runtime_env
  * @property array<string, mixed>|null $metadata
+ * @property string|null $compose_project
+ * @property string|null $compose_working_dir
+ * @property array<string>|null $compose_config_files
+ * @property string|null $compose_service
+ * @property int|null $compose_container_number
+ * @property string|null $identity_key
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['server_id', 'slug', 'name', 'container_name', 'image', 'metadata', 'runtime_env', 'compose_project', 'compose_working_dir', 'compose_config_files'])]
+#[Fillable(['server_id', 'slug', 'name', 'container_name', 'image', 'metadata', 'runtime_env', 'compose_project', 'compose_working_dir', 'compose_config_files', 'compose_service', 'compose_container_number', 'identity_key'])]
 class Application extends Model
 {
     /** @use HasFactory<ApplicationFactory> */

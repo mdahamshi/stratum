@@ -703,3 +703,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-06 task-683 Cover the stale table's mount-type and shared badges
 - 2026-11-06 task-684 Document the application naming precedence
 - 2026-11-06 task-692 Backfill application names after the mixed-candidate rule change
+- 2026-11-06 task-685 Match applications by stable Docker identity facts
