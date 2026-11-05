@@ -678,3 +678,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-05 task-658 Release the SSH session after each verification job
 - 2026-11-05 task-659 Finish the verification timeout in the Horizon fallback
 - 2026-11-05 task-660 Make the RUNNING-run verification job test hermetic
+- 2026-11-05 task-661 Remove the per-application verification memory limit UI

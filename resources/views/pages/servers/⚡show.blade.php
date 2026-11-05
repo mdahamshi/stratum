@@ -57,37 +57,9 @@ new #[Title('Server')] class extends Component {
 
     public bool $scanBarDismissed = false;
 
-    /**
-     * Per-application verification memory limits, keyed by application id.
-     *
-     * @var array<int, string|null>
-     */
-    public array $verificationMemoryLimits = [];
-
     public function dismissScanBar(): void
     {
         $this->scanBarDismissed = true;
-    }
-
-    public function saveVerificationMemoryLimit(int $applicationId): void
-    {
-        $this->authorize('update', $this->server);
-
-        $value = trim($this->verificationMemoryLimits[$applicationId] ?? '');
-
-        if ($value !== '' && !preg_match('/^\d+[bkmg]?$/i', $value)) {
-            $this->addError("verificationMemoryLimits.{$applicationId}", __('Invalid verification memory limit.'));
-
-            return;
-        }
-
-        $application = $this->server->applications()->findOrFail($applicationId);
-
-        $application->update([
-            'verification_memory_limit' => $value === '' ? null : $value,
-        ]);
-
-        Flux::toast(variant: 'success', text: __('Verification memory limit saved.'));
     }
 
     public function volumeDisplayName(\App\Models\StorageItem $item): string
@@ -112,10 +84,6 @@ new #[Title('Server')] class extends Component {
         $this->server = $server;
 
         $this->selectedPool = $this->defaultPoolSelections();
-
-        foreach ($server->applications()->orderBy('name')->get() as $application) {
-            $this->verificationMemoryLimits[$application->id] = $application->verification_memory_limit;
-        }
     }
 
     public function booted(): void
@@ -988,32 +956,6 @@ new #[Title('Server')] class extends Component {
             {{ __('This server has not been probed yet. Run a scan to discover its host facts and storage.') }}
         </flux:callout>
     @endif
-
-    <div class="mt-10">
-        <flux:heading level="2" class="mb-3">{{ __('Applications') }}</flux:heading>
-
-        @forelse ($server->applications()->orderBy('name')->get() as $application)
-            <flux:card class="mb-4 p-4" wire:key="application-{{ $application->id }}">
-                <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                    <div class="min-w-0">
-                        <flux:heading level="3">{{ $application->name }}</flux:heading>
-                        <flux:text class="text-sm text-zinc-500 dark:text-zinc-400">{{ $application->image }}</flux:text>
-                    </div>
-
-                    <div class="flex flex-col gap-2 sm:flex-row sm:items-end">
-                        <flux:input label="{{ __('Verification memory limit') }}" wire:model="verificationMemoryLimits.{{ $application->id }}" data-test="verification-memory-limit-{{ $application->id }}" />
-                        <flux:button wire:click="saveVerificationMemoryLimit({{ $application->id }})" variant="primary" data-test="save-verification-memory-limit-{{ $application->id }}">
-                            {{ __('Save') }}
-                        </flux:button>
-                    </div>
-                </div>
-
-                <flux:error name="verificationMemoryLimits.{{ $application->id }}" />
-            </flux:card>
-        @empty
-            <flux:text class="text-sm text-zinc-500 dark:text-zinc-400">{{ __('No applications discovered yet.') }}</flux:text>
-        @endforelse
-    </div>
 
     <div class="mt-10">
         <flux:heading level="2" class="mb-3">{{ __('Storage') }}</flux:heading>
