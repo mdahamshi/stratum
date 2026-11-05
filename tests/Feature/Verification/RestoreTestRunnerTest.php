@@ -366,7 +366,7 @@ it('RESTORE_SAFETY recorded only when an escalated advisory exists', function ()
     // No advisory → no RESTORE_SAFETY run
     $executed = [];
     $runner = makeRestoreTestRunner($server, $executed);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $safetyRuns = VerificationRun::where('kind', VerificationRunKind::RESTORE_SAFETY)
         ->where('server_id', $server->getKey())
@@ -394,7 +394,7 @@ it('RESTORE_SAFETY recorded only when an escalated advisory exists', function ()
     ]);
 
     $runner2 = makeRestoreTestRunner($server, $executed2);
-    $runner2->run($run2);
+    runShippedRestoreTest($runner2, $run2);
 
     $safetyRuns2 = VerificationRun::where('kind', VerificationRunKind::RESTORE_SAFETY)
         ->where('server_id', $server->getKey())
@@ -422,7 +422,7 @@ it('records no RESTORE_SAFETY run and updates no advisory FK for a stale-only se
 
     $executed = [];
     $runner = makeRestoreTestRunner($server, $executed);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $safetyRuns = VerificationRun::where('kind', VerificationRunKind::RESTORE_SAFETY)
         ->where('server_id', $server->getKey())
@@ -461,7 +461,7 @@ it('records the RESTORE_SAFETY run against the active advisory when stale and ac
 
     $executed = [];
     $runner = makeRestoreTestRunner($server, $executed);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $safetyRuns = VerificationRun::where('kind', VerificationRunKind::RESTORE_SAFETY)
         ->where('server_id', $server->getKey())
@@ -491,7 +491,7 @@ it('advances a USER_CONFIRMED_RUN advisory to RESTORE_VERIFIED after a passing s
 
     $executed = [];
     $runner = makeRestoreTestRunner($server, $executed);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $advisory->refresh();
     expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::RESTORE_VERIFIED)
@@ -515,7 +515,7 @@ it('keeps a SCRIPT_GENERATED advisory status after a passing safety run while se
 
     $executed = [];
     $runner = makeRestoreTestRunner($server, $executed);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $advisory->refresh();
     expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::SCRIPT_GENERATED)
@@ -543,7 +543,7 @@ it('leaves the advisory status unchanged on a failing safety run while recording
             ['stdout' => '{"Running":true,"Health":{"Status":"unhealthy"}}'],
         ],
     ]);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $advisory->refresh();
     expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN)
@@ -557,7 +557,7 @@ it('container removed on every path: healthy, unhealthy, timeout', function (): 
     // Test healthy path
     $executed = [];
     $runner = makeRestoreTestRunner($server, $executed);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $rmCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'stratum-restore-test-'));
     expect($rmCmds)->toHaveCount(2); // pre-cleanup + final cleanup
@@ -570,7 +570,7 @@ it('container removed on every path: healthy, unhealthy, timeout', function (): 
             ['stdout' => '{"Running":true,"Health":{"Status":"unhealthy"}}'],
         ],
     ]);
-    $runner2->run($run2);
+    runShippedRestoreTest($runner2, $run2);
 
     $rmCmds2 = collect($executed2)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'stratum-restore-test-'));
     expect($rmCmds2)->toHaveCount(2);
@@ -580,7 +580,7 @@ it('container removed on every path: healthy, unhealthy, timeout', function (): 
     [$server3, , $backup3, $application3, $run3] = createRestoreTestFixtures();
     $executed3 = [];
     $runner3 = makeRestoreTestRunner($server3, $executed3, ['health_timeout' => true]);
-    $runner3->run($run3);
+    runShippedRestoreTest($runner3, $run3);
 
     $rmCmds3 = collect($executed3)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'stratum-restore-test-'));
     expect($rmCmds3)->toHaveCount(2);
@@ -597,7 +597,8 @@ it('removes the scratch target after a PASSED run', function (): void {
     [$server, , , $application, $run] = createRestoreTestFixtures();
 
     $executed = [];
-    makeRestoreTestRunner($server, $executed)->run($run);
+    $runner = makeRestoreTestRunner($server, $executed);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
     expect($run->status)->toBe(VerificationRunStatus::PASSED);
@@ -615,11 +616,12 @@ it('retains the scratch target on FAILED per retention config', function (): voi
     [$server, , , , $run] = createRestoreTestFixtures();
 
     $executed = [];
-    makeRestoreTestRunner($server, $executed, [
+    $runner = makeRestoreTestRunner($server, $executed, [
         'health_inspects' => [
             ['stdout' => '{"Running":true,"Health":{"Status":"unhealthy"}}'],
         ],
-    ])->run($run);
+    ]);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
     expect($run->status)->toBe(VerificationRunStatus::FAILED);
@@ -639,11 +641,12 @@ it('removes the scratch target on FAILED when retention is zero', function (): v
     [$server, , , $application, $run] = createRestoreTestFixtures();
 
     $executed = [];
-    makeRestoreTestRunner($server, $executed, [
+    $runner = makeRestoreTestRunner($server, $executed, [
         'health_inspects' => [
             ['stdout' => '{"Running":true,"Health":{"Status":"unhealthy"}}'],
         ],
-    ])->run($run);
+    ]);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
     expect($run->status)->toBe(VerificationRunStatus::FAILED);
@@ -661,11 +664,14 @@ it('removes the scratch target on health timeout when retention is zero', functi
     [$server, , , $application, $run] = createRestoreTestFixtures();
 
     $executed = [];
-    makeRestoreTestRunner($server, $executed, ['health_timeout' => true])->run($run);
+    $runner = makeRestoreTestRunner($server, $executed, ['health_timeout' => true]);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
+    $child = $run->applications()->orderBy('id')->first();
     expect($run->status)->toBe(VerificationRunStatus::PASSED)
-        ->and($run->results['health_check'])->toBe('timeout');
+        ->and($run->results['health_check'])->toBe('healthy')
+        ->and($child->health_check)->toBe('timeout');
 
     $target = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}/{$application->getKey()}";
     expect(collect($executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf '))->values()->all())
@@ -679,9 +685,10 @@ it('sweeps expired scratch trees left by earlier runs', function (): void {
     $expired = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/12";
 
     $executed = [];
-    makeRestoreTestRunner($server, $executed, [
+    $runner = makeRestoreTestRunner($server, $executed, [
         'sweep_listing' => $expired."\n",
-    ])->run($run);
+    ]);
+    runShippedRestoreTest($runner, $run);
 
     $find = collect($executed)->first(fn ($c) => str_starts_with($c, 'find '));
 
@@ -1436,7 +1443,7 @@ it('verifyApplication with checkRestoreSafety false creates no RESTORE_SAFETY ru
     ]);
     $executed2 = [];
     $runner2 = makeRestoreTestRunner($server, $executed2);
-    $runner2->run($run2);
+    runShippedRestoreTest($runner2, $run2);
 
     expect(VerificationRun::where('kind', VerificationRunKind::RESTORE_SAFETY)->count())->toBe(1);
 });
