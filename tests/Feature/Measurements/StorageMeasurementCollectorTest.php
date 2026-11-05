@@ -266,6 +266,38 @@ it('records multiple bind mounts in one batched du call', function (): void {
         ->and($snap2->size_bytes)->toBe(2000000000);
 });
 
+it('sizes a bind at a Docker volume root from df-v and keeps it out of the du batch', function (): void {
+    $item = StorageItem::factory()->forApplication($this->application, 'app-data', '/opt/app/data')->create([
+        'server_id' => $this->server->id,
+        'host_path' => '/var/lib/docker/volumes/app_data/_data',
+        'docker_volume_name' => null,
+        'mount_type' => MountType::BIND,
+        'is_tmpfs' => false,
+        'is_not_backable' => false,
+        'is_stale' => false,
+    ]);
+
+    $executor = makeFakeExecutor([
+        'du -sb' => fn () => new CommandResult(0, '', ''),
+        'docker system df' => fn () => new CommandResult(0, "Local Volumes space usage:\nVOLUME NAME   LINKS   SIZE\napp_data 1 100 B\n", ''),
+        'df -B1' => fn () => new CommandResult(0, '', ''),
+    ]);
+
+    $store = new StorageMeasurementStore;
+    $collector = new StorageMeasurementCollector($executor, $store);
+    $result = $collector->collect($this->server);
+
+    expect($result['items_measured'])->toBe(0)
+        ->and($result['volumes_measured'])->toBe(1);
+
+    $snap = StorageItemSizeSnapshot::where('storage_item_id', $item->id)->first();
+    expect($snap)->not->toBeNull()
+        ->and($snap->size_bytes)->toBe(100);
+
+    // Root-locked volume roots never enter the batched du.
+    expect(collect($executor->calls)->filter(fn (string $c): bool => str_starts_with($c, 'du -sb'))->isEmpty())->toBeTrue();
+});
+
 it('records multiple volumes in one docker df -v call', function (): void {
     $vol1 = StorageItem::factory()->forApplication($this->application, 'vol1', '/var/lib/docker/volumes/vol1/_data')->create([
         'server_id' => $this->server->id,

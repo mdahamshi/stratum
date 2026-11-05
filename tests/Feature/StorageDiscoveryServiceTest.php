@@ -1133,35 +1133,88 @@ TXT;
     expect(collect($executed)->filter(fn (string $c): bool => $c === 'docker system df -v')->count())->toBe(1);
 });
 
-it('marks a path-style bind under /var/lib/docker/volumes/ as DOCKER_INTERNAL_PATH when du reports nothing', function (): void {
+it('marks a bind to a Docker volume root as DF_TIMED_OUT when docker system df -v times out', function (): void {
+    // A root-locked bind has no du fallback: if the once-per-run df-v times out,
+    // its size is unresolvable for this run — same reason a named volume gets.
+    // An ordinary bind in the same run still sizes via du.
+    $volumePath = '/var/lib/docker/volumes/app_data/_data';
+    $mediaPath = '/mnt/media';
+
+    $dockerPs = "alpha\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"alpha","Name":"/alpha","Config":{"Hostname":"alpha","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"bind","Name":"","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/opt/app/data","Mode":"","RW":true,"Propagation":"rprivate"},{"Type":"bind","Name":"","Source":"/mnt/media","Destination":"/media","Mode":"","RW":true,"Propagation":"rprivate"}]}
+TXT;
+
+    $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
+    $mediaDu = str_replace('{paths}', $quote($mediaPath), StorageDiscoveryService::BATCHED_DU_COMMAND);
+    $executed = [];
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($server, $command) use ($mediaDu, $mediaPath, $dockerPs, $inspectOutput, &$executed): CommandResult {
+            $executed[] = $command;
+
+            if ($command === 'docker system df -v') {
+                throw new TimeoutException('SSH command timed out: docker system df -v');
+            }
+
+            if ($command === $mediaDu) {
+                return new CommandResult(0, "10737418240\t{$mediaPath}\n");
+            }
+
+            if ($command === 'docker ps -q') {
+                return new CommandResult(0, $dockerPs);
+            }
+
+            if (str_starts_with($command, 'docker inspect --format')) {
+                return new CommandResult(0, $inspectOutput);
+            }
+
+            return new CommandResult(0, '');
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->once()
+        ->with($this->server);
+
+    (new StorageDiscoveryService($executor))->discover($this->server);
+
+    $appData = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/opt/app/data')->firstOrFail();
+    $media = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/media')->firstOrFail();
+
+    expect($appData->size_bytes)->toBeNull()
+        ->and($appData->size_unresolved_reason)->toBe(SizeUnresolvedReason::DF_TIMED_OUT)
+        ->and($media->size_bytes)->toBe(10737418240)
+        ->and($media->size_unresolved_reason)->toBeNull();
+
+    // df-v issued exactly once (seen in the timeout throw path), and the
+    // volume-root bind stayed out of the du batch.
+    expect(collect($executed)->filter(fn (string $c): bool => $c === 'docker system df -v')->count())->toBe(1)
+        ->and(collect($executed)->filter(fn (string $c): bool => str_starts_with($c, 'du -sb') && str_contains($c, 'app_data'))->isEmpty())->toBeTrue();
+});
+
+it('sizes a path-style bind under /var/lib/docker/volumes/ from df-v, or DOCKER_INTERNAL_PATH when the volume is absent', function (): void {
     // Case A from the diagnosis: a compose file bind-mounts the *volume dir itself*
     // (`/var/lib/docker/volumes/immich_db:/container/dest`). Docker inspects this as
-    // `Type: bind` + `Name: ''`, so docker_volume_name is null and the du branch runs.
-    // The dir is root-owned; `du` emits nothing parseable on stdout (Permission denied
-    // on stderr), DuSizeParser returns null, and the volume isn't in df-v either. There
-    // is no non-root data source — leave unsized but say why.
-    $dbPath = '/var/lib/docker/volumes/immich_db';
+    // `Type: bind` + `Name: ''`, so docker_volume_name is null — but the path is a
+    // root-locked Docker volume root, so it is sized from the once-per-run df-v map
+    // via DockerVolumePath, never `du`. Neither volume appears in this run's df-v
+    // output, so both stay unsized with DOCKER_INTERNAL_PATH.
     $dockerPs = "immich\n";
 
     $inspectOutput = <<<'TXT'
 {"Id":"immich","Name":"/immich_server","Config":{"Hostname":"immich_server","Image":"ghcr.io/immich-app/immich-server:release","Labels":{}},"Mounts":[{"Type":"bind","Name":"","Source":"/var/lib/docker/volumes/immich_db","Destination":"/var/lib/postgresql/data","Mode":"","RW":true,"Propagation":"rprivate"},{"Type":"bind","Name":"","Source":"/var/lib/docker/volumes/immich_redis","Destination":"/data","Mode":"","RW":true,"Propagation":"rprivate"}]}
 TXT;
 
-    $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
-    $redisPath = '/var/lib/docker/volumes/immich_redis';
-    $batchedDu = str_replace('{paths}', $quote($dbPath).' '.$quote($redisPath), StorageDiscoveryService::BATCHED_DU_COMMAND);
     $executed = [];
 
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($server, $command) use ($batchedDu, $dockerPs, $inspectOutput, &$executed): CommandResult {
+        ->andReturnUsing(function ($server, $command) use ($dockerPs, $inspectOutput, &$executed): CommandResult {
             $executed[] = $command;
-
-            if ($command === $batchedDu) {
-                // Root-owned dir: only stderr gets "Permission denied", stdout stays empty for both paths.
-                return new CommandResult(0, '');
-            }
 
             if ($command === 'docker ps -q') {
                 return new CommandResult(0, $dockerPs);
@@ -1184,13 +1237,61 @@ TXT;
     $redis = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/data')->firstOrFail();
 
     expect($db->mount_type)->toBe(MountType::BIND)
+        ->and($db->docker_volume_name)->toBeNull()
         ->and($db->size_bytes)->toBeNull()
         ->and($db->size_unresolved_reason)->toBe(SizeUnresolvedReason::DOCKER_INTERNAL_PATH)
         ->and($redis->size_bytes)->toBeNull()
         ->and($redis->size_unresolved_reason)->toBe(SizeUnresolvedReason::DOCKER_INTERNAL_PATH);
 
-    // No named volumes → df-v must never run.
-    expect(collect($executed)->doesntContain('docker system df -v'))->toBeTrue();
+    // The bind-to-volume-root branch still needs the df-v map: exactly once.
+    expect(collect($executed)->filter(fn (string $c): bool => $c === 'docker system df -v')->count())->toBe(1);
+
+    // Root-locked volume roots never enter the batched du.
+    expect(collect($executed)->filter(fn (string $c): bool => str_starts_with($c, 'du -sb'))->isEmpty())->toBeTrue();
+});
+
+it('sizes a bind at a Docker volume _data directory from the df-v map', function (): void {
+    // The same root-locked path can be expressed as the volume's `_data` directory.
+    // It must be recognized as a volume root, sized from df-v, and kept out of `du`.
+    $path = '/var/lib/docker/volumes/app_data/_data';
+    $dockerPs = "alpha\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"alpha","Name":"/alpha","Config":{"Hostname":"alpha","Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"bind","Name":"","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/opt/app/data","Mode":"","RW":true,"Propagation":"rprivate"}]}
+TXT;
+
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+VOLUME NAME   LINKS   SIZE
+app_data 1 100 B
+TXT;
+
+    $paths = [$path];
+    // The bind is excluded from du, but still gets the batched stat probe; the
+    // empty du fixture lets the canned executor answer that command shape too.
+    $sizes = [$path => ''];
+    $cacheHits = [$path => ''];
+    $counts = [$path => "file_count=0\nrecently_modified=0\n"];
+    $backupPolicies = [$path => ''];
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed,
+    );
+
+    (new StorageDiscoveryService($executor))->discover($this->server);
+
+    $item = StorageItem::where('server_id', $this->server->id)->where('mount_path', '/opt/app/data')->firstOrFail();
+
+    expect($item->mount_type)->toBe(MountType::BIND)
+        ->and($item->docker_volume_name)->toBeNull()
+        ->and($item->size_bytes)->toBe(100)
+        ->and($item->size_unresolved_reason)->toBeNull();
+
+    // df-v once, and the volume-root bind never enters the batched du.
+    expect(collect($executed)->filter(fn (string $c): bool => $c === 'docker system df -v')->count())->toBe(1)
+        ->and(collect($executed)->filter(fn (string $c): bool => str_starts_with($c, 'du -sb'))->isEmpty())->toBeTrue();
 });
 
 it('marks a VOLUME row whose docker_volume_name is absent from the df-v map as VOLUME_MISSING_FROM_DF', function (): void {

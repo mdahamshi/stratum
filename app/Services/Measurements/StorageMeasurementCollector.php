@@ -7,6 +7,7 @@ use App\Enums\MountType;
 use App\Exceptions\TimeoutException;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Services\StorageDiscovery\DockerVolumePath;
 use App\Services\StorageDiscovery\DockerVolumeSizeParser;
 use App\Services\StorageDiscovery\DuSizeParser;
 use App\Support\ShellQuote;
@@ -84,7 +85,8 @@ class StorageMeasurementCollector
             fn (StorageItem $item): bool => $item->mount_type !== MountType::VOLUME
                 && $item->host_path !== null
                 && ! $item->is_tmpfs
-                && ! $item->is_not_backable,
+                && ! $item->is_not_backable
+                && DockerVolumePath::volumeName($item->host_path) === null,
         )->values();
 
         if ($bindItems->isEmpty()) {
@@ -121,15 +123,23 @@ class StorageMeasurementCollector
 
     /**
      * Collect named volume sizes via docker system df -v (round trip 2).
+     *
+     * Also covers bind mounts whose host path is a Docker volume root (or its
+     * `_data` directory): those paths are root-locked Docker internals, so they
+     * are sized from the same df-v map via DockerVolumePath instead of `du`.
      */
     /** @param Collection<int, StorageItem> $items */
     private function collectVolumeSizes(Server $server, Collection $items): int
     {
-        $volumeItems = $items->filter(
-            fn (StorageItem $item): bool => $item->mount_type === MountType::VOLUME
-                && $item->docker_volume_name !== null
-                && $item->docker_volume_name !== '',
-        )->values();
+        $volumeItems = $items->filter(function (StorageItem $item): bool {
+            if ($item->mount_type === MountType::VOLUME) {
+                return $item->docker_volume_name !== null
+                    && $item->docker_volume_name !== '';
+            }
+
+            return ! $item->is_tmpfs
+                && DockerVolumePath::volumeName($item->host_path) !== null;
+        })->values();
 
         if ($volumeItems->isEmpty()) {
             return 0;
@@ -148,7 +158,8 @@ class StorageMeasurementCollector
 
         $measured = 0;
         foreach ($volumeItems as $item) {
-            $sizeBytes = $volumeSizes[$item->docker_volume_name] ?? null;
+            $volumeName = $item->docker_volume_name ?? DockerVolumePath::volumeName($item->host_path);
+            $sizeBytes = $volumeName === null ? null : ($volumeSizes[$volumeName] ?? null);
 
             if ($sizeBytes !== null) {
                 $this->store->recordItemSize($item, $sizeBytes);

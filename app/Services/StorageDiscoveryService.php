@@ -15,6 +15,7 @@ use App\Models\StorageItem;
 use App\Services\StorageDiscovery\ApplicationNaming;
 use App\Services\StorageDiscovery\BackupPolicyDeclarationParser;
 use App\Services\StorageDiscovery\ContainerMountParser;
+use App\Services\StorageDiscovery\DockerVolumePath;
 use App\Services\StorageDiscovery\DockerVolumeSizeParser;
 use App\Services\StorageDiscovery\DuSizeParser;
 use App\Services\StorageDiscovery\FileTypeProbeParser;
@@ -457,11 +458,7 @@ class StorageDiscoveryService
      */
     private function volumeSizesFor(Server $server, Collection $items): ?array
     {
-        $hasVolume = $items->contains(
-            fn (StorageItem $item): bool => $item->mount_type === MountType::VOLUME
-                && $item->docker_volume_name !== null
-                && $item->docker_volume_name !== '',
-        );
+        $hasVolume = $items->contains(fn (StorageItem $item): bool => $this->needsVolumeSize($item));
 
         if (! $hasVolume) {
             return [];
@@ -482,6 +479,20 @@ class StorageDiscoveryService
     }
 
     /**
+     * True when this item's size can only come from the once-per-run
+     * `docker system df -v` map: a named-volume mount, or a bind mount whose
+     * host path is a Docker volume root (or its `_data` directory).
+     */
+    private function needsVolumeSize(StorageItem $item): bool
+    {
+        if ($item->mount_type === MountType::VOLUME) {
+            return $item->docker_volume_name !== null && $item->docker_volume_name !== '';
+        }
+
+        return ! $item->is_tmpfs && DockerVolumePath::volumeName($item->host_path) !== null;
+    }
+
+    /**
      * Size every item in as few round trips as the data allows.
      *
      * Named volumes take their size from the once-per-run `docker system df -v`
@@ -489,6 +500,10 @@ class StorageDiscoveryService
      * instead of one round trip per mount — the old loop cost 4N+ SSH trips per
      * run at N mounts, dominated by per-item du/find/cat calls (the documented
      * batching order in .ai/rules/services.md, only now actually batched).
+     *
+     * A bind mount whose host path is a Docker volume root (or its `_data`
+     * directory) is root-locked like a named volume, so it is sized from the
+     * same df-v map and excluded from the du batch.
      *
      * If the batched du exceeds the SSH read deadline (a single enormous host
      * path poisons the whole batch, e.g. a multi-GB database dir), fall back to
@@ -511,8 +526,34 @@ class StorageDiscoveryService
             }
         }
 
+        foreach ($items as $item) {
+            if ($item->mount_type === MountType::VOLUME || $item->is_tmpfs) {
+                continue;
+            }
+
+            $volumeName = DockerVolumePath::volumeName($item->host_path);
+
+            if ($volumeName === null) {
+                continue;
+            }
+
+            if ($volumeSizes === null) {
+                $item->size_unresolved_reason = SizeUnresolvedReason::DF_TIMED_OUT;
+            } elseif (array_key_exists($volumeName, $volumeSizes)) {
+                $item->size_bytes = $volumeSizes[$volumeName];
+                $item->size_unresolved_reason = null;
+            } else {
+                $item->size_unresolved_reason = SizeUnresolvedReason::DOCKER_INTERNAL_PATH;
+            }
+
+            $item->save();
+        }
+
         $bindItems = $items->filter(
-            fn (StorageItem $item): bool => $item->mount_type !== MountType::VOLUME && $item->host_path !== null && ! $item->is_tmpfs,
+            fn (StorageItem $item): bool => $item->mount_type !== MountType::VOLUME
+                && $item->host_path !== null
+                && ! $item->is_tmpfs
+                && DockerVolumePath::volumeName($item->host_path) === null,
         );
 
         if ($bindItems->isEmpty()) {
