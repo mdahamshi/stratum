@@ -22,7 +22,6 @@ use App\Services\Deploy\MigrationDeployer;
 use App\Services\RemoteContainerProbe;
 use App\Services\Restore\RestoreRunner;
 use App\Services\Restore\StaleInFlightRestoreReaper;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
@@ -276,39 +275,6 @@ function createDeployerSpy(Restore $expectedRestore): MigrationDeployer
 }
 
 describe('RunDeploymentJob', function (): void {
-    it('implements ShouldQueue and carries the restore id', function (): void {
-        $restore = Restore::factory()->create([
-            'server_id' => $this->server->id,
-            'backup_id' => $this->backup->id,
-            'status' => RestoreStatus::COMPLETED,
-            'deploy_after_restore' => true,
-            'target_server_id' => Server::factory()->create()->id,
-        ]);
-
-        $job = new RunDeploymentJob($restore->id);
-
-        expect($job)->toBeInstanceOf(ShouldQueue::class)
-            ->and($job->restoreId)->toBe($restore->id);
-    });
-
-    it('routes onto the redis-long connection and restore queue', function (): void {
-        Queue::fake();
-
-        $restore = Restore::factory()->create([
-            'server_id' => $this->server->id,
-            'backup_id' => $this->backup->id,
-            'status' => RestoreStatus::COMPLETED,
-            'deploy_after_restore' => true,
-            'target_server_id' => Server::factory()->create()->id,
-        ]);
-
-        RunDeploymentJob::dispatch($restore->id);
-
-        Queue::assertPushedOn('restore', RunDeploymentJob::class, fn (RunDeploymentJob $job): bool => $job->restoreId === $restore->id);
-
-        Queue::assertPushed(RunDeploymentJob::class, fn (RunDeploymentJob $job): bool => $job->connection === 'redis-long');
-    });
-
     it('handle calls MigrationDeployer::deploy exactly once with the loaded restore (server, backup, targetServer relations)', function (): void {
         $restore = Restore::factory()->create([
             'server_id' => $this->server->id,

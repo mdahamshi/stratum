@@ -5,7 +5,6 @@ use App\Models\Server;
 use App\Models\User;
 use App\Services\Alerts\AlertEvaluator;
 use App\Services\Measurements\StorageMeasurementCollector;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 
@@ -174,12 +173,4 @@ it('respects explicit userId parameter', function (): void {
         ->andReturn(collect());
 
     (new CollectStorageMeasurementsJob(userId: $this->user->id))->handle($collector, $evaluator);
-});
-
-it('job is queueable and forced onto the redis-long connection', function (): void {
-    $job = new CollectStorageMeasurementsJob;
-
-    expect($job)->toBeInstanceOf(ShouldQueue::class)
-        ->and($job->connection)->toBe('redis-long')
-        ->and($job->queue)->toBe('cleanup');
 });

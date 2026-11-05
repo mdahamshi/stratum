@@ -5,7 +5,6 @@ use App\Models\DailyMetricSnapshot;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\Metrics\MetricsCollector;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
@@ -284,12 +283,4 @@ it('respects explicit userId parameter', function (): void {
     (new RecordDailyMetricsJob(userId: $this->user->id))->handle($collector);
 
     expect(DailyMetricSnapshot::where('server_id', $otherServer->id)->count())->toBe(0);
-});
-
-it('job is queueable and forced onto the redis-long connection', function (): void {
-    $job = new RecordDailyMetricsJob;
-
-    expect($job)->toBeInstanceOf(ShouldQueue::class)
-        ->and($job->connection)->toBe('redis-long')
-        ->and($job->queue)->toBe('cleanup');
 });

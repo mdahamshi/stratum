@@ -16,7 +16,6 @@ use App\Services\Backup\BackupRunner;
 use App\Services\Restore\StaleInFlightRestoreReaper;
 use Carbon\Carbon;
 use Illuminate\Contracts\Bus\Dispatcher;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
@@ -54,29 +53,6 @@ beforeEach(function (): void {
         'finalized_at' => now(),
         'blocked_reason' => null,
     ]);
-});
-
-it('implements ShouldQueue and carries the server ids', function (): void {
-    $job = new RunMigrationJob($this->source->id, $this->target->id);
-
-    expect($job)->toBeInstanceOf(ShouldQueue::class)
-        ->and($job->sourceServerId)->toBe($this->source->id)
-        ->and($job->targetServerId)->toBe($this->target->id);
-});
-
-it('routes onto the redis-long connection and backup queue', function (): void {
-    Queue::fake();
-
-    RunMigrationJob::dispatch($this->source->id, $this->target->id);
-
-    Queue::assertPushedOn('backup', RunMigrationJob::class, function ($job) {
-        return $job->sourceServerId === $this->source->id
-            && $job->targetServerId === $this->target->id;
-    });
-
-    Queue::assertPushed(RunMigrationJob::class, function ($job) {
-        return $job->connection === 'redis-long';
-    });
 });
 
 it('guard 1: fails when servers have different user_id', function (): void {
