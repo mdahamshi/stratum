@@ -664,3 +664,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-05 task-640 Add the verification run applications table
 - 2026-11-05 task-641 Select every PERSISTENT application for the restore test
 - 2026-11-05 task-642 Give each verified application its own scratch target and restore slice
+- 2026-11-05 task-643 Prepare one pending child row per subject application

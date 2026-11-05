@@ -10,6 +10,7 @@ use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\LxcMountOutcome;
 use App\Enums\RestoreSafetyResult;
 use App\Enums\RestoreTreeKind;
+use App\Enums\VerificationRunApplicationStatus;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
 use App\Models\Application;
@@ -18,6 +19,7 @@ use App\Models\DiskLayoutAdvisory;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\VerificationRun;
+use App\Models\VerificationRunApplication;
 use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
 use App\Services\Backup\ResticJsonParser;
@@ -206,6 +208,70 @@ class RestoreTestRunner
             ]);
         } finally {
             $this->executor->disconnect($server);
+        }
+    }
+
+    /**
+     * Prepare one pending child row per subject application for a multi-app run.
+     *
+     * Idempotent: returns immediately (before any remote call) when the run
+     * already has VerificationRunApplication child rows.
+     */
+    public function prepare(VerificationRun $run): void
+    {
+        if ($run->applications()->exists()) {
+            return;
+        }
+
+        $server = $run->server;
+
+        $backup = $this->scoreCalculator->latestCompletedBackup($server, true);
+        $subjects = $this->subjectSelector->select($server);
+
+        if ($backup === null) {
+            $this->fail($run, 'No completed restorable backup found');
+
+            return;
+        }
+
+        if ($subjects->isEmpty()) {
+            $this->fail($run, 'No application with image found on server');
+
+            return;
+        }
+
+        $this->sweepExpiredScratchTargets($server);
+
+        $diskSpace = $this->checkScratchSpace($server, $backup);
+
+        if (! $diskSpace['sufficient']) {
+            $this->fail(
+                $run,
+                sprintf(
+                    'Insufficient disk space for restore test: %s required on the scratch base dir, %s free',
+                    ByteSize::from($diskSpace['required_bytes'])->toHuman(),
+                    ByteSize::from($diskSpace['free_bytes'])->toHuman(),
+                ),
+                ['disk_space' => $diskSpace],
+            );
+
+            return;
+        }
+
+        $run->update([
+            'results' => array_merge($run->results ?? [], [
+                'backup_id' => $backup->getKey(),
+                'disk_space' => $diskSpace,
+            ]),
+        ]);
+
+        foreach ($subjects as $application) {
+            VerificationRunApplication::create([
+                'verification_run_id' => $run->getKey(),
+                'application_id' => $application->getKey(),
+                'application_name' => $application->name,
+                'status' => VerificationRunApplicationStatus::PENDING,
+            ]);
         }
     }
 

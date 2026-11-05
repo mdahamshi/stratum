@@ -1,0 +1,174 @@
+<?php
+
+use App\Enums\BackupStatus;
+use App\Enums\DataNature;
+use App\Enums\Tier;
+use App\Enums\VerificationRunApplicationStatus;
+use App\Enums\VerificationRunStatus;
+use App\Models\Application;
+use App\Models\Classification;
+use App\Models\StorageItem;
+use App\Models\VerificationRunApplication;
+use App\Services\AuditLogger;
+use App\Services\Backup\ResticRepository;
+use App\Services\Backup\ResticWrapper;
+use App\Services\Restore\RestoreTreeRetention;
+use App\Services\Verification\RestoreSafetyChecker;
+use App\Services\Verification\RestoreTestRunner;
+use App\Services\Verification\RestoreTestSubjectSelector;
+use App\Services\Verification\ScratchRetentionSweeper;
+
+beforeEach(function (): void {
+    config([
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+});
+
+it('prepare creates one PENDING row per subject in selector order', function (): void {
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    // Second subject with a LARGER storage item so it sorts first.
+    $secondApplication = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/nginx:latest',
+        'name' => 'second-app',
+    ]);
+
+    $secondStorageItem = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $secondApplication->id,
+        'name' => 'second-db',
+        'mount_path' => '/var/lib/postgresql/data',
+        'host_path' => '/var/lib/docker/volumes/second-db/_data',
+        'docker_volume_name' => 'second-db',
+        'size_bytes' => 2 * 1024 * 1024 * 1024,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $secondStorageItem->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+    ]);
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed);
+    $runner->prepare($run);
+
+    $rows = VerificationRunApplication::where('verification_run_id', $run->id)
+        ->orderBy('id')
+        ->get();
+
+    expect($rows)->toHaveCount(2)
+        ->and($rows[0]->application_name)->toBe($secondApplication->name)
+        ->and($rows[0]->status)->toBe(VerificationRunApplicationStatus::PENDING)
+        ->and($rows[1]->application_name)->toBe($application->name)
+        ->and($rows[1]->status)->toBe(VerificationRunApplicationStatus::PENDING);
+});
+
+it('prepare is idempotent: a second call creates no duplicates and makes no remote call', function (): void {
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed);
+    $runner->prepare($run);
+
+    $beforeCount = count($executed);
+    $beforeRows = VerificationRunApplication::where('verification_run_id', $run->id)->count();
+
+    $runner->prepare($run);
+
+    expect(count($executed))->toBe($beforeCount)
+        ->and(VerificationRunApplication::where('verification_run_id', $run->id)->count())->toBe($beforeRows);
+});
+
+it('prepare fails the run when no completed backup exists', function (): void {
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+    $backup->update(['status' => BackupStatus::RUNNING]);
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed);
+    $runner->prepare($run);
+
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->results['error'])->toContain('No completed restorable backup')
+        ->and(VerificationRunApplication::where('verification_run_id', $run->id)->count())->toBe(0);
+});
+
+it('prepare fails the run when the selector returns no application', function (): void {
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    $executor = jobCannedRestoreTestExecutor($server, $executed);
+
+    $selector = Mockery::mock(RestoreTestSubjectSelector::class);
+    $selector->shouldReceive('select')->once()->andReturn(collect());
+
+    $runner = new RestoreTestRunner(
+        $executor,
+        new ResticRepository,
+        new ResticWrapper($executor),
+        new RestoreSafetyChecker,
+        new ScratchRetentionSweeper($executor),
+        new RestoreTreeRetention($executor),
+        app(AuditLogger::class),
+        makeCalculator(),
+        $selector,
+    );
+
+    $runner->prepare($run);
+
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->results['error'])->toContain('No application with image')
+        ->and(VerificationRunApplication::where('verification_run_id', $run->id)->count())->toBe(0);
+});
+
+it('prepare snapshots the application name', function (): void {
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $originalName = $application->name;
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed);
+    $runner->prepare($run);
+
+    $application->update(['name' => 'renamed-app']);
+
+    $row = VerificationRunApplication::where('verification_run_id', $run->id)->first();
+
+    expect($row->application_name)->toBe($originalName);
+});
+
+it('prepare pins backup_id and disk_space in results', function (): void {
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed);
+    $runner->prepare($run);
+
+    $run->refresh();
+
+    expect($run->results['backup_id'])->toBe($backup->getKey())
+        ->and($run->results['disk_space'])->toBeArray()
+        ->and($run->results['disk_space']['sufficient'])->toBeTrue();
+});
+
+it('prepare fails before any child row when scratch space is insufficient', function (): void {
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed, ['free_bytes' => 0]);
+    $runner->prepare($run);
+
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->results['error'])->toContain('Insufficient disk space for restore test')
+        ->and($run->results['disk_space']['sufficient'])->toBeFalse()
+        ->and(VerificationRunApplication::where('verification_run_id', $run->id)->count())->toBe(0);
+});
