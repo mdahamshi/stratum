@@ -871,7 +871,7 @@ function assertElementLacksClass(string $html, string $dataTest, string $class):
 /**
  * Run a restore test through the shipped (adopt/prepare/verifyNext/finalize)
  * path, mirroring RunVerificationJob. Used by feature tests that previously
- * called RestoreTestRunner::run() directly.
+ * called the legacy single-application restore path directly.
  */
 function runShippedRestoreTest(RestoreTestRunner $runner, VerificationRun $run): void
 {

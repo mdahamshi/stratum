@@ -22,9 +22,9 @@ use App\Services\Backup\ResticWrapper;
  * from the expensive scratch restore) against the latest completed backup's
  * repository and records the structured result on the VerificationRun row.
  *
- * Mirrors RestoreTestRunner's contract: run() accepts an existing RUNNING row
- * (the caller adopted the QUEUED row via VerificationRunLifecycle::adopt()). The
- * row IS the result — this runner owns PASSED/FAILED + completed_at + results.
+ * run() accepts an existing RUNNING row (the caller adopted the QUEUED row via
+ * VerificationRunLifecycle::adopt()). The row IS the result — this runner owns
+ * PASSED/FAILED + completed_at + results.
  *
  * Failure handling is split by class:
  *   - A legitimate failed repository check is a RESULT, not an error: the wrapper

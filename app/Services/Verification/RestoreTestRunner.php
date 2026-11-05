@@ -39,10 +39,14 @@ use Illuminate\Support\Facades\Config;
  * Deep orchestrator for the five-step scratch-container verified restore test
  * (verification-model.md §1).
  *
- * Mirrors RestoreRunner/RunRestoreJob: run() accepts an existing QUEUED or
- * RUNNING RESTORE_TEST row. The row IS the result — the caller owns
- * QUEUED→RUNNING; this runner owns PASSED/FAILED + rto_seconds + timestamps
- * + results.
+ * Shipped orchestration is split across three entry points driven by
+ * RunVerificationJob: prepare() creates one pending child
+ * VerificationRunApplication row per subject application (idempotent, and may
+ * fail() the run early on a missing backup/subject/disk space);
+ * verifyNext() processes exactly one pending child application; finalize()
+ * aggregates the child rows into the run's PASSED/FAILED outcome. The caller
+ * owns QUEUED→RUNNING via VerificationRunLifecycle::adopt(); this runner owns
+ * PASSED/FAILED + rto_seconds + timestamps + results.
  *
  * Invariant: docker rm -f runs in finally so no scratch container is ever left
  * behind, and the same finally removes the scratch data tree the restore wrote
@@ -52,12 +56,12 @@ use Illuminate\Support\Facades\Config;
  * network and hard memory/CPU caps: it exists to prove the data boots, never to
  * serve traffic or be able to take the host down with it.
  *
- * Auditing: three terminal paths write the row — the health result, the fail()
- * helper, and the catch. Each records its outcome beside the status write that
- * produced it; that is one row per status write, not one row per run. The
- * health-result path keeps going inside the same try (restore-safety), so a
- * throwable there lands in the catch and records a second FAILURE row for the
- * same run. Both rows carry the same run id.
+ * Auditing: prepare() records a FAILURE audit row through fail() on its early
+ * terminal paths; finalize() records one audit row (SUCCESS or FAILURE) beside
+ * the aggregate status write, plus a VERIFICATION_FAILED alert on failure;
+ * unexpected throwables from verifyNext() propagate to RunVerificationJob,
+ * whose lifecycle failure path owns the FAILED write and audit row. Child
+ * application failures are recorded on their VerificationRunApplication rows.
  */
 class RestoreTestRunner
 {
@@ -86,141 +90,6 @@ class RestoreTestRunner
     public function disconnect(Server $server): void
     {
         $this->executor->disconnect($server);
-    }
-
-    /**
-     * Run the verified restore test on an existing QUEUED or RUNNING row.
-     *
-     * The row is updated in-place — no new model is created.
-     * Never throws: all errors are caught and the row is marked FAILED.
-     */
-    public function run(VerificationRun $run): void
-    {
-        $server = $run->server;
-
-        $run->update([
-            'started_at' => now(),
-        ]);
-
-        $backup = $this->scoreCalculator->latestCompletedBackup($server, true);
-
-        if ($backup === null) {
-            $this->fail($run, 'No completed restorable backup found');
-            $this->executor->disconnect($server);
-
-            return;
-        }
-
-        $application = $this->subjectSelector->select($server)->first();
-
-        if ($application === null || $application->image === null) {
-            $this->fail($run, 'No application with image found on server');
-            $this->executor->disconnect($server);
-
-            return;
-        }
-
-        // Built before the try so the finally can tear it down on every terminal
-        // path, including the ones that throw before restic creates anything.
-        $target = $this->buildScratchTarget($server, $run).'/'.$application->getKey();
-        $startedAt = microtime(true);
-
-        try {
-            // Step 0: reap scratch trees from earlier runs that aged out, then
-            // prove the scratch base dir can hold a restored copy of this
-            // snapshot before a single byte is written.
-            $this->sweepExpiredScratchTargets($server);
-
-            $diskSpace = $this->checkScratchSpace($server, $backup);
-
-            if (! $diskSpace['sufficient']) {
-                $this->fail(
-                    $run,
-                    sprintf(
-                        'Insufficient disk space for restore test: %s required on the scratch base dir, %s free',
-                        ByteSize::from($diskSpace['required_bytes'])->toHuman(),
-                        ByteSize::from($diskSpace['free_bytes'])->toHuman(),
-                    ),
-                    ['disk_space' => $diskSpace],
-                );
-
-                return;
-            }
-
-            $env = $this->resticRepository->build($backup->repository)['env'];
-            $snapshotPaths = $this->resticWrapper->snapshotPaths($server, $backup->snapshot_id, $env);
-
-            $result = $this->verifyApplication($server, $run, $backup, $application, $target, $snapshotPaths, true);
-
-            $rtoSeconds = (int) $result['rto_seconds'];
-            $healthStatus = (string) $result['health_check'];
-            $passed = $result['status'] === VerificationRunStatus::PASSED;
-
-            $results = array_merge($run->results ?? [], (array) $result);
-            $results['disk_space'] = $diskSpace;
-            if (($result['error'] ?? null) === null) {
-                unset($results['error']);
-            }
-
-            $run->update([
-                'status' => $passed ? VerificationRunStatus::PASSED : VerificationRunStatus::FAILED,
-                'rto_seconds' => $rtoSeconds,
-                'completed_at' => now(),
-                'results' => $results,
-            ]);
-
-            // Audit the outcome next to the status write that produced it.
-            $this->audit->record(
-                AuditAction::VERIFICATION_RUN,
-                $passed ? AuditResult::SUCCESS : AuditResult::FAILURE,
-                VerificationRun::class,
-                $run->getKey(),
-                "Verification run #{$run->getKey()} for {$server->name}",
-                [
-                    'verification_run_id' => $run->getKey(),
-                    'server_id' => $server->getKey(),
-                    'health_check' => $healthStatus,
-                ],
-                $server->user_id,
-            );
-
-            if (! $passed) {
-                $this->alerts->failure(AlertType::VERIFICATION_FAILED, $run, 'Verification failed', [
-                    'health_check' => $healthStatus,
-                ]);
-            }
-
-        } catch (\Throwable $e) {
-            $run->update([
-                'status' => VerificationRunStatus::FAILED,
-                'rto_seconds' => (int) round(microtime(true) - $startedAt),
-                'completed_at' => now(),
-                'results' => [
-                    'health_check' => 'error',
-                    'error' => $e->getMessage(),
-                ],
-            ]);
-
-            $this->audit->record(
-                AuditAction::VERIFICATION_RUN,
-                AuditResult::FAILURE,
-                VerificationRun::class,
-                $run->getKey(),
-                "Verification run #{$run->getKey()} for {$server->name}",
-                [
-                    'verification_run_id' => $run->getKey(),
-                    'server_id' => $server->getKey(),
-                    'error' => $e->getMessage(),
-                ],
-                $server->user_id,
-            );
-
-            $this->alerts->failure(AlertType::VERIFICATION_FAILED, $run, 'Verification failed', [
-                'error' => $e->getMessage(),
-            ]);
-        } finally {
-            $this->executor->disconnect($server);
-        }
     }
 
     /**

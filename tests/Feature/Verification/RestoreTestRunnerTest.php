@@ -961,7 +961,7 @@ it('a run rejected before the restore writes one FAILURE audit row from the fail
 | Nulls-last ordering for backup selection (GF-28b / AUD-07-02)
 |--------------------------------------------------------------------------
 |
-| RestoreTestRunner::run() selects the latest COMPLETED backup with a
+| The shipped RestoreTestRunner backup selection selects the latest COMPLETED backup with a
 | snapshot_id via RecoveryScoreCalculator::latestCompletedBackup($server, true).
 | That method orders by 'completed_at desc nulls last, id desc' so that a
 | RUNNING backup (NULL completed_at) never wins over a COMPLETED one on Postgres.
