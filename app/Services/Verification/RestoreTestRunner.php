@@ -276,6 +276,90 @@ class RestoreTestRunner
     }
 
     /**
+     * Finalize a multi-application run from its child rows.
+     *
+     * Sets the run PASSED only when it has at least one VerificationRunApplication
+     * child and every child is PASSED, otherwise FAILED. rto_seconds becomes the
+     * maximum child rto_seconds (null when no child has one). Merges into the
+     * run's existing results array, preserving backup_id, disk_space and
+     * restore_safety, and writes health_check/error per the passed/failed rules.
+     */
+    public function finalize(VerificationRun $run): void
+    {
+        $children = $run->applications()->orderBy('id')->get();
+
+        $passed = $children->isNotEmpty() && $children->every(
+            fn (VerificationRunApplication $child): bool => $child->status === VerificationRunApplicationStatus::PASSED
+        );
+
+        $rtoSeconds = $children->pluck('rto_seconds')->filter(
+            fn ($value): bool => $value !== null
+        )->max();
+
+        $rtoSeconds = $rtoSeconds === null ? null : (int) $rtoSeconds;
+
+        $results = $run->results ?? [];
+
+        if ($passed) {
+            $results['health_check'] = 'healthy';
+            unset($results['error']);
+        } else {
+            $failedChildren = $children->filter(
+                fn (VerificationRunApplication $child): bool => $child->status === VerificationRunApplicationStatus::FAILED
+            );
+
+            $firstFailed = $failedChildren->first();
+            $healthCheck = $firstFailed?->health_check;
+            $results['health_check'] = $healthCheck !== null ? $healthCheck : 'unhealthy';
+
+            if ($children->isEmpty()) {
+                $error = 'No application results recorded';
+            } else {
+                $error = 'Failed applications: '.$failedChildren->pluck('application_name')->implode(', ');
+            }
+
+            $results['error'] = $error;
+        }
+
+        $run->update([
+            'status' => $passed ? VerificationRunStatus::PASSED : VerificationRunStatus::FAILED,
+            'rto_seconds' => $rtoSeconds,
+            'completed_at' => now(),
+            'results' => $results,
+        ]);
+
+        $server = $run->server;
+
+        $auditResult = $passed ? AuditResult::SUCCESS : AuditResult::FAILURE;
+
+        $context = [
+            'verification_run_id' => $run->getKey(),
+            'server_id' => $server->getKey(),
+            'health_check' => $results['health_check'],
+        ];
+
+        if (! $passed) {
+            $context['error'] = $results['error'];
+        }
+
+        $this->audit->record(
+            AuditAction::VERIFICATION_RUN,
+            $auditResult,
+            VerificationRun::class,
+            $run->getKey(),
+            "Verification run #{$run->getKey()} for {$server->name}",
+            $context,
+            $server->user_id,
+        );
+
+        if (! $passed) {
+            $this->alerts->failure(AlertType::VERIFICATION_FAILED, $run, 'Verification failed', [
+                'error' => $results['error'],
+            ]);
+        }
+    }
+
+    /**
      * Per-application verified restore work extracted from run().
      *
      * @param  list<string>  $snapshotPaths
