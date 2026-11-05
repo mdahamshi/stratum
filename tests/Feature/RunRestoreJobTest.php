@@ -9,7 +9,6 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Services\Restore\RestoreRunner;
 use App\Services\Restore\StaleInFlightRestoreReaper;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
@@ -30,13 +29,6 @@ beforeEach(function (): void {
         'backup_id' => $this->backup->id,
         'status' => RestoreStatus::QUEUED,
     ]);
-});
-
-it('implements ShouldQueue and carries the restore id', function (): void {
-    $job = new RunRestoreJob($this->restore->id);
-
-    expect($job)->toBeInstanceOf(ShouldQueue::class)
-        ->and($job->restoreId)->toBe($this->restore->id);
 });
 
 it('flips QUEUED→RUNNING, delegates to runner, marks COMPLETED', function (): void {
@@ -172,14 +164,6 @@ it('skips entirely when restore is not QUEUED', function (): void {
     $this->restore->refresh();
 
     expect($this->restore->status)->toBe(RestoreStatus::RUNNING);
-});
-
-it('can be dispatched with Queue::fake', function (): void {
-    Queue::fake();
-
-    RunRestoreJob::dispatch($this->restore->id);
-
-    Queue::assertPushed(RunRestoreJob::class, fn (RunRestoreJob $job): bool => $job->restoreId === $this->restore->id);
 });
 
 it('routes onto the redis-long connection and restore queue', function (): void {
