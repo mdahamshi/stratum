@@ -105,13 +105,15 @@ class ApplicationNaming
      * @param  array<int|string, array<string, mixed>>  $facts
      * @return array{
      *     labels: array<string, string>,
-     *     stacks: array<string, string>
+     *     stacks: array<string, string>,
+     *     defaults: array<string, string>
      * }
      */
     public static function resolve(int $serverId, array $facts): array
     {
         $labels = [];
         $stacks = [];
+        $defaults = [];
 
         // Normalize to a list of facts (supports both list and assoc input).
         $factList = array_values($facts);
@@ -267,8 +269,10 @@ class ApplicationNaming
 
                 if ($segment === '' || strcasecmp($segment, $stackBase) === 0) {
                     $labels[$containerName] = $stackLabel;
+                    $defaults[$containerName] = $stackBase;
                 } else {
                     $labels[$containerName] = $stackLabel.'-'.$segment;
+                    $defaults[$containerName] = $stackBase.'-'.$segment;
                 }
             }
         }
@@ -281,11 +285,13 @@ class ApplicationNaming
 
             $word = self::wordFor($serverId, $containerName, $words);
             $labels[$containerName] = ($imageTitle ?? $slug).'-'.$word;
+            $defaults[$containerName] = $imageTitle ?? $slug;
         }
 
         return [
             'labels' => $labels,
             'stacks' => $stacks,
+            'defaults' => $defaults,
         ];
     }
 
@@ -312,6 +318,17 @@ class ApplicationNaming
         }
 
         return $labels;
+    }
+
+    /**
+     * Get the defaults map (editable base names without the word suffix) for the given facts.
+     *
+     * @param  array<int|string, array<string, mixed>>  $facts
+     * @return array<string, string>
+     */
+    public static function defaultsFor(int $serverId, array $facts): array
+    {
+        return self::resolve($serverId, $facts)['defaults'];
     }
 
     /**

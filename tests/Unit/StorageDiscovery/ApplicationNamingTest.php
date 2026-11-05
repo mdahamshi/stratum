@@ -559,3 +559,101 @@ it('derives the stack base from a mixed title and service candidate group with r
         ->and($result['labels']['a-acme-worker'])->toBe('babble-sunshine-worker')
         ->and($result['labels']['z-acme-app'])->toBe('babble-sunshine-app');
 });
+
+it('returns defaults map for compose group with app and worker facts', function (): void {
+    $facts = [
+        [
+            'container_name' => 'babble-app',
+            'slug' => 'babble-app',
+            'image' => 'ghcr.io/acme/app:latest',
+            'compose_project' => 'babble',
+            'compose_working_dir' => null,
+            'compose_service' => 'app',
+            'image_title' => 'Babble',
+        ],
+        [
+            'container_name' => 'babble-worker',
+            'slug' => 'babble-worker',
+            'image' => 'ghcr.io/acme/worker:latest',
+            'compose_project' => 'babble',
+            'compose_working_dir' => null,
+            'compose_service' => 'worker',
+            'image_title' => null,
+        ],
+    ];
+
+    $result = ApplicationNaming::resolve(1, $facts);
+
+    // defaults should have the base without the word suffix (same as labels without -sunshine)
+    expect($result['defaults']['babble-app'])->toBe('babble-app')
+        ->and($result['defaults']['babble-worker'])->toBe('babble-worker')
+        // labels should keep the -<word> suffix
+        ->and($result['labels']['babble-app'])->toBe('babble-sunshine-app')
+        ->and($result['labels']['babble-worker'])->toBe('babble-sunshine-worker');
+});
+
+it('returns defaults for standalone fact using title when present', function (): void {
+    $facts = [
+        [
+            'container_name' => 'my-container',
+            'slug' => 'my-image',
+            'image' => 'my-image:latest',
+            'compose_project' => null,
+            'compose_working_dir' => null,
+            'compose_service' => null,
+            'image_title' => 'My App',
+        ],
+    ];
+
+    $result = ApplicationNaming::resolve(1, $facts);
+
+    expect($result['defaults']['my-container'])->toBe('my-app')
+        ->and($result['labels']['my-container'])->toBe('my-app-sunshine');
+});
+
+it('returns defaults for standalone fact using slug when title is absent', function (): void {
+    $facts = [
+        [
+            'container_name' => 'my-container',
+            'slug' => 'my-image',
+            'image' => 'my-image:latest',
+            'compose_project' => null,
+            'compose_working_dir' => null,
+            'compose_service' => null,
+            'image_title' => null,
+        ],
+    ];
+
+    $result = ApplicationNaming::resolve(1, $facts);
+
+    expect($result['defaults']['my-container'])->toBe('my-image')
+        ->and($result['labels']['my-container'])->toBe('my-image-sunshine');
+});
+
+it('provides defaultsFor helper returning just the defaults map', function (): void {
+    $facts = [
+        [
+            'container_name' => 'babble-app',
+            'slug' => 'babble-app',
+            'image' => 'ghcr.io/acme/app:latest',
+            'compose_project' => 'babble',
+            'compose_working_dir' => null,
+            'compose_service' => 'app',
+            'image_title' => 'Babble',
+        ],
+        [
+            'container_name' => 'standalone',
+            'slug' => 'standalone',
+            'image' => 'standalone:latest',
+            'compose_project' => null,
+            'compose_working_dir' => null,
+            'compose_service' => null,
+            'image_title' => 'Standalone Title',
+        ],
+    ];
+
+    $defaults = ApplicationNaming::defaultsFor(1, $facts);
+
+    expect($defaults['babble-app'])->toBe('babble-app')
+        ->and($defaults['standalone'])->toBe('standalone-title');
+});
