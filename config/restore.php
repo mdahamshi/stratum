@@ -44,9 +44,9 @@ return [
      * Memory cap for the scratch container (`docker run --memory`).
      *
      * A pathological snapshot must not be able to OOM the host that is being
-     * verified. A value docker would reject falls back to this default. An
-     * application may override this via `verification_memory_limit`; invalid
-     * values fall back to this default, then to `1g`.
+     * verified. A value docker would reject falls back to this default; invalid
+     * values fall back to `1g`. There is no per-application override; the env
+     * override is `RESTORE_SCRATCH_MEMORY_LIMIT`.
      */
     'scratch_memory_limit' => env('RESTORE_SCRATCH_MEMORY_LIMIT', '1g'),
 

@@ -541,7 +541,6 @@ class RestoreTestRunner
                 $error = $this->buildRestoreTestFailureError(
                     $pollResult,
                     $application,
-                    $this->resolvedMemoryCap($application),
                 );
             }
 
@@ -600,7 +599,7 @@ class RestoreTestRunner
         }
 
         return "docker run -d --name {$scratchContainer}"
-            .$this->scratchIsolationFlags($application)
+            .$this->scratchIsolationFlags()
             .$envFlags
             .$mountFlags
             .' -v '.ShellQuote::quote($target).':'.ShellQuote::quote($target)
@@ -700,7 +699,6 @@ class RestoreTestRunner
     private function buildRestoreTestFailureError(
         ContainerPollResult $pollResult,
         ?Application $application = null,
-        ?string $memoryCap = null,
     ): string {
         $lastHealthOutput = $this->lastHealthLogOutput($pollResult);
 
@@ -710,9 +708,9 @@ class RestoreTestRunner
 
         if ($isOom) {
             $name = $application !== null ? $application->name : 'application';
-            $cap = $memoryCap ?? $this->resolvedMemoryCap($application);
+            $cap = $this->resolvedMemoryCap();
 
-            return "oom_killed: {$name} scratch container exceeded {$cap} - raise the application's verification memory limit";
+            return "oom_killed: {$name} scratch container exceeded {$cap} - raise restore.scratch_memory_limit (or RESTORE_SCRATCH_MEMORY_LIMIT)";
         }
 
         if ($pollResult->health_status === 'launch_failed') {
@@ -874,25 +872,9 @@ class RestoreTestRunner
      * nor smuggle a second flag or a shell metacharacter into the command: the
      * patterns below admit no whitespace, no glob, and no leading dash.
      */
-    private function scratchIsolationFlags(?Application $application = null): string
+    private function scratchIsolationFlags(): string
     {
-        $pattern = '/^\d+[bkmg]?$/i';
-
-        $memory = '1g';
-
-        $override = $application?->verification_memory_limit;
-
-        if (is_string($override) && preg_match($pattern, $override) === 1) {
-            $memory = $override;
-        } else {
-            $configValue = config('restore.scratch_memory_limit');
-
-            if (is_string($configValue) && preg_match($pattern, $configValue) === 1) {
-                $memory = $configValue;
-            } else {
-                $memory = '1g';
-            }
-        }
+        $memory = $this->resolvedMemoryCap();
 
         return ' --network '.$this->scratchFlag('restore.scratch_network', 'none', '/^[a-z][a-z0-9:._-]*$/i')
             .' --memory '.$memory
@@ -900,18 +882,12 @@ class RestoreTestRunner
     }
 
     /**
-     * Resolve the memory cap string used for the scratch container, honouring the
-     * application override and config fallback (mirrors scratchIsolationFlags).
+     * Resolve the memory cap string used for the scratch container from
+     * `restore.scratch_memory_limit`, falling back to `1g`.
      */
-    private function resolvedMemoryCap(?Application $application = null): string
+    private function resolvedMemoryCap(): string
     {
-        $pattern = '/^\\d+[bkmg]?$/i';
-
-        $override = $application?->verification_memory_limit;
-
-        if (is_string($override) && preg_match($pattern, $override) === 1) {
-            return $override;
-        }
+        $pattern = '/^\d+[bkmg]?$/i';
 
         $configValue = config('restore.scratch_memory_limit');
 

@@ -99,7 +99,7 @@ it('happy path: PASSED with rto_seconds when container is healthy', function ():
 it('FAILED with oom_killed message when health log contains OOM signature', function (): void {
     config(['verification.health_check_timeout_seconds' => 300]);
     [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
-    $application->update(['verification_memory_limit' => '2g']);
+    config(['restore.scratch_memory_limit' => '2g']);
 
     $executed = [];
     $runner = makeRestoreTestRunner($server, $executed, [
@@ -113,13 +113,14 @@ it('FAILED with oom_killed message when health log contains OOM signature', func
 
     expect($run->status)->toBe(VerificationRunStatus::FAILED)
         ->and($run->results['error'])->toContain('oom_killed')
-        ->and($run->results['error'])->toContain('2g');
+        ->and($run->results['error'])->toContain('2g')
+        ->and($run->results['error'])->toContain('restore.scratch_memory_limit');
 });
 
 it('FAILED with oom_killed message when OOMKilled is true', function (): void {
     config(['verification.health_check_timeout_seconds' => 300]);
     [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
-    $application->update(['verification_memory_limit' => '2g']);
+    config(['restore.scratch_memory_limit' => '2g']);
 
     $executed = [];
     $runner = makeRestoreTestRunner($server, $executed, [
@@ -133,7 +134,8 @@ it('FAILED with oom_killed message when OOMKilled is true', function (): void {
 
     expect($run->status)->toBe(VerificationRunStatus::FAILED)
         ->and($run->results['error'])->toContain('oom_killed')
-        ->and($run->results['error'])->toContain('2g');
+        ->and($run->results['error'])->toContain('2g')
+        ->and($run->results['error'])->toContain('restore.scratch_memory_limit');
 });
 
 it('FAILED when container is unhealthy', function (): void {
@@ -724,58 +726,12 @@ it('falls back to the default caps when a configured value is not a docker flag 
         ->and($launch)->not->toContain('pwned');
 });
 
-it('uses a valid application verification_memory_limit override', function (): void {
-    config(['verification.health_check_timeout_seconds' => 300]);
-    [$server, , , $application, $run] = createRestoreTestFixtures();
-    $application->update(['verification_memory_limit' => '2g']);
-
-    $executed = [];
-    makeRestoreTestRunner($server, $executed)->run($run);
-
-    $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
-
-    expect($launch)->toContain('--memory 2g');
-});
-
-it('falls back to a valid config value when the application override is invalid', function (): void {
-    config([
-        'verification.health_check_timeout_seconds' => 300,
-        'restore.scratch_memory_limit' => '768m',
-    ]);
-    [$server, , , $application, $run] = createRestoreTestFixtures();
-    $application->update(['verification_memory_limit' => 'not-a-cap']);
-
-    $executed = [];
-    makeRestoreTestRunner($server, $executed)->run($run);
-
-    $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
-
-    expect($launch)->toContain('--memory 768m');
-});
-
-it('uses the config value when the application override is null', function (): void {
-    config([
-        'verification.health_check_timeout_seconds' => 300,
-        'restore.scratch_memory_limit' => '384m',
-    ]);
-    [$server, , , $application, $run] = createRestoreTestFixtures();
-    $application->update(['verification_memory_limit' => null]);
-
-    $executed = [];
-    makeRestoreTestRunner($server, $executed)->run($run);
-
-    $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
-
-    expect($launch)->toContain('--memory 384m');
-});
-
 it('falls back to 1g when the config value is invalid', function (): void {
     config([
         'verification.health_check_timeout_seconds' => 300,
         'restore.scratch_memory_limit' => '512m; touch /tmp/pwned',
     ]);
     [$server, , , $application, $run] = createRestoreTestFixtures();
-    $application->update(['verification_memory_limit' => null]);
 
     $executed = [];
     makeRestoreTestRunner($server, $executed)->run($run);
@@ -784,6 +740,23 @@ it('falls back to 1g when the config value is invalid', function (): void {
 
     expect($launch)->toContain('--memory 1g')
         ->and($launch)->not->toContain('pwned');
+});
+
+it('launches with --memory 768m from a valid non-default restore.scratch_memory_limit', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'restore.scratch_memory_limit' => '768m',
+    ]);
+    [$server, , , $application, $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed)->run($run);
+
+    $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
+
+    expect($launch)->not->toBeNull()
+        ->and($launch)->toContain('--memory 768m')
+        ->and($launch)->not->toContain('--memory 1g');
 });
 
 /*
