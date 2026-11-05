@@ -666,3 +666,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-05 task-642 Give each verified application its own scratch target and restore slice
 - 2026-11-05 task-643 Prepare one pending child row per subject application
 - 2026-11-05 task-644 Finalize a multi-application run from its child rows
+- 2026-11-05 task-645 Verify the next pending application in the run

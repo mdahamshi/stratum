@@ -360,6 +360,68 @@ class RestoreTestRunner
     }
 
     /**
+     * Process exactly one pending child application of a multi-app run.
+     *
+     * Returns true when another PENDING child remains after this call, false
+     * otherwise (including when no PENDING child existed to begin with).
+     */
+    public function verifyNext(VerificationRun $run): bool
+    {
+        $child = $run->applications()
+            ->where('status', VerificationRunApplicationStatus::PENDING)
+            ->orderBy('id')
+            ->first();
+
+        if ($child === null) {
+            return false;
+        }
+
+        $backupId = ($run->results ?? [])['backup_id'] ?? null;
+        $backup = null;
+
+        if (is_int($backupId) || (is_string($backupId) && ctype_digit($backupId))) {
+            $backup = Backup::find((int) $backupId);
+        }
+
+        if ($backup === null) {
+            $this->fail($run, 'No completed restorable backup found');
+
+            return false;
+        }
+
+        $server = $run->server;
+
+        $env = $this->resticRepository->build($backup->repository)['env'];
+        $snapshotPaths = $this->resticWrapper->snapshotPaths($server, $backup->snapshot_id, $env);
+
+        $child->update(['started_at' => now()]);
+
+        $result = $this->verifyApplication(
+            $server,
+            $run,
+            $backup,
+            $child->application,
+            $this->buildScratchTarget($server, $run)."/{$child->application_id}",
+            $snapshotPaths,
+            $child->id === $run->applications()->orderBy('id')->value('id'),
+        );
+
+        $passed = $result['status'] === VerificationRunStatus::PASSED;
+
+        $child->update([
+            'status' => $passed ? VerificationRunApplicationStatus::PASSED : VerificationRunApplicationStatus::FAILED,
+            'health_check' => $result['health_check'],
+            'rto_seconds' => $result['rto_seconds'],
+            'error' => $result['error'] ?? null,
+            'completed_at' => now(),
+        ]);
+
+        return $run->applications()
+            ->where('status', VerificationRunApplicationStatus::PENDING)
+            ->exists();
+    }
+
+    /**
      * Per-application verified restore work extracted from run().
      *
      * @param  list<string>  $snapshotPaths

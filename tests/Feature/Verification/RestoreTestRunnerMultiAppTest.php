@@ -7,12 +7,16 @@ use App\Enums\BackupStatus;
 use App\Enums\DataNature;
 use App\Enums\Tier;
 use App\Enums\VerificationRunApplicationStatus;
+use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
 use App\Models\Alert;
 use App\Models\Application;
 use App\Models\AuditLog;
+use App\Models\Backup;
 use App\Models\Classification;
+use App\Models\DiskLayoutAdvisory;
 use App\Models\StorageItem;
+use App\Models\VerificationRun;
 use App\Models\VerificationRunApplication;
 use App\Services\AuditLogger;
 use App\Services\Backup\ResticRepository;
@@ -360,4 +364,190 @@ it('finalize fires the verification failure alert on a failed run with the same 
 
     expect($alerts)->toHaveCount(1)
         ->and($alerts->first()->context['error'])->toBe('Failed applications: '.$application->name);
+});
+
+it('verifyNext processes exactly one PENDING child and leaves the rest', function (): void {
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $run->update(['results' => ['backup_id' => $backup->getKey()]]);
+
+    $secondApplication = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/nginx:latest',
+        'name' => 'second-app',
+        'container_name' => 'second-app',
+        'runtime_env' => ['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data'],
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_id' => $application->id,
+        'application_name' => $application->name,
+        'status' => VerificationRunApplicationStatus::PENDING,
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_id' => $secondApplication->id,
+        'application_name' => $secondApplication->name,
+        'status' => VerificationRunApplicationStatus::PENDING,
+    ]);
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed);
+
+    expect($runner->verifyNext($run))->toBeTrue();
+
+    $rows = VerificationRunApplication::where('verification_run_id', $run->id)->orderBy('id')->get();
+
+    expect($rows[0]->status)->not->toBe(VerificationRunApplicationStatus::PENDING)
+        ->and($rows[1]->status)->toBe(VerificationRunApplicationStatus::PENDING);
+});
+
+it('verifyNext records an error for a failed child', function (): void {
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $run->update(['results' => ['backup_id' => $backup->getKey()]]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_id' => $application->id,
+        'application_name' => $application->name,
+        'status' => VerificationRunApplicationStatus::PENDING,
+    ]);
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed, [
+        'health_inspects' => [['stdout' => '{"Running":true,"Health":{"Status":"unhealthy"}}']],
+    ]);
+
+    expect($runner->verifyNext($run))->toBeFalse();
+
+    $child = VerificationRunApplication::where('verification_run_id', $run->id)->first();
+
+    expect($child->status)->toBe(VerificationRunApplicationStatus::FAILED)
+        ->and($child->error)->not->toBeNull();
+});
+
+it('verifyNext runs the restore-safety check only for the first child', function (): void {
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $run->update(['results' => ['backup_id' => $backup->getKey()]]);
+
+    $storageItem = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'mount_path' => '/srv/jellyfin/cache',
+    ]);
+
+    DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $storageItem->id,
+    ]);
+
+    $secondApplication = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/nginx:latest',
+        'name' => 'second-app',
+        'container_name' => 'second-app',
+        'runtime_env' => ['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data'],
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_id' => $application->id,
+        'application_name' => $application->name,
+        'status' => VerificationRunApplicationStatus::PENDING,
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_id' => $secondApplication->id,
+        'application_name' => $secondApplication->name,
+        'status' => VerificationRunApplicationStatus::PENDING,
+    ]);
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed);
+    $runner->verifyNext($run);
+
+    $safetyAfterFirst = VerificationRun::where('kind', VerificationRunKind::RESTORE_SAFETY)
+        ->where('server_id', $server->id)
+        ->count();
+
+    expect($safetyAfterFirst)->toBe(1)
+        ->and($run->fresh()->results['restore_safety'] ?? null)->not->toBeNull();
+
+    $executed2 = [];
+    $runner2 = jobMakeRunner($server, $executed2);
+    $runner2->verifyNext($run);
+
+    $safetyAfterSecond = VerificationRun::where('kind', VerificationRunKind::RESTORE_SAFETY)
+        ->where('server_id', $server->id)
+        ->count();
+
+    expect($safetyAfterSecond)->toBe(1);
+});
+
+it('verifyNext returns false when no PENDING child remains', function (): void {
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $run->update(['results' => ['backup_id' => $backup->getKey()]]);
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed);
+
+    expect($runner->verifyNext($run))->toBeFalse();
+});
+
+it('verifyNext sets the child timestamps', function (): void {
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $run->update(['results' => ['backup_id' => $backup->getKey()]]);
+
+    $child = VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_id' => $application->id,
+        'application_name' => $application->name,
+        'status' => VerificationRunApplicationStatus::PENDING,
+    ]);
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed);
+    $runner->verifyNext($run);
+
+    $child->refresh();
+
+    expect($child->started_at)->not->toBeNull()
+        ->and($child->completed_at)->not->toBeNull();
+});
+
+it('verifyNext uses the pinned backup even when a newer backup exists', function (): void {
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $backup->update(['snapshot_id' => 'pinned-snapshot']);
+
+    $run->update(['results' => ['backup_id' => $backup->getKey()]]);
+
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'repository_id' => $backup->repository_id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'newer-snapshot',
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_id' => $application->id,
+        'application_name' => $application->name,
+        'status' => VerificationRunApplicationStatus::PENDING,
+    ]);
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed);
+    $runner->verifyNext($run);
+
+    $commands = implode("\n", $executed);
+
+    expect($commands)->toContain('pinned-snapshot')
+        ->and($commands)->not->toContain('newer-snapshot');
 });
