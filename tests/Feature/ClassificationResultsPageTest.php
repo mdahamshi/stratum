@@ -564,3 +564,36 @@ test('the classifications table renders as a horizontally scrollable region', fu
 
     assertScrollRegion($html, 'Classifications', 'min-w-[56rem]');
 });
+
+test('bulk resolve modal is responsive on mobile and its unresolved list is a labelled scroll region', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $application = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin']);
+    $item = StorageItem::factory()->forApplication($application, 'jellyfin_config', '/config')
+        ->create(['server_id' => $server->id]);
+    Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
+
+    $this->actingAs($user);
+
+    $html = Livewire::test('pages::servers.classifications', ['server' => $server])
+        ->call('openBulkResolveModal')
+        ->assertSet('showBulkResolveModal', true)
+        ->html();
+
+    $modalHtml = modalSegment($html, 'bulk-resolve');
+
+    preg_match('/<dialog[^>]*data-modal="bulk-resolve"[^>]*>/', $html, $modalMatches);
+    $modalTag = $modalMatches[0] ?? '';
+    expect($modalTag)->toContain('max-w-2xl')
+        ->toContain('max-h-[85svh]')
+        ->toContain('w-[calc(100vw-2rem)]');
+
+    preg_match('/<div[^>]*aria-label="Unresolved paths"[^>]*>/', $modalHtml, $listMatches);
+    $listTag = $listMatches[0] ?? '';
+    expect($listTag)->toContain('max-h-[40svh]')
+        ->toContain('sm:max-h-96')
+        ->toContain('overflow-y-auto')
+        ->toContain('tabindex="0"')
+        ->toContain('role="region"')
+        ->toContain('aria-label="Unresolved paths"');
+});

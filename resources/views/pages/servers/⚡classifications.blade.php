@@ -1042,7 +1042,7 @@ new #[Title('Classification results')] class extends Component {
     </div>
 
     {{-- Bulk Resolve Modal --}}
-    <flux:modal name="bulk-resolve" wire:model="showBulkResolveModal" @close="closeBulkResolveModal" class="max-w-2xl">
+    <flux:modal name="bulk-resolve" wire:model="showBulkResolveModal" @close="closeBulkResolveModal" class="max-w-2xl max-h-[85svh] w-[calc(100vw-2rem)]">
         @if ($this->bulkResolveServer !== null)
             @php
                 $unresolvedClassifications = $this->bulkResolveUnresolvedClassifications;
@@ -1060,7 +1060,7 @@ new #[Title('Classification results')] class extends Component {
                     </flux:subheading>
                 </div>
 
-                <div class="space-y-3 max-h-96 overflow-y-auto border border-zinc-200 dark:border-zinc-700 rounded-lg p-4">
+                <div class="space-y-3 max-h-[40svh] sm:max-h-96 overflow-y-auto border border-zinc-200 dark:border-zinc-700 rounded-lg p-4" tabindex="0" role="region" aria-label="{{ __('Unresolved paths') }}">
                     <div class="text-sm text-zinc-500 dark:text-zinc-400 mb-2">
                         {{ __('Total size: :size', ['size' => $totalSize > 0 ? \App\Support\ByteSize::from($totalSize)->toHuman() : '—']) }}
                     </div>
