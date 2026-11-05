@@ -759,6 +759,38 @@ it('launches with --memory 768m from a valid non-default restore.scratch_memory_
         ->and($launch)->not->toContain('--memory 1g');
 });
 
+it('falls back to 1g when restore.scratch_memory_limit is 0', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'restore.scratch_memory_limit' => '0',
+    ]);
+    [$server, , , $application, $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed)->run($run);
+
+    $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
+
+    expect($launch)->not->toBeNull()
+        ->and($launch)->toContain('--memory 1g');
+});
+
+it('falls back to 1g when restore.scratch_memory_limit is 0g', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'restore.scratch_memory_limit' => '0g',
+    ]);
+    [$server, , , $application, $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    makeRestoreTestRunner($server, $executed)->run($run);
+
+    $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
+
+    expect($launch)->not->toBeNull()
+        ->and($launch)->toContain('--memory 1g');
+});
+
 /*
 |--------------------------------------------------------------------------
 | Pre-restore disk-space guard (16i)

@@ -45,8 +45,9 @@ return [
      *
      * A pathological snapshot must not be able to OOM the host that is being
      * verified. A value docker would reject falls back to this default; invalid
-     * values fall back to `1g`. There is no per-application override; the env
-     * override is `RESTORE_SCRATCH_MEMORY_LIMIT`.
+     * values fall back to `1g`. Zero is invalid (Docker treats `--memory 0` as
+     * no limit) and falls back to `1g`. There is no per-application override;
+     * the env override is `RESTORE_SCRATCH_MEMORY_LIMIT`.
      */
     'scratch_memory_limit' => env('RESTORE_SCRATCH_MEMORY_LIMIT', '1g'),
 

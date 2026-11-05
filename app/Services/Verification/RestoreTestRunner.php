@@ -887,7 +887,7 @@ class RestoreTestRunner
      */
     private function resolvedMemoryCap(): string
     {
-        $pattern = '/^\d+[bkmg]?$/i';
+        $pattern = '/^[1-9]\d*[bkmg]?$/i';
 
         $configValue = config('restore.scratch_memory_limit');
 
