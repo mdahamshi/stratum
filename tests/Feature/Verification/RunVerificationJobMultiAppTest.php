@@ -174,6 +174,8 @@ it('finalizes and recalculates the score on the third invocation', function (): 
 });
 
 it('does not re-adopt a RUNNING run', function (): void {
+    Queue::fake();
+
     [$server, $backup, $run, $apps] = multiAppSetup(3);
 
     // Flip to RUNNING as if adopted already.
@@ -198,6 +200,8 @@ it('does not re-adopt a RUNNING run', function (): void {
         app(AuditLogger::class),
         $lifecycle,
     ))->not->toThrow(Throwable::class);
+
+    expect(Queue::pushed(RunVerificationJob::class))->toHaveCount(1);
 
     Mockery::close();
 });

@@ -677,3 +677,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-05 task-657 Use one restored-path presence rule for the slice and mounts
 - 2026-11-05 task-658 Release the SSH session after each verification job
 - 2026-11-05 task-659 Finish the verification timeout in the Horizon fallback
+- 2026-11-05 task-660 Make the RUNNING-run verification job test hermetic
