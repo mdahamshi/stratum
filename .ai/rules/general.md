@@ -60,6 +60,8 @@ The full suite and even some single page tests exceed the PHP CLI's 128M default
 ## pest `--filter` is a SINGLE regex — combine test names with alternation
 `--filter` accepts one PCRE pattern, not a comma list: use `--filter='^(first test|second test)$'`. Patterns are anchored (`^...$`) so a name never substring-matches a sibling (str-105: a parent/child path pair matched vacuously unanchored).
 
+Pest prefixes the filtered name with `P\Tests\...::__pest_evaluable_`, so a `^literal name$` anchor can match nothing in this version (task-651, 2026-11-05). For a single test, use a unique unanchored phrase, or include the full prefixed name; keep the one-regex rule.
+
 ## Path assertions: `toContain` on a path prefix is vacuous — anchor positionally
 A substring assertion like `->toContain('/srv/data')` can never fail against nested paths (`/srv/data/db` contains `/srv/data`), so the test passes even when the code under test is wrong. Anchor the whole value instead: `->toEndWith('/srv/data')` / `->toStartWith(...)` / full equality (str-106 r4: a nested-path guard test had `toContain('/srv/data')` assertions that were vacuous — every failure mode passed). When a test asserts a failure condition, demonstrate the red state (deliberately break the asserted condition, watch the assertion fail, revert) before trusting it.
 
