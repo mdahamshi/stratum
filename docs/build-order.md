@@ -695,3 +695,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-05 task-674 Use touch() for the verification runner heartbeat
 - 2026-11-05 task-676 Name applications from the OCI image title
 - 2026-11-05 task-677 Size bind-mounted Docker volume roots from df-v
+- 2026-11-05 task-678 Show an actionable hint for Docker-internal path sizes

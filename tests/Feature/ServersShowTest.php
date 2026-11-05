@@ -87,6 +87,38 @@ test('an unresolved-size storage item renders the humanized reason, not a bare d
         ->assertSee('—');
 });
 
+test('a docker-internal path size shows an actionable named-volume hint exactly once', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'app_data',
+        'mount_path' => '/opt/app/data',
+        'host_path' => '/var/lib/docker/volumes/app_data/_data',
+        'size_bytes' => null,
+        'size_unresolved_reason' => SizeUnresolvedReason::DOCKER_INTERNAL_PATH,
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'slow_media',
+        'mount_path' => '/media',
+        'size_bytes' => null,
+        'size_unresolved_reason' => SizeUnresolvedReason::DU_TIMED_OUT,
+    ]);
+
+    $response = $this->actingAs($user)->get(route('servers.show', $server));
+
+    $response->assertOk()
+        ->assertSee('Mounted by path — can\'t size')
+        ->assertSee('Mount it by name (app_data:/opt/app/data) and re-scan so Stratum can size it.')
+        ->assertSee('In Compose, declare a named volume and mount it by name (app_data:/opt/app/data), then re-scan.')
+        ->assertSee('Size check timed out');
+
+    expect(substr_count($response->getContent(), 'Mount it by name'))->toBe(1);
+});
+
 test('a non-owner gets a 403 on the server detail page, not a silent empty result', function (): void {
     $owner = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $owner->id]);

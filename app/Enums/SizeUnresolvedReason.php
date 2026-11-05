@@ -15,7 +15,7 @@ enum SizeUnresolvedReason: string
     public function label(): string
     {
         return match ($this) {
-            self::DOCKER_INTERNAL_PATH => 'Docker-internal path, not readable by SSH user',
+            self::DOCKER_INTERNAL_PATH => 'Mounted by path — can\'t size',
             self::DU_NO_DATA => 'Path unreadable or no size reported',
             self::DU_TIMED_OUT => 'Size check timed out',
             self::DF_TIMED_OUT => 'Volume scan timed out',

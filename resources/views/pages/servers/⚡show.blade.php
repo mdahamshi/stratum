@@ -977,18 +977,7 @@ new #[Title('Server')] class extends Component {
                             <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
                             <flux:table.cell>{{ $this->volumeDisplayName($item) }}</flux:table.cell>
                             <flux:table.cell align="end">
-                                @if ($item->size_bytes !== null)
-                                    {{ \App\Support\ByteSize::from($item->size_bytes)->toNullableHuman() }}
-                                @elseif ($item->size_unresolved_reason !== null)
-                                    <span class="inline-flex items-center gap-1.5">
-                                        <span class="text-zinc-400">—</span>
-                                        <flux:badge :color="$item->size_unresolved_reason->badgeColor()" size="sm">
-                                            {{ $item->size_unresolved_reason->label() }}
-                                        </flux:badge>
-                                    </span>
-                                @else
-                                    <span class="text-zinc-400">—</span>
-                                @endif
+                                <x-storage-size :item="$item" />
                             </flux:table.cell>
                             <flux:table.cell>
                                 @if ($item->is_tmpfs)
@@ -1038,18 +1027,7 @@ new #[Title('Server')] class extends Component {
                                             <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
                                             <flux:table.cell>{{ $this->volumeDisplayName($item) }}</flux:table.cell>
                                             <flux:table.cell align="end">
-                                                @if ($item->size_bytes !== null)
-                                                    {{ \App\Support\ByteSize::from($item->size_bytes)->toNullableHuman() }}
-                                                @elseif ($item->size_unresolved_reason !== null)
-                                                    <span class="inline-flex items-center gap-1.5">
-                                                        <span class="text-zinc-400">—</span>
-                                                        <flux:badge :color="$item->size_unresolved_reason->badgeColor()" size="sm">
-                                                            {{ $item->size_unresolved_reason->label() }}
-                                                        </flux:badge>
-                                                    </span>
-                                                @else
-                                                    <span class="text-zinc-400">—</span>
-                                                @endif
+                                                <x-storage-size :item="$item" />
                                             </flux:table.cell>
                                             <flux:table.cell>
                                                 <div class="flex flex-col gap-1">
