@@ -393,7 +393,7 @@ class RestoreTestRunner
             }
 
             $this->resticWrapper->restore($server, $backup->snapshot_id, $target, $env, $includes, null, function () use ($run): void {
-                $run->update(['updated_at' => now()]);
+                $run->touch();
             });
 
             // Step 2: spin up scratch container from application image and poll health

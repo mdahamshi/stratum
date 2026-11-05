@@ -32,7 +32,6 @@ use Illuminate\Support\Carbon;
     'started_at',
     'completed_at',
     'results',
-    'updated_at',
 ])]
 class VerificationRun extends Model
 {
