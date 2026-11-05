@@ -21,11 +21,11 @@ A logical DB dump rides the snapshot as a file; this test does not import it int
 
 Tear down covers the scratch **data**, not just the container: a verified restore test materialises a second full copy of the snapshot on the host, so leaving it behind would leak a complete backup per run. A passing test deletes its tree; a failing one keeps it briefly (`restore.scratch_failed_retention_days`, default 7) so the failure stays inspectable, and a retention sweep reaps whatever ages out. The scratch container is booted with no network and hard memory/CPU caps — it exists to prove the data boots, never to serve traffic or be able to take the host down with it. Before a single byte is written, the free space on the scratch base dir's filesystem is checked against the snapshot size plus a configured floor, so an impossible restore fails immediately with the numbers instead of dying halfway through a full disk.
 
-The subject of the verified restore test is the owning application of the largest PERSISTENT docker-volume storage item on the server — the application whose data is most critical to prove recoverable. If no such item exists, the test falls back to the first application with an image.
+The verified restore test selects every application that owns at least one PERSISTENT docker-volume storage item, ordered by that application's largest PERSISTENT item's size descending (null counts as 0), and verifies them one at a time in one run, one scratch container at a time; when no PERSISTENT application exists, it falls back to the first application with an image.
 
-The scratch container boots with the owning application's runtime environment captured at discovery time, refreshed by each discovery scan AND each backup run (best-effort), and mounts each of the owning application's storage items that have a non-null `host_path` present in the restored tree, mapping the host-side path to its container-side `mount_path`.
+The scratch container is booted with the application's `verification_memory_limit`, then `restore.scratch_memory_limit`, default `1g`, while the container still has no network and a CPU cap. The scratch container boots with the owning application's runtime environment captured at discovery time, refreshed by each discovery scan AND each backup run (best-effort), and mounts each of the owning application's storage items that have a non-null `host_path` present in the restored tree, mapping the host-side path to its container-side `mount_path`.
 
-The verdict counts a container still running at the end of the test window as a passing boot proof — this covers images without a `HEALTHCHECK` that simply run their entrypoint and stay up. A test passes if the probe reports healthy, if the container is still running when the window ends (timeout with `killOnTimeout=false` or no-healthcheck running state), or if it exited 0 without a healthcheck. It fails on unhealthy, nonzero exit, or launch failure. A failing test records why in `results.error` — launch stderr, the last health-check log line, or the exit code — and Verification History shows it on the failed run.
+Each application's outcome (health, RTO, error) is recorded and the run passes only when every application passes; the run's RTO is the maximum per-application RTO. A test passes if the probe reports healthy, if the container is still running when the window ends (timeout with `killOnTimeout=false` or no-healthcheck running state), or if it exited 0 without a healthcheck. It fails on unhealthy, nonzero exit, or launch failure. A failing test records why in `results.error` — launch stderr, the last health-check log line, or the exit code — and Verification History shows it on the failed run.
 
 ## 2. Recovery Score components
 
@@ -36,7 +36,7 @@ The verdict counts a container still running at the end of the test window as a 
 | Persistent volumes backed up | 20 | All `PERSISTENT` paths with `policy = required` present in snapshot (`PERSISTENT` is `REQUIRED` at any tier — see `backup-model.md` §1) | all |
 | Derived data correctly excluded | 10 | No `DERIVED`-classified bytes present in the snapshot (`REGENERATABLE` bytes are allowed to be present — they default to included, see `backup-model.md` §1) | all |
 | Restore-safety procedure verified | 10 | See §3 | Proxmox guests with a DERIVED/REGENERATABLE path escalated to the Disk Layout Advisor |
-| Verified restore test passed | 20 | Scratch-container boot + health check passed within the test-schedule window | all |
+| Verified restore test passed | 20 | Every subject application's scratch-container boot + health check passed within the test-schedule window | all |
 
 Sums to 100 before the modifiers in §4. When a row doesn't apply — restore-safety (no Proxmox, no escalated cache path) or DB dump integrity (no detected DB) — its weight folds back into "verified restore test passed" (10 and 20 points respectively) so the denominator stays 100 without a separate scoring path.
 
@@ -98,4 +98,4 @@ These weights are a starting point, not a locked spec — refine against real be
 
 ## 6. Cadence
 
-Runs on-demand or weekly on schedule (integrity check can run more often than the full verified restore, per §1).
+Runs on-demand or weekly on schedule per server; one run covers every subject application sequentially.
