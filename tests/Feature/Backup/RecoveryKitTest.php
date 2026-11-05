@@ -77,7 +77,7 @@ test('the destination kit includes every repository for the account', function (
     expect($kit['repositories'])->toHaveCount(2);
 
     $paths = collect($kit['repositories'])->pluck('path')->all();
-    expect($paths)->toContain('/data/repo/path', '/data/second/path');
+    expect($paths)->toBe(['/data/repo/path', '/data/second/path']);
 });
 
 test('the kit response is not cacheable', function (): void {

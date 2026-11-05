@@ -672,3 +672,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-04 task-635 Clean the backup execution-seam feature tests
 - 2026-11-04 task-636 Clean the backup plan-builder feature tests
 - 2026-11-05 task-651 Clean the backup repositories tab feature tests
+- 2026-11-05 task-652 Clean the recovery-kit and run-history feature tests
