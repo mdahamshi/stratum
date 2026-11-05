@@ -22,6 +22,7 @@ use App\Services\Backup\ResticWrapper;
  * from the expensive scratch restore) against the latest completed backup's
  * repository and records the structured result on the VerificationRun row.
  *
+ * Mirrors the shipped RestoreTestRunner prepare()/verifyNext()/finalize() path:
  * run() accepts an existing RUNNING row (the caller adopted the QUEUED row via
  * VerificationRunLifecycle::adopt()). The row IS the result — this runner owns
  * PASSED/FAILED + completed_at + results.

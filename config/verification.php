@@ -41,9 +41,11 @@ return [
      * (`backup.max_run_seconds`, itself the fallback for
      * `backup.reap_threshold_seconds`) so the two domains read the same way.
      * It is NOT a wall-clock ceiling on a live run — that is
-     * `RunVerificationJob::$timeout` (7200s, matching the `verification`
-     * Horizon supervisor and `queue.connections.redis-long.retry_after`).
+     * `RunVerificationJob::$timeout` (7800s, matching the `verification`
+     * Horizon supervisor) and `queue.connections.redis-long.retry_after`
+     * (8100s).
      *
+
      * @see StaleInFlightVerificationReaper
      */
     'max_run_seconds' => env('VERIFICATION_MAX_RUN_SECONDS', 7800),

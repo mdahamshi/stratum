@@ -559,6 +559,7 @@ class ResticWrapper
      * @param  list<string>  $includes  Absolute path roots to restore (may be empty → entire snapshot)
      * @param  int|null  $restoreId  Optional restore ID — heartbeated while polling, so a
      *                               slow restore is not mistaken for a dead run
+     * @param  callable|null  $onHeartbeat  Optional heartbeat callback invoked on every poll
      *
      * @throws \RuntimeException If restore fails or times out
      */

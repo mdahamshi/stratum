@@ -35,9 +35,9 @@ class RunVerificationJob implements ShouldQueue
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
     /**
-     * 1 attempt, matching the `verification` supervisor: adoption is
-     * fail-closed and not idempotent, so a retry would only find the row
-     * already terminal and throw on the adoption guard.
+     * 1 attempt, matching the `verification` supervisor: QUEUED is adopted, a
+     * RUNNING retry now continues instead of throwing on the adoption guard,
+     * and the single attempt still matches the supervisor.
      */
     public int $tries = 1;
 
