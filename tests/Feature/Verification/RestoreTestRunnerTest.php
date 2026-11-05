@@ -564,7 +564,7 @@ it('container removed on every path: healthy, unhealthy, timeout', function (): 
 
 it('removes the scratch target after a PASSED run', function (): void {
     config(['verification.health_check_timeout_seconds' => 300]);
-    [$server, , , , $run] = createRestoreTestFixtures();
+    [$server, , , $application, $run] = createRestoreTestFixtures();
 
     $executed = [];
     makeRestoreTestRunner($server, $executed)->run($run);
@@ -572,7 +572,7 @@ it('removes the scratch target after a PASSED run', function (): void {
     $run->refresh();
     expect($run->status)->toBe(VerificationRunStatus::PASSED);
 
-    $target = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}";
+    $target = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}/{$application->getKey()}";
     $removals = collect($executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf '));
 
     // Exactly one removal, and it is this run's own scratch tree
@@ -606,7 +606,7 @@ it('removes the scratch target on FAILED when retention is zero', function (): v
         'verification.health_check_timeout_seconds' => 300,
         'restore.scratch_failed_retention_days' => 0,
     ]);
-    [$server, , , , $run] = createRestoreTestFixtures();
+    [$server, , , $application, $run] = createRestoreTestFixtures();
 
     $executed = [];
     makeRestoreTestRunner($server, $executed, [
@@ -618,7 +618,7 @@ it('removes the scratch target on FAILED when retention is zero', function (): v
     $run->refresh();
     expect($run->status)->toBe(VerificationRunStatus::FAILED);
 
-    $target = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}";
+    $target = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}/{$application->getKey()}";
     expect(collect($executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf '))->values()->all())
         ->toBe(["rm -rf '{$target}' 2>/dev/null || true"]);
 });
@@ -628,7 +628,7 @@ it('removes the scratch target on health timeout when retention is zero', functi
         'verification.health_check_timeout_seconds' => 1,
         'restore.scratch_failed_retention_days' => 0,
     ]);
-    [$server, , , , $run] = createRestoreTestFixtures();
+    [$server, , , $application, $run] = createRestoreTestFixtures();
 
     $executed = [];
     makeRestoreTestRunner($server, $executed, ['health_timeout' => true])->run($run);
@@ -637,7 +637,7 @@ it('removes the scratch target on health timeout when retention is zero', functi
     expect($run->status)->toBe(VerificationRunStatus::PASSED)
         ->and($run->results['health_check'])->toBe('timeout');
 
-    $target = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}";
+    $target = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}/{$application->getKey()}";
     expect(collect($executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf '))->values()->all())
         ->toBe(["rm -rf '{$target}' 2>/dev/null || true"]);
 });
@@ -670,7 +670,7 @@ it('sweeps expired scratch trees left by earlier runs', function (): void {
 
 it('launches the scratch container with network isolation and resource caps', function (): void {
     config(['verification.health_check_timeout_seconds' => 300]);
-    [$server, , , , $run] = createRestoreTestFixtures();
+    [$server, , , $application, $run] = createRestoreTestFixtures();
 
     $executed = [];
     makeRestoreTestRunner($server, $executed)->run($run);
@@ -682,7 +682,7 @@ it('launches the scratch container with network isolation and resource caps', fu
         ->and($launch)->toContain('--memory 1g')
         ->and($launch)->toContain('--cpus 1.0');
 
-    $target = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}";
+    $target = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}/{$application->getKey()}";
     expect($launch)->toContain("-v '{$target}':'{$target}'")
         ->and($launch)->toEndWith('lscr.io/linuxserver/jellyfin:latest');
 });
@@ -1232,10 +1232,10 @@ it('boot command carries captured env from application record and host_path-to-m
 
     // Check that volume mounts for storage items with host_path in restored tree are present
     // The restored tree includes /var/lib/postgresql/data and /cache (from snapshot_paths)
-    expect($runCmd)->toContain("-v '/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}/var/lib/docker/volumes/jellyfin-db/_data':'/var/lib/postgresql/data'");
+    expect($runCmd)->toContain("-v '/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}/{$application->getKey()}/var/lib/docker/volumes/jellyfin-db/_data':'/var/lib/postgresql/data'");
 
     // The cache volume should also be mounted since its mount_path /cache is in snapshot_paths
-    expect($runCmd)->toContain("-v '/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}/var/lib/docker/volumes/jellyfin-cache/_data':'/cache'");
+    expect($runCmd)->toContain("-v '/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}/{$application->getKey()}/var/lib/docker/volumes/jellyfin-cache/_data':'/cache'");
 
     // Verify no docker inspect for container env was issued
     $envInspectCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker inspect --format') && str_contains($c, '.Config.Env'));
@@ -1282,4 +1282,165 @@ it('missing captured runtime environment fails with explicit message', function 
 
     expect($run->status)->toBe(VerificationRunStatus::FAILED)
         ->and($run->results['error'])->toContain("Owning app {$appName} has no captured runtime environment — run discovery, then re-run the restore test");
+});
+
+it('verifyApplication includes matching host_paths and excludes non-matching ones', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    // Add storage items with host_paths
+    $matchingItem = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'name' => 'jellyfin-matching',
+        'mount_path' => '/data/match',
+        'host_path' => '/var/lib/docker/volumes/match/_data',
+        'docker_volume_name' => 'match',
+        'mount_type' => MountType::VOLUME,
+    ]);
+    Classification::factory()->create([
+        'storage_item_id' => $matchingItem->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+    ]);
+
+    $nonMatchingItem = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'name' => 'jellyfin-nonmatching',
+        'mount_path' => '/data/nomatch',
+        'host_path' => '/var/lib/docker/volumes/nomatch/_data',
+        'docker_volume_name' => 'nomatch',
+        'mount_type' => MountType::VOLUME,
+    ]);
+    Classification::factory()->create([
+        'storage_item_id' => $nonMatchingItem->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+    ]);
+
+    $base = rtrim((string) config('restore.base_dir', '/var/tmp/stratum/restores'), '/');
+    $target = $base."/scratch-test/{$server->getKey()}/{$run->getKey()}/{$application->getKey()}";
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed, [
+        'snapshot_paths' => ['/srv/jellyfin', '/var/lib/docker/volumes/match/_data'],
+    ]);
+
+    $runner->verifyApplication($server, $run, $backup, $application, $target, ['/srv/jellyfin', '/var/lib/docker/volumes/match/_data'], false);
+
+    $restoreCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_contains($c, 'restore') && str_contains($c, '--target'));
+    expect($restoreCmds)->toHaveCount(1);
+    $restoreCmd = $restoreCmds->first();
+    expect($restoreCmd)->toContain('--include');
+    expect($restoreCmd)->toContain('/var/lib/docker/volumes/match/_data');
+    expect($restoreCmd)->not->toContain('/var/lib/docker/volumes/nomatch/_data');
+});
+
+it('verifyApplication falls back to whole snapshot when no host_path matches', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'name' => 'jellyfin-nomatch',
+        'mount_path' => '/data/nomatch',
+        'host_path' => '/var/lib/docker/volumes/nomatch/_data',
+        'docker_volume_name' => 'nomatch',
+        'mount_type' => MountType::VOLUME,
+    ]);
+
+    $base = rtrim((string) config('restore.base_dir', '/var/tmp/stratum/restores'), '/');
+    $target = $base."/scratch-test/{$server->getKey()}/{$run->getKey()}/{$application->getKey()}";
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed, [
+        'snapshot_paths' => ['/srv/jellyfin'],
+    ]);
+
+    $runner->verifyApplication($server, $run, $backup, $application, $target, ['/srv/jellyfin'], false);
+
+    $restoreCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_contains($c, 'restore') && str_contains($c, '--target'));
+    expect($restoreCmds)->toHaveCount(1);
+    $restoreCmd = $restoreCmds->first();
+    expect($restoreCmd)->not->toContain('--include');
+});
+
+it('verifyApplication with checkRestoreSafety false creates no RESTORE_SAFETY run; run() path true creates one when advisory exists', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $storageItem = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'mount_path' => '/srv/jellyfin/cache',
+    ]);
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $storageItem->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+    ]);
+
+    $base = rtrim((string) config('restore.base_dir', '/var/tmp/stratum/restores'), '/');
+    $target = $base."/scratch-test/{$server->getKey()}/{$run->getKey()}/{$application->getKey()}";
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed);
+    $runner->verifyApplication($server, $run, $backup, $application, $target, ['/srv/jellyfin'], false);
+
+    expect(VerificationRun::where('kind', VerificationRunKind::RESTORE_SAFETY)->count())->toBe(0);
+
+    // Delete the existing in-flight run so we can create a new one
+    $run->delete();
+    $run2 = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+    $executed2 = [];
+    $runner2 = makeRestoreTestRunner($server, $executed2);
+    $runner2->run($run2);
+
+    expect(VerificationRun::where('kind', VerificationRunKind::RESTORE_SAFETY)->count())->toBe(1);
+});
+
+it('verifyApplication cleans up container on passed path and on throwing path', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $base = rtrim((string) config('restore.base_dir', '/var/tmp/stratum/restores'), '/');
+    $target = $base."/scratch-test/{$server->getKey()}/{$run->getKey()}/{$application->getKey()}";
+
+    // Passed path
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed);
+    $runner->verifyApplication($server, $run, $backup, $application, $target, ['/srv/jellyfin'], false);
+    $rmCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'stratum-restore-test-'));
+    expect($rmCmds->count())->toBeGreaterThanOrEqual(1);
+
+    // Throwing path
+    $run->delete();
+    $executed2 = [];
+    $run2 = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+    $target2 = $base."/scratch-test/{$server->getKey()}/{$run2->getKey()}/{$application->getKey()}";
+    $runner2 = makeRestoreTestRunner($server, $executed2, [
+        'scratch_launch_stderr' => 'docker: Error response from daemon: boom',
+    ]);
+    try {
+        $runner2->verifyApplication($server, $run2, $backup, $application, $target2, ['/srv/jellyfin'], false);
+    } catch (Throwable $e) {
+        // expected
+    }
+    $rmCmds2 = collect($executed2)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'stratum-restore-test-'));
+    expect($rmCmds2->count())->toBeGreaterThanOrEqual(1);
 });

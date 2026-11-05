@@ -106,10 +106,9 @@ class RestoreTestRunner
             return;
         }
 
-        $scratchContainer = 'stratum-restore-test-'.uniqid();
         // Built before the try so the finally can tear it down on every terminal
         // path, including the ones that throw before restic creates anything.
-        $target = $this->buildScratchTarget($server, $run);
+        $target = $this->buildScratchTarget($server, $run).'/'.$application->getKey();
         $startedAt = microtime(true);
 
         try {
@@ -134,35 +133,19 @@ class RestoreTestRunner
                 return;
             }
 
-            // Step 1: restore data from backup into scratch target
             $env = $this->resticRepository->build($backup->repository)['env'];
             $snapshotPaths = $this->resticWrapper->snapshotPaths($server, $backup->snapshot_id, $env);
-            $this->resticWrapper->restore($server, $backup->snapshot_id, $target, $env);
 
-            // Step 2: spin up scratch container from application image and poll health
-            $cmd = $this->buildScratchContainerCommand($server, $application, $scratchContainer, $target, $snapshotPaths);
+            $result = $this->verifyApplication($server, $run, $backup, $application, $target, $snapshotPaths, true);
 
-            // Run and poll via the shared probe (handles pre-cleanup, launch, poll, post-cleanup)
-            $pollResult = $this->probe->runAndPoll($server, $scratchContainer, $cmd, PollOptions::forHealthCheck());
+            $rtoSeconds = (int) $result['rto_seconds'];
+            $healthStatus = (string) $result['health_check'];
+            $passed = $result['status'] === VerificationRunStatus::PASSED;
 
-            $rtoSeconds = (int) round(microtime(true) - $startedAt);
-
-            // Step 5: record result
-            $healthStatus = $pollResult->health_status;
-            $passed = $this->isRestoreTestPassed($pollResult);
-
-            $results = [
-                'health_check' => $healthStatus,
-                'restore_safety' => null,
-                'disk_space' => $diskSpace,
-            ];
-
-            if (! $passed) {
-                $results['error'] = $this->buildRestoreTestFailureError(
-                    $pollResult,
-                    $application,
-                    $this->resolvedMemoryCap($application),
-                );
+            $results = array_merge($run->results ?? [], (array) $result);
+            $results['disk_space'] = $diskSpace;
+            if (($result['error'] ?? null) === null) {
+                unset($results['error']);
             }
 
             $run->update([
@@ -193,9 +176,6 @@ class RestoreTestRunner
                 ]);
             }
 
-            // Restore-safety integration
-            $this->handleRestoreSafety($run, $server, $backup, $snapshotPaths, $passed);
-
         } catch (\Throwable $e) {
             $run->update([
                 'status' => VerificationRunStatus::FAILED,
@@ -225,9 +205,88 @@ class RestoreTestRunner
                 'error' => $e->getMessage(),
             ]);
         } finally {
-            $this->probe->cleanupContainer($server, $scratchContainer);
-            $this->cleanupScratchTarget($server, $run, $target);
             $this->executor->disconnect($server);
+        }
+    }
+
+    /**
+     * Per-application verified restore work extracted from run().
+     *
+     * @param  list<string>  $snapshotPaths
+     * @return array{application_id: mixed, status: VerificationRunStatus, health_check: string, rto_seconds: int, error: string|null}
+     */
+    public function verifyApplication(
+        Server $server,
+        VerificationRun $run,
+        Backup $backup,
+        Application $application,
+        string $target,
+        array $snapshotPaths,
+        bool $checkRestoreSafety,
+    ): array {
+        $scratchContainer = 'stratum-restore-test-'.uniqid();
+        $startedAt = microtime(true);
+        $passed = false;
+        $healthStatus = 'error';
+        $error = null;
+        $rtoSeconds = 0;
+
+        try {
+            // Step 1: restore data from backup into scratch target
+            $env = $this->resticRepository->build($backup->repository)['env'];
+
+            $includes = [];
+            $hostPaths = StorageItem::where('application_id', $application->getKey())
+                ->whereNotNull('host_path')
+                ->pluck('host_path')
+                ->all();
+
+            foreach ($hostPaths as $hostPath) {
+                if (in_array($hostPath, $snapshotPaths, true)) {
+                    $includes[] = $hostPath;
+                }
+            }
+            $includes = array_values(array_unique($includes));
+
+            $this->resticWrapper->restore($server, $backup->snapshot_id, $target, $env, $includes);
+
+            // Step 2: spin up scratch container from application image and poll health
+            $cmd = $this->buildScratchContainerCommand($server, $application, $scratchContainer, $target, $snapshotPaths);
+
+            $pollResult = $this->probe->runAndPoll($server, $scratchContainer, $cmd, PollOptions::forHealthCheck());
+
+            $rtoSeconds = (int) round(microtime(true) - $startedAt);
+
+            $healthStatus = $pollResult->health_status;
+            $passed = $this->isRestoreTestPassed($pollResult);
+
+            if (! $passed) {
+                $error = $this->buildRestoreTestFailureError(
+                    $pollResult,
+                    $application,
+                    $this->resolvedMemoryCap($application),
+                );
+            }
+
+            if ($checkRestoreSafety) {
+                $this->handleRestoreSafety($run, $server, $backup, $snapshotPaths, $passed);
+            }
+
+            return [
+                'application_id' => $application->getKey(),
+                'status' => $passed ? VerificationRunStatus::PASSED : VerificationRunStatus::FAILED,
+                'health_check' => $healthStatus,
+                'rto_seconds' => $rtoSeconds,
+                'error' => $error,
+            ];
+        } catch (\Throwable $e) {
+            $error = $e->getMessage();
+            $rtoSeconds = (int) round(microtime(true) - $startedAt);
+
+            throw $e;
+        } finally {
+            $this->probe->cleanupContainer($server, $scratchContainer);
+            $this->retention->tearDown($server, $target, RestoreTreeKind::SCRATCH_TEST, $passed);
         }
     }
 
@@ -548,25 +607,6 @@ class RestoreTestRunner
         }
 
         return ((int) $fields[3]) * 1024;
-    }
-
-    /**
-     * Remove the scratch tree, unless the retention policy says to keep it.
-     *
-     * Delegates to the shared retention policy (16i2) so a failed verified
-     * restore test and a failed restore are decided in one place from the one
-     * `restore.scratch_failed_retention_days` knob — see RestoreTreeRetention
-     * for what the window means per tree kind. rm -rf of a directory that was
-     * never created is a no-op, so every terminal path shares this teardown.
-     */
-    private function cleanupScratchTarget(Server $server, VerificationRun $run, string $target): void
-    {
-        $this->retention->tearDown(
-            $server,
-            $target,
-            RestoreTreeKind::SCRATCH_TEST,
-            $run->status === VerificationRunStatus::PASSED,
-        );
     }
 
     /**
