@@ -81,6 +81,7 @@ use App\Services\Verification\RestoreTestRunner;
 use App\Services\Verification\RestoreTestSubjectSelector;
 use App\Services\Verification\ScratchRetentionSweeper;
 use App\Services\Verification\VerificationCadence;
+use App\Services\Verification\VerificationRunLifecycle;
 use Mockery\MockInterface;
 
 /**
@@ -865,4 +866,54 @@ function assertElementLacksClass(string $html, string $dataTest, string $class):
     preg_match('/<[^>]*data-test="'.preg_quote($dataTest, '/').'"[^>]*>/', $html, $matches);
 
     expect($matches[0] ?? '')->not->toContain($class);
+}
+
+/**
+ * Run a restore test through the shipped (adopt/prepare/verifyNext/finalize)
+ * path, mirroring RunVerificationJob. Used by feature tests that previously
+ * called RestoreTestRunner::run() directly.
+ */
+function runShippedRestoreTest(RestoreTestRunner $runner, VerificationRun $run): void
+{
+    $lifecycle = app(VerificationRunLifecycle::class);
+
+    if ($run->status === VerificationRunStatus::QUEUED) {
+        $adopted = $lifecycle->adopt($run);
+
+        if (! $adopted) {
+            return;
+        }
+    } elseif ($run->status !== VerificationRunStatus::RUNNING) {
+        return;
+    }
+
+    $run->refresh();
+
+    try {
+        $runner->prepare($run);
+
+        $run->refresh();
+
+        if ($run->status !== VerificationRunStatus::RUNNING) {
+            return;
+        }
+
+        while ($runner->verifyNext($run)) {
+            $run->refresh();
+
+            if ($run->status !== VerificationRunStatus::RUNNING) {
+                return;
+            }
+        }
+
+        $run->refresh();
+
+        if ($run->status !== VerificationRunStatus::RUNNING) {
+            return;
+        }
+
+        $runner->finalize($run);
+    } catch (Throwable $e) {
+        $lifecycle->handleFailure($run, $e, $run->server, app(AuditLogger::class));
+    }
 }

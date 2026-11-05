@@ -301,7 +301,7 @@ describe('RecoveryScoreCalculator nulls-last ordering', function (): void {
         $runner = jobMakeRunner($server, $executed, [
             'snapshot_logs' => json_encode([['id' => 'snap-newer', 'paths' => ['/srv/jellyfin']]]),
         ]);
-        $runner->run($run);
+        runShippedRestoreTest($runner, $run);
 
         $run->refresh();
 

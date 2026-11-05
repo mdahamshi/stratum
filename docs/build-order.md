@@ -681,3 +681,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-05 task-661 Remove the per-application verification memory limit UI
 - 2026-11-05 task-662 Remove the per-application verification memory override
 - 2026-11-05 task-663 Reject zero as a verification memory cap
+- 2026-11-05 task-664 Run the legacy restore tests through the shipped path

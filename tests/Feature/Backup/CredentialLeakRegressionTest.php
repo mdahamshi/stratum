@@ -297,7 +297,7 @@ it('keeps credentials out of VerificationRun.results when a verified restore tes
         new RestoreTestSubjectSelector,
     );
 
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
@@ -314,7 +314,7 @@ it('keeps credentials out of VerificationRun.results when a verified restore tes
         ['RESTIC_PASSWORD', 'AWS_SECRET_ACCESS_KEY'],
     );
 
-    expect($run->results['health_check'])->toBe('error');
+    expect($run->results['error'])->toContain('SSH command timed out:');
 });
 
 it('keeps credentials out of the backup failure log written by the job', function (): void {
