@@ -4,6 +4,7 @@ use App\Enums\DataNature;
 use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\ProxmoxGuestType;
 use App\Enums\Tier;
+use App\Enums\VerificationRunApplicationStatus;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
 use App\Models\BackupPlan;
@@ -15,6 +16,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
 use App\Models\VerificationRun;
+use App\Models\VerificationRunApplication;
 use Livewire\Livewire;
 
 uses()->group('verification');
@@ -683,4 +685,104 @@ it('restore-safety card header stacks on mobile', function (): void {
     expect($html)->toContain('flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between')
         ->and($html)->toContain('break-all')
         ->and($html)->toContain('flex flex-wrap items-center gap-2');
+});
+
+it('renders one row per child for a multi-application run with status, health, RTO, and error', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'rto_seconds' => 300,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+        'results' => ['health_check' => 'healthy'],
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_name' => 'Jellyfin',
+        'status' => VerificationRunApplicationStatus::PASSED,
+        'health_check' => 'healthy',
+        'rto_seconds' => 120,
+        'error' => null,
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_name' => 'Immich',
+        'status' => VerificationRunApplicationStatus::FAILED,
+        'health_check' => 'unhealthy',
+        'rto_seconds' => 90,
+        'error' => 'restore failed: permission denied',
+    ]);
+
+    $this->actingAs($f['user']);
+    Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleRunDetails', $run->id)
+        ->assertSeeHtml('data-test="run-details-'.$run->id.'"')
+        ->assertSee('Jellyfin')
+        ->assertSee('Immich')
+        ->assertSee('Passed')
+        ->assertSee('Failed')
+        ->assertSee('healthy')
+        ->assertSee('unhealthy')
+        ->assertSee('2m00s')
+        ->assertSee('1m30s')
+        ->assertSee('restore failed: permission denied');
+});
+
+it('still renders the health_check/disk_space/restore_safety block for a legacy run with no children', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+        'results' => [
+            'health_check' => 'ok',
+            'disk_space' => ['free' => '100GB'],
+            'restore_safety' => 'safe',
+        ],
+    ]);
+
+    $this->actingAs($f['user']);
+    Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleRunDetails', $run->id)
+        ->assertSeeHtml('data-test="run-details-'.$run->id.'"')
+        ->assertSee('health_check')
+        ->assertSee('ok')
+        ->assertSee('disk_space')
+        ->assertSee('restore_safety')
+        ->assertSee('safe');
+});
+
+it('keeps the aggregate status and RTO row unchanged for a multi-application run', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'rto_seconds' => 300,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_name' => 'Jellyfin',
+        'status' => VerificationRunApplicationStatus::PASSED,
+        'health_check' => 'healthy',
+        'rto_seconds' => 120,
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.verification', $f['server']))
+        ->assertOk()
+        ->assertSee('Passed')
+        ->assertSee('5m00s');
 });

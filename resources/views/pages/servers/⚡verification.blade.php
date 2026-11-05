@@ -273,7 +273,11 @@ new #[Title('Verification')] class extends Component {
     #[Computed]
     public function runs(): Collection
     {
-        return $this->server->verificationRuns()->latest('created_at')->get();
+        return $this->server
+            ->verificationRuns()
+            ->with(['applications' => fn($query) => $query->orderBy('id')])
+            ->latest('created_at')
+            ->get();
     }
 
     /**
@@ -482,6 +486,48 @@ new #[Title('Verification')] class extends Component {
                                                         {{ __('Run failed — no error output was captured.') }}
                                                     @endif
                                                 </div>
+                                            </div>
+                                        @endif
+
+                                        @if ($run->applications->isNotEmpty())
+                                            <div class="p-4 rounded-lg bg-white dark:bg-zinc-900 ring-1 ring-zinc-200 dark:ring-zinc-700">
+                                                <flux:text class="text-xs uppercase tracking-wide text-zinc-400 mb-2">
+                                                    {{ __('Applications') }}</flux:text>
+                                                <flux:table class="min-w-full">
+                                                    <flux:table.columns>
+                                                        <flux:table.column>{{ __('Application') }}</flux:table.column>
+                                                        <flux:table.column>{{ __('Status') }}</flux:table.column>
+                                                        <flux:table.column>{{ __('Health') }}</flux:table.column>
+                                                        <flux:table.column align="end">{{ __('RTO') }}</flux:table.column>
+                                                        <flux:table.column>{{ __('Error') }}</flux:table.column>
+                                                    </flux:table.columns>
+
+                                                    <flux:table.rows>
+                                                        @foreach ($run->applications->sortBy('id') as $child)
+                                                            <flux:table.row :key="$child->id">
+                                                                <flux:table.cell>{{ $child->application_name }}</flux:table.cell>
+                                                                <flux:table.cell>
+                                                                    <flux:badge :color="$child->status->badgeColor()">{{ $child->status->label() }}
+                                                                    </flux:badge>
+                                                                </flux:table.cell>
+                                                                <flux:table.cell>{{ $child->health_check ?? '—' }}</flux:table.cell>
+                                                                <flux:table.cell align="end">
+                                                                    @if ($child->rto_seconds !== null)
+                                                                        @php
+                                                                            $minutes = (int) floor($child->rto_seconds / 60);
+                                                                            $seconds = $child->rto_seconds % 60;
+                                                                            $rtoFormatted = $minutes . 'm' . str_pad($seconds, 2, '0', STR_PAD_LEFT) . 's';
+                                                                        @endphp
+                                                                        {{ $rtoFormatted }}
+                                                                    @else
+                                                                        <span class="text-zinc-400">—</span>
+                                                                    @endif
+                                                                </flux:table.cell>
+                                                                <flux:table.cell>{{ $child->error ?? '—' }}</flux:table.cell>
+                                                            </flux:table.row>
+                                                        @endforeach
+                                                    </flux:table.rows>
+                                                </flux:table>
                                             </div>
                                         @endif
 
