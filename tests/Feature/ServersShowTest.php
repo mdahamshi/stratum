@@ -119,6 +119,27 @@ test('a docker-internal path size shows an actionable named-volume hint exactly 
     expect(substr_count($response->getContent(), 'Mount it by name'))->toBe(1);
 });
 
+test('a docker-internal path with deeper subpath shows the real volume name in hint', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'app_data',
+        'mount_path' => '/opt/app/data/sub',
+        'host_path' => '/var/lib/docker/volumes/app_data/_data/sub',
+        'size_bytes' => null,
+        'size_unresolved_reason' => SizeUnresolvedReason::DOCKER_INTERNAL_PATH,
+    ]);
+
+    $response = $this->actingAs($user)->get(route('servers.show', $server));
+
+    $response->assertOk()
+        ->assertSee('Mounted by path — can\'t size')
+        ->assertSee('app_data:/opt/app/data/sub')
+        ->assertDontSee('Mount it by name (data:');
+});
+
 test('a non-owner gets a 403 on the server detail page, not a silent empty result', function (): void {
     $owner = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $owner->id]);

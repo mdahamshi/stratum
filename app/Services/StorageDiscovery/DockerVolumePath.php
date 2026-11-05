@@ -52,4 +52,31 @@ final class DockerVolumePath
 
         return $name;
     }
+
+    /**
+     * Volume name hint for any path under the Docker volumes prefix, including
+     * deeper subpaths. Returns the first segment after the prefix, or null if
+     * the path is outside the prefix or the first segment is empty.
+     */
+    public static function hintVolumeName(?string $hostPath): ?string
+    {
+        if ($hostPath === null) {
+            return null;
+        }
+
+        $path = str_ends_with($hostPath, '/') ? substr($hostPath, 0, -1) : $hostPath;
+
+        if (! str_starts_with($path, self::PREFIX)) {
+            return null;
+        }
+
+        $segments = explode('/', substr($path, strlen(self::PREFIX)));
+        $name = $segments[0];
+
+        if ($name === '') {
+            return null;
+        }
+
+        return $name;
+    }
 }

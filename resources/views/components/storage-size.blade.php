@@ -2,7 +2,7 @@
 
 @php
     $reason = $item->size_unresolved_reason;
-    $volumeName = \App\Services\StorageDiscovery\DockerVolumePath::volumeName($item->host_path) ?? 'data';
+    $volumeName = \App\Services\StorageDiscovery\DockerVolumePath::hintVolumeName($item->host_path) ?? 'data';
     $isDockerInternalPath = $reason === \App\Enums\SizeUnresolvedReason::DOCKER_INTERNAL_PATH;
     $mountHint = "Mount it by name ({$volumeName}:{$item->mount_path}) and re-scan so Stratum can size it.";
     $badgeTitle = "In Compose, declare a named volume and mount it by name ({$volumeName}:{$item->mount_path}), then re-scan.";
