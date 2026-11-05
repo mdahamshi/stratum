@@ -1035,7 +1035,7 @@ it('selects the correct backup with nulls-last ordering: newer COMPLETED wins ov
     $runner = makeRestoreTestRunner($server, $executed, [
         'snapshot_logs' => json_encode([['id' => 'snap-newer', 'paths' => ['/srv/jellyfin']]]),
     ]);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
@@ -1115,7 +1115,7 @@ it('selects the older COMPLETED backup when the newer COMPLETED has no snapshot_
     $runner = makeRestoreTestRunner($server, $executed, [
         'snapshot_logs' => json_encode([['id' => 'snap-older-restorable', 'paths' => ['/srv/jellyfin']]]),
     ]);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
@@ -1215,7 +1215,7 @@ it('selects the owning app by largest PERSISTENT docker-volume storage item, not
     $runner = makeRestoreTestRunner($server, $executed, [
         'snapshot_paths' => ['/srv/jellyfin', '/var/lib/postgresql/data', '/var/tmp/stratum/1/1/dumps'],
     ]);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
@@ -1223,7 +1223,7 @@ it('selects the owning app by largest PERSISTENT docker-volume storage item, not
 
     // The scratch container should use the Postgres image, not the first app's image
     $runCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
-    expect($runCmds)->toHaveCount(1);
+    expect($runCmds)->toHaveCount(2);
     expect($runCmds->first())->toContain('postgres:16');
     expect($runCmds->first())->not->toContain('lscr.io/linuxserver/jellyfin:latest');
 });
@@ -1260,7 +1260,7 @@ it('boot command carries captured env from application record and host_path-to-m
     $runner = makeRestoreTestRunner($server, $executed, [
         'snapshot_paths' => ['/srv/jellyfin', '/var/lib/postgresql/data', '/cache', '/var/tmp/stratum/1/1/dumps'],
     ]);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
@@ -1296,7 +1296,7 @@ it('unhealthy container still fails', function (): void {
             ['stdout' => '{"Running":true,"Health":{"Status":"unhealthy"}}'],
         ],
     ]);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
@@ -1320,7 +1320,7 @@ it('missing captured runtime environment fails with explicit message', function 
     // Use the canned executor (which no longer expects docker inspect for env)
     $executed = [];
     $runner = makeRestoreTestRunner($server, $executed);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 

@@ -685,3 +685,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-05 task-665 Migrate the restore outcome tests to the shipped path
 - 2026-11-05 task-666 Migrate the safety and cleanup tests to the shipped path
 - 2026-11-05 task-667 Migrate the caps, disk-space, and audit tests to the shipped path
+- 2026-11-05 task-668 Migrate the backup, selector, and boot tests to the shipped path
