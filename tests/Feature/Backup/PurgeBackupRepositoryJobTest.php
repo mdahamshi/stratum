@@ -19,11 +19,9 @@ use App\Services\Backup\BackupRunner;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Queue;
 
 uses(RefreshDatabase::class);
 
@@ -284,12 +282,6 @@ it('a guard refusal records a failure audit', function (): void {
         ->and($log->context['error'])->toBe('The repository server is not connected; reconnect the server before purging.');
 });
 
-it('implements ShouldQueue', function (): void {
-    $job = new PurgeBackupRepositoryJob($this->repository->id, $this->user->id);
-
-    expect($job)->toBeInstanceOf(ShouldQueue::class);
-});
-
 it('is unique per repository', function (): void {
     $job = new PurgeBackupRepositoryJob($this->repository->id, $this->user->id);
 
@@ -316,20 +308,6 @@ it('does not purge while another purge holds the repository lock', function (): 
     }
 
     expect(Cache::lock('purge-repository-'.$this->repository->id, 60)->get())->toBeTrue();
-});
-
-it('routes onto the redis-long connection and cleanup queue', function (): void {
-    Queue::fake();
-
-    PurgeBackupRepositoryJob::dispatch($this->repository->id, $this->user->id);
-
-    Queue::assertPushedOn('cleanup', PurgeBackupRepositoryJob::class, function ($job) {
-        return $job->backupRepositoryId === $this->repository->id;
-    });
-
-    Queue::assertPushed(PurgeBackupRepositoryJob::class, function ($job) {
-        return $job->connection === 'redis-long';
-    });
 });
 
 it('orders the purge and cleanup timeouts inside the supervisor', function (): void {

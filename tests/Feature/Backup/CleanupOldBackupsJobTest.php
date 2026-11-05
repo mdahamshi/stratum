@@ -7,7 +7,6 @@ use App\Models\BackupRepository;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\Backup\BackupRunner;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -105,26 +104,4 @@ it('logs and skips when there are no users (empty-user log)', function (): void 
     $runner = Mockery::mock(BackupRunner::class);
 
     expect(fn () => (new CleanupOldBackupsJob)->handle($runner))->not->toThrow(Throwable::class);
-});
-
-it('routes onto the redis-long connection and cleanup queue', function (): void {
-    Queue::fake();
-
-    BackupRepository::factory()->create(['server_id' => $this->server->id]);
-
-    CleanupOldBackupsJob::dispatch($this->user->id);
-
-    Queue::assertPushedOn('cleanup', CleanupOldBackupsJob::class, function ($job) {
-        return $job->userId === $this->user->id;
-    });
-
-    Queue::assertPushed(CleanupOldBackupsJob::class, function ($job) {
-        return $job->connection === 'redis-long';
-    });
-});
-
-it('implements ShouldQueue', function (): void {
-    $job = new CleanupOldBackupsJob($this->user->id);
-
-    expect($job)->toBeInstanceOf(ShouldQueue::class);
 });

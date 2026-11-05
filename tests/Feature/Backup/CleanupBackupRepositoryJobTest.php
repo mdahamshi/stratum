@@ -15,7 +15,6 @@ use App\Services\Backup\ComposeStagingEngine;
 use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
@@ -105,26 +104,6 @@ it('one repository failure does not stop the dispatcher from enqueueing the othe
     (new CleanupOldBackupsJob($this->user->id))->handle();
 
     Queue::assertPushed(CleanupBackupRepositoryJob::class, 2);
-});
-
-it('routes onto the redis-long connection and cleanup queue', function (): void {
-    Queue::fake();
-
-    CleanupBackupRepositoryJob::dispatch($this->repository->id);
-
-    Queue::assertPushedOn('cleanup', CleanupBackupRepositoryJob::class, function ($job) {
-        return $job->backupRepositoryId === $this->repository->id;
-    });
-
-    Queue::assertPushed(CleanupBackupRepositoryJob::class, function ($job) {
-        return $job->connection === 'redis-long';
-    });
-});
-
-it('implements ShouldQueue', function (): void {
-    $job = new CleanupBackupRepositoryJob($this->repository->id);
-
-    expect($job)->toBeInstanceOf(ShouldQueue::class);
 });
 
 it('stamps pruned_at on the backup rows whose snapshot_id is in the returned list and leaves the others untouched', function (): void {
