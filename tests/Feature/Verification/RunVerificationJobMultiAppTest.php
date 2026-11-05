@@ -289,3 +289,59 @@ it('stops finalizing when verifyNext fails the run on a missing pinned backup', 
 
     Mockery::close();
 });
+
+it('releases the server exactly once on a RESTORE_TEST invocation', function (): void {
+    Queue::fake();
+    [$server, $backup, $run, $apps] = multiAppSetup(3);
+
+    $executed = [];
+    $disconnected = [];
+    $runner = jobMakeRunner($server, $executed, [], $disconnected);
+
+    (new RunVerificationJob($run->id))->handle(
+        $runner,
+        Mockery::mock(IntegrityRunner::class),
+        app(RecoveryScoreCalculator::class),
+        app(StaleInFlightVerificationReaper::class),
+        app(AuditLogger::class),
+        app(VerificationRunLifecycle::class),
+    );
+
+    expect($disconnected)->toHaveCount(1)
+        ->and($disconnected[0]->is($server))->toBeTrue();
+
+    Mockery::close();
+});
+
+it('releases the server when verifyNext throws', function (): void {
+    Queue::fake();
+    [$server, $backup, $run, $apps] = multiAppSetup(3);
+
+    $disconnected = [];
+    $runner = Mockery::mock(RestoreTestRunner::class);
+    $runner->shouldReceive('prepare')->once();
+    $runner->shouldReceive('verifyNext')->once()->andThrow(new RuntimeException('boom'));
+    $runner->shouldNotReceive('finalize');
+    $runner->shouldReceive('disconnect')
+        ->once()
+        ->with(Mockery::type(Server::class))
+        ->andReturnUsing(function (Server $s) use (&$disconnected): void {
+            $disconnected[] = $s;
+        });
+
+    $calculator = Mockery::mock(RecoveryScoreCalculator::class);
+    $calculator->shouldNotReceive('calculate');
+
+    expect(fn () => (new RunVerificationJob($run->id))->handle(
+        $runner,
+        Mockery::mock(IntegrityRunner::class),
+        $calculator,
+        app(StaleInFlightVerificationReaper::class),
+        app(AuditLogger::class),
+        app(VerificationRunLifecycle::class),
+    ))->toThrow(RuntimeException::class);
+
+    expect($disconnected)->toHaveCount(1);
+
+    Mockery::close();
+});

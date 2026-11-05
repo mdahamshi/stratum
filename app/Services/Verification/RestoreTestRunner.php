@@ -78,6 +78,17 @@ class RestoreTestRunner
     }
 
     /**
+     * Release the cached server connection held by the underlying executor.
+     *
+     * Called by RunVerificationJob after each RESTORE_TEST invocation so the
+     * session is evicted on success, early return, and throw.
+     */
+    public function disconnect(Server $server): void
+    {
+        $this->executor->disconnect($server);
+    }
+
+    /**
      * Run the verified restore test on an existing QUEUED or RUNNING row.
      *
      * The row is updated in-place — no new model is created.

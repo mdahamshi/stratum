@@ -89,33 +89,37 @@ class RunVerificationJob implements ShouldQueue
 
         try {
             if ($kind === VerificationRunKind::RESTORE_TEST) {
-                $restoreTestRunner->prepare($verificationRun);
+                try {
+                    $restoreTestRunner->prepare($verificationRun);
 
-                // Reload the run; prepare may have failed it.
-                $verificationRun->refresh();
+                    // Reload the run; prepare may have failed it.
+                    $verificationRun->refresh();
 
-                if ($verificationRun->status !== VerificationRunStatus::RUNNING) {
-                    return;
+                    if ($verificationRun->status !== VerificationRunStatus::RUNNING) {
+                        return;
+                    }
+
+                    $more = $restoreTestRunner->verifyNext($verificationRun);
+
+                    $verificationRun->refresh();
+
+                    if ($verificationRun->status !== VerificationRunStatus::RUNNING) {
+                        return;
+                    }
+
+                    if ($more) {
+                        dispatch(new RunVerificationJob($verificationRun->id));
+
+                        return;
+                    }
+
+                    $restoreTestRunner->finalize($verificationRun);
+
+                    // Refresh Recovery Score after the run finalizes.
+                    $calculator->calculate($server);
+                } finally {
+                    $restoreTestRunner->disconnect($server);
                 }
-
-                $more = $restoreTestRunner->verifyNext($verificationRun);
-
-                $verificationRun->refresh();
-
-                if ($verificationRun->status !== VerificationRunStatus::RUNNING) {
-                    return;
-                }
-
-                if ($more) {
-                    dispatch(new RunVerificationJob($verificationRun->id));
-
-                    return;
-                }
-
-                $restoreTestRunner->finalize($verificationRun);
-
-                // Refresh Recovery Score after the run finalizes.
-                $calculator->calculate($server);
             } elseif ($kind === VerificationRunKind::INTEGRITY) {
                 $integrityRunner->run($verificationRun);
             } else {

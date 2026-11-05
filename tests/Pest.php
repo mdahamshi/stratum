@@ -120,6 +120,7 @@ function jobCannedRestoreTestExecutor(
     Server $server,
     array &$executed,
     array $overrides = [],
+    array &$disconnected = [],
 ): ServerExecutor {
     $snapshotPaths = $overrides['snapshot_paths'] ?? ['/srv/jellyfin', '/var/lib/postgresql/data', '/var/tmp/stratum/1/1/dumps'];
     $snapshotLogs = $overrides['snapshot_logs'] ?? json_encode([['id' => 'abc123', 'paths' => $snapshotPaths]]);
@@ -270,7 +271,10 @@ function jobCannedRestoreTestExecutor(
 
     $executor->shouldReceive('disconnect')
         ->zeroOrMoreTimes()
-        ->with(Mockery::type(Server::class));
+        ->with(Mockery::type(Server::class))
+        ->andReturnUsing(function (Server $srv) use (&$disconnected): void {
+            $disconnected[] = $srv;
+        });
 
     return $executor;
 }
@@ -316,9 +320,9 @@ function jobCreateServerFixtures(): array
 /**
  * Build a fully wired RestoreTestRunner with the canned executor.
  */
-function jobMakeRunner(Server $server, array &$executed, array $overrides = []): RestoreTestRunner
+function jobMakeRunner(Server $server, array &$executed, array $overrides = [], array &$disconnected = []): RestoreTestRunner
 {
-    $executor = jobCannedRestoreTestExecutor($server, $executed, $overrides);
+    $executor = jobCannedRestoreTestExecutor($server, $executed, $overrides, $disconnected);
 
     return new RestoreTestRunner(
         $executor,
