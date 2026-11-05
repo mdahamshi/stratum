@@ -498,3 +498,64 @@ it('limits image-based auxiliary detection to database engines', function (): vo
 
     expect($result['stacks']["myapp\0"])->toBe('cache-sunshine');
 });
+
+it('derives the stack base from a mixed title and service candidate group', function (): void {
+    // First order: acme-app-1 comes before acme-worker-1 alphabetically
+    $facts = [
+        [
+            'container_name' => 'acme-app-1',
+            'slug' => 'acme-app',
+            'image' => 'ghcr.io/acme/app:latest',
+            'compose_project' => 'acme',
+            'compose_working_dir' => null,
+            'compose_service' => 'app',
+            'image_title' => 'Babble',
+        ],
+        [
+            'container_name' => 'acme-worker-1',
+            'slug' => 'acme-worker',
+            'image' => 'ghcr.io/acme/worker:latest',
+            'compose_project' => 'acme',
+            'compose_working_dir' => null,
+            'compose_service' => 'worker',
+            'image_title' => null,
+        ],
+    ];
+
+    $result = ApplicationNaming::resolve(1, $facts);
+
+    expect($result['stacks']["acme\0"])->toBe('babble-sunshine')
+        ->and($result['labels']['acme-app-1'])->toBe('babble-sunshine-app')
+        ->and($result['labels']['acme-worker-1'])->toBe('babble-sunshine-worker');
+});
+
+it('derives the stack base from a mixed title and service candidate group with reversed container name order', function (): void {
+    // Reversed order: z-acme-app comes after a-acme-worker alphabetically
+    // but the title candidate (babble) should still win because of source priority
+    $facts = [
+        [
+            'container_name' => 'a-acme-worker',
+            'slug' => 'acme-worker',
+            'image' => 'ghcr.io/acme/worker:latest',
+            'compose_project' => 'acme',
+            'compose_working_dir' => null,
+            'compose_service' => 'worker',
+            'image_title' => null,
+        ],
+        [
+            'container_name' => 'z-acme-app',
+            'slug' => 'acme-app',
+            'image' => 'ghcr.io/acme/app:latest',
+            'compose_project' => 'acme',
+            'compose_working_dir' => null,
+            'compose_service' => 'app',
+            'image_title' => 'Babble',
+        ],
+    ];
+
+    $result = ApplicationNaming::resolve(1, $facts);
+
+    expect($result['stacks']["acme\0"])->toBe('babble-sunshine')
+        ->and($result['labels']['a-acme-worker'])->toBe('babble-sunshine-worker')
+        ->and($result['labels']['z-acme-app'])->toBe('babble-sunshine-app');
+});

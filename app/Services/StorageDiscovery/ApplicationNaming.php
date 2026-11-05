@@ -137,10 +137,13 @@ class ApplicationNaming
 
                     if ($serviceIsReadable) {
                         $candidate = $service;
+                        $source = 'service';
                     } elseif ($imageTitle !== null) {
                         $candidate = $imageTitle;
+                        $source = 'title';
                     } else {
                         $candidate = $slug;
+                        $source = 'slug';
 
                         if ($service !== '' && str_ends_with($slug, '-'.$service)) {
                             $remainder = substr($slug, 0, -(strlen($service) + 1));
@@ -155,20 +158,39 @@ class ApplicationNaming
                         }
                     }
 
-                    $candidates[] = ['fact' => $fact, 'candidate' => $candidate];
+                    $candidates[] = ['fact' => $fact, 'candidate' => $candidate, 'source' => $source];
                 }
 
                 $candidateStrings = array_map(static fn (array $candidate): string => (string) $candidate['candidate'], $candidates);
                 $prefix = self::longestCommonHyphenPrefix($candidateStrings);
 
                 if ($prefix === '') {
-                    // Lowest container_name among app facts.
-                    usort($candidates, static fn (array $a, array $b): int => strcmp(
-                        (string) ($a['fact']['container_name'] ?? ''),
-                        (string) ($b['fact']['container_name'] ?? ''),
-                    ));
+                    // Source priority: service > title > slug (lowest container_name).
+                    $serviceCandidates = array_filter($candidates, static fn (array $c): bool => $c['source'] === 'service');
+                    if ($serviceCandidates !== []) {
+                        usort($serviceCandidates, static fn (array $a, array $b): int => strcmp(
+                            (string) ($a['fact']['container_name'] ?? ''),
+                            (string) ($b['fact']['container_name'] ?? ''),
+                        ));
+                        $stackBase = $serviceCandidates[0]['candidate'];
+                    } else {
+                        $titleCandidates = array_filter($candidates, static fn (array $c): bool => $c['source'] === 'title');
+                        if ($titleCandidates !== []) {
+                            usort($titleCandidates, static fn (array $a, array $b): int => strcmp(
+                                (string) ($a['fact']['container_name'] ?? ''),
+                                (string) ($b['fact']['container_name'] ?? ''),
+                            ));
+                            $stackBase = $titleCandidates[0]['candidate'];
+                        } else {
+                            // Lowest container_name among app facts.
+                            usort($candidates, static fn (array $a, array $b): int => strcmp(
+                                (string) ($a['fact']['container_name'] ?? ''),
+                                (string) ($b['fact']['container_name'] ?? ''),
+                            ));
 
-                    $stackBase = $candidates[0]['candidate'];
+                            $stackBase = $candidates[0]['candidate'];
+                        }
+                    }
                 } else {
                     $stackBase = $prefix;
                 }
