@@ -699,3 +699,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-05 task-679 Show the real mount type and shared scope in the storage table
 - 2026-11-05 task-680 Derive a compose stack base from mixed title and slug candidates
 - 2026-11-05 task-681 Name the real Docker volume in the size hint for deeper paths
+- 2026-11-05 task-682 Extract the storage mount-type cell into a component
