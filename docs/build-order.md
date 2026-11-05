@@ -674,3 +674,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-05 task-651 Clean the backup repositories tab feature tests
 - 2026-11-05 task-652 Clean the recovery-kit and run-history feature tests
 - 2026-11-05 task-625 Clean the verification and restore feature tests
+- 2026-11-05 task-626 Clean the plan, classification, activity, and UI feature tests
