@@ -619,3 +619,122 @@ it('verifyNext marks a child FAILED with the deleted message when its applicatio
         ->and($child->error)->toBe('Application no longer exists')
         ->and($child->completed_at)->not->toBeNull();
 });
+
+it('finalize fails an all-PENDING child set (every child must be PASSED)', function (): void {
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_id' => $application->id,
+        'application_name' => $application->name,
+        'status' => VerificationRunApplicationStatus::PENDING,
+        'health_check' => 'healthy',
+        'rto_seconds' => 5,
+    ]);
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed);
+    $runner->finalize($run);
+
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->results['health_check'])->toBe('unhealthy')
+        ->and($run->results['error'])->toBe('Failed applications: ');
+});
+
+it('finalize fails a mixed PASSED+FAILED set naming only failed apps and using first failed health', function (): void {
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_id' => $application->id,
+        'application_name' => $application->name,
+        'status' => VerificationRunApplicationStatus::PASSED,
+        'health_check' => 'healthy',
+        'rto_seconds' => 3,
+    ]);
+
+    $secondApplication = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/nginx:latest',
+        'name' => 'second-app',
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_id' => $secondApplication->id,
+        'application_name' => $secondApplication->name,
+        'status' => VerificationRunApplicationStatus::FAILED,
+        'health_check' => 'degraded',
+        'rto_seconds' => 8,
+    ]);
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed);
+    $runner->finalize($run);
+
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->results['health_check'])->toBe('degraded')
+        ->and($run->results['error'])->toBe('Failed applications: '.$secondApplication->name)
+        ->and($run->rto_seconds)->toBe(8);
+});
+
+it('finalize writes exactly one SUCCESS verification audit row and no failure alert on a PASSED run', function (): void {
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_id' => $application->id,
+        'application_name' => $application->name,
+        'status' => VerificationRunApplicationStatus::PASSED,
+        'health_check' => 'healthy',
+        'rto_seconds' => 4,
+    ]);
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed);
+    $runner->finalize($run);
+
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::PASSED)
+        ->and(AuditLog::where('action', AuditAction::VERIFICATION_RUN)->where('result', AuditResult::SUCCESS)->count())->toBe(1)
+        ->and(Alert::where('alert_type', AlertType::VERIFICATION_FAILED)->count())->toBe(0);
+});
+
+it('finalize preserves backup_id, disk_space, and restore_safety in results on a failed run', function (): void {
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $run->update([
+        'results' => [
+            'backup_id' => $backup->getKey(),
+            'disk_space' => ['sufficient' => true],
+            'restore_safety' => 'pass',
+        ],
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_id' => $application->id,
+        'application_name' => $application->name,
+        'status' => VerificationRunApplicationStatus::FAILED,
+        'health_check' => 'unhealthy',
+        'rto_seconds' => 5,
+    ]);
+
+    $executed = [];
+    $runner = jobMakeRunner($server, $executed);
+    $runner->finalize($run);
+
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->results['backup_id'])->toBe($backup->getKey())
+        ->and($run->results['disk_space'])->toBe(['sufficient' => true])
+        ->and($run->results['restore_safety'])->toBe('pass')
+        ->and($run->results['health_check'])->toBe('unhealthy')
+        ->and(array_key_exists('error', $run->results ?? []))->toBeTrue();
+});
