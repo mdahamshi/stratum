@@ -701,3 +701,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-05 task-681 Name the real Docker volume in the size hint for deeper paths
 - 2026-11-05 task-682 Extract the storage mount-type cell into a component
 - 2026-11-06 task-683 Cover the stale table's mount-type and shared badges
+- 2026-11-06 task-684 Document the application naming precedence

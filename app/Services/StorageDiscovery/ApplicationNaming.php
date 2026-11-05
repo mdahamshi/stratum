@@ -6,6 +6,49 @@ use App\Models\Application;
 use App\Services\Backup\DatabaseContainerDetector;
 use Illuminate\Support\Collection;
 
+/**
+ * Application and stack naming precedence.
+ *
+ * Compose containers are grouped by `com.docker.compose.project` plus
+ * `com.docker.compose.project.working_dir` (the grouping key uses a NUL
+ * separator: `project\0working_dir`).
+ *
+ * Auxiliary services are excluded from the stack-base candidate set:
+ * redis, valkey, keydb, memcached, guacd, kubectl, meilisearch,
+ * postgres, postgresql, mysql, mariadb, nginx, caddy, traefik,
+ * rabbitmq, elasticsearch, minio, and any image matched by
+ * DatabaseContainerDetector::imageBaseMatchesDatabase().
+ *
+ * For each compose group, the stack base is chosen from app facts (non-aux)
+ * using the following precedence:
+ *   1. A readable compose service — non-empty, not a generic role
+ *      (app, web, server, worker, backend, frontend, api, scheduler,
+ *      queue, cron, daemon, sidecar), and not machine-generated.
+ *   2. The sanitized `org.opencontainers.image.title` (lowercased,
+ *      non-alphanumerics → hyphen, trimmed, max 40 chars, not a generic role).
+ *   3. The image slug; if the slug ends with `-<service>`, that suffix is
+ *      stripped to yield the candidate.
+ *
+ * If multiple candidates exist, their longest common hyphen-separated prefix
+ * becomes the stack base. If no common prefix, the highest-precedence
+ * source wins (service > title > slug), tie-broken by lowest container_name.
+ * If the group has no app facts, the fallback is the slug of the fact with
+ * the lowest container_name.
+ *
+ * The stack label is `<base>-<word>`. Each app label appends the compose
+ * service segment when it differs from the base (after stripping a
+ * `<base>-` prefix from the service name). If the segment is empty or
+ * case-insensitively equals the base, the app label equals the stack label.
+ *
+ * Standalone containers (no compose project) use `org.opencontainers.image.title`
+ * if available and sanitized, otherwise the slug as the base. The label is
+ * `<base>-<word>`.
+ *
+ * The stable word is drawn from `config('application_naming.words')` via
+ * `crc32('serverId:key') % count` where the key is the compose project for
+ * a group and the container name for a standalone container, so the word is
+ * stable across discovery runs.
+ */
 class ApplicationNaming
 {
     /**
