@@ -325,6 +325,7 @@
   "491": ".format",
   "492": "HostFactSeeder",
   "493": "Illuminate\\Database\\Seeder",
+  "494": "storage-type.blade.php",
   "496": "TableScrollComponentTest.php",
   "497": "application_naming.php",
   "499": "table-scroll.blade.php",
