@@ -677,3 +677,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-05 task-626 Clean the plan, classification, activity, and UI feature tests
 - 2026-11-05 task-627 Clean the server, dashboard, and page feature tests
 - 2026-11-05 task-628 Clean the deploy, migration, reports, and E2E feature tests
+- 2026-11-05 task-629 Clean the auth, authorization, model, database, and audit feature tests
