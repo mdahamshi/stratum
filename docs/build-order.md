@@ -661,3 +661,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-04 task-618 Remove the cancel action from the sticky in-flight bar
 - 2026-11-05 task-638 Resolve the scratch memory cap from the application override
 - 2026-11-05 task-639 Report OOM-killed scratch containers with the memory cap
+- 2026-11-05 task-640 Add the verification run applications table

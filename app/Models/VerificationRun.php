@@ -50,6 +50,12 @@ class VerificationRun extends Model
         return $this->hasMany(RecoveryScore::class);
     }
 
+    /** @return HasMany<VerificationRunApplication, $this> */
+    public function applications(): HasMany
+    {
+        return $this->hasMany(VerificationRunApplication::class);
+    }
+
     /**
      * Get the attributes that should be cast.
      *

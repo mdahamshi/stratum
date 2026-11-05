@@ -1,0 +1,66 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\VerificationRunApplicationStatus;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
+
+/**
+ * @property int $id
+ * @property int $verification_run_id
+ * @property int|null $application_id
+ * @property string $application_name
+ * @property VerificationRunApplicationStatus $status
+ * @property string|null $health_check
+ * @property int|null $rto_seconds
+ * @property string|null $error
+ * @property Carbon|null $started_at
+ * @property Carbon|null $completed_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ */
+#[Fillable([
+    'verification_run_id',
+    'application_id',
+    'application_name',
+    'status',
+    'health_check',
+    'rto_seconds',
+    'error',
+    'started_at',
+    'completed_at',
+])]
+class VerificationRunApplication extends Model
+{
+    protected $table = 'verification_run_apps';
+
+    /** @return BelongsTo<VerificationRun, $this> */
+    public function verificationRun(): BelongsTo
+    {
+        return $this->belongsTo(VerificationRun::class);
+    }
+
+    /** @return BelongsTo<Application, $this> */
+    public function application(): BelongsTo
+    {
+        return $this->belongsTo(Application::class);
+    }
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'status' => VerificationRunApplicationStatus::class,
+            'rto_seconds' => 'integer',
+            'started_at' => 'datetime',
+            'completed_at' => 'datetime',
+        ];
+    }
+}
