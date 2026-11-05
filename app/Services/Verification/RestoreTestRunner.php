@@ -246,7 +246,7 @@ class RestoreTestRunner
             return;
         }
 
-        if ($subjects->isEmpty()) {
+        if ($subjects->isEmpty() || $subjects->contains(fn (Application $application): bool => $application->image === null)) {
             $this->fail($run, 'No application with image found on server');
 
             return;

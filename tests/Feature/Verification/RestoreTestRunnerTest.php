@@ -76,7 +76,7 @@ it('happy path: PASSED with rto_seconds when container is healthy', function ():
 
     $executed = [];
     $runner = makeRestoreTestRunner($server, $executed);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
@@ -107,14 +107,19 @@ it('FAILED with oom_killed message when health log contains OOM signature', func
             ['stdout' => '{"Running":true,"Health":{"Status":"unhealthy","Log":[{"Output":"OCI runtime exec failed: ... setns process: signal: killed"}]}}'],
         ],
     ]);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
+    $child = $run->applications()->orderBy('id')->first();
+
     expect($run->status)->toBe(VerificationRunStatus::FAILED)
-        ->and($run->results['error'])->toContain('oom_killed')
-        ->and($run->results['error'])->toContain('2g')
-        ->and($run->results['error'])->toContain('restore.scratch_memory_limit');
+        ->and($run->results['health_check'])->toBe('unhealthy')
+        ->and($run->results['error'])->toContain('Failed applications')
+        ->and($child->health_check)->toBe('unhealthy')
+        ->and($child->error)->toContain('oom_killed')
+        ->and($child->error)->toContain('2g')
+        ->and($child->error)->toContain('restore.scratch_memory_limit');
 });
 
 it('FAILED with oom_killed message when OOMKilled is true', function (): void {
@@ -128,14 +133,19 @@ it('FAILED with oom_killed message when OOMKilled is true', function (): void {
             ['stdout' => '{"Running":true,"OOMKilled":true,"Health":{"Status":"unhealthy","Log":[{"Output":"health check failed"}]}}'],
         ],
     ]);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
+    $child = $run->applications()->orderBy('id')->first();
+
     expect($run->status)->toBe(VerificationRunStatus::FAILED)
-        ->and($run->results['error'])->toContain('oom_killed')
-        ->and($run->results['error'])->toContain('2g')
-        ->and($run->results['error'])->toContain('restore.scratch_memory_limit');
+        ->and($run->results['health_check'])->toBe('unhealthy')
+        ->and($run->results['error'])->toContain('Failed applications')
+        ->and($child->health_check)->toBe('unhealthy')
+        ->and($child->error)->toContain('oom_killed')
+        ->and($child->error)->toContain('2g')
+        ->and($child->error)->toContain('restore.scratch_memory_limit');
 });
 
 it('FAILED when container is unhealthy', function (): void {
@@ -148,15 +158,19 @@ it('FAILED when container is unhealthy', function (): void {
             ['stdout' => '{"Running":true,"Health":{"Status":"unhealthy","Log":[{"Output":"health check failed: connection refused"}]}}'],
         ],
     ]);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
+    $child = $run->applications()->orderBy('id')->first();
+
     expect($run->status)->toBe(VerificationRunStatus::FAILED)
         ->and($run->results['health_check'])->toBe('unhealthy')
-        ->and($run->results['error'])->not->toBeEmpty()
-        ->and($run->results['error'])->toContain('unhealthy')
-        ->and($run->results['error'])->toContain('health check failed: connection refused');
+        ->and($run->results['error'])->toContain('Failed applications')
+        ->and($child->health_check)->toBe('unhealthy')
+        ->and($child->error)->not->toBeEmpty()
+        ->and($child->error)->toContain('unhealthy')
+        ->and($child->error)->toContain('health check failed: connection refused');
 
     // Container still removed
     $rmCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'stratum-restore-test-'));
@@ -169,13 +183,16 @@ it('PASSED on timeout with container still running (no HEALTHCHECK)', function (
 
     $executed = [];
     $runner = makeRestoreTestRunner($server, $executed, ['health_timeout' => true]);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
+    $child = $run->applications()->orderBy('id')->first();
+
     expect($run->status)->toBe(VerificationRunStatus::PASSED)
-        ->and($run->results['health_check'])->toBe('timeout')
-        ->and($run->results)->not->toHaveKey('error');
+        ->and($run->results['health_check'])->toBe('healthy')
+        ->and($run->results)->not->toHaveKey('error')
+        ->and($child->health_check)->toBe('timeout');
 
     // Container still removed
     $rmCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'stratum-restore-test-'));
@@ -192,14 +209,18 @@ it('FAILED when no HEALTHCHECK and container exits non-zero', function (): void 
             ['stdout' => '{"Running":false,"ExitCode":1}'],
         ],
     ]);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
+    $child = $run->applications()->orderBy('id')->first();
+
     expect($run->status)->toBe(VerificationRunStatus::FAILED)
         ->and($run->results['health_check'])->toBe('exited')
-        ->and($run->results['error'])->not->toBeEmpty()
-        ->and($run->results['error'])->toContain('1');
+        ->and($run->results['error'])->toContain('Failed applications')
+        ->and($child->health_check)->toBe('exited')
+        ->and($child->error)->not->toBeEmpty()
+        ->and($child->error)->toContain('1');
 });
 
 it('FAILED when scratch container fails to launch', function (): void {
@@ -210,14 +231,18 @@ it('FAILED when scratch container fails to launch', function (): void {
     $runner = makeRestoreTestRunner($server, $executed, [
         'scratch_launch_stderr' => 'docker: Error response from daemon: boom',
     ]);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
+    $child = $run->applications()->orderBy('id')->first();
+
     expect($run->status)->toBe(VerificationRunStatus::FAILED)
         ->and($run->results['health_check'])->toBe('launch_failed')
-        ->and($run->results['error'])->not->toBeEmpty()
-        ->and($run->results['error'])->toContain('boom');
+        ->and($run->results['error'])->toContain('Failed applications')
+        ->and($child->health_check)->toBe('launch_failed')
+        ->and($child->error)->not->toBeEmpty()
+        ->and($child->error)->toContain('boom');
 });
 
 it('PASSED when no HEALTHCHECK and container exits 0', function (): void {
@@ -230,12 +255,15 @@ it('PASSED when no HEALTHCHECK and container exits 0', function (): void {
             ['stdout' => '{"Running":false,"ExitCode":0}'],
         ],
     ]);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
+    $child = $run->applications()->orderBy('id')->first();
+
     expect($run->status)->toBe(VerificationRunStatus::PASSED)
-        ->and($run->results['health_check'])->toBe('exited');
+        ->and($run->results['health_check'])->toBe('healthy')
+        ->and($child->health_check)->toBe('exited');
 });
 
 it('FAILED when no completed backup exists', function (): void {
@@ -244,7 +272,7 @@ it('FAILED when no completed backup exists', function (): void {
 
     $executed = [];
     $runner = makeRestoreTestRunner($server, $executed);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
@@ -262,12 +290,12 @@ it('FAILED when no application with image exists', function (): void {
 
     $executed = [];
     $runner = makeRestoreTestRunner($server, $executed);
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
     expect($run->status)->toBe(VerificationRunStatus::FAILED)
-        ->and($run->results['error'])->toContain('No application with image');
+        ->and($run->results['error'])->toContain('No application with image found on server');
 });
 
 it('restic restore errors propagate as FAILED', function (): void {
@@ -324,7 +352,7 @@ it('restic restore errors propagate as FAILED', function (): void {
         new RestoreTestSubjectSelector,
     );
 
-    $runner->run($run);
+    runShippedRestoreTest($runner, $run);
 
     $run->refresh();
 
