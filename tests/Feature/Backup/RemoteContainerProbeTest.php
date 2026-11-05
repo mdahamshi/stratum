@@ -125,7 +125,8 @@ it('resolves healthy when container has Health.Status=healthy', function (): voi
     expect($result->isHealthy())->toBeTrue()
         ->and($result->health_status)->toBe('healthy')
         ->and($result->timed_out)->toBeFalse()
-        ->and($result->exit_code)->toBe(0);
+        ->and($result->exit_code)->toBe(0)
+        ->and($result->oom_killed)->toBeFalse();
 
     // Probe issues rm -f cleanup (pre-cleanup + post-cleanup is caller's responsibility)
     // The probe itself does pre-cleanup in runAndPoll, and caller does post-cleanup in finally
@@ -169,7 +170,8 @@ it('resolves unhealthy when container has Health.Status=unhealthy', function ():
     expect($result->isHealthy())->toBeFalse()
         ->and($result->health_status)->toBe('unhealthy')
         ->and($result->timed_out)->toBeFalse()
-        ->and($result->exit_code)->toBe(1);
+        ->and($result->exit_code)->toBe(1)
+        ->and($result->oom_killed)->toBeFalse();
 });
 
 it('resolves exited with exit code 0 when container exits cleanly without health check', function (): void {
@@ -228,7 +230,8 @@ it('returns timed_out result (not exception) when budget expires', function (): 
 
     expect($result->timed_out)->toBeTrue()
         ->and($result->health_status)->toBe('timeout')
-        ->and($result->exit_code)->toBe(-1);
+        ->and($result->exit_code)->toBe(-1)
+        ->and($result->oom_killed)->toBeFalse();
 
     // Probe should have issued docker kill on timeout
     $killCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker kill') && str_contains($c, 'test-container'));
@@ -271,7 +274,8 @@ it('issues launch_failed result when docker run fails', function (): void {
 
     expect($result->health_status)->toBe('launch_failed')
         ->and($result->launch_error)->toContain('container name already in use')
-        ->and($result->timed_out)->toBeFalse();
+        ->and($result->timed_out)->toBeFalse()
+        ->and($result->oom_killed)->toBeFalse();
 
     // Probe should have issued cleanup on launch failure too
     $rmCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'test-container'));
@@ -554,4 +558,77 @@ it('simple uses correct config defaults without heartbeat or health check', func
         ->and($options->checkHealth)->toBeFalse()
         ->and($options->killOnTimeout)->toBeTrue()
         ->and($options->heartbeat)->toBeNull();
+});
+
+it('carries oom_killed=true on healthy result when state flag present', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'inspect_sequence' => [
+            '{"Running":true,"OOMKilled":true,"Health":{"Status":"healthy"}}',
+        ],
+    ]);
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::forHealthCheck());
+
+    expect($result->isHealthy())->toBeTrue()
+        ->and($result->oom_killed)->toBeTrue();
+});
+
+it('carries oom_killed=true on unhealthy result when state flag present', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'inspect_sequence' => [
+            '{"Running":true,"OOMKilled":true,"Health":{"Status":"unhealthy"}}',
+        ],
+    ]);
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::forHealthCheck());
+
+    expect($result->health_status)->toBe('unhealthy')
+        ->and($result->oom_killed)->toBeTrue();
+});
+
+it('carries oom_killed=true on timed_out result when state flag present', function (): void {
+    config(['backup.max_run_seconds' => 1]);
+    Carbon::setTestNow(now());
+
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_contains($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'docker run -d')) {
+                return new CommandResult(0, 'container-id');
+            }
+
+            if (str_contains($command, 'docker inspect --format')) {
+                return new CommandResult(0, '{"Running":true,"OOMKilled":true}');
+            }
+
+            if (str_contains($command, 'docker kill')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes();
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 100', PollOptions::simple(1));
+
+    expect($result->timed_out)->toBeTrue()
+        ->and($result->oom_killed)->toBeTrue();
 });

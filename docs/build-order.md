@@ -688,3 +688,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-05 task-668 Migrate the backup, selector, and boot tests to the shipped path
 - 2026-11-05 task-669 Delete the legacy single-application restore path
 - 2026-11-05 task-670 Strengthen the finalize behavior tests
+- 2026-11-05 task-671 Strengthen the restore-path tests

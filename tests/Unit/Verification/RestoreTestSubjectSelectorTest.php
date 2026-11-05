@@ -79,3 +79,45 @@ it('falls back to the first application with an image when no PERSISTENT applica
     expect($result)->toHaveCount(1);
     expect($result->first()->id)->toBe($app->id);
 });
+
+it('ranks an application by its largest PERSISTENT item when it owns several', function (): void {
+    $appA = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-a']);
+    $appB = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-b']);
+
+    $itemA1 = StorageItem::factory()->forApplication($appA, 'a_small', '/a_small')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 50]);
+    $itemA2 = StorageItem::factory()->forApplication($appA, 'a_large', '/a_large')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 200]);
+    $itemB = StorageItem::factory()->forApplication($appB, 'b_mid', '/b_mid')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 100]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $itemA1->id]);
+    Classification::factory()->persistent()->create(['storage_item_id' => $itemA2->id]);
+    Classification::factory()->persistent()->create(['storage_item_id' => $itemB->id]);
+
+    $result = (new RestoreTestSubjectSelector)->select($this->server);
+
+    expect($result->pluck('id')->all())->toBe([$appA->id, $appB->id]);
+});
+
+it('counts a null size_bytes as 0 when ranking', function (): void {
+    $appA = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-a']);
+    $appB = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-b']);
+
+    $itemA = StorageItem::factory()->forApplication($appA, 'a_null', '/a_null')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => null]);
+    $itemB = StorageItem::factory()->forApplication($appB, 'b_small', '/b_small')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 50]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $itemA->id]);
+    Classification::factory()->persistent()->create(['storage_item_id' => $itemB->id]);
+
+    $result = (new RestoreTestSubjectSelector)->select($this->server);
+
+    expect($result->pluck('id')->all())->toBe([$appB->id, $appA->id]);
+});

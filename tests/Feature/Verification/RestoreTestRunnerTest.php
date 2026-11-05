@@ -31,6 +31,7 @@ use App\Services\Verification\RestoreTestRunner;
 use App\Services\Verification\RestoreTestSubjectSelector;
 use App\Services\Verification\ScratchRetentionSweeper;
 use App\Services\Verification\VerificationCadence;
+use Carbon\Carbon;
 
 /**
  * Feature tests for RestoreTestRunner.
@@ -1599,4 +1600,29 @@ it('verifyApplication include and mount agree when include slice is non-empty', 
     expect($runCmd)->toContain("-v '{$target}/var/lib/docker/volumes/match2/_data':'/data/match2'");
     expect($runCmd)->not->toContain("{$target}/var/lib/docker/volumes/mountonly/_data");
     expect($runCmd)->not->toContain("{$target}/var/lib/docker/volumes/nomatch/_data");
+});
+
+it('verifyApplication restore heartbeat advances the run updated_at during the restore poll', function (): void {
+    Carbon::setTestNow();
+
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $before = $run->updated_at;
+
+    Carbon::setTestNow(now()->addHour());
+
+    $base = rtrim((string) config('restore.base_dir', '/var/tmp/stratum/restores'), '/');
+    $target = $base."/scratch-test/{$server->getKey()}/{$run->getKey()}/{$application->getKey()}";
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed);
+    $runner->verifyApplication($server, $run, $backup, $application, $target, ['/var/lib/postgresql/data'], false);
+
+    $run->refresh();
+    $after = $run->updated_at;
+
+    expect($after)->not->toEqual($before);
+
+    Carbon::setTestNow();
 });

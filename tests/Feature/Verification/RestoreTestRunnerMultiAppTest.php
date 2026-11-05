@@ -426,6 +426,9 @@ it('verifyNext records an error for a failed child', function (): void {
     $child = VerificationRunApplication::where('verification_run_id', $run->id)->first();
 
     expect($child->status)->toBe(VerificationRunApplicationStatus::FAILED)
+        ->and($child->health_check)->toBe('unhealthy')
+        ->and($child->rto_seconds)->not->toBeNull()
+        ->and($child->completed_at)->not->toBeNull()
         ->and($child->error)->not->toBeNull();
 });
 
