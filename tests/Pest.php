@@ -78,6 +78,7 @@ use App\Services\Restore\RestoreTreeRetention;
 use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\RestoreSafetyChecker;
 use App\Services\Verification\RestoreTestRunner;
+use App\Services\Verification\RestoreTestSubjectSelector;
 use App\Services\Verification\ScratchRetentionSweeper;
 use App\Services\Verification\VerificationCadence;
 use Mockery\MockInterface;
@@ -328,6 +329,7 @@ function jobMakeRunner(Server $server, array &$executed, array $overrides = []):
         new RestoreTreeRetention($executor),
         app(AuditLogger::class),
         makeCalculator(),
+        new RestoreTestSubjectSelector,
     );
 }
 

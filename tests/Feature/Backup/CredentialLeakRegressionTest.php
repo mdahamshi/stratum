@@ -24,6 +24,7 @@ use App\Services\Restore\RestoreTreeRetention;
 use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\RestoreSafetyChecker;
 use App\Services\Verification\RestoreTestRunner;
+use App\Services\Verification\RestoreTestSubjectSelector;
 use App\Services\Verification\ScratchRetentionSweeper;
 use App\Services\Verification\VerificationCadence;
 use App\Support\CommandRedactor;
@@ -293,6 +294,7 @@ it('keeps credentials out of VerificationRun.results when a verified restore tes
         new RestoreTreeRetention($executor),
         app(AuditLogger::class),
         new RecoveryScoreCalculator(app(VerificationCadence::class)),
+        new RestoreTestSubjectSelector,
     );
 
     $runner->run($run);

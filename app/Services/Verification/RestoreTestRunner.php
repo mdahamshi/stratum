@@ -6,7 +6,6 @@ use App\Contracts\ServerExecutor;
 use App\Enums\AlertType;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
-use App\Enums\DataNature;
 use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\LxcMountOutcome;
 use App\Enums\RestoreSafetyResult;
@@ -15,7 +14,6 @@ use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
 use App\Models\Application;
 use App\Models\Backup;
-use App\Models\Classification;
 use App\Models\DiskLayoutAdvisory;
 use App\Models\Server;
 use App\Models\StorageItem;
@@ -69,6 +67,7 @@ class RestoreTestRunner
         protected RestoreTreeRetention $retention,
         protected AuditLogger $audit,
         protected RecoveryScoreCalculator $scoreCalculator,
+        protected RestoreTestSubjectSelector $subjectSelector,
         protected ?RemoteContainerProbe $probe = null,
         protected ExecutionAlerts $alerts = new ExecutionAlerts,
     ) {
@@ -98,7 +97,7 @@ class RestoreTestRunner
             return;
         }
 
-        $application = $this->selectSubjectApplication($server);
+        $application = $this->subjectSelector->select($server)->first();
 
         if ($application === null || $application->image === null) {
             $this->fail($run, 'No application with image found on server');
@@ -230,56 +229,6 @@ class RestoreTestRunner
             $this->cleanupScratchTarget($server, $run, $target);
             $this->executor->disconnect($server);
         }
-    }
-
-    /**
-     * Select the subject application for the restore test.
-     *
-     * Among the server's storage items whose latest classification has
-     * data_nature PERSISTENT and whose docker_volume_name is non-null,
-     * take the item with the largest size_bytes (unmeasured items count as 0).
-     * The subject application is that item's application.
-     *
-     * If no such item exists, fall back to the first application with an image.
-     */
-    private function selectSubjectApplication(Server $server): ?Application
-    {
-        $storageItems = StorageItem::where('server_id', $server->getKey())
-            ->whereNotNull('docker_volume_name')
-            ->whereHas('application')
-            ->with(['application', 'classifications' => function ($query) {
-                $query->latest('created_at');
-            }])
-            ->get();
-
-        $bestItem = null;
-        $bestSize = -1;
-
-        foreach ($storageItems as $item) {
-            $latestClassification = $item->classifications->first();
-
-            if ($latestClassification === null) {
-                continue;
-            }
-
-            if ($latestClassification->data_nature !== DataNature::PERSISTENT) {
-                continue;
-            }
-
-            $size = $item->size_bytes ?? 0;
-
-            if ($size > $bestSize) {
-                $bestSize = $size;
-                $bestItem = $item;
-            }
-        }
-
-        if ($bestItem !== null && $bestItem->application !== null) {
-            return $bestItem->application;
-        }
-
-        // Legacy fallback: first application with an image
-        return $server->applications()->whereNotNull('image')->first();
     }
 
     /**

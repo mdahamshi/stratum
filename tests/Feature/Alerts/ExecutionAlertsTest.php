@@ -28,6 +28,7 @@ use App\Services\Verification\IntegrityRunner;
 use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\RestoreSafetyChecker;
 use App\Services\Verification\RestoreTestRunner;
+use App\Services\Verification\RestoreTestSubjectSelector;
 use App\Services\Verification\ScratchRetentionSweeper;
 use App\Services\Verification\StaleInFlightVerificationReaper;
 use App\Services\Verification\VerificationRunLifecycle;
@@ -567,6 +568,7 @@ it('a runner write and a lifecycle write for the same run still land exactly one
         new RestoreTreeRetention($executor),
         app(AuditLogger::class),
         makeCalculator(),
+        new RestoreTestSubjectSelector,
         null,
         $spy,
     );
