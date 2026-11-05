@@ -689,3 +689,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-05 task-669 Delete the legacy single-application restore path
 - 2026-11-05 task-670 Strengthen the finalize behavior tests
 - 2026-11-05 task-671 Strengthen the restore-path tests
+- 2026-11-05 task-672 Strengthen the verification page order and eager-load tests

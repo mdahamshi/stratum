@@ -17,6 +17,7 @@ use App\Models\StorageItem;
 use App\Models\User;
 use App\Models\VerificationRun;
 use App\Models\VerificationRunApplication;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 uses()->group('verification');
@@ -785,4 +786,80 @@ it('keeps the aggregate status and RTO row unchanged for a multi-application run
         ->assertOk()
         ->assertSee('Passed')
         ->assertSee('5m00s');
+});
+
+it('renders per-application rows in ascending child id order', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'rto_seconds' => 300,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+    ]);
+
+    // Inserted first => lower id, but named so it sorts after the second by name.
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_name' => 'ZetaApp',
+        'status' => VerificationRunApplicationStatus::PASSED,
+        'health_check' => 'healthy',
+        'rto_seconds' => 120,
+        'error' => null,
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_name' => 'AlphaApp',
+        'status' => VerificationRunApplicationStatus::FAILED,
+        'health_check' => 'unhealthy',
+        'rto_seconds' => 90,
+        'error' => 'restore failed: permission denied',
+    ]);
+
+    $this->actingAs($f['user']);
+    Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleRunDetails', $run->id)
+        ->assertSeeInOrder(['ZetaApp', 'AlphaApp']);
+});
+
+it('eager-loads applications for the history query without one child query per run', function (): void {
+    $f = makeVerificationPageServer();
+
+    $runCount = 4;
+    for ($i = 0; $i < $runCount; $i++) {
+        $run = VerificationRun::factory()->create([
+            'server_id' => $f['server']->id,
+            'kind' => VerificationRunKind::RESTORE_TEST,
+            'status' => VerificationRunStatus::PASSED,
+            'rto_seconds' => 300,
+            'started_at' => now()->subMinutes(10 + $i),
+            'completed_at' => now()->subMinutes(5 + $i),
+        ]);
+
+        VerificationRunApplication::create([
+            'verification_run_id' => $run->id,
+            'application_name' => 'App'.$i,
+            'status' => VerificationRunApplicationStatus::PASSED,
+            'health_check' => 'healthy',
+            'rto_seconds' => 60,
+            'error' => null,
+        ]);
+    }
+
+    $this->actingAs($f['user']);
+
+    DB::enableQueryLog();
+    Livewire::test('pages::servers.verification', ['server' => $f['server']])->assertOk();
+    $queries = DB::getQueryLog();
+    DB::disableQueryLog();
+
+    $childQueries = array_values(array_filter($queries, static function (array $query): bool {
+        return str_contains($query['query'], 'verification_run_apps');
+    }));
+
+    expect(count($childQueries))->toBeLessThan($runCount)
+        ->and(count($childQueries))->toBeLessThanOrEqual(1);
 });
