@@ -159,7 +159,11 @@ class RestoreTestRunner
             ];
 
             if (! $passed) {
-                $results['error'] = $this->buildRestoreTestFailureError($pollResult);
+                $results['error'] = $this->buildRestoreTestFailureError(
+                    $pollResult,
+                    $application,
+                    $this->resolvedMemoryCap($application),
+                );
             }
 
             $run->update([
@@ -428,13 +432,27 @@ class RestoreTestRunner
      *   - unhealthy     → the last Docker health-log output (redacted + capped)
      *   - exited        → the exit code, plus the last health-log output when present
      */
-    private function buildRestoreTestFailureError(ContainerPollResult $pollResult): string
-    {
+    private function buildRestoreTestFailureError(
+        ContainerPollResult $pollResult,
+        ?Application $application = null,
+        ?string $memoryCap = null,
+    ): string {
+        $lastHealthOutput = $this->lastHealthLogOutput($pollResult);
+
+        $isOom = $pollResult->oom_killed
+            || (str_contains($lastHealthOutput, 'OCI runtime exec failed')
+                && str_contains($lastHealthOutput, 'setns process: signal: killed'));
+
+        if ($isOom) {
+            $name = $application !== null ? $application->name : 'application';
+            $cap = $memoryCap ?? $this->resolvedMemoryCap($application);
+
+            return "oom_killed: {$name} scratch container exceeded {$cap} - raise the application's verification memory limit";
+        }
+
         if ($pollResult->health_status === 'launch_failed') {
             return 'launch_failed: '.ResticJsonParser::tailErrorOutput($pollResult->launch_error ?? '');
         }
-
-        $lastHealthOutput = $this->lastHealthLogOutput($pollResult);
 
         if ($pollResult->health_status === 'unhealthy') {
             return 'unhealthy: '.ResticJsonParser::tailErrorOutput($lastHealthOutput);
@@ -633,6 +651,29 @@ class RestoreTestRunner
         return ' --network '.$this->scratchFlag('restore.scratch_network', 'none', '/^[a-z][a-z0-9:._-]*$/i')
             .' --memory '.$memory
             .' --cpus '.$this->scratchFlag('restore.scratch_cpu_limit', '1.0', '/^\d+(\.\d+)?$/');
+    }
+
+    /**
+     * Resolve the memory cap string used for the scratch container, honouring the
+     * application override and config fallback (mirrors scratchIsolationFlags).
+     */
+    private function resolvedMemoryCap(?Application $application = null): string
+    {
+        $pattern = '/^\\d+[bkmg]?$/i';
+
+        $override = $application?->verification_memory_limit;
+
+        if (is_string($override) && preg_match($pattern, $override) === 1) {
+            return $override;
+        }
+
+        $configValue = config('restore.scratch_memory_limit');
+
+        if (is_string($configValue) && preg_match($pattern, $configValue) === 1) {
+            return $configValue;
+        }
+
+        return '1g';
     }
 
     /**

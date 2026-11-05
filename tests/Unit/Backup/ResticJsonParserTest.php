@@ -172,6 +172,24 @@ JSON;
         $this->assertEquals(1, $state['exit_code']);
     }
 
+    public function test_parse_container_state_extended_returns_oom_killed(): void
+    {
+        $rawOutput = '{"Running":false,"ExitCode":137,"OOMKilled":true}';
+
+        $state = ResticJsonParser::parseContainerStateExtended($rawOutput);
+
+        $this->assertTrue($state['oom_killed']);
+    }
+
+    public function test_parse_container_state_extended_oom_killed_defaults_false(): void
+    {
+        $rawOutput = '{"Running":false,"ExitCode":0}';
+
+        $state = ResticJsonParser::parseContainerStateExtended($rawOutput);
+
+        $this->assertFalse($state['oom_killed']);
+    }
+
     public function test_parse_container_state_invalid_json(): void
     {
         $state = ResticJsonParser::parseContainerState('not json');

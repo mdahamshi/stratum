@@ -281,14 +281,14 @@ class ResticJsonParser
      * Parse docker inspect --format '{{json .State}}' output (extended with health).
      *
      * @param  string  $rawOutput  Raw stdout from docker inspect
-     * @return array{running: bool, exit_code: int|null, health: array{status: string, failing_streak: int|null, log: array<array{start: string, end: string, exit_code: int, output: string}>}|null}
+     * @return array{running: bool, exit_code: int|null, health: array{status: string, failing_streak: int|null, log: array<array{start: string, end: string, exit_code: int, output: string}>}|null, oom_killed: bool}
      */
     public static function parseContainerStateExtended(string $rawOutput): array
     {
         $data = json_decode(trim($rawOutput), true);
 
         if (! is_array($data)) {
-            return ['running' => false, 'exit_code' => null, 'health' => null];
+            return ['running' => false, 'exit_code' => null, 'health' => null, 'oom_killed' => false];
         }
 
         $running = (bool) ($data['Running'] ?? false);
@@ -307,7 +307,9 @@ class ResticJsonParser
             ];
         }
 
-        return ['running' => $running, 'exit_code' => $exitCode, 'health' => $health];
+        $oomKilled = (bool) ($data['OOMKilled'] ?? false);
+
+        return ['running' => $running, 'exit_code' => $exitCode, 'health' => $health, 'oom_killed' => $oomKilled];
     }
 
     /**

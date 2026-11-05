@@ -179,7 +179,7 @@ class RemoteContainerProbe
 class ContainerPollResult
 {
     /**
-     * @param  array{running: bool, exit_code: int|null, health: array{status: string, failing_streak: int|null, log: array<array{start: string, end: string, exit_code: int, output: string}>}|null}  $state
+     * @param  array{running: bool, exit_code: int|null, health: array{status: string, failing_streak: int|null, log: array<array{start: string, end: string, exit_code: int, output: string}>}|null, oom_killed?: bool}  $state
      */
     public function __construct(
         public bool $timed_out,
@@ -187,10 +187,11 @@ class ContainerPollResult
         public ?string $health_status,
         public array $state,
         public ?string $launch_error = null,
+        public bool $oom_killed = false,
     ) {}
 
     /**
-     * @param  array{running: bool, exit_code: int|null, health: array{status: string, failing_streak: int|null, log: array<array{start: string, end: string, exit_code: int, output: string}>}|null}  $state
+     * @param  array{running: bool, exit_code: int|null, health: array{status: string, failing_streak: int|null, log: array<array{start: string, end: string, exit_code: int, output: string}>}|null, oom_killed?: bool}  $state
      */
     public static function exited(array $state): self
     {
@@ -203,11 +204,12 @@ class ContainerPollResult
             exit_code: $exitCode,
             health_status: $healthStatus,
             state: $state,
+            oom_killed: (bool) ($state['oom_killed'] ?? false),
         );
     }
 
     /**
-     * @param  array{running: bool, exit_code: int|null, health: array{status: string, failing_streak: int|null, log: array<array{start: string, end: string, exit_code: int, output: string}>}|null}|null  $lastState
+     * @param  array{running: bool, exit_code: int|null, health: array{status: string, failing_streak: int|null, log: array<array{start: string, end: string, exit_code: int, output: string}>}|null, oom_killed?: bool}|null  $lastState
      */
     public static function timedOut(?array $lastState): self
     {
@@ -215,12 +217,13 @@ class ContainerPollResult
             timed_out: true,
             exit_code: -1,
             health_status: 'timeout',
-            state: $lastState ?? ['running' => true, 'exit_code' => null, 'health' => null],
+            state: $lastState ?? ['running' => true, 'exit_code' => null, 'health' => null, 'oom_killed' => false],
+            oom_killed: (bool) ($lastState['oom_killed'] ?? false),
         );
     }
 
     /**
-     * @param  array{running: bool, exit_code: int|null, health: array{status: string, failing_streak: int|null, log: array<array{start: string, end: string, exit_code: int, output: string}>}|null}  $state
+     * @param  array{running: bool, exit_code: int|null, health: array{status: string, failing_streak: int|null, log: array<array{start: string, end: string, exit_code: int, output: string}>}|null, oom_killed?: bool}  $state
      */
     public static function healthy(array $state): self
     {
@@ -229,11 +232,12 @@ class ContainerPollResult
             exit_code: 0,
             health_status: 'healthy',
             state: $state,
+            oom_killed: (bool) ($state['oom_killed'] ?? false),
         );
     }
 
     /**
-     * @param  array{running: bool, exit_code: int|null, health: array{status: string, failing_streak: int|null, log: array<array{start: string, end: string, exit_code: int, output: string}>}|null}  $state
+     * @param  array{running: bool, exit_code: int|null, health: array{status: string, failing_streak: int|null, log: array<array{start: string, end: string, exit_code: int, output: string}>}|null, oom_killed?: bool}  $state
      */
     public static function unhealthy(array $state): self
     {
@@ -242,6 +246,7 @@ class ContainerPollResult
             exit_code: $state['exit_code'] ?? 1,
             health_status: 'unhealthy',
             state: $state,
+            oom_killed: (bool) ($state['oom_killed'] ?? false),
         );
     }
 
@@ -251,8 +256,9 @@ class ContainerPollResult
             timed_out: false,
             exit_code: -1,
             health_status: 'launch_failed',
-            state: ['running' => false, 'exit_code' => -1, 'health' => null],
+            state: ['running' => false, 'exit_code' => -1, 'health' => null, 'oom_killed' => false],
             launch_error: $stderr,
+            oom_killed: false,
         );
     }
 

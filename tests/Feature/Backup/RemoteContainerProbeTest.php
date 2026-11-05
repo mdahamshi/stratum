@@ -137,6 +137,22 @@ it('resolves healthy when container has Health.Status=healthy', function (): voi
     expect($inspectCmds)->toHaveCount(1);
 });
 
+it('carries oom_killed flag on exited result', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'inspect_sequence' => [
+            '{"Running":false,"ExitCode":137,"OOMKilled":true}',
+        ],
+    ]);
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::simple());
+
+    expect($result->oom_killed)->toBeTrue();
+});
+
 it('resolves unhealthy when container has Health.Status=unhealthy', function (): void {
     $server = Server::factory()->create();
     $executed = [];

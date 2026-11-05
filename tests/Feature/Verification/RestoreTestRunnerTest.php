@@ -95,6 +95,46 @@ it('happy path: PASSED with rto_seconds when container is healthy', function ():
     expect($rmCmds)->toHaveCount(2);
 });
 
+it('FAILED with oom_killed message when health log contains OOM signature', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+    $application->update(['verification_memory_limit' => '2g']);
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed, [
+        'health_inspects' => [
+            ['stdout' => '{"Running":true,"Health":{"Status":"unhealthy","Log":[{"Output":"OCI runtime exec failed: ... setns process: signal: killed"}]}}'],
+        ],
+    ]);
+    $runner->run($run);
+
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->results['error'])->toContain('oom_killed')
+        ->and($run->results['error'])->toContain('2g');
+});
+
+it('FAILED with oom_killed message when OOMKilled is true', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+    $application->update(['verification_memory_limit' => '2g']);
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed, [
+        'health_inspects' => [
+            ['stdout' => '{"Running":true,"OOMKilled":true,"Health":{"Status":"unhealthy","Log":[{"Output":"health check failed"}]}}'],
+        ],
+    ]);
+    $runner->run($run);
+
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->results['error'])->toContain('oom_killed')
+        ->and($run->results['error'])->toContain('2g');
+});
+
 it('FAILED when container is unhealthy', function (): void {
     config(['verification.health_check_timeout_seconds' => 300]);
     [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
