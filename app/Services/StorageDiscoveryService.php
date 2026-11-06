@@ -253,13 +253,6 @@ class StorageDiscoveryService
 
         foreach ($containers as $container) {
             $containerLabels = $container['labels'];
-            $composeProject = $containerLabels['com.docker.compose.project'] ?? null;
-            $composeWorkingDir = $containerLabels['com.docker.compose.project.working_dir'] ?? null;
-            $composeConfigFiles = isset($containerLabels['com.docker.compose.project.config_files'])
-                ? array_map('trim', explode(',', $containerLabels['com.docker.compose.project.config_files']))
-                : null;
-            $composeService = $containerLabels['com.docker.compose.service'] ?? null;
-            $composeContainerNumber = $containerLabels['com.docker.compose.container-number'] ?? null;
 
             // Use the identity matcher to find or create the application
             $matchResult = ApplicationIdentityMatcher::match(
@@ -278,39 +271,22 @@ class StorageDiscoveryService
             $name = $labels[$container['container_name']];
             $identityKey = $containerLabels['com.stratum.application'] ?? null;
 
+            $containerFacts = Application::containerFactsFromContainer(
+                $container,
+                $slug,
+                $name,
+                $identityKey
+            );
+
             if ($application !== null) {
                 // Unique match found — update in place, preserving the application id
-                $application->update([
-                    'container_name' => $container['container_name'],
-                    'slug' => $slug,
-                    'name' => $name,
-                    'image' => $container['image'],
-                    'metadata' => ['labels' => $container['labels']],
-                    'runtime_env' => $container['env'],
-                    'compose_project' => $composeProject,
-                    'compose_working_dir' => $composeWorkingDir,
-                    'compose_config_files' => $composeConfigFiles,
-                    'compose_service' => $composeService,
-                    'compose_container_number' => $composeContainerNumber !== null ? (int) $composeContainerNumber : null,
-                    'identity_key' => $identityKey,
-                ]);
+                $application->applyContainerFacts($containerFacts);
             } else {
                 // No unique match (either no candidates or multiple) — create new row
-                $application = Application::create([
-                    'server_id' => $server->getKey(),
-                    'container_name' => $container['container_name'],
-                    'slug' => $slug,
-                    'name' => $name,
-                    'image' => $container['image'],
-                    'metadata' => ['labels' => $container['labels']],
-                    'runtime_env' => $container['env'],
-                    'compose_project' => $composeProject,
-                    'compose_working_dir' => $composeWorkingDir,
-                    'compose_config_files' => $composeConfigFiles,
-                    'compose_service' => $composeService,
-                    'compose_container_number' => $composeContainerNumber !== null ? (int) $composeContainerNumber : null,
-                    'identity_key' => $identityKey,
-                ]);
+                $application = Application::create(array_merge(
+                    ['server_id' => $server->getKey()],
+                    $containerFacts
+                ));
 
                 // If there are multiple candidates, create or refresh a pending proposal
                 // for the new application with the candidate IDs

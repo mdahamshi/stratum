@@ -52,21 +52,11 @@ class ApplicationIdentityMerger
 
         return DB::transaction(function () use ($proposal, $candidate, $newApplication) {
             // Copy the new application's container facts to the candidate
-            // preserving the candidate ID and never writing name_override
-            $candidate->update([
-                'container_name' => $newApplication->container_name,
-                'slug' => $newApplication->slug,
-                'name' => $newApplication->name,
-                'image' => $newApplication->image,
-                'metadata' => $newApplication->metadata,
-                'runtime_env' => $newApplication->runtime_env,
-                'compose_project' => $newApplication->compose_project,
-                'compose_working_dir' => $newApplication->compose_working_dir,
-                'compose_config_files' => $newApplication->compose_config_files,
-                'compose_service' => $newApplication->compose_service,
-                'compose_container_number' => $newApplication->compose_container_number,
-                'identity_key' => $newApplication->identity_key,
-            ]);
+            // preserving the candidate ID and never writing name_override.
+            // The 12-field mapping lives in Application::containerFactsFromApplication.
+            $candidate->applyContainerFacts(
+                Application::containerFactsFromApplication($newApplication)
+            );
 
             // Repoint the new application's storage items to the candidate.
             // Collision-safe: storage_items has unique (server_id, application_id, mount_path).
