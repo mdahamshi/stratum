@@ -149,24 +149,13 @@ class ApplicationIdentityMatcher
 
         // Rung 6: slug + sorted mount destinations (only when exactly one matches)
         $slug = ContainerMountParser::imageSlug($image);
-        $mountDestinations = collect($mounts)
-            ->pluck('destination')
-            ->filter()
-            ->sort()
-            ->values()
-            ->all();
+        $mountDestinations = self::normalizeMountDestinations($mounts);
 
         if ($mountDestinations !== []) {
             $matches = $candidates->filter(
                 fn (Application $app): bool => $app->slug === $slug
             )->filter(function (Application $app) use ($mountDestinations) {
-                $existingMounts = $app->storageItems->pluck('mount_path')
-                    ->filter()
-                    ->sort()
-                    ->values()
-                    ->all();
-
-                return $existingMounts === $mountDestinations;
+                return self::mountSetsMatch($mountDestinations, $app);
             })->values();
 
             if ($matches->count() === 1) {
@@ -207,12 +196,7 @@ class ApplicationIdentityMatcher
             return Collection::make();
         }
 
-        $mountDestinations = collect($mounts)
-            ->pluck('destination')
-            ->filter()
-            ->sort()
-            ->values()
-            ->all();
+        $mountDestinations = self::normalizeMountDestinations($mounts);
 
         if ($mountDestinations === []) {
             return Collection::make();
@@ -226,14 +210,40 @@ class ApplicationIdentityMatcher
             ->where('compose_working_dir', $composeWorkingDir)
             ->get();
 
-        return $candidates->filter(function (Application $app) use ($mountDestinations) {
-            $existingMounts = $app->storageItems->pluck('mount_path')
-                ->filter()
-                ->sort()
-                ->values()
-                ->all();
+        return $candidates->filter(
+            fn (Application $app): bool => self::mountSetsMatch($mountDestinations, $app)
+        )->values();
+    }
 
-            return $existingMounts === $mountDestinations;
-        })->values();
+    /**
+     * Normalize a list of mount arrays to a sorted array of non-empty destinations.
+     *
+     * @param  array<int, array{type: string, name: string, source: string, destination: string}>  $mounts
+     * @return array<int, string>
+     */
+    private static function normalizeMountDestinations(array $mounts): array
+    {
+        return collect($mounts)
+            ->pluck('destination')
+            ->filter()
+            ->sort()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Compare normalized mount destinations against an application's storage item mount paths.
+     *
+     * @param  array<int, string>  $mountDestinations  Already normalized (sorted, filtered)
+     */
+    private static function mountSetsMatch(array $mountDestinations, Application $app): bool
+    {
+        $existingMounts = $app->storageItems->pluck('mount_path')
+            ->filter()
+            ->sort()
+            ->values()
+            ->all();
+
+        return $existingMounts === $mountDestinations;
     }
 }
