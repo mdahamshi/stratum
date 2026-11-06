@@ -1861,7 +1861,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                  expression (Livewire 4 evaluates it in the Alpine scope), so it
                                  has to read the reactive property off $wire — a bare
                                  $expandedBackupId is not in scope and throws, hiding the row. --}}
-                            <tr wire:show="$wire.expandedBackupId === {{ $backup->id }}" class="bg-zinc-50 dark:bg-zinc-800/50" {!! $expandedBackupId === $backup->id ? 'data-test="backup-expanded-' . $backup->id . '"' : '' !!}>
+                            <tr wire:key="backup-expanded-{{ $backup->id }}" wire:show="$wire.expandedBackupId === {{ $backup->id }}" class="bg-zinc-50 dark:bg-zinc-800/50" {!! $expandedBackupId === $backup->id ? 'data-test="backup-expanded-' . $backup->id . '"' : '' !!}>
                                 <td colspan="11" class="px-4 py-4">
                                     <div class="space-y-4 dark:text-zinc-300">
                                         @php

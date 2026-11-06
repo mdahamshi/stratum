@@ -892,6 +892,62 @@ it('wraps a long failure error and exposes a copy button carrying the full error
     expect($matches[0] ?? '')->toContain($error);
 });
 
+it('keeps the expanded run-details row as the immediate next tr sibling of its run row', function (): void {
+    $f = makeVerificationPageServer();
+
+    $olderRun = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now()->subDay(),
+        'completed_at' => now()->subDay()->addMinutes(5),
+        'created_at' => now()->subDay(),
+    ]);
+
+    $latestRun = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now(),
+        'completed_at' => now()->addMinutes(5),
+        'created_at' => now(),
+    ]);
+
+    $this->actingAs($f['user']);
+
+    $component = Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleRunDetails', $latestRun->id);
+
+    $html = $component->html();
+
+    $xpath = serverVerificationPageXPath($html);
+
+    $runRow = null;
+    foreach ($xpath->query('//tr') as $candidate) {
+        if ($candidate->getAttribute('wire:key') === 'table-'.$latestRun->id) {
+            $runRow = $candidate;
+            break;
+        }
+    }
+    expect($runRow)->not->toBeNull();
+
+    $detailsRow = $runRow->nextSibling;
+    while ($detailsRow && $detailsRow->nodeType !== XML_ELEMENT_NODE) {
+        $detailsRow = $detailsRow->nextSibling;
+    }
+
+    expect($detailsRow)->not->toBeNull();
+    expect($detailsRow->nodeName)->toBe('tr');
+    expect($detailsRow->getAttribute('wire:key'))->toBe('run-details-'.$latestRun->id);
+
+    // The details row must not be the table's last row.
+    $followingRow = $detailsRow->nextSibling;
+    while ($followingRow && $followingRow->nodeType !== XML_ELEMENT_NODE) {
+        $followingRow = $followingRow->nextSibling;
+    }
+    expect($followingRow)->not->toBeNull();
+});
+
 it('renders the placeholder and no copy button for a failed run without an error', function (): void {
     $f = makeVerificationPageServer();
 

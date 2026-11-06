@@ -550,3 +550,60 @@ it('renders the placeholder and no copy button for a failed run without an error
     expect($html)->toContain('Run failed — no error output was captured.')
         ->and($html)->not->toContain('data-test="copy-failure-note"');
 });
+
+it('keeps the expanded backup-details row as the immediate next tr sibling of its backup row', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    $olderBackup = Backup::factory()->create([
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'started_at' => now()->subHour(),
+        'created_at' => now()->subHour(),
+    ]);
+
+    $latestBackup = Backup::factory()->create([
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'started_at' => now(),
+        'created_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->call('toggleDetails', $latestBackup->id);
+
+    $html = $component->html();
+
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+    libxml_clear_errors();
+    $xpath = new DOMXPath($dom);
+
+    $backupRow = null;
+    foreach ($xpath->query('//tr') as $candidate) {
+        if ($candidate->getAttribute('wire:key') === 'table-'.$latestBackup->id) {
+            $backupRow = $candidate;
+            break;
+        }
+    }
+    expect($backupRow)->not->toBeNull();
+
+    $detailsRow = $backupRow->nextSibling;
+    while ($detailsRow && $detailsRow->nodeType !== XML_ELEMENT_NODE) {
+        $detailsRow = $detailsRow->nextSibling;
+    }
+
+    expect($detailsRow)->not->toBeNull();
+    expect($detailsRow->nodeName)->toBe('tr');
+    expect($detailsRow->getAttribute('wire:key'))->toBe('backup-expanded-'.$latestBackup->id);
+
+    $followingRow = $detailsRow->nextSibling;
+    while ($followingRow && $followingRow->nodeType !== XML_ELEMENT_NODE) {
+        $followingRow = $followingRow->nextSibling;
+    }
+    expect($followingRow)->not->toBeNull();
+});

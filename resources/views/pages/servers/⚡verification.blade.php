@@ -465,7 +465,7 @@ new #[Title('Verification')] class extends Component {
                             </flux:table.row>
 
                             {{-- Expandable Details Row --}}
-                            <tr wire:show="$wire.expandedRunId === {{ $run->id }}" class="bg-zinc-50 dark:bg-zinc-800/50" {!! $expandedRunId === $run->id ? 'data-test="run-details-' . $run->id . '"' : '' !!}>
+                            <tr wire:key="run-details-{{ $run->id }}" wire:show="$wire.expandedRunId === {{ $run->id }}" class="bg-zinc-50 dark:bg-zinc-800/50" {!! $expandedRunId === $run->id ? 'data-test="run-details-' . $run->id . '"' : '' !!}>
                                 <td colspan="6" class="px-4 py-4">
                                     <div class="space-y-4 dark:text-zinc-300">
                                         @php
