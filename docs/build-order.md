@@ -714,3 +714,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-06 task-694 Make single-candidate identity confirmation robust
 - 2026-11-06 task-695 Document application display names and confirmation
 - 2026-11-06 task-696 Centralize the container-fact field list
+- 2026-11-06 task-697 Surface pending proposals without non-stale items

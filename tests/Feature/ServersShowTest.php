@@ -1810,3 +1810,107 @@ test('multi-candidate proposal without selection shows toast and does not merge'
     expect($proposal->fresh()->status)->toBe('pending')
         ->and($proposal->fresh()->resolved_at)->toBeNull();
 });
+
+test('an item-less application with a pending proposal is listed and its prompt renders; confirming merges the applications', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    // Candidate application (existing) with a non-stale storage item
+    $candidate = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Jellyfin',
+        'container_name' => 'jellyfin-old',
+        'slug' => 'jellyfin-old',
+        'image' => 'jellyfin:v1',
+    ]);
+    StorageItem::factory()->forApplication($candidate, 'jellyfin_config', '/config')->create([
+        'server_id' => $server->id,
+        'is_stale' => false,
+    ]);
+
+    // New application (created during ambiguous discovery) with NO storage items
+    $newApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Jellyfin',
+        'container_name' => 'jellyfin-new',
+        'slug' => 'jellyfin-new',
+        'image' => 'jellyfin:v2',
+    ]);
+    // Note: NO StorageItem for $newApp - this is the key difference from existing tests
+
+    // Create a pending proposal
+    $proposal = ApplicationIdentityProposal::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $newApp->id,
+        'candidate_application_ids' => [$candidate->id],
+        'status' => 'pending',
+        'resolved_at' => null,
+    ]);
+
+    $this->actingAs($user);
+
+    // The page should render the identity prompt for the new application
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->assertSee('identity-prompt')
+        ->assertSee('Looks like a redeploy of')
+        ->assertSee($candidate->displayName())
+        ->assertSee('Same app?')
+        ->assertSee('identity-confirm')
+        ->assertSee('identity-reject');
+
+    // Confirm the proposal (set selection explicitly for task-697 independence)
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->set('identityCandidateSelection', [$proposal->id => $candidate->id])
+        ->call('confirmApplicationIdentity', $proposal->id)
+        ->assertHasNoErrors();
+
+    // The new application should be deleted
+    expect(Application::find($newApp->id))->toBeNull();
+
+    // The candidate should still exist and have the new application's facts
+    expect(Application::find($candidate->id))->not()->toBeNull()
+        ->and($candidate->fresh()->container_name)->toBe('jellyfin-new')
+        ->and($candidate->fresh()->image)->toBe('jellyfin:v2');
+
+    // Storage items should be repointed to the candidate (only the candidate's original item)
+    expect(StorageItem::where('application_id', $candidate->id)->count())->toBe(1);
+
+    // Proposal should be resolved
+    expect($proposal->fresh()->status)->toBe('confirmed')
+        ->and($proposal->fresh()->resolved_at)->not()->toBeNull();
+});
+
+test('applications without a pending proposal and without non-stale items remain hidden', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    // Application with a non-stale storage item
+    $appWithItem = Application::factory()->create(['server_id' => $server->id, 'name' => 'VisibleApp']);
+    StorageItem::factory()->forApplication($appWithItem, 'config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    // Application with only stale storage item
+    $appStale = Application::factory()->create(['server_id' => $server->id, 'name' => 'StaleApp']);
+    StorageItem::factory()->forApplication($appStale, 'data', '/data')->create(['server_id' => $server->id, 'is_stale' => true]);
+
+    // Application with NO storage items and NO pending proposal
+    $appNothing = Application::factory()->create(['server_id' => $server->id, 'name' => 'InvisibleApp']);
+
+    // Application with a REJECTED proposal (not pending) and no non-stale items
+    $appRejectedProposal = Application::factory()->create(['server_id' => $server->id, 'name' => 'RejectedProposalApp']);
+    ApplicationIdentityProposal::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $appRejectedProposal->id,
+        'candidate_application_ids' => [$appWithItem->id],
+        'status' => 'rejected',
+        'resolved_at' => now(),
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk()
+        ->assertSee('Applications')
+        ->assertSee('VisibleApp')
+        ->assertDontSee('StaleApp')
+        ->assertDontSee('InvisibleApp')
+        ->assertDontSee('RejectedProposalApp');
+});

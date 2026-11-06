@@ -112,7 +112,7 @@ Implementation: `app/Services/StorageDiscovery/ApplicationIdentityMatcher.php`, 
 - **Proposal creation**: `ApplicationIdentityMatcher::match()` only returns candidate applications (and the single match, if any). When the matcher returns multiple candidates, `StorageDiscoveryService::discover()` creates the new `Application` row and creates or refreshes a pending `ApplicationIdentityProposal` for it carrying the `candidate_application_ids`.
 - **Confirm** (`ApplicationIdentityMerger::confirm($proposal, $candidateId)`) validates that the proposal is `pending`, that `$candidateId` is in `candidate_application_ids`, and that the candidate and the new application belong to the same server. It copies the new application's container facts onto the candidate (never writing `name_override`), repoints or merges the new application's `storage_items` to the candidate by `mount_path` (merging discovery fields when a candidate item at that path already exists), deletes the new application, nulls the proposal's `application_id`, and sets `status = confirmed` and `resolved_at`. The candidate's primary key and its `name_override` are preserved.
 - **Reject** (`ApplicationIdentityMerger::reject($proposal)`) sets `status = rejected` and `resolved_at`; it does not clear proposal flags. Both applications and their storage items remain, and the new application stays as a standalone application.
-- The Applications table lists applications that have at least one non-stale storage item.
+- The Applications table lists applications that have at least one non-stale storage item, or have a pending identity proposal.
 
 ## Data flow summary
 

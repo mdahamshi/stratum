@@ -395,11 +395,16 @@ new #[Title('Server')] class extends Component {
     {
         $nonStaleApplicationIds = $this->server->storageItems()->where('is_stale', false)->pluck('application_id')->filter()->unique()->values()->all();
 
-        if ($nonStaleApplicationIds === []) {
+        // Also include applications that have a pending identity proposal
+        $proposalApplicationIds = ApplicationIdentityProposal::query()->where('server_id', $this->server->id)->where('status', 'pending')->pluck('application_id')->filter()->unique()->values()->all();
+
+        $allApplicationIds = array_unique(array_merge($nonStaleApplicationIds, $proposalApplicationIds));
+
+        if ($allApplicationIds === []) {
             return collect();
         }
 
-        return Application::query()->whereIn('id', $nonStaleApplicationIds)->with('storageItems')->orderBy('name')->get();
+        return Application::query()->whereIn('id', $allApplicationIds)->with('storageItems')->orderBy('name')->get();
     }
 
     /**
