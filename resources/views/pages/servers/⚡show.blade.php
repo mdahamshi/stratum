@@ -1588,11 +1588,11 @@ new #[Title('Server')] class extends Component {
                                             </flux:badge>
                                             {{-- Exclude/Include stack action --}}
                                             @if ($isStackExcluded)
-                                                <flux:button wire:click="confirmIncludeStack('{{ $composeProject }}', '{{ $composeWorkingDir }}')" variant="outline" size="sm" data-test="stack-include-backups" icon="archive-box">
+                                                <flux:button wire:click="confirmIncludeStack(@js($composeProject), @js($composeWorkingDir))" variant="outline" size="sm" data-test="stack-include-backups" icon="archive-box">
                                                     {{ __('Include in backups') }}
                                                 </flux:button>
                                             @else
-                                                <flux:button wire:click="confirmExcludeStack('{{ $composeProject }}', '{{ $composeWorkingDir }}')" variant="outline" size="sm" data-test="stack-exclude-backups" icon="archive-box">
+                                                <flux:button wire:click="confirmExcludeStack(@js($composeProject), @js($composeWorkingDir))" variant="outline" size="sm" data-test="stack-exclude-backups" icon="archive-box">
                                                     {{ __('Exclude from backups') }}
                                                 </flux:button>
                                             @endif
@@ -2364,7 +2364,7 @@ new #[Title('Server')] class extends Component {
                         <flux:button variant="filled" data-test="stack-exclude-cancel">{{ __('Cancel') }}</flux:button>
                     </flux:modal.close>
 
-                    <flux:button wire:click="excludeStack('{{ $excludeComposeProject }}', '{{ $excludeComposeWorkingDir }}')" variant="danger" data-test="stack-exclude-confirm">
+                    <flux:button wire:click="excludeStack(@js($excludeComposeProject), @js($excludeComposeWorkingDir))" variant="danger" data-test="stack-exclude-confirm">
                         {{ __('Exclude from backups') }}
                     </flux:button>
                 </div>
@@ -2415,7 +2415,7 @@ new #[Title('Server')] class extends Component {
                         <flux:button variant="filled" data-test="stack-include-cancel">{{ __('Cancel') }}</flux:button>
                     </flux:modal.close>
 
-                    <flux:button wire:click="includeStack('{{ $includeComposeProject }}', '{{ $includeComposeWorkingDir }}')" variant="primary" data-test="stack-include-confirm">
+                    <flux:button wire:click="includeStack(@js($includeComposeProject), @js($includeComposeWorkingDir))" variant="primary" data-test="stack-include-confirm">
                         {{ __('Include in backups') }}
                     </flux:button>
                 </div>

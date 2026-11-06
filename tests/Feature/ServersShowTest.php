@@ -2479,3 +2479,42 @@ test('excluding a standalone application sets backup_excluded_at and audits', fu
     expect($app->backup_excluded_at)->toBeNull();
     expect(AuditLog::where('action', AuditAction::BACKUP_EXCLUSION_INCLUDE->value)->count())->toBeGreaterThanOrEqual(1);
 });
+
+test('stack exclusion actions render quote-safe with apostrophe in compose_working_dir', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    // compose_working_dir contains an apostrophe - this is the quote-safety test case
+    $app = Application::factory()->create(['server_id' => $server->id, 'compose_project' => 'bobstack', 'compose_working_dir' => "/opt/Bob's app", 'compose_service' => 'web', 'archived_at' => null]);
+    StorageItem::factory()->forApplication($app, 'bobstack_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user);
+
+    // Render the page and check the wire:click handlers are properly escaped
+    $component = Livewire::test('pages::servers.show', ['server' => $server]);
+    $html = $component->html();
+
+    // The exclude button in the stack header should have the working dir properly JSON-encoded for JS context
+    // @js() produces JSON which uses \u0027 for single quotes and escapes forward slashes as \/
+    // In the HTML attribute, the JSON gets HTML-encoded (double quotes become ")
+    // The wire:click attribute will contain: confirmExcludeStack('bobstack', '\/opt\/Bob\u0027s app')
+    expect($html)->toContain("confirmExcludeStack('bobstack', '\\/opt\\/Bob\\u0027s app')");
+
+    // The include button in the stack header (initially not shown since not excluded)
+    // The excludeStack modal confirm button should also be escaped
+    // We can't easily test modal content without opening it, but the header buttons are enough
+
+    // Now test that the exclusion actually works via the Livewire action
+    $component->call('excludeStack', 'bobstack', "/opt/Bob's app")
+        ->assertSee('Excluded from backups');
+
+    expect(BackupExclusion::where('server_id', $server->id)->where('compose_project', 'bobstack')->where('compose_working_dir', "/opt/Bob's app")->count())->toBe(1);
+    expect(AuditLog::where('action', AuditAction::BACKUP_EXCLUSION_EXCLUDE->value)->count())->toBe(1);
+
+    // Verify include also works
+    $component2 = Livewire::test('pages::servers.show', ['server' => $server]);
+    $component2->call('includeStack', 'bobstack', "/opt/Bob's app")
+        ->assertDontSee('Excluded from backups');
+
+    expect(BackupExclusion::where('server_id', $server->id)->where('compose_project', 'bobstack')->where('compose_working_dir', "/opt/Bob's app")->count())->toBe(0);
+    expect(AuditLog::where('action', AuditAction::BACKUP_EXCLUSION_INCLUDE->value)->count())->toBe(1);
+});
