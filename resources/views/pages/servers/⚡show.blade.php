@@ -1285,7 +1285,142 @@ new #[Title('Server')] class extends Component {
                     </flux:table.columns>
 
                     <flux:table.rows>
-                        @foreach ($this->applications as $application)
+                        @php
+                            // Group applications by (compose_project, compose_working_dir)
+                            // Applications with null compose_project are "standalone" and render without a header
+                            $stacked = $this->applications->filter(fn($app) => $app->compose_project !== null)->groupBy(fn($app) => $app->compose_project . '|' . ($app->compose_working_dir ?? ''));
+                            $standalone = $this->applications->filter(fn($app) => $app->compose_project === null);
+                        @endphp
+
+                        {{-- Render each compose stack with a header --}}
+                        @foreach ($stacked as $key => $apps)
+                            @php
+                                [$composeProject, $composeWorkingDir] = explode('|', $key, 2);
+                                $serviceCount = $apps->count();
+                            @endphp
+                            <flux:table.row :key="'stack-header-'.$composeProject.
+                            '-'.$composeWorkingDir" data-test="compose-stack-header" class="bg-zinc-50 dark:bg-zinc-800/50">
+                                <flux:table.cell colspan="3" class="px-3 py-2">
+                                    <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                                        <div class="flex items-center gap-2">
+                                            <flux:icon.server-stack variant="mini" class="text-zinc-500 dark:text-zinc-400 shrink-0" />
+                                            <div>
+                                                <span class="font-medium text-zinc-800 dark:text-white">{{ $composeProject }}</span>
+                                                @if ($composeWorkingDir !== '')
+                                                    <flux:text class="text-xs text-zinc-500 dark:text-zinc-400 ml-2">{{ $composeWorkingDir }}</flux:text>
+                                                @endif
+                                            </div>
+                                        </div>
+                                        <flux:badge color="indigo" size="sm" class="shrink-0">
+                                            {{ $serviceCount }} {{ Str::plural(__('service'), $serviceCount) }}
+                                        </flux:badge>
+                                    </div>
+                                </flux:table.cell>
+                            </flux:table.row>
+
+                            @foreach ($apps as $application)
+                                {{-- Check if this application has a pending identity proposal --}}
+                                @php
+                                    $proposal = $this->pendingIdentityProposals->firstWhere('application_id', $application->id);
+                                    $candidates = $proposal?->candidateApplications ?? collect();
+                                @endphp
+
+                                <flux:table.row :key="$application->id">
+                                    <flux:table.cell data-test="application-name">
+                                        @if ($this->editingApplicationId === $application->id)
+                                            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2">
+                                                <div class="flex flex-col w-full sm:w-auto flex-1">
+                                                    <flux:input wire:model.live="editingName" class="w-full" data-test="application-name-input" />
+                                                    @if ($this->editingNameHint !== null)
+                                                        <flux:text class="mt-1 text-sm text-red-600 dark:text-red-400" data-test="application-name-hint">{{ $this->editingNameHint }}</flux:text>
+                                                    @endif
+                                                </div>
+                                                <flux:button wire:click="saveApplicationName" variant="primary" size="sm" class="w-full sm:w-auto" data-test="application-save">
+                                                    {{ __('Save') }}
+                                                </flux:button>
+                                                <flux:button wire:click="cancelEditing" variant="outline" size="sm" class="w-full sm:w-auto" data-test="application-cancel">
+                                                    {{ __('Cancel') }}
+                                                </flux:button>
+                                                @if ($application->name_override !== null)
+                                                    <flux:button wire:click="resetApplicationName({{ $application->id }})" variant="outline" size="sm" class="w-full sm:w-auto" data-test="application-reset">
+                                                        {{ __('Reset') }}
+                                                    </flux:button>
+                                                @endif
+                                            </div>
+                                        @else
+                                            {{ $application->displayName() }}
+
+                                            {{-- Hint for applications without a stable identity label --}}
+                                            @if ($application->identity_key === null)
+                                                <flux:text class="mt-1 text-sm text-zinc-500 dark:text-zinc-400" data-test="identity-label-hint">
+                                                    {{ __('No stable identity label — add com.stratum.application to this container\'s compose service, then re-scan.') }}
+                                                </flux:text>
+                                            @endif
+                                        @endif
+
+                                        {{-- Identity confirmation prompt for new applications with pending proposals --}}
+                                        @if ($proposal && $candidates->isNotEmpty())
+                                            <div class="mt-3 p-3 bg-amber-50 dark:bg-amber-950/40 rounded-lg border border-amber-200 dark:border-amber-900" data-test="identity-prompt">
+                                                <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+                                                    <div class="flex items-center gap-2">
+                                                        <flux:badge color="amber" data-test="identity-badge">{{ __('Needs confirmation') }}</flux:badge>
+                                                        <flux:text class="text-sm text-amber-800 dark:text-amber-200">
+                                                            {{ __('Looks like a redeploy of') }}
+                                                            @if ($candidates->count() === 1)
+                                                                <strong>{{ $candidates->first()->displayName() }}</strong>.
+                                                            @else
+                                                                <strong>{{ $candidates->map(fn($c) => $c->displayName())->join(', ') }}</strong>.
+                                                            @endif
+                                                            {{ __('Same app?') }}
+                                                        </flux:text>
+                                                    </div>
+
+                                                    <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2">
+                                                        @if ($candidates->count() > 1)
+                                                            {{-- Multiple candidates: show select --}}
+                                                            <flux:select wire:model="identityCandidateSelection.{{ $proposal->id }}" class="w-full sm:w-auto min-w-[160px]" data-test="identity-candidate-select" placeholder="{{ __('Select candidate') }}">
+                                                                @foreach ($candidates as $candidate)
+                                                                    <flux:select.option value="{{ $candidate->id }}">{{ $candidate->displayName() }}</flux:select.option>
+                                                                @endforeach
+                                                            </flux:select>
+                                                        @endif
+                                                        {{-- Single candidate: no input needed; fallback in confirmApplicationIdentity() handles it --}}
+
+                                                        <flux:button wire:click="confirmApplicationIdentity({{ $proposal->id }})" variant="primary" size="sm" data-test="identity-confirm">
+                                                            {{ __('Confirm') }}
+                                                        </flux:button>
+
+                                                        <flux:button wire:click="rejectApplicationIdentity({{ $proposal->id }})" variant="outline" size="sm" data-test="identity-reject">
+                                                            {{ __('Reject') }}
+                                                        </flux:button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        @endif
+                                    </flux:table.cell>
+
+                                    <flux:table.cell>
+                                        @if ($application->container_name)
+                                            <div class="font-mono text-sm">{{ $application->container_name }}</div>
+                                        @endif
+                                        @if ($application->image)
+                                            <div class="text-sm text-zinc-500 dark:text-zinc-400 truncate max-w-xs">{{ $application->image }}</div>
+                                        @endif
+                                    </flux:table.cell>
+
+                                    <flux:table.cell>
+                                        @if ($this->editingApplicationId !== $application->id)
+                                            <flux:button wire:click="startEditing({{ $application->id }})" variant="outline" size="sm" data-test="application-edit">
+                                                {{ __('Edit') }}
+                                            </flux:button>
+                                        @endif
+                                    </flux:table.cell>
+                                </flux:table.row>
+                            @endforeach
+                        @endforeach
+
+                        {{-- Render standalone applications (no compose_project) without a header --}}
+                        @foreach ($standalone as $application)
                             {{-- Check if this application has a pending identity proposal --}}
                             @php
                                 $proposal = $this->pendingIdentityProposals->firstWhere('application_id', $application->id);

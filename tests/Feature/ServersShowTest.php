@@ -2242,3 +2242,111 @@ test('an application with identity_key set does not render the identity label hi
         ->assertDontSee('No stable identity label — add com.stratum.application to this container\'s compose service, then re-scan.')
         ->assertDontSeeHtml('data-test="identity-label-hint"');
 });
+
+test('applications table groups services by compose stack with header showing project name and service count', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    // Stack 1: "termix" project with 3 services
+    $app1 = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Termix',
+        'container_name' => 'termix-web',
+        'image' => 'termix:latest',
+        'compose_project' => 'termix',
+        'compose_working_dir' => '/opt/termix',
+        'compose_service' => 'web',
+    ]);
+    StorageItem::factory()->forApplication($app1, 'termix_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $app2 = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Termix',
+        'container_name' => 'termix-api',
+        'image' => 'termix:latest',
+        'compose_project' => 'termix',
+        'compose_working_dir' => '/opt/termix',
+        'compose_service' => 'api',
+    ]);
+    StorageItem::factory()->forApplication($app2, 'termix_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $app3 = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Termix',
+        'container_name' => 'termix-worker',
+        'image' => 'termix:latest',
+        'compose_project' => 'termix',
+        'compose_working_dir' => '/opt/termix',
+        'compose_service' => 'worker',
+    ]);
+    StorageItem::factory()->forApplication($app3, 'termix_logs', '/logs')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    // Stack 2: "monitoring" project with 2 services (different working_dir)
+    $app4 = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Prometheus',
+        'container_name' => 'prometheus',
+        'image' => 'prom/prometheus:latest',
+        'compose_project' => 'monitoring',
+        'compose_working_dir' => '/opt/monitoring',
+        'compose_service' => 'prometheus',
+    ]);
+    StorageItem::factory()->forApplication($app4, 'prometheus_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $app5 = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Grafana',
+        'container_name' => 'grafana',
+        'image' => 'grafana/grafana:latest',
+        'compose_project' => 'monitoring',
+        'compose_working_dir' => '/opt/monitoring',
+        'compose_service' => 'grafana',
+    ]);
+    StorageItem::factory()->forApplication($app5, 'grafana_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    // Standalone application (no compose_project)
+    $app6 = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'StandaloneApp',
+        'container_name' => 'standalone',
+        'image' => 'standalone:latest',
+        'compose_project' => null,
+        'compose_working_dir' => null,
+    ]);
+    StorageItem::factory()->forApplication($app6, 'standalone_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $response = $this->actingAs($user)->get(route('servers.show', $server));
+
+    $response->assertOk()
+        ->assertSee('Applications');
+
+    $html = $response->getContent();
+
+    // Stack 1 header: "termix" with 3 services
+    expect($html)->toContain('data-test="compose-stack-header"')
+        ->and($html)->toContain('termix')
+        ->and($html)->toContain('3 services')
+        ->and($html)->toContain('/opt/termix');
+
+    // Stack 2 header: "monitoring" with 2 services
+    expect($html)->toContain('monitoring')
+        ->and($html)->toContain('2 services')
+        ->and($html)->toContain('/opt/monitoring');
+
+    // All 5 stacked services should be present
+    expect($html)->toContain('termix-web')
+        ->and($html)->toContain('termix-api')
+        ->and($html)->toContain('termix-worker')
+        ->and($html)->toContain('prometheus')
+        ->and($html)->toContain('grafana');
+
+    // Standalone application renders without a header
+    expect($html)->toContain('StandaloneApp')
+        ->and($html)->toContain('standalone');
+
+    // Verify the compose stack headers render with correct data-test attributes
+    expect(substr_count($html, 'data-test="compose-stack-header"'))->toBe(2);
+
+    // Verify standalone app does NOT have a compose stack header
+    // (we can't easily test "not preceded by header" but we can verify the header count is 2)
+});
