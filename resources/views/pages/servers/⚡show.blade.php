@@ -966,9 +966,15 @@ new #[Title('Server')] class extends Component {
         $candidateId = $this->identityCandidateSelection[$proposalId] ?? null;
 
         if ($candidateId === null) {
-            Flux::toast(variant: 'danger', text: __('Please select a candidate application.'));
+            // Fallback: if the proposal has exactly one candidate, use it automatically
+            $candidateIds = $proposal->candidate_application_ids ?? [];
+            if (count($candidateIds) === 1) {
+                $candidateId = $candidateIds[0];
+            } else {
+                Flux::toast(variant: 'danger', text: __('Please select a candidate application.'));
 
-            return;
+                return;
+            }
         }
 
         $merger = app(ApplicationIdentityMerger::class);
@@ -1231,10 +1237,7 @@ new #[Title('Server')] class extends Component {
                                                 </div>
 
                                                 <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2">
-                                                    @if ($candidates->count() === 1)
-                                                        {{-- Single candidate: no select needed --}}
-                                                        <input type="hidden" wire:model="identityCandidateSelection.{{ $proposal->id }}" name="identityCandidateSelection[{{ $proposal->id }}]" value="{{ $candidates->first()->id }}" />
-                                                    @else
+                                                    @if ($candidates->count() > 1)
                                                         {{-- Multiple candidates: show select --}}
                                                         <flux:select wire:model="identityCandidateSelection.{{ $proposal->id }}" class="w-full sm:w-auto min-w-[160px]" data-test="identity-candidate-select" placeholder="{{ __('Select candidate') }}">
                                                             @foreach ($candidates as $candidate)
@@ -1242,6 +1245,7 @@ new #[Title('Server')] class extends Component {
                                                             @endforeach
                                                         </flux:select>
                                                     @endif
+                                                    {{-- Single candidate: no input needed; fallback in confirmApplicationIdentity() handles it --}}
 
                                                     <flux:button wire:click="confirmApplicationIdentity({{ $proposal->id }})" variant="primary" size="sm" data-test="identity-confirm">
                                                         {{ __('Confirm') }}
