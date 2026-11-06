@@ -395,6 +395,28 @@ new #[Title('Server')] class extends Component {
     }
 
     /**
+     * Application IDs that can be dismissed (have no non-stale StorageItems).
+     *
+     * An application is dismissible when it has no StorageItems with is_stale = false.
+     * This includes applications whose items are all stale, or those with no items at all.
+     * Archived applications are excluded.
+     *
+     * @return array<int>
+     */
+    #[Computed]
+    public function dismissibleApplicationIds(): array
+    {
+        // Application IDs that have at least one non-stale StorageItem on this server
+        $nonStaleApplicationIds = $this->server->storageItems()->where('is_stale', false)->whereNotNull('application_id')->pluck('application_id')->unique()->values()->all();
+
+        // All non-archived application IDs for this server
+        $allApplicationIds = $this->server->applications()->whereNull('archived_at')->pluck('id')->all();
+
+        // Dismissible = all non-archived apps EXCEPT those with non-stale items
+        return array_values(array_diff($allApplicationIds, $nonStaleApplicationIds));
+    }
+
+    /**
      * The server's applications that have at least one non-stale StorageItem,
      * eager-loaded with storageItems, ordered by name.
      *
@@ -1041,9 +1063,9 @@ new #[Title('Server')] class extends Component {
         $this->authorize('update', $application);
 
         // Check if the application has any non-stale StorageItems
-        $hasNonStaleItems = StorageItem::query()->where('application_id', $application->id)->where('is_stale', false)->exists();
+        $canDismiss = in_array($application->id, $this->dismissibleApplicationIds, true);
 
-        if ($hasNonStaleItems) {
+        if (!$canDismiss) {
             Flux::toast(variant: 'danger', text: __('Cannot dismiss an application with active storage items.'));
 
             return;
@@ -1431,8 +1453,8 @@ new #[Title('Server')] class extends Component {
                                 <flux:table.rows>
                                     @foreach ($this->staleItems as $item)
                                         @php
-                                            // Check if this application has any non-stale storage items
-                                            $canDismiss = $item->application ? !StorageItem::query()->where('application_id', $item->application->id)->where('is_stale', false)->exists() : false;
+                                            // Check if this application can be dismissed (no non-stale storage items)
+                                            $canDismiss = $item->application ? in_array($item->application->id, $this->dismissibleApplicationIds, true) : false;
                                         @endphp
                                         <flux:table.row :key="$item->id">
                                             <flux:table.cell>{{ $item->application?->displayName() ?? '—' }}</flux:table.cell>

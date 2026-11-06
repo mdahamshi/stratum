@@ -724,3 +724,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-06 task-704 Confirm application dismissal in a Flux modal
 - 2026-11-06 task-705 Share the mount-destination comparison in the identity matcher
 - 2026-11-06 task-706 Unify the identity-proposal upsert in discovery
+- 2026-11-06 task-707 Compute dismissible applications once per render
