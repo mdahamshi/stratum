@@ -6,12 +6,15 @@ use App\Enums\DataNature;
 use App\Enums\MountType;
 use App\Enums\Policy;
 use App\Enums\Tier;
+use App\Models\Application;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
 use App\Models\Classification;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Services\Backup\BackupExclusionResolver;
+use App\Services\Backup\BackupExclusionSet;
 use App\Services\Classification\ClassificationResolution;
 use App\Services\StorageDiscovery\MountSourceResolver;
 use App\Support\LocalTime;
@@ -29,6 +32,7 @@ class BackupPlanBuilder
     public function __construct(
         protected BackupPolicyResolver $resolver,
         protected SharedMountPolicyResolver $sharedMounts,
+        protected BackupExclusionResolver $exclusionResolver,
     ) {}
 
     /**
@@ -77,11 +81,21 @@ class BackupPlanBuilder
             );
             $findmnt = $hasSharedMount ? $this->findmntFor($server) : [];
 
+            // Resolve backup exclusions once per build (backup-model.md §1.1).
+            // An application is excluded when:
+            //   - It belongs to a compose project with a BackupExclusion row, OR
+            //   - It has no compose_project and its backup_excluded_at is set.
+            // Excluded items become Policy::SKIP, included=false, with a reason
+            // suffix. NOT_BACKABLE items remain EXCLUDE. Excluded UNKNOWN items
+            // do not block plan finalization.
+            /** @var BackupExclusionSet $exclusionSet */
+            $exclusionSet = $this->exclusionResolver->forServer($server);
+
             // Pass 1: resolve policy + resolved-source identity for every
             // non-stale, classified item. No inclusion decision mutates here —
             // the dedupe (passes 2-4) only reads this snapshot, so the outcome
             // is a pure function of the facts and is order-independent.
-            /** @var array<int, array{item: StorageItem, classification: Classification, policy: Policy, included: bool, originallyIncluded: bool, size: int, sharedReason: string|null, sharedGateStoodDown: bool, manualSkip: bool, identity: string|null, coveredBy: string|null, coveredByItem: int|null, representative: bool, orphaned: bool}> $resolved */
+            /** @var array<int, array{item: StorageItem, classification: Classification, policy: Policy, included: bool, originallyIncluded: bool, size: int, sharedReason: string|null, sharedGateStoodDown: bool, manualSkip: bool, exclusionReason: string|null, identity: string|null, coveredBy: string|null, coveredByItem: int|null, representative: bool, orphaned: bool}> $resolved */
             $resolved = [];
             $unclassified = [];
             $resolution = new ClassificationResolution(collect());
@@ -92,6 +106,25 @@ class BackupPlanBuilder
                     $unclassified[] = $item->mount_path;
 
                     continue;
+                }
+
+                // Backup exclusion check: does this application have an exclusion?
+                // NOT_BACKABLE wins — it stays EXCLUDE and is never skipped.
+                $exclusionReason = null;
+                $isExcluded = false;
+
+                if ($item->application !== null
+                    && $classification->data_nature !== DataNature::NOT_BACKABLE
+                    && $exclusionSet->excludes($item->application)) {
+                    $isExcluded = true;
+
+                    // Build the reason suffix for the plan item
+                    $stackExclusion = $exclusionSet->matchingStackExclusion($item->application);
+                    if ($stackExclusion !== null) {
+                        $exclusionReason = ' — excluded from backups (stack '.$stackExclusion->compose_project.') — not backed up; re-enable backups to restore';
+                    } elseif ($exclusionSet->isApplicationExclusion($item->application)) {
+                        $exclusionReason = ' — excluded from backups (application '.$item->application->displayName().') — not backed up; re-enable backups to restore';
+                    }
                 }
 
                 // Personal-correction opt-in: a PERSISTENT × EXPLICIT classification
@@ -125,7 +158,9 @@ class BackupPlanBuilder
                     && $sharedMount === null
                     && $personalCorrectionOverride;
 
-                if ($manualSkip) {
+                if ($isExcluded) {
+                    $policy = Policy::SKIP;
+                } elseif ($manualSkip) {
                     $policy = Policy::SKIP;
                 } elseif ($sharedMount !== null) {
                     $policy = $sharedMount->policy;
@@ -136,7 +171,7 @@ class BackupPlanBuilder
                     );
                 }
 
-                $included = $manualSkip ? false : $this->includedFromPolicy($policy);
+                $included = ($manualSkip || $isExcluded) ? false : $this->includedFromPolicy($policy);
 
                 $resolved[] = [
                     'item' => $item,
@@ -148,6 +183,7 @@ class BackupPlanBuilder
                     'sharedReason' => $sharedMount?->reason,
                     'sharedGateStoodDown' => $sharedGateStoodDown,
                     'manualSkip' => $manualSkip,
+                    'exclusionReason' => $exclusionReason,
                     'identity' => $this->resolvedSourceIdentity($item, $findmnt),
                     'coveredBy' => null,
                     'coveredByItem' => null,
@@ -324,6 +360,10 @@ class BackupPlanBuilder
 
                 if ($entry['manualSkip']) {
                     $reason .= ' — skipped by you — not backed up; unskip in the plan to restore';
+                }
+
+                if ($entry['exclusionReason'] !== null) {
+                    $reason .= $entry['exclusionReason'];
                 }
 
                 $resolvedExcludes = [];

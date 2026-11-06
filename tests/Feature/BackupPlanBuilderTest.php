@@ -5,12 +5,14 @@ use App\Enums\Policy;
 use App\Enums\Tier;
 use App\Exceptions\PlanBlockedException;
 use App\Models\Application;
+use App\Models\BackupExclusion;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
 use App\Models\Classification;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
+use App\Services\Backup\BackupExclusionResolver;
 use App\Services\BackupPlanBuilder;
 use App\Services\BackupPolicyResolver;
 use App\Services\ClassificationRunner;
@@ -254,11 +256,11 @@ test('idempotent + transactional: on a simulated failure mid-build nothing is pe
 
     $resolver = new BackupPolicyResolver;
 
-    $builder = new class($resolver, new SharedMountPolicyResolver) extends BackupPlanBuilder
+    $builder = new class($resolver, new SharedMountPolicyResolver, new BackupExclusionResolver) extends BackupPlanBuilder
     {
-        public function __construct(BackupPolicyResolver $resolver, SharedMountPolicyResolver $sharedMounts)
+        public function __construct(BackupPolicyResolver $resolver, SharedMountPolicyResolver $sharedMounts, BackupExclusionResolver $exclusionResolver)
         {
-            parent::__construct($resolver, $sharedMounts);
+            parent::__construct($resolver, $sharedMounts, $exclusionResolver);
         }
 
         protected function includedFromPolicy(Policy $policy): bool
@@ -610,8 +612,13 @@ test('a REQUIRED item excluded without an included same-source ancestor blocks t
     // excludes with a real included same-source ancestor) — this pins the
     // contract: such an item must NEVER be silently bucketed as Excluded.
     $resolver = new BackupPolicyResolver;
-    $builder = new class($resolver, new SharedMountPolicyResolver) extends BackupPlanBuilder
+    $builder = new class($resolver, new SharedMountPolicyResolver, new BackupExclusionResolver) extends BackupPlanBuilder
     {
+        public function __construct(BackupPolicyResolver $resolver, SharedMountPolicyResolver $sharedMounts, BackupExclusionResolver $exclusionResolver)
+        {
+            parent::__construct($resolver, $sharedMounts, $exclusionResolver);
+        }
+
         protected function includedFromPolicy(Policy $policy): bool
         {
             return $policy !== Policy::REQUIRED ? parent::includedFromPolicy($policy) : false;
@@ -894,4 +901,273 @@ test('names new backup plans in the account timezone', function (): void {
     expect($plan->name)->toEndWith('2026-01-15 12:00');
 
     Carbon::setTestNow();
+});
+
+test('stack exclusion turns every item of every service in that project into SKIP including PERSISTENT items', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+        'compose_project' => 'jellyfin',
+        'compose_working_dir' => '/opt/docker/jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    $cacheItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_cache', '/cache')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 5368709120]);
+
+    $mediaItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_media', '/media')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 21474836480]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    Classification::factory()->derived()->create([
+        'storage_item_id' => $cacheItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/cache',
+    ]);
+
+    Classification::factory()->state(fn (array $attributes) => [
+        'data_nature' => DataNature::REGENERATABLE,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/media',
+    ])->create(['storage_item_id' => $mediaItem->id]);
+
+    // Create the stack exclusion
+    BackupExclusion::create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'jellyfin',
+        'compose_working_dir' => '/opt/docker/jellyfin',
+        'excluded_at' => Carbon::now(),
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $plan->refresh();
+
+    // All items should be SKIP
+    $configPlanItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $configItem->id)
+        ->firstOrFail();
+    $cachePlanItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $cacheItem->id)
+        ->firstOrFail();
+    $mediaPlanItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $mediaItem->id)
+        ->firstOrFail();
+
+    expect($configPlanItem->policy)->toBe(Policy::SKIP)
+        ->and($configPlanItem->included)->toBeFalse()
+        ->and($configPlanItem->reason)->toContain('excluded from backups (stack jellyfin)')
+        ->and($configPlanItem->reason)->toContain('not backed up; re-enable backups to restore');
+
+    expect($cachePlanItem->policy)->toBe(Policy::SKIP)
+        ->and($cachePlanItem->included)->toBeFalse()
+        ->and($cachePlanItem->reason)->toContain('excluded from backups (stack jellyfin)');
+
+    expect($mediaPlanItem->policy)->toBe(Policy::SKIP)
+        ->and($mediaPlanItem->included)->toBeFalse()
+        ->and($mediaPlanItem->reason)->toContain('excluded from backups (stack jellyfin)');
+
+    // All buckets should be 0 except excluded
+    expect($plan->required_size_bytes)->toBe(0)
+        ->and($plan->review_size_bytes)->toBe(0)
+        ->and($plan->unknown_size_bytes)->toBe(0)
+        ->and($plan->excluded_size_bytes)->toBe(37580963840); // 10 + 5 + 20 GB
+});
+
+test('service created later in the same excluded project is skipped with no new exclusion row', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+        'compose_project' => 'jellyfin',
+        'compose_working_dir' => '/opt/docker/jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    // Create the stack exclusion
+    BackupExclusion::create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'jellyfin',
+        'compose_working_dir' => '/opt/docker/jellyfin',
+        'excluded_at' => Carbon::now(),
+    ]);
+
+    $plan1 = app(BackupPlanBuilder::class)->build($this->server);
+
+    $plan1->refresh();
+    expect($plan1->excluded_size_bytes)->toBe(10737418240);
+
+    // Add a new service to the same project
+    $newServiceItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_logs', '/logs')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 2147483648]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $newServiceItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/logs',
+    ]);
+
+    $plan2 = app(BackupPlanBuilder::class)->build($this->server);
+
+    $plan2->refresh();
+
+    $newPlanItem = BackupPlanItem::where('plan_id', $plan2->id)
+        ->where('storage_item_id', $newServiceItem->id)
+        ->firstOrFail();
+
+    expect($newPlanItem->policy)->toBe(Policy::SKIP)
+        ->and($newPlanItem->included)->toBeFalse()
+        ->and($newPlanItem->reason)->toContain('excluded from backups (stack jellyfin)');
+
+    // Total excluded should include the new item
+    expect($plan2->excluded_size_bytes)->toBe(12884901888); // 10 GB + 2 GB
+});
+
+test('standalone application exclusion turns its items into SKIP', function (): void {
+    $genericApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'generic',
+        'name' => 'Generic App',
+        'compose_project' => null,
+        'compose_working_dir' => null,
+        'backup_excluded_at' => Carbon::now(),
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($genericApp, 'generic_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    $dataItem = StorageItem::factory()->forApplication($genericApp, 'generic_data', '/data')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 21474836480]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: generic:/config',
+    ]);
+
+    Classification::factory()->state(fn (array $attributes) => [
+        'data_nature' => DataNature::REGENERATABLE,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+        'reason' => 'CONFIDENT via curated rule: generic:/data',
+    ])->create(['storage_item_id' => $dataItem->id]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $plan->refresh();
+
+    $configPlanItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $configItem->id)
+        ->firstOrFail();
+    $dataPlanItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $dataItem->id)
+        ->firstOrFail();
+
+    expect($configPlanItem->policy)->toBe(Policy::SKIP)
+        ->and($configPlanItem->included)->toBeFalse()
+        ->and($configPlanItem->reason)->toContain('excluded from backups (application Generic App)')
+        ->and($configPlanItem->reason)->toContain('not backed up; re-enable backups to restore');
+
+    expect($dataPlanItem->policy)->toBe(Policy::SKIP)
+        ->and($dataPlanItem->included)->toBeFalse()
+        ->and($dataPlanItem->reason)->toContain('excluded from backups (application Generic App)');
+
+    expect($plan->required_size_bytes)->toBe(0)
+        ->and($plan->review_size_bytes)->toBe(0)
+        ->and($plan->unknown_size_bytes)->toBe(0)
+        ->and($plan->excluded_size_bytes)->toBe(32212254720); // 10 + 20 GB
+});
+
+test('NOT_BACKABLE item remains EXCLUDE even when application is excluded', function (): void {
+    $genericApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'generic',
+        'name' => 'Generic App',
+        'compose_project' => null,
+        'compose_working_dir' => null,
+        'backup_excluded_at' => Carbon::now(),
+    ]);
+
+    $socketItem = StorageItem::factory()->forApplication($genericApp, 'socket', '/run/docker.sock')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 0]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $socketItem->id,
+        'data_nature' => DataNature::NOT_BACKABLE,
+        'tier' => Tier::EXPLICIT,
+        'confidence' => 100,
+        'reason' => 'NOT_BACKABLE: socket',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $plan->refresh();
+
+    $socketPlanItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $socketItem->id)
+        ->firstOrFail();
+
+    expect($socketPlanItem->policy)->toBe(Policy::EXCLUDE)
+        ->and($socketPlanItem->included)->toBeFalse()
+        ->and($socketPlanItem->reason)->not->toContain('excluded from backups (application');
+});
+
+test('excluded UNKNOWN item does not block plan finalization', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+        'compose_project' => 'jellyfin',
+        'compose_working_dir' => '/opt/docker/jellyfin',
+    ]);
+
+    $unknownItem = StorageItem::factory()->forApplication($jellyfin, 'custom_data', '/data/custom')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 1073741824]);
+
+    Classification::factory()->unresolved()->create([
+        'storage_item_id' => $unknownItem->id,
+        'reason' => 'UNKNOWN: no signal matched',
+    ]);
+
+    // Create the stack exclusion
+    BackupExclusion::create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'jellyfin',
+        'compose_working_dir' => '/opt/docker/jellyfin',
+        'excluded_at' => Carbon::now(),
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $plan->refresh();
+
+    $unknownPlanItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $unknownItem->id)
+        ->firstOrFail();
+
+    expect($unknownPlanItem->policy)->toBe(Policy::SKIP)
+        ->and($unknownPlanItem->included)->toBeFalse()
+        ->and($unknownPlanItem->reason)->toContain('excluded from backups (stack jellyfin)');
+
+    // Plan should NOT be blocked - excluded UNKNOWN item does not block
+    expect($plan->blocked_reason)->toBeNull();
+    expect($plan->unknown_size_bytes)->toBe(0)
+        ->and($plan->excluded_size_bytes)->toBe(1073741824);
+
+    // Verify the plan can be finalized
+    $finalization = app(PlanFinalization::class);
+    expect($finalization->blockingItems($plan))->toHaveCount(0)
+        ->and($plan->blocked_reason)->toBeNull();
 });

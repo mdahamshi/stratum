@@ -5,6 +5,7 @@ namespace Tests\Unit\Backup;
 use App\Enums\DataNature;
 use App\Enums\Policy;
 use App\Enums\Tier;
+use App\Services\Backup\BackupExclusionResolver;
 use App\Services\BackupPlanBuilder;
 use App\Services\BackupPolicyResolver;
 use App\Services\SharedMountPolicyResolver;
@@ -40,8 +41,13 @@ beforeEach(function (): void {
     // the same seam shape already used in BackupPlanBuilderTest — rather than
     // re-implementing the mapping in the test (which would not pin anything) or
     // widening production visibility. No production code changes were made.
-    $this->builder = new class(new BackupPolicyResolver, new SharedMountPolicyResolver) extends BackupPlanBuilder
+    $this->builder = new class(new BackupPolicyResolver, new SharedMountPolicyResolver, new BackupExclusionResolver) extends BackupPlanBuilder
     {
+        public function __construct(BackupPolicyResolver $resolver, SharedMountPolicyResolver $sharedMounts, BackupExclusionResolver $exclusionResolver)
+        {
+            parent::__construct($resolver, $sharedMounts, $exclusionResolver);
+        }
+
         public function includedFromPolicy(Policy $policy): bool
         {
             return parent::includedFromPolicy($policy);
