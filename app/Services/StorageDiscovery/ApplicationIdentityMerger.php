@@ -53,9 +53,9 @@ class ApplicationIdentityMerger
         return DB::transaction(function () use ($proposal, $candidate, $newApplication) {
             // Copy the new application's container facts to the candidate
             // preserving the candidate ID and never writing name_override.
-            // The 12-field mapping lives in Application::containerFactsFromApplication.
+            // The 12-field mapping lives in ContainerFacts.
             $candidate->applyContainerFacts(
-                Application::containerFactsFromApplication($newApplication)
+                ContainerFacts::fromApplication($newApplication)
             );
 
             // Repoint the new application's storage items to the candidate.

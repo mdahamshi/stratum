@@ -16,6 +16,7 @@ use App\Models\StorageItem;
 use App\Services\StorageDiscovery\ApplicationIdentityMatcher;
 use App\Services\StorageDiscovery\ApplicationNaming;
 use App\Services\StorageDiscovery\BackupPolicyDeclarationParser;
+use App\Services\StorageDiscovery\ContainerFacts;
 use App\Services\StorageDiscovery\ContainerMountParser;
 use App\Services\StorageDiscovery\DockerVolumePath;
 use App\Services\StorageDiscovery\DockerVolumeSizeParser;
@@ -271,7 +272,7 @@ class StorageDiscoveryService
             $name = $labels[$container['container_name']];
             $identityKey = $containerLabels['com.stratum.application'] ?? null;
 
-            $containerFacts = Application::containerFactsFromContainer(
+            $containerFacts = ContainerFacts::fromContainer(
                 $container,
                 $slug,
                 $name,
@@ -285,7 +286,7 @@ class StorageDiscoveryService
                 // No unique match (either no candidates or multiple) — create new row
                 $application = Application::create(array_merge(
                     ['server_id' => $server->getKey()],
-                    $containerFacts
+                    $containerFacts->toArray()
                 ));
 
                 // If there are multiple candidates, create or refresh a pending proposal
