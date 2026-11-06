@@ -720,3 +720,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-06 task-700 Hint applications without a stable identity label
 - 2026-11-06 task-701 Exclude archived applications from identity matching
 - 2026-11-06 task-702 Propose a redeploy when the identity matcher finds no candidate
+- 2026-11-06 task-703 Document dismissal, the identity hint, and redeploy proposals

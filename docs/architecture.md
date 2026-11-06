@@ -100,13 +100,35 @@ A container whose `com.docker.compose.oneoff` label is `True`/`true` skips match
 
 The matched (or new) `Application` row is updated in place with the latest `container_name`, `slug`, `name`, `image`, `metadata`, `runtime_env`, `compose_project`, `compose_working_dir`, `compose_config_files`, `compose_service`, `compose_container_number`, and `identity_key` — preserving its primary key so `StorageItem` foreign keys remain valid.
 
-Implementation: `app/Services/StorageDiscovery/ApplicationIdentityMatcher.php`, `app/Services/StorageDiscoveryService.php`, `app/Models/Application.php`, migration `2026_11_05_000005_add_identity_columns_to_applications_table.php`.
+#### Application dismissal (Phase 2.5 follow-up)
+
+- **`archived_at`** is a nullable timestamp column on `Application`. An application can be dismissed only when it has **no non-stale `StorageItem`** rows. Dismissal archives the application by setting `archived_at` to the current timestamp — it never deletes rows.
+- Dismissal writes one `application.dismiss` audit row carrying the application's `displayName()` at the moment of dismissal.
+- Every pending `ApplicationIdentityProposal` whose `application_id` **or** `candidate_application_ids` array names the archived application is rejected (`status = rejected`, `resolved_at` set).
+- The archived application is **excluded** from:
+  1. The Applications table,
+  2. Stale items,
+  3. Identity matching (it is never considered a candidate by `ApplicationIdentityMatcher::match()`),
+  4. Redeploy candidates (it is never proposed by `ApplicationIdentityMatcher::redeployCandidates()`).
+
+#### Redeploy candidates (Phase 2.5 follow-up)
+
+When `ApplicationIdentityMatcher::match()` returns no application and no candidates (the container has no identity match at any rung), `ApplicationIdentityMatcher::redeployCandidates()` proposes every **non-archived** application that satisfies all of the following:
+
+- Same non-null `compose_project`
+- Same non-null `compose_working_dir`
+- Same sorted set of storage-item `mount_path` values as the container's mount destinations (image upgrades allowed — the image slug is not compared)
+
+When `redeployCandidates()` returns a non-empty collection, exactly one pending `ApplicationIdentityProposal` is created for the new application, with `candidate_application_ids` carrying **all** of the matching application ids. When no application matches, no proposal is created. The new application is created first (as a standalone row), then the proposal links them for operator confirmation or rejection.
+
+Implementation: `app/Services/StorageDiscovery/ApplicationIdentityMatcher.php`, `app/Services/StorageDiscoveryService.php`, `app/Models/ApplicationIdentityProposal.php`.
 
 ### Application display names and confirmation (Phase 2.5 follow-up)
 
 - **`name_override`** is a nullable column on `Application` that stores explicit user intent. It is never written by discovery — only by the operator through the Applications table UI.
 - **`Application.name`** remains non-nullable and is the computed display name produced by `ApplicationNaming::resolve()` (a deterministic label that includes the stable word: stack base + word + service segment, e.g. `babble-sunshine` / `babble-sunshine-worker`). The pre-word edit default (the same label without the word, e.g. `babble` / `babble-worker`) comes from `ApplicationNaming::defaultsFor()`. Discovery writes `name` (the computed label) on every run to reflect the current container identity; it never writes `name_override`. The computed `name` is not the pre-word default — the edit field pre-fills the default, while `displayName()` shows the computed name when no override is set.
 - **`displayName()`** is the single source for display. It returns the override only when it is set and non-empty (`$this->name_override !== '' && $this->name_override !== null`), otherwise `name`. (It is not a null-coalescing `??` over the raw value.)
+- **Identity hint**: when `identity_key` is `null`, the Applications table renders the exact hint `No stable identity label — add com.stratum.application to this container's compose service, then re-scan.` under the name.
 - **Applications table editing**: the Livewire table edits `name_override` inline. The edit field pre-fills the pre-word default from `ApplicationNaming::defaultsFor()` (e.g. `babble` / `babble-worker`). It stores the exact typed value, validated as `[A-Za-z0-9-]+`, max 64 characters, unique per `server_id`. Every change is audited as `application.rename` with the old and new `displayName()`. A reset action clears `name_override` (sets it to `null`), so `displayName()` falls back to the computed `name`.
 - **Pending identity proposals** live in a separate `application_identity_proposals` table/model (`ApplicationIdentityProposal`) — not columns on `Application`. Fields: `server_id`, nullable `application_id` (the newly created application; nulled on confirm), `candidate_application_ids` (JSON array of candidate ids), `status` (`pending` / `confirmed` / `rejected`), and `resolved_at`. There is no `identity_proposal` or `proposed_merge_into_id` column on `Application`.
 - **Proposal creation**: `ApplicationIdentityMatcher::match()` only returns candidate applications (and the single match, if any). When the matcher returns multiple candidates, `StorageDiscoveryService::discover()` creates the new `Application` row and creates or refreshes a pending `ApplicationIdentityProposal` for it carrying the `candidate_application_ids`.
