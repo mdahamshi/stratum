@@ -1364,3 +1364,95 @@ test('edit input is full-width on small screens with wrapping buttons', function
         ->and($html)->toContain('w-full')
         ->and($html)->toContain('sm:w-auto');
 });
+
+test('an invalid character in the application name shows a live hint and fails validation', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $app = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin', 'container_name' => 'jellyfin-web', 'image' => 'lscr.io/linuxserver/jellyfin:latest']);
+    StorageItem::factory()->forApplication($app, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('startEditing', $app->id)
+        ->set('editingName', 'my@pp')
+        ->assertSeeHtml('data-test="application-name-hint"')
+        ->assertSee('Use letters, numbers, and hyphens only.');
+
+    $component->call('saveApplicationName')
+        ->assertHasErrors(['editingName' => 'regex']);
+});
+
+test('a duplicate user override on another application of the same server is rejected', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $app1 = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin', 'container_name' => 'jellyfin-web', 'image' => 'lscr.io/linuxserver/jellyfin:latest', 'name_override' => 'custom-name']);
+    StorageItem::factory()->forApplication($app1, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $app2 = Application::factory()->create(['server_id' => $server->id, 'name' => 'Plex', 'container_name' => 'plex-web', 'image' => 'lscr.io/linuxserver/plex:latest']);
+    StorageItem::factory()->forApplication($app2, 'plex_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('startEditing', $app2->id)
+        ->set('editingName', 'custom-name')
+        ->call('saveApplicationName')
+        ->assertHasErrors(['editingName' => 'unique']);
+});
+
+test('a successful save writes one application.rename audit row with the old and new names', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $app = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin', 'container_name' => 'jellyfin-web', 'image' => 'lscr.io/linuxserver/jellyfin:latest', 'name_override' => null]);
+    StorageItem::factory()->forApplication($app, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('startEditing', $app->id)
+        ->set('editingName', 'my-custom-name')
+        ->call('saveApplicationName')
+        ->assertHasNoErrors();
+
+    $log = AuditLog::where('action', AuditAction::APPLICATION_RENAME)
+        ->where('resource_id', $app->id)
+        ->first();
+
+    expect($log)->not->toBeNull()
+        ->and($log->resource_label)->toBe('my-custom-name')
+        ->and($log->context['server_id'])->toBe($server->id)
+        ->and($log->context['old_name'])->toBe('Jellyfin')
+        ->and($log->context['new_name'])->toBe('my-custom-name')
+        ->and(AuditLog::where('action', AuditAction::APPLICATION_RENAME)->where('resource_id', $app->id)->count())->toBe(1);
+});
+
+test('a successful reset writes one application.rename audit row with the old override and the fallback name', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $app = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin', 'container_name' => 'jellyfin-web', 'image' => 'lscr.io/linuxserver/jellyfin:latest', 'name_override' => 'Custom Name']);
+    StorageItem::factory()->forApplication($app, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('startEditing', $app->id)
+        ->set('editingName', 'Typed Value')
+        ->call('resetApplicationName', $app->id)
+        ->assertHasNoErrors();
+
+    $log = AuditLog::where('action', AuditAction::APPLICATION_RENAME)
+        ->where('resource_id', $app->id)
+        ->first();
+
+    expect($log)->not->toBeNull()
+        ->and($log->resource_label)->toBe('Jellyfin')
+        ->and($log->context['server_id'])->toBe($server->id)
+        ->and($log->context['old_name'])->toBe('Custom Name')
+        ->and($log->context['new_name'])->toBe('Jellyfin')
+        ->and(AuditLog::where('action', AuditAction::APPLICATION_RENAME)->where('resource_id', $app->id)->count())->toBe(1);
+});

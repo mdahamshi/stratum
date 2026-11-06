@@ -33,6 +33,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -839,17 +840,25 @@ new #[Title('Server')] class extends Component {
     /**
      * Save the edited application name.
      */
-    public function saveApplicationName(): void
+    public function saveApplicationName(AuditLogger $audit): void
     {
         $application = Application::findOrFail($this->editingApplicationId);
         $this->authorize('update', $application);
 
+        $oldName = $application->displayName();
+
         $this->validate([
-            'editingName' => 'required|string|max:64|regex:/^[A-Za-z0-9-]+$/',
+            'editingName' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9-]+$/', Rule::unique('applications', 'name_override')->where('server_id', $this->server->id)->ignore($application->id)],
         ]);
 
         $application->name_override = trim($this->editingName);
         $application->save();
+
+        $audit->record(AuditAction::APPLICATION_RENAME, AuditResult::SUCCESS, Application::class, $application->id, $application->displayName(), [
+            'server_id' => $this->server->id,
+            'old_name' => $oldName,
+            'new_name' => $application->displayName(),
+        ]);
 
         $this->editingApplicationId = null;
         $this->editingName = '';
@@ -869,15 +878,38 @@ new #[Title('Server')] class extends Component {
     }
 
     /**
+     * Live validation hint for invalid characters in the application name.
+     */
+    #[Computed]
+    public function editingNameHint(): ?string
+    {
+        if ($this->editingName === '') {
+            return null;
+        }
+
+        return preg_match('/^[A-Za-z0-9-]+$/', $this->editingName) ? null : __('Use letters, numbers, and hyphens only.');
+    }
+
+    /**
      * Reset an application name to its computed default.
      */
-    public function resetApplicationName(int $applicationId): void
+    public function resetApplicationName(int $applicationId, AuditLogger $audit): void
     {
         $application = Application::findOrFail($applicationId);
         $this->authorize('update', $application);
 
+        $oldName = $application->displayName();
+
         $application->name_override = null;
         $application->save();
+
+        $newName = $application->displayName();
+
+        $audit->record(AuditAction::APPLICATION_RENAME, AuditResult::SUCCESS, Application::class, $application->id, $newName, [
+            'server_id' => $this->server->id,
+            'old_name' => $oldName,
+            'new_name' => $newName,
+        ]);
 
         $this->editingApplicationId = null;
         $this->editingName = '';
@@ -1075,7 +1107,12 @@ new #[Title('Server')] class extends Component {
                                 <flux:table.cell data-test="application-name">
                                     @if ($this->editingApplicationId === $application->id)
                                         <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2">
-                                            <flux:input wire:model.live="editingName" class="w-full sm:w-auto flex-1" data-test="application-name-input" />
+                                            <div class="flex flex-col w-full sm:w-auto flex-1">
+                                                <flux:input wire:model.live="editingName" class="w-full" data-test="application-name-input" />
+                                                @if ($this->editingNameHint !== null)
+                                                    <flux:text class="mt-1 text-sm text-red-600 dark:text-red-400" data-test="application-name-hint">{{ $this->editingNameHint }}</flux:text>
+                                                @endif
+                                            </div>
                                             <flux:button wire:click="saveApplicationName" variant="primary" size="sm" class="w-full sm:w-auto" data-test="application-save">
                                                 {{ __('Save') }}
                                             </flux:button>
