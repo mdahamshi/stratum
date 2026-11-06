@@ -7,6 +7,7 @@ use App\Enums\ServerConnectionStatus;
 use App\Enums\SizeUnresolvedReason;
 use App\Jobs\ServerDiscoveryJob;
 use App\Models\Application;
+use App\Models\ApplicationIdentityProposal;
 use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\BackupDestination;
@@ -1455,4 +1456,241 @@ test('a successful reset writes one application.rename audit row with the old ov
         ->and($log->context['old_name'])->toBe('Custom Name')
         ->and($log->context['new_name'])->toBe('Jellyfin')
         ->and(AuditLog::where('action', AuditAction::APPLICATION_RENAME)->where('resource_id', $app->id)->count())->toBe(1);
+});
+
+test('a pending proposal renders the identity confirmation prompt with candidate names', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    // Create candidate application (existing)
+    $candidate = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Jellyfin',
+        'container_name' => 'jellyfin-old',
+        'slug' => 'jellyfin-old',
+    ]);
+    StorageItem::factory()->forApplication($candidate, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    // Create new application (created during ambiguous discovery)
+    $newApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Jellyfin',
+        'container_name' => 'jellyfin-new',
+        'slug' => 'jellyfin-new',
+    ]);
+    StorageItem::factory()->forApplication($newApp, 'jellyfin_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    // Create a pending proposal
+    $proposal = ApplicationIdentityProposal::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $newApp->id,
+        'candidate_application_ids' => [$candidate->id],
+        'status' => 'pending',
+        'resolved_at' => null,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk()
+        ->assertSee('identity-prompt')
+        ->assertSee('Looks like a redeploy of')
+        ->assertSee($candidate->displayName())
+        ->assertSee('Same app?')
+        ->assertSee('identity-confirm')
+        ->assertSee('identity-reject')
+        ->assertSee('identityCandidateSelection['.$proposal->id.']');
+});
+
+test('confirm removes the new application and keeps the candidate with updated facts', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $candidate = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Jellyfin',
+        'container_name' => 'jellyfin-old',
+        'slug' => 'jellyfin-old',
+        'image' => 'jellyfin:v1',
+    ]);
+    StorageItem::factory()->forApplication($candidate, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $newApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Jellyfin',
+        'container_name' => 'jellyfin-new',
+        'slug' => 'jellyfin-new',
+        'image' => 'jellyfin:v2',
+    ]);
+    StorageItem::factory()->forApplication($newApp, 'jellyfin_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $proposal = ApplicationIdentityProposal::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $newApp->id,
+        'candidate_application_ids' => [$candidate->id],
+        'status' => 'pending',
+        'resolved_at' => null,
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->set('identityCandidateSelection', [$proposal->id => $candidate->id])
+        ->call('confirmApplicationIdentity', $proposal->id)
+        ->assertHasNoErrors();
+
+    // The new application should be deleted
+    expect(Application::find($newApp->id))->toBeNull();
+
+    // The candidate should still exist and have the new application's facts
+    expect(Application::find($candidate->id))->not()->toBeNull()
+        ->and($candidate->fresh()->container_name)->toBe('jellyfin-new')
+        ->and($candidate->fresh()->image)->toBe('jellyfin:v2');
+
+    // Storage items should be repointed to the candidate
+    expect(StorageItem::where('application_id', $candidate->id)->count())->toBe(2);
+
+    // Proposal should be resolved
+    expect($proposal->fresh()->status)->toBe('confirmed')
+        ->and($proposal->fresh()->resolved_at)->not()->toBeNull();
+});
+
+test('reject keeps the new application separate and resolves the proposal', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $candidate = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Jellyfin',
+        'container_name' => 'jellyfin-old',
+        'slug' => 'jellyfin-old',
+    ]);
+    StorageItem::factory()->forApplication($candidate, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $newApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Jellyfin',
+        'container_name' => 'jellyfin-new',
+        'slug' => 'jellyfin-new',
+    ]);
+    StorageItem::factory()->forApplication($newApp, 'jellyfin_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $proposal = ApplicationIdentityProposal::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $newApp->id,
+        'candidate_application_ids' => [$candidate->id],
+        'status' => 'pending',
+        'resolved_at' => null,
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('rejectApplicationIdentity', $proposal->id)
+        ->assertHasNoErrors();
+
+    // Both applications should still exist
+    expect(Application::find($candidate->id))->not()->toBeNull()
+        ->and(Application::find($newApp->id))->not()->toBeNull();
+
+    // Storage items should remain on their respective applications
+    expect(StorageItem::where('application_id', $candidate->id)->count())->toBe(1)
+        ->and(StorageItem::where('application_id', $newApp->id)->count())->toBe(1);
+
+    // Proposal should be resolved as rejected
+    expect($proposal->fresh()->status)->toBe('rejected')
+        ->and($proposal->fresh()->resolved_at)->not()->toBeNull();
+});
+
+test('a non-owner cannot confirm an application identity proposal', function (): void {
+    $owner = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $owner->id]);
+
+    $candidate = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin']);
+    StorageItem::factory()->forApplication($candidate, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $newApp = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin']);
+    StorageItem::factory()->forApplication($newApp, 'jellyfin_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $proposal = ApplicationIdentityProposal::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $newApp->id,
+        'candidate_application_ids' => [$candidate->id],
+        'status' => 'pending',
+        'resolved_at' => null,
+    ]);
+
+    // Non-owner cannot even view the page
+    $this->actingAs(User::factory()->create())
+        ->get(route('servers.show', $server))
+        ->assertForbidden();
+});
+
+test('a non-owner cannot reject an application identity proposal', function (): void {
+    $owner = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $owner->id]);
+
+    $candidate = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin']);
+    StorageItem::factory()->forApplication($candidate, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $newApp = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin']);
+    StorageItem::factory()->forApplication($newApp, 'jellyfin_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $proposal = ApplicationIdentityProposal::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $newApp->id,
+        'candidate_application_ids' => [$candidate->id],
+        'status' => 'pending',
+        'resolved_at' => null,
+    ]);
+
+    $this->actingAs(User::factory()->create())
+        ->get(route('servers.show', $server))
+        ->assertForbidden();
+});
+
+test('multiple candidates render a select dropdown', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $candidate1 = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Jellyfin',
+        'container_name' => 'jellyfin-1',
+        'slug' => 'jellyfin-1',
+    ]);
+    StorageItem::factory()->forApplication($candidate1, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $candidate2 = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Jellyfin',
+        'container_name' => 'jellyfin-2',
+        'slug' => 'jellyfin-2',
+    ]);
+    StorageItem::factory()->forApplication($candidate2, 'jellyfin_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $newApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Jellyfin',
+        'container_name' => 'jellyfin-new',
+        'slug' => 'jellyfin-new',
+    ]);
+    StorageItem::factory()->forApplication($newApp, 'jellyfin_logs', '/logs')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $proposal = ApplicationIdentityProposal::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $newApp->id,
+        'candidate_application_ids' => [$candidate1->id, $candidate2->id],
+        'status' => 'pending',
+        'resolved_at' => null,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk()
+        ->assertSee('identity-prompt')
+        ->assertSee('Looks like a redeploy of')
+        ->assertSee($candidate1->displayName())
+        ->assertSee($candidate2->displayName())
+        ->assertSee('identity-candidate-select')
+        ->assertSee('identityCandidateSelection.'.$proposal->id);
 });

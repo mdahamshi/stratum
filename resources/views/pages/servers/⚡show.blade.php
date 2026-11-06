@@ -8,6 +8,7 @@ use App\Enums\ProxmoxGuestType;
 use App\Enums\ServerConnectionStatus;
 use App\Jobs\ServerDiscoveryJob;
 use App\Models\Application;
+use App\Models\ApplicationIdentityProposal;
 use App\Models\Backup;
 use App\Models\BackupRepository;
 use App\Models\DiskLayoutAdvisory;
@@ -24,6 +25,7 @@ use App\Services\DiskLayout\EscalationResolver;
 use App\Services\DiskLayout\ScriptGenerator;
 use App\Services\Measurements\DiskFootprintCalculator;
 use App\Services\Measurements\DiskUsageReadings;
+use App\Services\StorageDiscovery\ApplicationIdentityMerger;
 use App\Services\StorageDiscovery\ApplicationNaming;
 use App\Services\StorageDiscovery\MountSourceResolver;
 use App\Support\ByteSize;
@@ -63,6 +65,13 @@ new #[Title('Server')] class extends Component {
     public ?int $editingApplicationId = null;
 
     public string $editingName = '';
+
+    /**
+     * Identity candidate selection per proposal, keyed by proposal id.
+     *
+     * @var array<int, int>
+     */
+    public array $identityCandidateSelection = [];
 
     public function dismissScanBar(): void
     {
@@ -918,6 +927,75 @@ new #[Title('Server')] class extends Component {
 
         Flux::toast(variant: 'success', text: __('Application name reset to default.'));
     }
+
+    /**
+     * Pending identity proposals for this server with their candidate applications.
+     *
+     * @return Collection<int, ApplicationIdentityProposal>
+     */
+    #[Computed]
+    public function pendingIdentityProposals(): Collection
+    {
+        $proposals = ApplicationIdentityProposal::query()->where('server_id', $this->server->id)->where('status', 'pending')->with('application')->get();
+
+        // Load candidate applications for each proposal
+        $allCandidateIds = $proposals->flatMap(fn($p) => $p->candidate_application_ids ?? [])->unique()->values();
+        $candidates = Application::query()->whereIn('id', $allCandidateIds)->with('storageItems')->get()->keyBy('id');
+
+        foreach ($proposals as $proposal) {
+            $proposal->setRelation(
+                'candidateApplications',
+                collect($proposal->candidate_application_ids ?? [])
+                    ->map(fn(int $id) => $candidates->get($id))
+                    ->filter()
+                    ->values(),
+            );
+        }
+
+        return $proposals;
+    }
+
+    /**
+     * Confirm an application identity proposal by merging into a candidate.
+     */
+    public function confirmApplicationIdentity(int $proposalId): void
+    {
+        $proposal = ApplicationIdentityProposal::findOrFail($proposalId);
+        $this->authorize('update', $proposal->application);
+
+        $candidateId = $this->identityCandidateSelection[$proposalId] ?? null;
+
+        if ($candidateId === null) {
+            Flux::toast(variant: 'danger', text: __('Please select a candidate application.'));
+
+            return;
+        }
+
+        $merger = app(ApplicationIdentityMerger::class);
+        $merger->confirm($proposal, $candidateId);
+
+        Flux::toast(variant: 'success', text: __('Application identity confirmed.'));
+
+        // Refresh computed properties
+        unset($this->pendingIdentityProposals, $this->applications, $this->storageItems);
+    }
+
+    /**
+     * Reject an application identity proposal, keeping both applications.
+     */
+    public function rejectApplicationIdentity(int $proposalId): void
+    {
+        $proposal = ApplicationIdentityProposal::findOrFail($proposalId);
+        $this->authorize('update', $proposal->application);
+
+        $merger = app(ApplicationIdentityMerger::class);
+        $merger->reject($proposal);
+
+        Flux::toast(variant: 'success', text: __('Application identity rejected. Both applications kept separate.'));
+
+        // Refresh computed properties
+        unset($this->pendingIdentityProposals, $this->applications, $this->storageItems);
+    }
 };
 ?>
 
@@ -1103,6 +1181,12 @@ new #[Title('Server')] class extends Component {
 
                     <flux:table.rows>
                         @foreach ($this->applications as $application)
+                            {{-- Check if this application has a pending identity proposal --}}
+                            @php
+                                $proposal = $this->pendingIdentityProposals->firstWhere('application_id', $application->id);
+                                $candidates = $proposal?->candidateApplications ?? collect();
+                            @endphp
+
                             <flux:table.row :key="$application->id">
                                 <flux:table.cell data-test="application-name">
                                     @if ($this->editingApplicationId === $application->id)
@@ -1127,6 +1211,48 @@ new #[Title('Server')] class extends Component {
                                         </div>
                                     @else
                                         {{ $application->displayName() }}
+                                    @endif
+
+                                    {{-- Identity confirmation prompt for new applications with pending proposals --}}
+                                    @if ($proposal && $candidates->isNotEmpty())
+                                        <div class="mt-3 p-3 bg-amber-50 dark:bg-amber-950/40 rounded-lg border border-amber-200 dark:border-amber-900" data-test="identity-prompt">
+                                            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+                                                <div class="flex items-center gap-2">
+                                                    <flux:badge color="amber" data-test="identity-badge">{{ __('Needs confirmation') }}</flux:badge>
+                                                    <flux:text class="text-sm text-amber-800 dark:text-amber-200">
+                                                        {{ __('Looks like a redeploy of') }}
+                                                        @if ($candidates->count() === 1)
+                                                            <strong>{{ $candidates->first()->displayName() }}</strong>.
+                                                        @else
+                                                            <strong>{{ $candidates->map(fn($c) => $c->displayName())->join(', ') }}</strong>.
+                                                        @endif
+                                                        {{ __('Same app?') }}
+                                                    </flux:text>
+                                                </div>
+
+                                                <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2">
+                                                    @if ($candidates->count() === 1)
+                                                        {{-- Single candidate: no select needed --}}
+                                                        <input type="hidden" wire:model="identityCandidateSelection.{{ $proposal->id }}" name="identityCandidateSelection[{{ $proposal->id }}]" value="{{ $candidates->first()->id }}" />
+                                                    @else
+                                                        {{-- Multiple candidates: show select --}}
+                                                        <flux:select wire:model="identityCandidateSelection.{{ $proposal->id }}" class="w-full sm:w-auto min-w-[160px]" data-test="identity-candidate-select" placeholder="{{ __('Select candidate') }}">
+                                                            @foreach ($candidates as $candidate)
+                                                                <flux:select.option value="{{ $candidate->id }}">{{ $candidate->displayName() }}</flux:select.option>
+                                                            @endforeach
+                                                        </flux:select>
+                                                    @endif
+
+                                                    <flux:button wire:click="confirmApplicationIdentity({{ $proposal->id }})" variant="primary" size="sm" data-test="identity-confirm">
+                                                        {{ __('Confirm') }}
+                                                    </flux:button>
+
+                                                    <flux:button wire:click="rejectApplicationIdentity({{ $proposal->id }})" variant="outline" size="sm" data-test="identity-reject">
+                                                        {{ __('Reject') }}
+                                                    </flux:button>
+                                                </div>
+                                            </div>
+                                        </div>
                                     @endif
                                 </flux:table.cell>
 

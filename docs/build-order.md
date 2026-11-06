@@ -709,3 +709,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-06 task-687 Add an editable application name override
 - 2026-11-06 task-689 Add an Applications table with inline rename and reset
 - 2026-11-06 task-690 Harden the application rename form
+- 2026-11-06 task-691 Confirm a possible application redeploy
