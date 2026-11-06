@@ -10,7 +10,7 @@ use App\Jobs\ServerDiscoveryJob;
 use App\Models\Application;
 use App\Models\ApplicationIdentityProposal;
 use App\Models\Backup;
-use App\Models\BackupExclusion;
+use App\Models\ComposeStack;
 use App\Models\BackupRepository;
 use App\Models\DiskLayoutAdvisory;
 use App\Models\DiskUsageSnapshot;
@@ -1180,21 +1180,37 @@ new #[Title('Server')] class extends Component {
     /**
      * Exclude a compose stack from backups.
      *
-     * Creates a BackupExclusion for the server + (compose_project, compose_working_dir).
+     * Creates or updates a ComposeStack row for the server + (compose_project, compose_working_dir).
+     * Sets excluded_at to now.
      */
     public function excludeStack(string $composeProject, string $composeWorkingDir, AuditLogger $audit): void
     {
         $this->authorize('update', $this->server);
 
-        // Check if already excluded
-        $existing = BackupExclusion::where('server_id', $this->server->id)->where('compose_project', $composeProject)->where('compose_working_dir', $composeWorkingDir)->first();
+        // Check if already excluded (has a ComposeStack row with excluded_at set)
+        $existing = ComposeStack::where('server_id', $this->server->id)->where('compose_project', $composeProject)->where('compose_working_dir', $composeWorkingDir)->first();
 
         if ($existing) {
-            Flux::toast(variant: 'info', text: __('This stack is already excluded from backups.'));
+            if ($existing->excluded_at !== null) {
+                Flux::toast(variant: 'info', text: __('This stack is already excluded from backups.'));
 
-            $this->closeExcludeStackModal();
+                $this->closeExcludeStackModal();
 
-            return;
+                return;
+            }
+
+            // Row exists but not excluded (e.g., has name_override but excluded_at is null)
+            // Update it to set excluded_at
+            $existing->excluded_at = now();
+            $existing->save();
+        } else {
+            // Create new exclusion row
+            $existing = ComposeStack::create([
+                'server_id' => $this->server->id,
+                'compose_project' => $composeProject,
+                'compose_working_dir' => $composeWorkingDir,
+                'excluded_at' => now(),
+            ]);
         }
 
         // Get the applications in this stack to list affected services
@@ -1202,14 +1218,7 @@ new #[Title('Server')] class extends Component {
 
         $serviceNames = $apps->pluck('compose_service')->filter()->values()->all();
 
-        $exclusion = BackupExclusion::create([
-            'server_id' => $this->server->id,
-            'compose_project' => $composeProject,
-            'compose_working_dir' => $composeWorkingDir,
-            'excluded_at' => now(),
-        ]);
-
-        $audit->record(AuditAction::BACKUP_EXCLUSION_EXCLUDE, AuditResult::SUCCESS, BackupExclusion::class, $exclusion->getKey(), $composeProject, [
+        $audit->record(AuditAction::BACKUP_EXCLUSION_EXCLUDE, AuditResult::SUCCESS, ComposeStack::class, $existing->getKey(), $composeProject, [
             'server_id' => $this->server->id,
             'compose_project' => $composeProject,
             'compose_working_dir' => $composeWorkingDir,
@@ -1227,15 +1236,16 @@ new #[Title('Server')] class extends Component {
     /**
      * Include a previously excluded compose stack in backups.
      *
-     * Deletes the BackupExclusion for the server + (compose_project, compose_working_dir).
+     * Clears excluded_at on the ComposeStack row. Deletes the row only when
+     * name_override is null (no user-assigned name to preserve).
      */
     public function includeStack(string $composeProject, string $composeWorkingDir, AuditLogger $audit): void
     {
         $this->authorize('update', $this->server);
 
-        $exclusion = BackupExclusion::where('server_id', $this->server->id)->where('compose_project', $composeProject)->where('compose_working_dir', $composeWorkingDir)->first();
+        $stack = ComposeStack::where('server_id', $this->server->id)->where('compose_project', $composeProject)->where('compose_working_dir', $composeWorkingDir)->first();
 
-        if (!$exclusion) {
+        if (!$stack || $stack->excluded_at === null) {
             Flux::toast(variant: 'info', text: __('This stack is not excluded from backups.'));
 
             $this->closeIncludeStackModal();
@@ -1248,11 +1258,19 @@ new #[Title('Server')] class extends Component {
 
         $serviceNames = $apps->pluck('compose_service')->filter()->values()->all();
 
-        $exclusionId = $exclusion->getKey();
+        $stackId = $stack->getKey();
+        $hasNameOverride = $stack->name_override !== null;
 
-        $exclusion->delete();
+        if ($hasNameOverride) {
+            // Preserve the row with name_override, just clear excluded_at
+            $stack->excluded_at = null;
+            $stack->save();
+        } else {
+            // No name override, safe to delete the row
+            $stack->delete();
+        }
 
-        $audit->record(AuditAction::BACKUP_EXCLUSION_INCLUDE, AuditResult::SUCCESS, BackupExclusion::class, $exclusionId, $composeProject, [
+        $audit->record(AuditAction::BACKUP_EXCLUSION_INCLUDE, AuditResult::SUCCESS, ComposeStack::class, $stackId, $composeProject, [
             'server_id' => $this->server->id,
             'compose_project' => $composeProject,
             'compose_working_dir' => $composeWorkingDir,

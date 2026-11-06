@@ -11,9 +11,9 @@ use App\Models\ApplicationIdentityProposal;
 use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\BackupDestination;
-use App\Models\BackupExclusion;
 use App\Models\BackupPlan;
 use App\Models\BackupRepository;
+use App\Models\ComposeStack;
 use App\Models\DiskUsageSnapshot;
 use App\Models\HostFact;
 use App\Models\Report;
@@ -2494,14 +2494,14 @@ test('excluding a stack writes one exclusion and audits; including deletes', fun
         ->call('excludeStack', 'mystack', '/opt/mystack')
         ->assertSee('Excluded from backups');
 
-    expect(BackupExclusion::where('server_id', $server->id)->where('compose_project', 'mystack')->where('compose_working_dir', '/opt/mystack')->count())->toBe(1);
+    expect(ComposeStack::where('server_id', $server->id)->where('compose_project', 'mystack')->where('compose_working_dir', '/opt/mystack')->count())->toBe(1);
     expect(AuditLog::where('action', AuditAction::BACKUP_EXCLUSION_EXCLUDE->value)->count())->toBe(1);
 
     Livewire::test('pages::servers.show', ['server' => $server])
         ->call('includeStack', 'mystack', '/opt/mystack')
         ->assertDontSee('Excluded from backups');
 
-    expect(BackupExclusion::where('server_id', $server->id)->where('compose_project', 'mystack')->where('compose_working_dir', '/opt/mystack')->count())->toBe(0);
+    expect(ComposeStack::where('server_id', $server->id)->where('compose_project', 'mystack')->where('compose_working_dir', '/opt/mystack')->count())->toBe(0);
     expect(AuditLog::where('action', AuditAction::BACKUP_EXCLUSION_INCLUDE->value)->count())->toBe(1);
 });
 
@@ -2557,7 +2557,7 @@ test('stack exclusion actions render quote-safe with apostrophe in compose_worki
     $component->call('excludeStack', 'bobstack', "/opt/Bob's app")
         ->assertSee('Excluded from backups');
 
-    expect(BackupExclusion::where('server_id', $server->id)->where('compose_project', 'bobstack')->where('compose_working_dir', "/opt/Bob's app")->count())->toBe(1);
+    expect(ComposeStack::where('server_id', $server->id)->where('compose_project', 'bobstack')->where('compose_working_dir', "/opt/Bob's app")->count())->toBe(1);
     expect(AuditLog::where('action', AuditAction::BACKUP_EXCLUSION_EXCLUDE->value)->count())->toBe(1);
 
     // Verify include also works
@@ -2565,6 +2565,6 @@ test('stack exclusion actions render quote-safe with apostrophe in compose_worki
     $component2->call('includeStack', 'bobstack', "/opt/Bob's app")
         ->assertDontSee('Excluded from backups');
 
-    expect(BackupExclusion::where('server_id', $server->id)->where('compose_project', 'bobstack')->where('compose_working_dir', "/opt/Bob's app")->count())->toBe(0);
+    expect(ComposeStack::where('server_id', $server->id)->where('compose_project', 'bobstack')->where('compose_working_dir', "/opt/Bob's app")->count())->toBe(0);
     expect(AuditLog::where('action', AuditAction::BACKUP_EXCLUSION_INCLUDE->value)->count())->toBe(1);
 });

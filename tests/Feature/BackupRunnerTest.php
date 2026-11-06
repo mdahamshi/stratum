@@ -14,10 +14,10 @@ use App\Models\Application;
 use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\BackupDestination;
-use App\Models\BackupExclusion;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
 use App\Models\BackupRepository;
+use App\Models\ComposeStack;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Notifications\BackupCompletedWithSkipsNotification;
@@ -5326,7 +5326,7 @@ JSON,
     ]);
 
     // Create a stack exclusion for the excluded app's project
-    BackupExclusion::create([
+    ComposeStack::create([
         'server_id' => $server->id,
         'compose_project' => 'excludedproject',
         'compose_working_dir' => '/home/user/excludedproject',

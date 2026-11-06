@@ -2,15 +2,15 @@
 
 namespace Database\Factories;
 
-use App\Models\BackupExclusion;
+use App\Models\ComposeStack;
 use App\Models\Server;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Carbon;
 
 /**
- * @extends Factory<BackupExclusion>
+ * @extends Factory<ComposeStack>
  */
-class BackupExclusionFactory extends Factory
+class ComposeStackFactory extends Factory
 {
     /**
      * Define the model's default state.
@@ -23,6 +23,7 @@ class BackupExclusionFactory extends Factory
             'server_id' => Server::factory(),
             'compose_project' => fake()->randomElement(['jellyfin', 'immich', 'postgres', 'plex', 'redis', 'nginx']),
             'compose_working_dir' => '',
+            'name_override' => null,
             'excluded_at' => Carbon::now(),
         ];
     }

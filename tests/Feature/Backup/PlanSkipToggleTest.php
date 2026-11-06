@@ -2,10 +2,10 @@
 
 use App\Enums\Policy;
 use App\Models\Application;
-use App\Models\BackupExclusion;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
 use App\Models\Classification;
+use App\Models\ComposeStack;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
@@ -96,7 +96,7 @@ test('exclusion-SKIP item shows excluded badge and no manual Skip action', funct
     Classification::factory()->persistent()->create(['storage_item_id' => $item->id]);
 
     // Create the stack exclusion
-    BackupExclusion::create([
+    ComposeStack::create([
         'server_id' => $this->server->id,
         'compose_project' => 'jellyfin',
         'compose_working_dir' => '/opt/docker/jellyfin',

@@ -5,10 +5,10 @@ use App\Enums\Policy;
 use App\Enums\Tier;
 use App\Exceptions\PlanBlockedException;
 use App\Models\Application;
-use App\Models\BackupExclusion;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
 use App\Models\Classification;
+use App\Models\ComposeStack;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
@@ -939,7 +939,7 @@ test('stack exclusion turns every item of every service in that project into SKI
     ])->create(['storage_item_id' => $mediaItem->id]);
 
     // Create the stack exclusion
-    BackupExclusion::create([
+    ComposeStack::create([
         'server_id' => $this->server->id,
         'compose_project' => 'jellyfin',
         'compose_working_dir' => '/opt/docker/jellyfin',
@@ -999,7 +999,7 @@ test('service created later in the same excluded project is skipped with no new 
     ]);
 
     // Create the stack exclusion
-    BackupExclusion::create([
+    ComposeStack::create([
         'server_id' => $this->server->id,
         'compose_project' => 'jellyfin',
         'compose_working_dir' => '/opt/docker/jellyfin',
@@ -1142,7 +1142,7 @@ test('excluded UNKNOWN item does not block plan finalization', function (): void
     ]);
 
     // Create the stack exclusion
-    BackupExclusion::create([
+    ComposeStack::create([
         'server_id' => $this->server->id,
         'compose_project' => 'jellyfin',
         'compose_working_dir' => '/opt/docker/jellyfin',

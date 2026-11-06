@@ -3,7 +3,7 @@
 namespace Tests\Feature\Backup;
 
 use App\Models\Application;
-use App\Models\BackupExclusion;
+use App\Models\ComposeStack;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\Backup\BackupExclusionSet;
@@ -17,19 +17,19 @@ class BackupExclusionTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_backup_exclusions_table_has_required_columns(): void
+    public function test_compose_stacks_table_has_required_columns(): void
     {
         $user = User::factory()->create();
         $server = Server::factory()->create(['user_id' => $user->id]);
 
-        $exclusion = BackupExclusion::create([
+        $exclusion = ComposeStack::create([
             'server_id' => $server->id,
             'compose_project' => 'jellyfin',
             'compose_working_dir' => '/opt/docker/jellyfin',
             'excluded_at' => Carbon::now(),
         ]);
 
-        $this->assertDatabaseHas('backup_exclusions', [
+        $this->assertDatabaseHas('compose_stacks', [
             'id' => $exclusion->id,
             'server_id' => $server->id,
             'compose_project' => 'jellyfin',
@@ -41,12 +41,12 @@ class BackupExclusionTest extends TestCase
         $this->assertInstanceOf(CarbonInterface::class, $exclusion->updated_at);
     }
 
-    public function test_backup_exclusion_unique_index_rejects_duplicate_stack(): void
+    public function test_compose_stack_unique_index_rejects_duplicate_stack(): void
     {
         $user = User::factory()->create();
         $server = Server::factory()->create(['user_id' => $user->id]);
 
-        BackupExclusion::create([
+        ComposeStack::create([
             'server_id' => $server->id,
             'compose_project' => 'jellyfin',
             'compose_working_dir' => '/opt/docker/jellyfin',
@@ -54,9 +54,9 @@ class BackupExclusionTest extends TestCase
         ]);
 
         $this->expectException(QueryException::class);
-        $this->expectExceptionMessage('idx_backup_exclusions_server_stack');
+        $this->expectExceptionMessage('idx_compose_stacks_server_stack');
 
-        BackupExclusion::create([
+        ComposeStack::create([
             'server_id' => $server->id,
             'compose_project' => 'jellyfin',
             'compose_working_dir' => '/opt/docker/jellyfin',
@@ -64,59 +64,110 @@ class BackupExclusionTest extends TestCase
         ]);
     }
 
-    public function test_backup_exclusion_unique_index_allows_different_working_dir(): void
+    public function test_compose_stack_unique_index_allows_different_working_dir(): void
     {
         $user = User::factory()->create();
         $server = Server::factory()->create(['user_id' => $user->id]);
 
-        BackupExclusion::create([
+        ComposeStack::create([
             'server_id' => $server->id,
             'compose_project' => 'jellyfin',
             'compose_working_dir' => '/opt/docker/jellyfin',
             'excluded_at' => Carbon::now(),
         ]);
 
-        $exclusion2 = BackupExclusion::create([
+        $exclusion2 = ComposeStack::create([
             'server_id' => $server->id,
             'compose_project' => 'jellyfin',
             'compose_working_dir' => '/opt/docker/jellyfin-v2',
             'excluded_at' => Carbon::now(),
         ]);
 
-        $this->assertDatabaseCount('backup_exclusions', 2);
+        $this->assertDatabaseCount('compose_stacks', 2);
         $this->assertEquals('/opt/docker/jellyfin-v2', $exclusion2->compose_working_dir);
     }
 
-    public function test_backup_exclusion_unique_index_allows_different_server(): void
+    public function test_compose_stack_unique_index_allows_different_server(): void
     {
         $user = User::factory()->create();
         $server1 = Server::factory()->create(['user_id' => $user->id]);
         $server2 = Server::factory()->create(['user_id' => $user->id]);
 
-        BackupExclusion::create([
+        ComposeStack::create([
             'server_id' => $server1->id,
             'compose_project' => 'jellyfin',
             'compose_working_dir' => '/opt/docker/jellyfin',
             'excluded_at' => Carbon::now(),
         ]);
 
-        $exclusion2 = BackupExclusion::create([
+        $exclusion2 = ComposeStack::create([
             'server_id' => $server2->id,
             'compose_project' => 'jellyfin',
             'compose_working_dir' => '/opt/docker/jellyfin',
             'excluded_at' => Carbon::now(),
         ]);
 
-        $this->assertDatabaseCount('backup_exclusions', 2);
+        $this->assertDatabaseCount('compose_stacks', 2);
         $this->assertEquals($server2->id, $exclusion2->server_id);
     }
 
-    public function test_backup_exclusion_belongs_to_server(): void
+    public function test_compose_stack_unique_index_on_name_override(): void
     {
         $user = User::factory()->create();
         $server = Server::factory()->create(['user_id' => $user->id]);
 
-        $exclusion = BackupExclusion::factory()->create([
+        ComposeStack::create([
+            'server_id' => $server->id,
+            'compose_project' => 'jellyfin',
+            'compose_working_dir' => '/opt/docker/jellyfin',
+            'name_override' => 'my-jellyfin',
+            'excluded_at' => Carbon::now(),
+        ]);
+
+        $this->expectException(QueryException::class);
+        $this->expectExceptionMessage('idx_compose_stacks_server_name');
+
+        ComposeStack::create([
+            'server_id' => $server->id,
+            'compose_project' => 'immich',
+            'compose_working_dir' => '/opt/docker/immich',
+            'name_override' => 'my-jellyfin',
+            'excluded_at' => Carbon::now(),
+        ]);
+    }
+
+    public function test_compose_stack_name_override_unique_allows_null(): void
+    {
+        $user = User::factory()->create();
+        $server = Server::factory()->create(['user_id' => $user->id]);
+
+        ComposeStack::create([
+            'server_id' => $server->id,
+            'compose_project' => 'jellyfin',
+            'compose_working_dir' => '/opt/docker/jellyfin',
+            'name_override' => null,
+            'excluded_at' => Carbon::now(),
+        ]);
+
+        // Multiple rows with null name_override should be allowed (unique index ignores nulls)
+        $exclusion2 = ComposeStack::create([
+            'server_id' => $server->id,
+            'compose_project' => 'immich',
+            'compose_working_dir' => '/opt/docker/immich',
+            'name_override' => null,
+            'excluded_at' => Carbon::now(),
+        ]);
+
+        $this->assertDatabaseCount('compose_stacks', 2);
+        $this->assertNull($exclusion2->name_override);
+    }
+
+    public function test_compose_stack_belongs_to_server(): void
+    {
+        $user = User::factory()->create();
+        $server = Server::factory()->create(['user_id' => $user->id]);
+
+        $exclusion = ComposeStack::factory()->create([
             'server_id' => $server->id,
         ]);
 
@@ -124,11 +175,11 @@ class BackupExclusionTest extends TestCase
         $this->assertEquals($server->id, $exclusion->server->id);
     }
 
-    public function test_backup_exclusion_factory_creates_valid_record(): void
+    public function test_compose_stack_factory_creates_valid_record(): void
     {
-        $exclusion = BackupExclusion::factory()->create();
+        $exclusion = ComposeStack::factory()->create();
 
-        $this->assertDatabaseHas('backup_exclusions', [
+        $this->assertDatabaseHas('compose_stacks', [
             'id' => $exclusion->id,
         ]);
         $this->assertNotNull($exclusion->server_id);
@@ -193,7 +244,7 @@ class BackupExclusionTest extends TestCase
         $server = Server::factory()->create(['user_id' => $user->id]);
 
         // Create a stack exclusion with compose_working_dir = '' (empty string)
-        $exclusion = BackupExclusion::create([
+        $exclusion = ComposeStack::create([
             'server_id' => $server->id,
             'compose_project' => 'jellyfin',
             'compose_working_dir' => '',
@@ -217,5 +268,86 @@ class BackupExclusionTest extends TestCase
         $this->assertTrue($exclusionSet->excludes($application), 'excludes() should match when application has null compose_working_dir and exclusion has empty string');
         $this->assertNotNull($exclusionSet->matchingStackExclusion($application), 'matchingStackExclusion() should return the exclusion when application has null compose_working_dir and exclusion has empty string');
         $this->assertEquals($exclusion->id, $exclusionSet->matchingStackExclusion($application)?->id);
+    }
+
+    public function test_compose_stack_excluded_at_can_be_null(): void
+    {
+        $user = User::factory()->create();
+        $server = Server::factory()->create(['user_id' => $user->id]);
+
+        // Create a ComposeStack row without exclusion (just for naming)
+        $stack = ComposeStack::create([
+            'server_id' => $server->id,
+            'compose_project' => 'jellyfin',
+            'compose_working_dir' => '/opt/docker/jellyfin',
+            'name_override' => 'my-jellyfin',
+            'excluded_at' => null,
+        ]);
+
+        $this->assertNull($stack->excluded_at);
+        $this->assertEquals('my-jellyfin', $stack->name_override);
+    }
+
+    public function test_stack_exclusion_excludes_when_excluded_at_set(): void
+    {
+        $user = User::factory()->create();
+        $server = Server::factory()->create(['user_id' => $user->id]);
+
+        // Create a stack exclusion with excluded_at set
+        $exclusion = ComposeStack::create([
+            'server_id' => $server->id,
+            'compose_project' => 'jellyfin',
+            'compose_working_dir' => '/opt/docker/jellyfin',
+            'excluded_at' => Carbon::now(),
+        ]);
+
+        // Create an application in that stack
+        $application = Application::factory()->create([
+            'server_id' => $server->id,
+            'compose_project' => 'jellyfin',
+            'compose_working_dir' => '/opt/docker/jellyfin',
+        ]);
+
+        // Build the exclusion set
+        $exclusionSet = new BackupExclusionSet(
+            [$exclusion->compose_project.':'.$exclusion->compose_working_dir => $exclusion],
+            []
+        );
+
+        // Should be excluded
+        $this->assertTrue($exclusionSet->excludes($application));
+        $this->assertNotNull($exclusionSet->matchingStackExclusion($application));
+    }
+
+    public function test_stack_exclusion_does_not_exclude_when_excluded_at_null(): void
+    {
+        $user = User::factory()->create();
+        $server = Server::factory()->create(['user_id' => $user->id]);
+
+        // Create a ComposeStack row with excluded_at = null (just for naming)
+        $exclusion = ComposeStack::create([
+            'server_id' => $server->id,
+            'compose_project' => 'jellyfin',
+            'compose_working_dir' => '/opt/docker/jellyfin',
+            'name_override' => 'my-jellyfin',
+            'excluded_at' => null,
+        ]);
+
+        // Create an application in that stack
+        $application = Application::factory()->create([
+            'server_id' => $server->id,
+            'compose_project' => 'jellyfin',
+            'compose_working_dir' => '/opt/docker/jellyfin',
+        ]);
+
+        // Build the exclusion set
+        $exclusionSet = new BackupExclusionSet(
+            [$exclusion->compose_project.':'.$exclusion->compose_working_dir => $exclusion],
+            []
+        );
+
+        // Should NOT be excluded because excluded_at is null
+        $this->assertFalse($exclusionSet->excludes($application));
+        $this->assertNull($exclusionSet->matchingStackExclusion($application));
     }
 }

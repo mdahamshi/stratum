@@ -6,8 +6,8 @@ use App\Enums\BackupStatus;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupDestination;
-use App\Models\BackupExclusion;
 use App\Models\BackupPlan;
+use App\Models\ComposeStack;
 use App\Models\Server;
 use App\Services\Backup\ComposeStagingEngine;
 use Illuminate\Support\Facades\Config;
@@ -1541,7 +1541,7 @@ it('excludes applications with backup exclusion from compose staging', function 
     ]);
 
     // Create a stack exclusion for the excluded app's project
-    BackupExclusion::create([
+    ComposeStack::create([
         'server_id' => $server->id,
         'compose_project' => 'excludedproject',
         'compose_working_dir' => '/home/user/excludedproject',

@@ -2,7 +2,7 @@
 
 namespace App\Models;
 
-use Database\Factories\BackupExclusionFactory;
+use Database\Factories\ComposeStackFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -14,14 +14,15 @@ use Illuminate\Support\Carbon;
  * @property int $server_id
  * @property string $compose_project
  * @property string $compose_working_dir
- * @property Carbon $excluded_at
+ * @property string|null $name_override
+ * @property Carbon|null $excluded_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['server_id', 'compose_project', 'compose_working_dir', 'excluded_at'])]
-class BackupExclusion extends Model
+#[Fillable(['server_id', 'compose_project', 'compose_working_dir', 'name_override', 'excluded_at'])]
+class ComposeStack extends Model
 {
-    /** @use HasFactory<BackupExclusionFactory> */
+    /** @use HasFactory<ComposeStackFactory> */
     use HasFactory;
 
     /**

@@ -3,13 +3,13 @@
 namespace App\Services\Backup;
 
 use App\Models\Application;
-use App\Models\BackupExclusion;
+use App\Models\ComposeStack;
 use App\Models\Server;
 
 /**
  * Resolves the backup exclusion set for a server.
  *
- * Loads all BackupExclusion rows for the server once per plan build,
+ * Loads all ComposeStack rows for the server once per plan build,
  * and builds a fast lookup structure.
  */
 final class BackupExclusionResolver
@@ -19,10 +19,11 @@ final class BackupExclusionResolver
      */
     public function forServer(Server $server): BackupExclusionSet
     {
-        // Load all stack exclusions for this server
-        $stackExclusions = BackupExclusion::where('server_id', $server->getKey())
+        // Load all stack exclusions for this server (only those with excluded_at set)
+        $stackExclusions = ComposeStack::where('server_id', $server->getKey())
+            ->whereNotNull('excluded_at')
             ->get()
-            ->keyBy(fn (BackupExclusion $e): string => $e->compose_project.':'.$e->compose_working_dir)
+            ->keyBy(fn (ComposeStack $e): string => $e->compose_project.':'.$e->compose_working_dir)
             ->all();
 
         // Load application IDs that have backup_excluded_at set (and no compose_project)

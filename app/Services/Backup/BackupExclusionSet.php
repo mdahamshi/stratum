@@ -3,7 +3,7 @@
 namespace App\Services\Backup;
 
 use App\Models\Application;
-use App\Models\BackupExclusion;
+use App\Models\ComposeStack;
 
 /**
  * A resolved set of backup exclusions for a server, allowing fast
@@ -18,11 +18,11 @@ use App\Models\BackupExclusion;
 final class BackupExclusionSet
 {
     /**
-     * @param  array<string, BackupExclusion>  $stackExclusions  Keyed by "project:working_dir"
+     * @param  array<string, ComposeStack>  $stackExclusions  Keyed by "project:working_dir"
      * @param  array<int, int>  $appExclusionIds  Application IDs that have backup_excluded_at set
      */
     public function __construct(
-        /** @var array<string, BackupExclusion> */
+        /** @var array<string, ComposeStack> */
         protected array $stackExclusions,
         protected array $appExclusionIds,
     ) {}
@@ -31,7 +31,7 @@ final class BackupExclusionSet
      * Returns true when the application is excluded from backups.
      *
      * An application is excluded when:
-     *   - It belongs to a compose project that has a stack exclusion row, OR
+     *   - It belongs to a compose project that has a stack exclusion row with excluded_at set, OR
      *   - It has no compose_project and its backup_excluded_at is set.
      */
     public function excludes(Application $app): bool
@@ -42,7 +42,9 @@ final class BackupExclusionSet
             $workingDir = $app->compose_working_dir ?? '';
             $key = $app->compose_project.':'.$workingDir;
 
-            return isset($this->stackExclusions[$key]);
+            $stack = $this->stackExclusions[$key] ?? null;
+
+            return $stack !== null && $stack->excluded_at !== null;
         }
 
         // Application exclusion: only when no compose_project and backup_excluded_at is set
@@ -53,14 +55,16 @@ final class BackupExclusionSet
      * Returns the matching stack exclusion row if the application is excluded
      * via a stack exclusion, or null otherwise.
      */
-    public function matchingStackExclusion(Application $app): ?BackupExclusion
+    public function matchingStackExclusion(Application $app): ?ComposeStack
     {
         // Normalize null compose_working_dir to empty string for matching
         if ($app->compose_project !== null) {
             $workingDir = $app->compose_working_dir ?? '';
             $key = $app->compose_project.':'.$workingDir;
 
-            return $this->stackExclusions[$key] ?? null;
+            $stack = $this->stackExclusions[$key] ?? null;
+
+            return $stack !== null && $stack->excluded_at !== null ? $stack : null;
         }
 
         return null;
