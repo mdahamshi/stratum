@@ -68,6 +68,10 @@ new #[Title('Server')] class extends Component {
 
     public string $editingName = '';
 
+    public ?string $editingStackKey = null; // "compose_project|compose_working_dir"
+
+    public string $editingStackName = '';
+
     public ?int $confirmingDismissApplicationId = null;
 
     /**
@@ -1019,6 +1023,147 @@ new #[Title('Server')] class extends Component {
     }
 
     /**
+     * Live validation hint for invalid characters in the stack name.
+     */
+    #[Computed]
+    public function editingStackNameHint(): ?string
+    {
+        if ($this->editingStackName === '') {
+            return null;
+        }
+
+        return preg_match('/^[A-Za-z0-9-]+$/', $this->editingStackName) ? null : __('Use letters, numbers, and hyphens only.');
+    }
+
+    /**
+     * Start editing a compose stack name.
+     */
+    public function startEditingStack(string $composeProject, string $composeWorkingDir): void
+    {
+        $this->authorize('update', $this->server);
+
+        $this->editingStackKey = $composeProject . '|' . $composeWorkingDir;
+
+        // Get the current stack label (override or computed)
+        $stack = ComposeStack::where('server_id', $this->server->id)->where('compose_project', $composeProject)->where('compose_working_dir', $composeWorkingDir)->first();
+
+        $computedLabel = $this->stackLabels[$composeProject . "\0" . $composeWorkingDir] ?? $composeProject;
+
+        $this->editingStackName = $stack?->name_override ?? $computedLabel;
+    }
+
+    /**
+     * Save the edited stack name.
+     */
+    public function saveStackName(AuditLogger $audit): void
+    {
+        if ($this->editingStackKey === null) {
+            return;
+        }
+
+        [$composeProject, $composeWorkingDir] = explode('|', $this->editingStackKey, 2);
+
+        $this->authorize('update', $this->server);
+
+        // Check if stack already exists to determine if we need to ignore it in unique validation
+        $existingStack = ComposeStack::where('server_id', $this->server->id)->where('compose_project', $composeProject)->where('compose_working_dir', $composeWorkingDir)->first();
+
+        $uniqueRule = Rule::unique('compose_stacks', 'name_override')->where('server_id', $this->server->id);
+        if ($existingStack) {
+            $uniqueRule->ignore($existingStack->id);
+        }
+
+        $this->validate([
+            'editingStackName' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9-]+$/', $uniqueRule],
+        ]);
+
+        $stack = ComposeStack::firstOrCreate(
+            [
+                'server_id' => $this->server->id,
+                'compose_project' => $composeProject,
+                'compose_working_dir' => $composeWorkingDir,
+            ],
+            [
+                'name_override' => trim($this->editingStackName),
+            ],
+        );
+
+        // If the stack already existed, update the name_override
+        if ($stack->wasRecentlyCreated === false) {
+            $oldLabel = $stack->name_override ?? ($this->stackLabels[$composeProject . "\0" . $composeWorkingDir] ?? $composeProject);
+            $stack->name_override = trim($this->editingStackName);
+            $stack->save();
+        } else {
+            $oldLabel = $this->stackLabels[$composeProject . "\0" . $composeWorkingDir] ?? $composeProject;
+        }
+
+        $newLabel = $stack->name_override;
+
+        $audit->record(AuditAction::STACK_RENAME, AuditResult::SUCCESS, ComposeStack::class, $stack->getKey(), $newLabel, [
+            'server_id' => $this->server->id,
+            'compose_project' => $composeProject,
+            'compose_working_dir' => $composeWorkingDir,
+            'old_name' => $oldLabel,
+            'new_name' => $newLabel,
+        ]);
+
+        $this->editingStackKey = null;
+        $this->editingStackName = '';
+
+        unset($this->applications, $this->stackLabels);
+
+        Flux::toast(variant: 'success', text: __('Stack name updated.'));
+    }
+
+    /**
+     * Cancel editing a stack name.
+     */
+    public function cancelEditingStack(): void
+    {
+        $this->editingStackKey = null;
+        $this->editingStackName = '';
+    }
+
+    /**
+     * Reset a stack name to its computed default.
+     */
+    public function resetStackName(string $composeProject, string $composeWorkingDir, AuditLogger $audit): void
+    {
+        $this->authorize('update', $this->server);
+
+        $stack = ComposeStack::where('server_id', $this->server->id)->where('compose_project', $composeProject)->where('compose_working_dir', $composeWorkingDir)->first();
+
+        if (!$stack || $stack->name_override === null) {
+            Flux::toast(variant: 'info', text: __('This stack already uses the computed name.'));
+
+            return;
+        }
+
+        $oldLabel = $stack->name_override;
+        $newLabel = $this->stackLabels[$composeProject . "\0" . $composeWorkingDir] ?? $composeProject;
+
+        // Delete the row if excluded_at is null, otherwise just clear name_override
+        if ($stack->excluded_at === null) {
+            $stack->delete();
+        } else {
+            $stack->name_override = null;
+            $stack->save();
+        }
+
+        $audit->record(AuditAction::STACK_RENAME, AuditResult::SUCCESS, ComposeStack::class, $stack->getKey() ?? 0, $newLabel, [
+            'server_id' => $this->server->id,
+            'compose_project' => $composeProject,
+            'compose_working_dir' => $composeWorkingDir,
+            'old_name' => $oldLabel,
+            'new_name' => $newLabel,
+        ]);
+
+        unset($this->applications, $this->stackLabels);
+
+        Flux::toast(variant: 'success', text: __('Stack name reset to default.'));
+    }
+
+    /**
      * Pending identity proposals for this server with their candidate applications.
      *
      * @return Collection<int, ApplicationIdentityProposal>
@@ -1595,19 +1740,52 @@ new #[Title('Server')] class extends Component {
                                 $firstApp = $apps->first();
                                 $isStackExcluded = $firstApp && $this->exclusionSet->matchingStackExclusion($firstApp) !== null;
                                 // Get computed stack label, fall back to raw project if not found
-                                $stackLabel = $stackLabels[$key] ?? $composeProject;
+                                $computedLabel = $stackLabels[$key] ?? $composeProject;
+                                // Check if this stack has a name_override
+                                $stack = \App\Models\ComposeStack::where('server_id', $this->server->id)->where('compose_project', $composeProject)->where('compose_working_dir', $composeWorkingDir)->first();
+                                $hasOverride = $stack && $stack->name_override !== null;
+                                // Display label: override if set, otherwise computed
+                                $displayLabel = $hasOverride ? $stack->name_override : $computedLabel;
+                                // Check if we're editing this stack
+                                $stackKey = $composeProject . '|' . $composeWorkingDir;
+                                $isEditingStack = $this->editingStackKey === $stackKey;
                             @endphp
                             <flux:table.row :key="'stack-header-'.str_replace("\0", '-' , $key)" data-test="compose-stack-header" class="bg-zinc-50 dark:bg-zinc-800/50">
                                 <flux:table.cell colspan="3" class="px-3 py-2">
                                     <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                                         <div class="flex items-center gap-2">
                                             <flux:icon.server-stack variant="mini" class="text-zinc-500 dark:text-zinc-400 shrink-0" />
-                                            <div>
-                                                <span class="font-medium text-zinc-800 dark:text-white">{{ $stackLabel }}</span>
-                                                @if ($composeProject !== '' || $composeWorkingDir !== '')
-                                                    <flux:text class="text-xs text-zinc-500 dark:text-zinc-400 ml-2" title="{{ $composeProject }}{{ $composeWorkingDir !== '' ? ' (' . $composeWorkingDir . ')' : '' }}">{{ $composeProject }}{{ $composeWorkingDir !== '' ? ' (' . $composeWorkingDir . ')' : '' }}</flux:text>
+                                            @if ($isEditingStack)
+                                                <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2 w-full sm:w-auto">
+                                                    <div class="flex flex-col w-full sm:w-auto flex-1">
+                                                        <flux:input wire:model.live="editingStackName" class="w-full" data-test="stack-name-input" />
+                                                        @if ($this->editingStackNameHint !== null)
+                                                            <flux:text class="mt-1 text-sm text-red-600 dark:text-red-400" data-test="stack-name-hint">{{ $this->editingStackNameHint }}</flux:text>
+                                                        @endif
+                                                    </div>
+                                                    <flux:button wire:click="saveStackName" variant="primary" size="sm" class="w-full sm:w-auto" data-test="stack-save">
+                                                        {{ __('Save') }}
+                                                    </flux:button>
+                                                    <flux:button wire:click="cancelEditingStack" variant="outline" size="sm" class="w-full sm:w-auto" data-test="stack-cancel">
+                                                        {{ __('Cancel') }}
+                                                    </flux:button>
+                                                    @if ($hasOverride)
+                                                        <flux:button wire:click="resetStackName(@js($composeProject), @js($composeWorkingDir))" variant="outline" size="sm" class="w-full sm:w-auto" data-test="stack-reset">
+                                                            {{ __('Reset') }}
+                                                        </flux:button>
+                                                    @endif
+                                                </div>
+                                            @else
+                                                <div class="flex items-center gap-2">
+                                                    <span class="font-medium text-zinc-800 dark:text-white">{{ $displayLabel }}</span>
+                                                    @if ($composeProject !== '' || $composeWorkingDir !== '')
+                                                        <flux:text class="text-xs text-zinc-500 dark:text-zinc-400 ml-2" title="{{ $composeProject }}{{ $composeWorkingDir !== '' ? ' (' . $composeWorkingDir . ')' : '' }}">{{ $composeProject }}{{ $composeWorkingDir !== '' ? ' (' . $composeWorkingDir . ')' : '' }}</flux:text>
+                                                    @endif
+                                                </div>
+                                                @if ($hasOverride)
+                                                    <flux:badge color="emerald" size="xs" class="shrink-0">{{ __('Custom') }}</flux:badge>
                                                 @endif
-                                            </div>
+                                            @endif
                                             @if ($isStackExcluded)
                                                 <flux:badge color="amber" size="sm" class="shrink-0">
                                                     {{ __('Excluded from backups') }}
@@ -1618,15 +1796,19 @@ new #[Title('Server')] class extends Component {
                                             <flux:badge color="indigo" size="sm" class="shrink-0">
                                                 {{ $serviceCount }} {{ Str::plural(__('service'), $serviceCount) }}
                                             </flux:badge>
-                                            {{-- Exclude/Include stack action --}}
-                                            @if ($isStackExcluded)
-                                                <flux:button wire:click="confirmIncludeStack(@js($composeProject), @js($composeWorkingDir))" variant="outline" size="sm" data-test="stack-include-backups" icon="archive-box">
-                                                    {{ __('Include in backups') }}
-                                                </flux:button>
-                                            @else
-                                                <flux:button wire:click="confirmExcludeStack(@js($composeProject), @js($composeWorkingDir))" variant="outline" size="sm" data-test="stack-exclude-backups" icon="archive-box">
-                                                    {{ __('Exclude from backups') }}
-                                                </flux:button>
+                                            @if (!$isEditingStack)
+                                                {{-- Exclude/Include stack action --}}
+                                                @if ($isStackExcluded)
+                                                    <flux:button wire:click="confirmIncludeStack(@js($composeProject), @js($composeWorkingDir))" variant="outline" size="sm" data-test="stack-include-backups" icon="archive-box">
+                                                        {{ __('Include in backups') }}
+                                                    </flux:button>
+                                                @else
+                                                    <flux:button wire:click="confirmExcludeStack(@js($composeProject), @js($composeWorkingDir))" variant="outline" size="sm" data-test="stack-exclude-backups" icon="archive-box">
+                                                        {{ __('Exclude from backups') }}
+                                                    </flux:button>
+                                                @endif
+                                                {{-- Edit stack name action --}}
+                                                <flux:button wire:click="startEditingStack(@js($composeProject), @js($composeWorkingDir))" variant="outline" size="sm" data-test="stack-edit" icon="pencil" class="shrink-0" aria-label="{{ __('Rename stack') }}" title="{{ __('Rename stack') }}"></flux:button>
                                             @endif
                                         </div>
                                     </div>

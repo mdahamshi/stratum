@@ -21,6 +21,7 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
+use App\Services\StorageDiscovery\ApplicationNaming;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
@@ -2567,4 +2568,427 @@ test('stack exclusion actions render quote-safe with apostrophe in compose_worki
 
     expect(ComposeStack::where('server_id', $server->id)->where('compose_project', 'bobstack')->where('compose_working_dir', "/opt/Bob's app")->count())->toBe(0);
     expect(AuditLog::where('action', AuditAction::BACKUP_EXCLUSION_INCLUDE->value)->count())->toBe(1);
+});
+
+test('inline stack rename persists and renders the override in the header', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['id' => 1, 'user_id' => $user->id]);
+
+    // Create a compose stack with 2 services
+    $app1 = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Termix',
+        'container_name' => 'termix-web',
+        'image' => 'termix:latest',
+        'slug' => 'termix',
+        'compose_project' => 'termix',
+        'compose_working_dir' => '/opt/termix',
+        'compose_service' => 'web',
+    ]);
+    StorageItem::factory()->forApplication($app1, 'termix_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $app2 = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Termix',
+        'container_name' => 'termix-api',
+        'image' => 'termix:latest',
+        'slug' => 'termix',
+        'compose_project' => 'termix',
+        'compose_working_dir' => '/opt/termix',
+        'compose_service' => 'api',
+    ]);
+    StorageItem::factory()->forApplication($app2, 'termix_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user);
+
+    // Get the computed stack label for the test assertions
+    $computedLabels = ApplicationNaming::resolve($server->id, ApplicationNaming::factsFor($server->applications))['stacks'];
+    $computedLabel = $computedLabels['termix'."\0".'/opt/termix'] ?? 'termix';
+
+    // Start editing the stack name
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('startEditingStack', 'termix', '/opt/termix')
+        ->assertSet('editingStackKey', 'termix|/opt/termix')
+        ->assertSet('editingStackName', $computedLabel);
+
+    // Save a custom name
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('startEditingStack', 'termix', '/opt/termix')
+        ->set('editingStackName', 'my-custom-stack')
+        ->call('saveStackName')
+        ->assertHasNoErrors()
+        ->assertSet('editingStackKey', null)
+        ->assertSet('editingStackName', '');
+
+    // Verify the override was saved
+    $stack = ComposeStack::where('server_id', $server->id)->where('compose_project', 'termix')->where('compose_working_dir', '/opt/termix')->first();
+    expect($stack)->not()->toBeNull()
+        ->and($stack->name_override)->toBe('my-custom-stack');
+
+    // Verify the header renders the override
+    $response = $this->actingAs($user)->get(route('servers.show', $server));
+    $response->assertOk()
+        ->assertSee('my-custom-stack')
+        ->assertSeeHtml('data-test="compose-stack-header"');
+
+    // Verify the "Custom" badge appears
+    $html = $response->getContent();
+    expect($html)->toContain('Custom');
+});
+
+test('stack rename reset restores the computed label and deletes row when not excluded', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['id' => 1, 'user_id' => $user->id]);
+
+    // Create a compose stack with a name_override but no exclusion
+    $stack = ComposeStack::create([
+        'server_id' => $server->id,
+        'compose_project' => 'mystack',
+        'compose_working_dir' => '/opt/mystack',
+        'name_override' => 'Custom Name',
+        'excluded_at' => null,
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'MyApp',
+        'container_name' => 'myapp-web',
+        'image' => 'myapp:latest',
+        'slug' => 'myapp',
+        'compose_project' => 'mystack',
+        'compose_working_dir' => '/opt/mystack',
+        'compose_service' => 'web',
+    ]);
+    StorageItem::factory()->forApplication($app, 'myapp_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    // Get the computed stack label
+    $computedLabels = ApplicationNaming::resolve($server->id, ApplicationNaming::factsFor($server->applications))['stacks'];
+    $computedLabel = $computedLabels['mystack'."\0".'/opt/mystack'] ?? 'myapp';
+
+    $this->actingAs($user);
+
+    // Reset the stack name
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('resetStackName', 'mystack', '/opt/mystack')
+        ->assertHasNoErrors();
+
+    // The row should be deleted (since excluded_at is null)
+    expect(ComposeStack::where('server_id', $server->id)->where('compose_project', 'mystack')->where('compose_working_dir', '/opt/mystack')->count())->toBe(0);
+
+    // Verify the header renders the computed label
+    $response = $this->actingAs($user)->get(route('servers.show', $server));
+    $response->assertOk()
+        ->assertSee($computedLabel)
+        ->assertDontSee('Custom Name');
+});
+
+test('stack rename reset preserves row when excluded_at is set', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['id' => 1, 'user_id' => $user->id]);
+
+    // Create a compose stack with a name_override AND excluded_at set
+    $stack = ComposeStack::create([
+        'server_id' => $server->id,
+        'compose_project' => 'excludedstack',
+        'compose_working_dir' => '/opt/excludedstack',
+        'name_override' => 'Custom Name',
+        'excluded_at' => now(),
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'ExcludedApp',
+        'container_name' => 'excludedapp-web',
+        'image' => 'excludedapp:latest',
+        'slug' => 'excludedapp',
+        'compose_project' => 'excludedstack',
+        'compose_working_dir' => '/opt/excludedstack',
+        'compose_service' => 'web',
+    ]);
+    StorageItem::factory()->forApplication($app, 'excludedapp_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    // Get the computed stack label
+    $computedLabels = ApplicationNaming::resolve($server->id, ApplicationNaming::factsFor($server->applications))['stacks'];
+    $computedLabel = $computedLabels['excludedstack'."\0".'/opt/excludedstack'] ?? 'excludedapp';
+
+    $this->actingAs($user);
+
+    // Reset the stack name
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('resetStackName', 'excludedstack', '/opt/excludedstack')
+        ->assertHasNoErrors();
+
+    // The row should still exist but name_override should be null
+    $stack = ComposeStack::where('server_id', $server->id)->where('compose_project', 'excludedstack')->where('compose_working_dir', '/opt/excludedstack')->first();
+    expect($stack)->not()->toBeNull()
+        ->and($stack->name_override)->toBeNull()
+        ->and($stack->excluded_at)->not()->toBeNull();
+
+    // Verify the header renders the computed label
+    $response = $this->actingAs($user)->get(route('servers.show', $server));
+    $response->assertOk()
+        ->assertSee($computedLabel)
+        ->assertDontSee('Custom Name');
+});
+
+test('invalid characters in stack name show live hint and fail validation', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['id' => 1, 'user_id' => $user->id]);
+
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'MyApp',
+        'container_name' => 'myapp-web',
+        'image' => 'myapp:latest',
+        'slug' => 'myapp',
+        'compose_project' => 'mystack',
+        'compose_working_dir' => '/opt/mystack',
+        'compose_service' => 'web',
+    ]);
+    StorageItem::factory()->forApplication($app, 'myapp_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('startEditingStack', 'mystack', '/opt/mystack')
+        ->set('editingStackName', 'my@stack')
+        ->assertSeeHtml('data-test="stack-name-hint"')
+        ->assertSee('Use letters, numbers, and hyphens only.');
+
+    $component->call('saveStackName')
+        ->assertHasErrors(['editingStackName' => 'regex']);
+});
+
+test('duplicate stack name for the same server is rejected', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['id' => 1, 'user_id' => $user->id]);
+
+    // Stack 1 with name_override
+    $stack1 = ComposeStack::create([
+        'server_id' => $server->id,
+        'compose_project' => 'stack1',
+        'compose_working_dir' => '/opt/stack1',
+        'name_override' => 'custom-name',
+        'excluded_at' => null,
+    ]);
+
+    $app1 = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'App1',
+        'container_name' => 'app1-web',
+        'image' => 'app1:latest',
+        'slug' => 'app1',
+        'compose_project' => 'stack1',
+        'compose_working_dir' => '/opt/stack1',
+        'compose_service' => 'web',
+    ]);
+    StorageItem::factory()->forApplication($app1, 'app1_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    // Stack 2 without name_override
+    $app2 = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'App2',
+        'container_name' => 'app2-web',
+        'image' => 'app2:latest',
+        'slug' => 'app2',
+        'compose_project' => 'stack2',
+        'compose_working_dir' => '/opt/stack2',
+        'compose_service' => 'web',
+    ]);
+    StorageItem::factory()->forApplication($app2, 'app2_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user);
+
+    // Try to rename stack2 to the same name as stack1
+    $component = Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('startEditingStack', 'stack2', '/opt/stack2')
+        ->set('editingStackName', 'custom-name')
+        ->call('saveStackName')
+        ->assertHasErrors(['editingStackName' => 'unique']);
+});
+
+test('a successful stack rename writes one stack.rename audit row with old and new labels', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['id' => 1, 'user_id' => $user->id]);
+
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'MyApp',
+        'container_name' => 'myapp-web',
+        'image' => 'myapp:latest',
+        'slug' => 'myapp',
+        'compose_project' => 'mystack',
+        'compose_working_dir' => '/opt/mystack',
+        'compose_service' => 'web',
+    ]);
+    StorageItem::factory()->forApplication($app, 'myapp_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    // Get the computed stack label
+    $computedLabels = ApplicationNaming::resolve($server->id, ApplicationNaming::factsFor($server->applications))['stacks'];
+    $computedLabel = $computedLabels['mystack'."\0".'/opt/mystack'] ?? 'myapp';
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('startEditingStack', 'mystack', '/opt/mystack')
+        ->set('editingStackName', 'my-custom-name')
+        ->call('saveStackName')
+        ->assertHasNoErrors();
+
+    $log = AuditLog::where('action', AuditAction::STACK_RENAME)
+        ->where('resource_type', ComposeStack::class)
+        ->first();
+
+    expect($log)->not()->toBeNull()
+        ->and($log->resource_label)->toBe('my-custom-name')
+        ->and($log->context['server_id'])->toBe($server->id)
+        ->and($log->context['compose_project'])->toBe('mystack')
+        ->and($log->context['compose_working_dir'])->toBe('/opt/mystack')
+        ->and($log->context['old_name'])->toBe($computedLabel)
+        ->and($log->context['new_name'])->toBe('my-custom-name')
+        ->and(AuditLog::where('action', AuditAction::STACK_RENAME)->count())->toBe(1);
+});
+
+test('a successful stack rename with existing override writes audit with old override as old_name', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['id' => 1, 'user_id' => $user->id]);
+
+    // Pre-existing stack with name_override
+    $stack = ComposeStack::create([
+        'server_id' => $server->id,
+        'compose_project' => 'mystack',
+        'compose_working_dir' => '/opt/mystack',
+        'name_override' => 'Old-Override',
+        'excluded_at' => null,
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'MyApp',
+        'container_name' => 'myapp-web',
+        'image' => 'myapp:latest',
+        'slug' => 'myapp',
+        'compose_project' => 'mystack',
+        'compose_working_dir' => '/opt/mystack',
+        'compose_service' => 'web',
+    ]);
+    StorageItem::factory()->forApplication($app, 'myapp_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('startEditingStack', 'mystack', '/opt/mystack')
+        ->set('editingStackName', 'New-Override')
+        ->call('saveStackName')
+        ->assertHasNoErrors();
+
+    $log = AuditLog::where('action', AuditAction::STACK_RENAME)
+        ->where('resource_type', ComposeStack::class)
+        ->where('resource_id', $stack->id)
+        ->first();
+
+    expect($log)->not()->toBeNull()
+        ->and($log->context['old_name'])->toBe('Old-Override')
+        ->and($log->context['new_name'])->toBe('New-Override')
+        ->and(AuditLog::where('action', AuditAction::STACK_RENAME)->where('resource_id', $stack->id)->count())->toBe(1);
+});
+
+test('a successful stack reset writes one stack.rename audit row with old override and fallback name', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['id' => 1, 'user_id' => $user->id]);
+
+    $stack = ComposeStack::create([
+        'server_id' => $server->id,
+        'compose_project' => 'mystack',
+        'compose_working_dir' => '/opt/mystack',
+        'name_override' => 'Custom Name',
+        'excluded_at' => null,
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'MyApp',
+        'container_name' => 'myapp-web',
+        'image' => 'myapp:latest',
+        'slug' => 'myapp',
+        'compose_project' => 'mystack',
+        'compose_working_dir' => '/opt/mystack',
+        'compose_service' => 'web',
+    ]);
+    StorageItem::factory()->forApplication($app, 'myapp_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    // Get the computed stack label
+    $computedLabels = ApplicationNaming::resolve($server->id, ApplicationNaming::factsFor($server->applications))['stacks'];
+    $computedLabel = $computedLabels['mystack'."\0".'/opt/mystack'] ?? 'myapp';
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('resetStackName', 'mystack', '/opt/mystack')
+        ->assertHasNoErrors();
+
+    $log = AuditLog::where('action', AuditAction::STACK_RENAME)
+        ->where('resource_type', ComposeStack::class)
+        ->where('resource_id', $stack->id)
+        ->first();
+
+    expect($log)->not()->toBeNull()
+        ->and($log->resource_label)->toBe($computedLabel)
+        ->and($log->context['server_id'])->toBe($server->id)
+        ->and($log->context['compose_project'])->toBe('mystack')
+        ->and($log->context['compose_working_dir'])->toBe('/opt/mystack')
+        ->and($log->context['old_name'])->toBe('Custom Name')
+        ->and($log->context['new_name'])->toBe($computedLabel)
+        ->and(AuditLog::where('action', AuditAction::STACK_RENAME)->where('resource_id', $stack->id)->count())->toBe(1);
+});
+
+test('cancelEditingStack closes the editor without saving', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['id' => 1, 'user_id' => $user->id]);
+
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'MyApp',
+        'container_name' => 'myapp-web',
+        'image' => 'myapp:latest',
+        'slug' => 'myapp',
+        'compose_project' => 'mystack',
+        'compose_working_dir' => '/opt/mystack',
+        'compose_service' => 'web',
+    ]);
+    StorageItem::factory()->forApplication($app, 'myapp_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('startEditingStack', 'mystack', '/opt/mystack')
+        ->assertSet('editingStackKey', 'mystack|/opt/mystack')
+        ->set('editingStackName', 'Typed Value')
+        ->call('cancelEditingStack')
+        ->assertSet('editingStackKey', null)
+        ->assertSet('editingStackName', '');
+
+    // No ComposeStack row should be created
+    expect(ComposeStack::where('server_id', $server->id)->where('compose_project', 'mystack')->where('compose_working_dir', '/opt/mystack')->count())->toBe(0);
+});
+
+test('a non-owner cannot rename a stack', function (): void {
+    $owner = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $owner->id]);
+
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'MyApp',
+        'container_name' => 'myapp-web',
+        'image' => 'myapp:latest',
+        'slug' => 'myapp',
+        'compose_project' => 'mystack',
+        'compose_working_dir' => '/opt/mystack',
+        'compose_service' => 'web',
+    ]);
+    StorageItem::factory()->forApplication($app, 'myapp_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs(User::factory()->create())
+        ->get(route('servers.show', $server))
+        ->assertForbidden();
 });

@@ -45,6 +45,8 @@ enum AuditAction: string
     case APPLICATION_RENAME = 'application.rename';
     case APPLICATION_DISMISS = 'application.dismiss';
 
+    case STACK_RENAME = 'stack.rename';
+
     case BACKUP_EXCLUSION_EXCLUDE = 'backup_exclusion.exclude';
     case BACKUP_EXCLUSION_INCLUDE = 'backup_exclusion.include';
 
@@ -84,6 +86,7 @@ enum AuditAction: string
             self::RECOVERY_KIT_DOWNLOAD => 'Recovery Kit Download',
             self::APPLICATION_RENAME => 'Application Rename',
             self::APPLICATION_DISMISS => 'Application Dismiss',
+            self::STACK_RENAME => 'Stack Rename',
             self::BACKUP_EXCLUSION_EXCLUDE => 'Backup Exclusion Exclude',
             self::BACKUP_EXCLUSION_INCLUDE => 'Backup Exclusion Include',
             self::REPOSITORY_PURGE => 'Repository Purge',

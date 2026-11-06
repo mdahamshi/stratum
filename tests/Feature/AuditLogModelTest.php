@@ -186,11 +186,12 @@ class AuditLogModelTest extends TestCase
             'auth.logout',
             'auth.login_failed',
             'auth.lockout',
+            'stack.rename',
         ];
 
         $actualActions = array_map(fn (AuditAction $a) => $a->value, AuditAction::cases());
 
-        $this->assertCount(33, AuditAction::cases());
+        $this->assertCount(34, AuditAction::cases());
         $this->assertEqualsCanonicalizing($expectedActions, $actualActions);
     }
 
