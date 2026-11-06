@@ -1,5 +1,7 @@
 <?php
 
+ini_set('memory_limit', '1G');
+
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
