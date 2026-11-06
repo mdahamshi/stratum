@@ -241,6 +241,34 @@ new #[Title('Backup plan')] class extends Component {
         return str_contains($reason, 'skipped by you');
     }
 
+    /**
+     * Spec-verbatim reason fragment for a stack backup exclusion:
+     * 'excluded from backups (stack <project>)' as emitted by the builder.
+     */
+    private function isStackExclusion(string $reason): bool
+    {
+        return str_contains($reason, 'excluded from backups (stack ');
+    }
+
+    /**
+     * Spec-verbatim reason fragment for a standalone application backup exclusion:
+     * 'excluded from backups (application <display name>)' as emitted by the builder.
+     */
+    private function isApplicationExclusion(string $reason): bool
+    {
+        return str_contains($reason, 'excluded from backups (application ');
+    }
+
+    /**
+     * Check if an item is excluded by stack or application backup exclusion.
+     * These items have Policy::SKIP but should render as "Excluded" (slate badge)
+     * instead of "Skip" (zinc badge).
+     */
+    private function isExclusionSkip(string $reason): bool
+    {
+        return $this->isStackExclusion($reason) || $this->isApplicationExclusion($reason);
+    }
+
     public function finalize(int $planId, AuditLogger $audit): void
     {
         $plan = BackupPlan::findOrFail($planId);
@@ -1141,13 +1169,18 @@ new #[Title('Backup plan')] class extends Component {
                             </flux:table.cell>
                             <flux:table.cell>
                                 <div class="flex items-center gap-2">
-                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[$item->policy->badgeColor()] ?? 'text-zinc-600 dark:text-zinc-400' }} bg-transparent">
-                                        {{ $item->policy->label() }}
+                                    @php
+                                        $isExclusionSkip = $this->isExclusionSkip($item->reason);
+                                        $badgeLabel = $isExclusionSkip ? Policy::EXCLUDE->label() : $item->policy->label();
+                                        $badgeColor = $isExclusionSkip ? $badgeColorMap[Policy::EXCLUDE->badgeColor()] : $badgeColorMap[$item->policy->badgeColor()] ?? 'text-zinc-600 dark:text-zinc-400';
+                                    @endphp
+                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColor }} bg-transparent" data-test="policy-badge-{{ $item->id }}">
+                                        {{ $badgeLabel }}
                                     </flux:badge>
                                     @if ($item->policy === Policy::REVIEW)
                                         <flux:icon.arrow-path variant="mini" class="size-4 text-amber-500" data-test="review-row-{{ $item->id }}" />
                                     @endif
-                                    @if (in_array($item->policy, [Policy::REQUIRED, Policy::REVIEW, Policy::ASK], true))
+                                    @if (in_array($item->policy, [Policy::REQUIRED, Policy::REVIEW, Policy::ASK], true) && !$isExclusionSkip)
                                         <x-row-action wire:click="togglePlanItemSkip({{ $item->id }})" data-test="skip-item-{{ $item->id }}">
                                             {{ __('Skip') }}
                                         </x-row-action>

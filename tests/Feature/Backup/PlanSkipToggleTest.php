@@ -2,6 +2,7 @@
 
 use App\Enums\Policy;
 use App\Models\Application;
+use App\Models\BackupExclusion;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
 use App\Models\Classification;
@@ -9,6 +10,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
 use App\Services\BackupPlanBuilder;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -77,4 +79,74 @@ test('renders skip-item button with row-action class for a REQUIRED item', funct
     $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
 
     assertElementHasClass($html, 'skip-item-'.$planItem->id, 'row-action');
+});
+
+test('exclusion-SKIP item shows excluded badge and no manual Skip action', function (): void {
+    // Create an application with a compose project (stack)
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'name' => 'Jellyfin',
+        'slug' => 'jellyfin',
+        'compose_project' => 'jellyfin',
+        'compose_working_dir' => '/opt/docker/jellyfin',
+    ]);
+
+    $item = StorageItem::factory()->forApplication($app, 'config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 1000]);
+    Classification::factory()->persistent()->create(['storage_item_id' => $item->id]);
+
+    // Create the stack exclusion
+    BackupExclusion::create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'jellyfin',
+        'compose_working_dir' => '/opt/docker/jellyfin',
+        'excluded_at' => Carbon::now(),
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    $planItem = BackupPlanItem::where('plan_id', $plan->id)->where('storage_item_id', $item->id)->firstOrFail();
+
+    // Verify the item has the exclusion reason and SKIP policy
+    expect($planItem->policy)->toBe(Policy::SKIP);
+    expect($planItem->reason)->toContain('excluded from backups (stack jellyfin)');
+
+    $this->actingAs($this->user);
+
+    $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
+
+    // The exclusion item should NOT have a "Skip" button (no skip-item action)
+    expect($html)->not->toContain('data-test="skip-item-'.$planItem->id.'"');
+
+    // The exclusion item's policy badge text is exactly "Excluded"
+    preg_match('/data-test="policy-badge-'.$planItem->id.'"[^>]*>\s*(.*?)\s*<\//s', $html, $m);
+    expect(trim($m[1] ?? ''))->toBe('Excluded');
+
+    // The exclusion item should NOT have a "Skip" button (no skip-item action)
+    expect($html)->not->toContain('data-test="skip-item-'.$planItem->id.'"');
+});
+
+test('manual plan_skip item still shows Unskip action', function (): void {
+    $app = Application::factory()->create(['server_id' => $this->server->id, 'name' => 'App']);
+    $item = StorageItem::factory()->forApplication($app, 'data', '/data')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 1000, 'plan_skip' => true]);
+    Classification::factory()->persistent()->create(['storage_item_id' => $item->id]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    $planItem = BackupPlanItem::where('plan_id', $plan->id)->where('storage_item_id', $item->id)->firstOrFail();
+
+    // Verify the item has SKIP policy from manual skip
+    expect($planItem->policy)->toBe(Policy::SKIP);
+    expect($planItem->reason)->toContain('skipped by you');
+
+    $this->actingAs($this->user);
+
+    $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
+
+    // The manual skip item's policy badge text is "Skip"
+    preg_match('/data-test="policy-badge-'.$planItem->id.'"[^>]*>\s*(.*?)\s*<\//s', $html, $m);
+    expect(trim($m[1] ?? ''))->toBe('Skip');
+
+    // The manual skip item SHOULD have an "Unskip" button
+    expect($html)->toContain('data-test="unskip-item-'.$planItem->id.'"');
+    assertElementHasClass($html, 'unskip-item-'.$planItem->id, 'row-action');
 });
