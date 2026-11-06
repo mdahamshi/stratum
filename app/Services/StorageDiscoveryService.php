@@ -9,6 +9,7 @@ use App\Enums\SizeUnresolvedReason;
 use App\Exceptions\DiscoveryFailedException;
 use App\Exceptions\TimeoutException;
 use App\Models\Application;
+use App\Models\ApplicationIdentityProposal;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
@@ -310,6 +311,22 @@ class StorageDiscoveryService
                     'compose_container_number' => $composeContainerNumber !== null ? (int) $composeContainerNumber : null,
                     'identity_key' => $identityKey,
                 ]);
+
+                // If there are multiple candidates, create or refresh a pending proposal
+                // for the new application with the candidate IDs
+                if ($candidates->count() > 1) {
+                    $candidateIds = $candidates->pluck('id')->all();
+                    ApplicationIdentityProposal::updateOrCreate(
+                        [
+                            'server_id' => $server->getKey(),
+                            'application_id' => $application->id,
+                            'status' => 'pending',
+                        ],
+                        [
+                            'candidate_application_ids' => $candidateIds,
+                        ]
+                    );
+                }
             }
 
             // Mark this application as claimed for this discovery run

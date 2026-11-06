@@ -7,6 +7,7 @@ use App\Enums\SizeUnresolvedReason;
 use App\Exceptions\DiscoveryFailedException;
 use App\Exceptions\TimeoutException;
 use App\Models\Application;
+use App\Models\ApplicationIdentityProposal;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
@@ -2316,4 +2317,157 @@ TXT;
     // Should create a new row (not update either existing one) because there are multiple matches
     expect(Application::where('server_id', $this->server->id)->count())->toBe(3)
         ->and(Application::where('server_id', $this->server->id)->where('container_name', 'myapp-new')->count())->toBe(1);
+});
+
+it('ambiguous discovery creates a pending proposal with candidate ids', function (): void {
+    // First, create an application with compose project/service/number
+    $dockerPs = "myapp-1\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"myapp-1","Name":"/myapp-1","Config":{"Hostname":"myapp-1","Image":"myapp:latest","Labels":{"com.docker.compose.project":"myproject","com.docker.compose.service":"web","com.docker.compose.container-number":"1"},"Env":[]},"Mounts":[{"Type":"volume","Name":"myapp_data","Source":"/var/lib/docker/volumes/myapp_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $paths = [
+        'data' => '/var/lib/docker/volumes/myapp_data/_data',
+    ];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+VOLUME NAME   LINKS   SIZE
+myapp_data 1 100 B
+TXT;
+    $sizes = [];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
+    );
+
+    $service = new StorageDiscoveryService($executor);
+    $service->discover($this->server);
+
+    // Now manually create a SECOND application with the same identity key
+    // (simulating a pre-existing duplicate in the database)
+    $firstApp = Application::where('server_id', $this->server->id)->where('container_name', 'myapp-1')->firstOrFail();
+    $secondApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'container_name' => 'myapp-old',
+        'slug' => 'myapp-old',
+        'name' => 'myapp-old',
+        'image' => 'myapp:latest',
+        'compose_project' => 'myproject',
+        'compose_service' => 'web',
+        'compose_container_number' => 1,
+        'metadata' => ['labels' => [
+            'com.docker.compose.project' => 'myproject',
+            'com.docker.compose.service' => 'web',
+            'com.docker.compose.container-number' => '1',
+        ]],
+    ]);
+
+    // Second run: new container with same compose project/service/number
+    $dockerPs = "myapp-new\n";
+    $inspectOutput = <<<'TXT'
+{"Id":"myapp-new","Name":"/myapp-new","Config":{"Hostname":"myapp-new","Image":"myapp:latest","Labels":{"com.docker.compose.project":"myproject","com.docker.compose.service":"web","com.docker.compose.container-number":"1"},"Env":[]},"Mounts":[{"Type":"volume","Name":"myapp_data","Source":"/var/lib/docker/volumes/myapp_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $service->discover($this->server);
+
+    // Should create a new row (not update either existing one) because there are multiple matches
+    expect(Application::where('server_id', $this->server->id)->count())->toBe(3);
+
+    // The new application should have a pending proposal with both candidate IDs
+    $newApp = Application::where('server_id', $this->server->id)->where('container_name', 'myapp-new')->firstOrFail();
+    $proposal = ApplicationIdentityProposal::where('application_id', $newApp->id)->where('status', 'pending')->firstOrFail();
+
+    expect($proposal->candidate_application_ids)->toBeArray()
+        ->and(count($proposal->candidate_application_ids))->toBe(2)
+        ->and($proposal->candidate_application_ids)->toContain($firstApp->id)
+        ->and($proposal->candidate_application_ids)->toContain($secondApp->id)
+        ->and($proposal->server_id)->toBe($this->server->id)
+        ->and($proposal->status)->toBe('pending')
+        ->and($proposal->resolved_at)->toBeNull();
+});
+
+it('unique match creates no proposal', function (): void {
+    $dockerPs = "myapp-1\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"myapp-1","Name":"/myapp-1","Config":{"Hostname":"myapp-1","Image":"myapp:latest","Labels":{"com.docker.compose.project":"myproject","com.docker.compose.service":"web","com.docker.compose.container-number":"1"},"Env":[]},"Mounts":[{"Type":"volume","Name":"myapp_data","Source":"/var/lib/docker/volumes/myapp_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $paths = [
+        'data' => '/var/lib/docker/volumes/myapp_data/_data',
+    ];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+VOLUME NAME   LINKS   SIZE
+myapp_data 1 100 B
+TXT;
+    $sizes = [];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
+    );
+
+    $service = new StorageDiscoveryService($executor);
+    $service->discover($this->server);
+
+    // Second run: same container (unique match)
+    $dockerPs = "myapp-1\n";
+    $inspectOutput = <<<'TXT'
+{"Id":"myapp-1","Name":"/myapp-1","Config":{"Hostname":"myapp-1","Image":"myapp:v2","Labels":{"com.docker.compose.project":"myproject","com.docker.compose.service":"web","com.docker.compose.container-number":"1"},"Env":[]},"Mounts":[{"Type":"volume","Name":"myapp_data","Source":"/var/lib/docker/volumes/myapp_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $service->discover($this->server);
+
+    // Should update the existing application, not create a new one
+    expect(Application::where('server_id', $this->server->id)->count())->toBe(1);
+
+    // No proposal should be created
+    expect(ApplicationIdentityProposal::count())->toBe(0);
+});
+
+it('zero candidates creates no proposal', function (): void {
+    $dockerPs = "myapp-1\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"myapp-1","Name":"/myapp-1","Config":{"Hostname":"myapp-1","Image":"myapp:latest","Labels":{},"Env":[]},"Mounts":[{"Type":"volume","Name":"myapp_data","Source":"/var/lib/docker/volumes/myapp_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $paths = [
+        'data' => '/var/lib/docker/volumes/myapp_data/_data',
+    ];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+VOLUME NAME   LINKS   SIZE
+myapp_data 1 100 B
+TXT;
+    $sizes = [];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 1,
+    );
+
+    $service = new StorageDiscoveryService($executor);
+    $service->discover($this->server);
+
+    // Should create one application with no candidates (no matching rules)
+    expect(Application::where('server_id', $this->server->id)->count())->toBe(1);
+
+    // No proposal should be created
+    expect(ApplicationIdentityProposal::count())->toBe(0);
 });
