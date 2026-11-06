@@ -214,7 +214,7 @@ it('confirm throws when candidate belongs to a different server', function (): v
         ->toThrow(InvalidArgumentException::class, 'Candidate belongs to a different server.');
 });
 
-it('confirm preserves candidate id and never writes name_override', function (): void {
+it('confirm preserves candidate name_override while updating computed name', function (): void {
     $server = Server::factory()->create();
 
     // Create the candidate with a name_override
@@ -224,10 +224,10 @@ it('confirm preserves candidate id and never writes name_override', function ():
         'slug' => 'myapp-old',
         'name' => 'myapp-old',
         'image' => 'myapp:v1',
-        // name_override doesn't exist as a column - this verifies we don't write it
+        'name_override' => 'Custom Name',
     ]);
 
-    // Create the new application
+    // Create the new application with a different computed name
     $newApp = Application::factory()->create([
         'server_id' => $server->id,
         'container_name' => 'myapp-new',
@@ -250,13 +250,19 @@ it('confirm preserves candidate id and never writes name_override', function ():
     // The candidate's ID should be preserved
     expect($result->id)->toBe($candidate->id);
 
-    // The candidate should have the new application's facts
+    // The candidate should have the new application's computed facts
     expect($result->container_name)->toBe('myapp-new')
-        ->and($result->name)->toBe('myapp-new');
+        ->and($result->name)->toBe('myapp-new')
+        ->and($result->image)->toBe('myapp:v2');
 
-    // There's no name_override column to check, but we can verify
-    // the candidate's original name wasn't preserved (it was overwritten)
-    expect($result->name)->not()->toBe('myapp-old');
+    // The name_override should be preserved (not overwritten by the merger)
+    expect($result->name_override)->toBe('Custom Name');
+
+    // displayName() should return the name_override
+    expect($result->displayName())->toBe('Custom Name');
+
+    // The candidate's computed name should be the new application's name
+    expect($result->name)->toBe('myapp-new');
 });
 
 it('confirm merges storage items when candidate already has same mount_path', function (): void {
