@@ -103,6 +103,7 @@ The matched (or new) `Application` row is updated in place with the latest `cont
 #### Application dismissal (Phase 2.5 follow-up)
 
 - **`archived_at`** is a nullable timestamp column on `Application`. An application can be dismissed only when it has **no non-stale `StorageItem`** rows. Dismissal archives the application by setting `archived_at` to the current timestamp — it never deletes rows.
+- **`backup_excluded_at`** is a nullable timestamp column on `Application` and a standalone application's exclusion flag (no compose project). When set, the application is excluded from backup: its storage items become `SKIP` in the plan, its compose files are not staged, and its database dumps are skipped. This exclusion is controlled independently of dismissal and survives re-discovery.
 - Dismissal writes one `application.dismiss` audit row carrying the application's `displayName()` at the moment of dismissal.
 - Every pending `ApplicationIdentityProposal` whose `application_id` **or** `candidate_application_ids` array names the archived application is rejected (`status = rejected`, `resolved_at` set).
 - The archived application is **excluded** from:
