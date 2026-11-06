@@ -503,3 +503,50 @@ it('renders completed backup row actions with row-action and row-action-danger c
     assertElementHasClass($html, 'toggle-details-'.$backup->id, 'row-action');
     assertElementHasClass($html, 'delete-run-'.$backup->id, 'row-action-danger');
 });
+
+it('wraps a long failure error and exposes a copy button carrying the full error', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    $error = 'unable to create lock in backend: '.str_repeat('storage cap exceeded ', 20);
+
+    Backup::factory()->create([
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
+        'status' => BackupStatus::FAILED,
+        'manifest' => ['error' => $error],
+    ]);
+
+    $html = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->html();
+
+    assertElementHasClass($html, 'failure-note-text', 'whitespace-pre-wrap');
+    assertElementHasClass($html, 'failure-note-text', 'text-red-600');
+    assertElementLacksClass($html, 'failure-note-text', 'overflow-auto');
+    expect($html)->toContain('data-test="copy-failure-note"');
+
+    preg_match('/^.*data-test="copy-failure-note".*$/m', $html, $matches);
+    expect($matches[0] ?? '')->toContain($error);
+});
+
+it('renders the placeholder and no copy button for a failed run without an error', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+
+    Backup::factory()->create([
+        'repository_id' => backup_repository_for(Server::factory()->create(['user_id' => $user->id]), $destination)->id,
+        'status' => BackupStatus::FAILED,
+        'manifest' => ['error' => '   '],
+    ]);
+
+    $html = Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'history')
+        ->html();
+
+    expect($html)->toContain('Run failed — no error output was captured.')
+        ->and($html)->not->toContain('data-test="copy-failure-note"');
+});

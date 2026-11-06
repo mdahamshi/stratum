@@ -863,3 +863,51 @@ it('eager-loads applications for the history query without one child query per r
     expect(count($childQueries))->toBeLessThan($runCount)
         ->and(count($childQueries))->toBeLessThanOrEqual(1);
 });
+
+it('wraps a long failure error and exposes a copy button carrying the full error', function (): void {
+    $f = makeVerificationPageServer();
+
+    $error = 'Restore failed: '.str_repeat('permission denied ', 40);
+
+    $run = VerificationRun::factory()->failed()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+        'results' => ['error' => $error],
+    ]);
+
+    $this->actingAs($f['user']);
+    $component = Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleRunDetails', $run->id);
+
+    $html = $component->html();
+
+    assertElementHasClass($html, 'failure-note-text', 'whitespace-pre-wrap');
+    assertElementHasClass($html, 'failure-note-text', 'text-red-600');
+    assertElementLacksClass($html, 'failure-note-text', 'overflow-auto');
+    expect($html)->toContain('data-test="copy-failure-note"');
+
+    preg_match('/^.*data-test="copy-failure-note".*$/m', $html, $matches);
+    expect($matches[0] ?? '')->toContain($error);
+});
+
+it('renders the placeholder and no copy button for a failed run without an error', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->failed()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+        'results' => [],
+    ]);
+
+    $this->actingAs($f['user']);
+    $html = Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleRunDetails', $run->id)
+        ->html();
+
+    expect($html)->toContain('Run failed — no error output was captured.')
+        ->and($html)->not->toContain('data-test="copy-failure-note"');
+});

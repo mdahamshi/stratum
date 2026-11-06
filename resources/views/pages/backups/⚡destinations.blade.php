@@ -1879,17 +1879,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                              behind the snapshot gate: restic emits no snapshot summary on
                                              failure, which used to leave FAILED rows with "No details". --}}
                                         @if ($isFailed)
-                                            <div class="p-4 rounded-lg bg-red-50 dark:bg-red-950/40 ring-1 ring-red-200 dark:ring-red-900">
-                                                <flux:text class="text-xs font-medium text-red-600 dark:text-red-400 mb-1">
-                                                    {{ __('Failure') }}</flux:text>
-                                                <div class="font-mono text-sm text-red-600 dark:text-red-400 max-h-24 overflow-auto break-all">
-                                                    @if ($hasError)
-                                                        {{ $error }}
-                                                    @else
-                                                        {{ __('Run failed — no error output was captured.') }}
-                                                    @endif
-                                                </div>
-                                            </div>
+                                            <x-failure-note :text="$hasError ? $error : null" />
                                         @endif
 
                                         {{-- A run that never reached the backup engine (e.g. QUEUED)

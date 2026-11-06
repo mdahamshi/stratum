@@ -744,3 +744,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-06 task-722 Absorb stack exclusions into a ComposeStack record
 - 2026-11-06 task-723 Rename a compose stack inline
 - 2026-11-06 task-724 Document compose stack naming and the stack record
+- 2026-11-06 task-727 Wrap and copy the run failure note
