@@ -21,6 +21,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
 use App\Services\AuditLogger;
+use App\Services\Backup\BackupExclusionResolver;
 use App\Services\Backup\BackupSavings;
 use App\Services\DiskLayout\EscalationResolver;
 use App\Services\DiskLayout\ScriptGenerator;
@@ -487,6 +488,18 @@ new #[Title('Server')] class extends Component {
                     $c->path_signature => $c->data_nature,
                 ],
             );
+    }
+
+    /**
+     * The resolved backup exclusion set for this server.
+     *
+     * Loads all stack exclusions and application-level exclusions once per render
+     * for fast O(1) lookups in the template.
+     */
+    #[Computed]
+    public function exclusionSet(): \App\Services\Backup\BackupExclusionSet
+    {
+        return app(BackupExclusionResolver::class)->forServer($this->server);
     }
 
     /**
@@ -1348,24 +1361,6 @@ new #[Title('Server')] class extends Component {
 
         Flux::toast(variant: 'success', text: __('Application included in backups.'));
     }
-
-    /**
-     * Check if a compose stack is excluded from backups.
-     */
-    public function isStackExcluded(string $composeProject, string $composeWorkingDir): bool
-    {
-        return BackupExclusion::where('server_id', $this->server->id)->where('compose_project', $composeProject)->where('compose_working_dir', $composeWorkingDir)->exists();
-    }
-
-    /**
-     * Check if a standalone application is excluded from backups.
-     */
-    public function isApplicationExcluded(int $applicationId): bool
-    {
-        $application = Application::find($applicationId);
-
-        return $application?->backup_excluded_at !== null;
-    }
 };
 ?>
 
@@ -1562,7 +1557,9 @@ new #[Title('Server')] class extends Component {
                             @php
                                 [$composeProject, $composeWorkingDir] = explode('|', $key, 2);
                                 $serviceCount = $apps->count();
-                                $isStackExcluded = $this->isStackExcluded($composeProject, $composeWorkingDir);
+                                // Check if this stack is excluded by checking the first app in the stack
+                                $firstApp = $apps->first();
+                                $isStackExcluded = $firstApp && $this->exclusionSet->matchingStackExclusion($firstApp) !== null;
                             @endphp
                             <flux:table.row :key="'stack-header-'.$composeProject.
                             '-'.$composeWorkingDir" data-test="compose-stack-header" class="bg-zinc-50 dark:bg-zinc-800/50">
@@ -1602,13 +1599,13 @@ new #[Title('Server')] class extends Component {
                             </flux:table.row>
 
                             @foreach ($apps as $application)
-                                <x-application-row :application="$application" :isStacked="true" :editingApplicationId="$this->editingApplicationId" :editingName="$this->editingName" :editingNameHint="$this->editingNameHint" :applicationDefaults="$this->applicationDefaults" :pendingIdentityProposals="$this->pendingIdentityProposals" :identityCandidateSelection="$this->identityCandidateSelection" :isExcluded="$this->isApplicationExcluded($application->id)" />
+                                <x-application-row :application="$application" :isStacked="true" :editingApplicationId="$this->editingApplicationId" :editingName="$this->editingName" :editingNameHint="$this->editingNameHint" :applicationDefaults="$this->applicationDefaults" :pendingIdentityProposals="$this->pendingIdentityProposals" :identityCandidateSelection="$this->identityCandidateSelection" :isExcluded="$this->exclusionSet->excludes($application)" />
                             @endforeach
                         @endforeach
 
                         {{-- Render standalone applications (no compose_project) without a header --}}
                         @foreach ($standalone as $application)
-                            <x-application-row :application="$application" :isStacked="false" :editingApplicationId="$this->editingApplicationId" :editingName="$this->editingName" :editingNameHint="$this->editingNameHint" :applicationDefaults="$this->applicationDefaults" :pendingIdentityProposals="$this->pendingIdentityProposals" :identityCandidateSelection="$this->identityCandidateSelection" :isExcluded="$this->isApplicationExcluded($application->id)" />
+                            <x-application-row :application="$application" :isStacked="false" :editingApplicationId="$this->editingApplicationId" :editingName="$this->editingName" :editingNameHint="$this->editingNameHint" :applicationDefaults="$this->applicationDefaults" :pendingIdentityProposals="$this->pendingIdentityProposals" :identityCandidateSelection="$this->identityCandidateSelection" :isExcluded="$this->exclusionSet->excludes($application)" />
                         @endforeach
                     </flux:table.rows>
                 </flux:table>

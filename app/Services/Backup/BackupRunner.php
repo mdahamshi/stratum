@@ -140,12 +140,18 @@ class BackupRunner
             // Detect database containers
             $databases = $this->detectDatabases($server);
 
-            // Exclude databases belonging to archived applications
-            $archivedContainerNames = Application::where('server_id', $server->getKey())
-                ->whereNotNull('archived_at')
-                ->pluck('container_name')
-                ->filter()
+            // Load all applications for this server once, keyed by container_name
+            // for fast lookups in both the archived and exclusion filters.
+            $applicationsByContainerName = Application::where('server_id', $server->getKey())
+                ->whereNotNull('container_name')
+                ->get()
+                ->keyBy('container_name')
                 ->all();
+
+            // Exclude databases belonging to archived applications
+            $archivedContainerNames = array_filter(
+                array_map(fn (Application $app): ?string => $app->archived_at ? $app->container_name : null, $applicationsByContainerName)
+            );
 
             if (! empty($archivedContainerNames)) {
                 $databases = array_filter($databases, function (array $db) use ($archivedContainerNames) {
@@ -157,10 +163,8 @@ class BackupRunner
             // Exclude databases belonging to applications with backup exclusions
             $exclusionResolver = new BackupExclusionResolver;
             $exclusionSet = $exclusionResolver->forServer($server);
-            $databases = array_filter($databases, function (array $db) use ($server, $exclusionSet) {
-                $app = Application::where('server_id', $server->getKey())
-                    ->where('container_name', $db['container_name'])
-                    ->first();
+            $databases = array_filter($databases, function (array $db) use ($applicationsByContainerName, $exclusionSet) {
+                $app = $applicationsByContainerName[$db['container_name']] ?? null;
 
                 return $app === null || ! $exclusionSet->excludes($app);
             });
