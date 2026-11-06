@@ -303,6 +303,29 @@ class StorageDiscoveryService
                             'candidate_application_ids' => $candidateIds,
                         ]
                     );
+                } elseif ($candidates->isEmpty()) {
+                    // Zero candidates: check for redeploy candidates (same compose
+                    // project+working_dir and mount destination set) excluding the new app
+                    $redeployCandidates = ApplicationIdentityMatcher::redeployCandidates(
+                        $server,
+                        $containerLabels,
+                        $container['mounts'],
+                        $application->getKey()
+                    );
+
+                    if ($redeployCandidates->isNotEmpty()) {
+                        $candidateIds = $redeployCandidates->pluck('id')->all();
+                        ApplicationIdentityProposal::updateOrCreate(
+                            [
+                                'server_id' => $server->getKey(),
+                                'application_id' => $application->id,
+                                'status' => 'pending',
+                            ],
+                            [
+                                'candidate_application_ids' => $candidateIds,
+                            ]
+                        );
+                    }
                 }
             }
 

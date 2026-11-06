@@ -182,4 +182,58 @@ class ApplicationIdentityMatcher
             'candidates' => Collection::make(),
         ];
     }
+
+    /**
+     * Find redeploy candidates for a container that had no identity match.
+     *
+     * Returns non-archived applications whose non-null `compose_project` and
+     * `compose_working_dir` equal the container's labels and whose storage-item
+     * `mount_path` set equals the sorted set of the container's mount destinations.
+     *
+     * @param  array<string, string>  $labels  Container labels from docker inspect
+     * @param  array<int, array{type: string, name: string, source: string, destination: string}>  $mounts
+     * @return Collection<int, Application>
+     */
+    public static function redeployCandidates(
+        Server $server,
+        array $labels,
+        array $mounts,
+        int $excludeApplicationId
+    ): Collection {
+        $composeProject = $labels['com.docker.compose.project'] ?? null;
+        $composeWorkingDir = $labels['com.docker.compose.project.working_dir'] ?? null;
+
+        if ($composeProject === null || $composeWorkingDir === null) {
+            return Collection::make();
+        }
+
+        $mountDestinations = collect($mounts)
+            ->pluck('destination')
+            ->filter()
+            ->sort()
+            ->values()
+            ->all();
+
+        if ($mountDestinations === []) {
+            return Collection::make();
+        }
+
+        /** @var Collection<int, Application> $candidates */
+        $candidates = Application::where('server_id', $server->getKey())
+            ->whereNotIn('id', [$excludeApplicationId])
+            ->whereNull('archived_at')
+            ->where('compose_project', $composeProject)
+            ->where('compose_working_dir', $composeWorkingDir)
+            ->get();
+
+        return $candidates->filter(function (Application $app) use ($mountDestinations) {
+            $existingMounts = $app->storageItems->pluck('mount_path')
+                ->filter()
+                ->sort()
+                ->values()
+                ->all();
+
+            return $existingMounts === $mountDestinations;
+        })->values();
+    }
 }
