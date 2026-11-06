@@ -734,3 +734,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-06 task-713 Exclude a stack or standalone application from backups
 - 2026-11-06 task-714 Document stack and application backup exclusions
 - 2026-11-06 task-716 Make the stack exclusion actions quote-safe
+- 2026-11-06 task-725 Stabilize the report preview time assertions
