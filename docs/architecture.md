@@ -137,6 +137,13 @@ Implementation: `app/Services/StorageDiscovery/ApplicationIdentityMatcher.php`, 
 - **Reject** (`ApplicationIdentityMerger::reject($proposal)`) sets `status = rejected` and `resolved_at`; it does not clear proposal flags. Both applications and their storage items remain, and the new application stays as a standalone application.
 - The Applications table lists applications that have at least one non-stale storage item, or have a pending identity proposal.
 
+### Compose stack naming (Phase 2.5 follow-up)
+
+- The Applications table groups applications by compose stack. The **stack header** defaults to the `ApplicationNaming` computed stack label (base + stable word, e.g. `babble-sunshine`), derived from the applications' `compose_project` and `compose_working_dir`. The raw `(compose_project, compose_working_dir)` pair is a **technical key** shown only as a detail, never as the primary display.
+- **`ComposeStack.name_override`** stores an explicit user rename for the stack. It is validated as `[A-Za-z0-9-]+`, max 64 characters, unique per `server_id`. The override does **not** cascade to service names — applications keep their own `ApplicationNaming`-derived names (and their own `Application.name_override` if set).
+- When the operator edits the stack header, the change is audited as `stack.rename` with the old and new display label. A reset action clears `name_override` (sets it to `null`), so the header falls back to the computed `ApplicationNaming` stack label.
+- The stack rename is stored on the `ComposeStack` record (one per `server_id`, `compose_project`, `compose_working_dir`). That record also carries `excluded_at` for backup exclusion (see `backup-model.md` §1), making `ComposeStack` the single backup-layer stack record.
+
 ## Data flow summary
 
 ```
