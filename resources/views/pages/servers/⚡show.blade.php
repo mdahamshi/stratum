@@ -376,17 +376,27 @@ new #[Title('Server')] class extends Component {
     /**
      * Stale storage items (those with is_stale = true).
      *
+     * Items belonging to archived applications are excluded.
+     *
      * @return Collection<int, StorageItem>
      */
     #[Computed]
     public function staleItems(): Collection
     {
-        return $this->storageItems->filter(fn(StorageItem $item): bool => $item->is_stale)->values();
+        $archivedApplicationIds = Application::query()->where('server_id', $this->server->id)->whereNotNull('archived_at')->pluck('id')->toArray();
+
+        return $this->storageItems
+            ->filter(function (StorageItem $item) use ($archivedApplicationIds): bool {
+                return $item->is_stale && (!$item->application_id || !in_array($item->application_id, $archivedApplicationIds, true));
+            })
+            ->values();
     }
 
     /**
      * The server's applications that have at least one non-stale StorageItem,
      * eager-loaded with storageItems, ordered by name.
+     *
+     * Archived applications are excluded.
      *
      * @return Collection<int, Application>
      */
@@ -404,7 +414,7 @@ new #[Title('Server')] class extends Component {
             return collect();
         }
 
-        return Application::query()->whereIn('id', $allApplicationIds)->with('storageItems')->orderBy('name')->get();
+        return Application::query()->whereIn('id', $allApplicationIds)->whereNull('archived_at')->with('storageItems')->orderBy('name')->get();
     }
 
     /**
@@ -1007,6 +1017,56 @@ new #[Title('Server')] class extends Component {
         // Refresh computed properties
         unset($this->pendingIdentityProposals, $this->applications, $this->storageItems);
     }
+
+    /**
+     * Dismiss a stale application by archiving it.
+     *
+     * Only allowed when the application has no non-stale StorageItems.
+     * Archives the application, rejects all pending identity proposals
+     * referencing it, and logs an audit entry.
+     */
+    public function dismissApplication(int $applicationId, AuditLogger $audit): void
+    {
+        $application = Application::findOrFail($applicationId);
+        $this->authorize('update', $application);
+
+        // Check if the application has any non-stale StorageItems
+        $hasNonStaleItems = StorageItem::query()->where('application_id', $application->id)->where('is_stale', false)->exists();
+
+        if ($hasNonStaleItems) {
+            Flux::toast(variant: 'danger', text: __('Cannot dismiss an application with active storage items.'));
+
+            return;
+        }
+
+        // Archive the application
+        $application->archived_at = now();
+        $application->save();
+
+        // Reject every pending ApplicationIdentityProposal referencing this application
+        $pendingProposals = ApplicationIdentityProposal::query()
+            ->where('server_id', $this->server->id)
+            ->where('status', 'pending')
+            ->where(function ($query) use ($applicationId): void {
+                $query->where('application_id', $applicationId)->orWhereJsonContains('candidate_application_ids', $applicationId);
+            })
+            ->get();
+
+        $merger = app(ApplicationIdentityMerger::class);
+        foreach ($pendingProposals as $proposal) {
+            $merger->reject($proposal);
+        }
+
+        // Log audit
+        $audit->record(AuditAction::APPLICATION_DISMISS, AuditResult::SUCCESS, Application::class, $application->id, $application->displayName(), [
+            'server_id' => $this->server->id,
+        ]);
+
+        // Unset relevant computed state
+        unset($this->applications, $this->applicationDefaults, $this->staleItems, $this->pendingIdentityProposals, $this->storageItems, $this->nonStaleItems);
+
+        Flux::toast(variant: 'success', text: __('Application dismissed.'));
+    }
 };
 ?>
 
@@ -1346,10 +1406,15 @@ new #[Title('Server')] class extends Component {
                                     <flux:table.column>{{ __('Name') }}</flux:table.column>
                                     <flux:table.column align="end">{{ __('Size') }}</flux:table.column>
                                     <flux:table.column>{{ __('Type') }}</flux:table.column>
+                                    <flux:table.column class="w-40">{{ __('Actions') }}</flux:table.column>
                                 </flux:table.columns>
 
                                 <flux:table.rows>
                                     @foreach ($this->staleItems as $item)
+                                        @php
+                                            // Check if this application has any non-stale storage items
+                                            $canDismiss = $item->application ? !StorageItem::query()->where('application_id', $item->application->id)->where('is_stale', false)->exists() : false;
+                                        @endphp
                                         <flux:table.row :key="$item->id">
                                             <flux:table.cell>{{ $item->application?->displayName() ?? '—' }}</flux:table.cell>
                                             <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
@@ -1365,6 +1430,13 @@ new #[Title('Server')] class extends Component {
                                                         <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{-- blade-formatter-disable --}}{{ __('Stale since') }} {{ \App\Support\LocalTime::format($item->stale_since, 'M j, Y') }}{{-- blade-formatter-enable --}}</flux:text>
                                                     @endif
                                                 </div>
+                                            </flux:table.cell>
+                                            <flux:table.cell>
+                                                @if ($canDismiss && $item->application)
+                                                    <flux:button wire:click="dismissApplication({{ $item->application->id }})" variant="danger" size="sm" data-test="application-dismiss">
+                                                        {{ __('Dismiss') }}
+                                                    </flux:button>
+                                                @endif
                                             </flux:table.cell>
                                         </flux:table.row>
                                     @endforeach

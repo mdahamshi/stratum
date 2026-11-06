@@ -1914,3 +1914,183 @@ test('applications without a pending proposal and without non-stale items remain
         ->assertDontSee('InvisibleApp')
         ->assertDontSee('RejectedProposalApp');
 });
+
+test('dismissing a stale application sets archived_at and hides its stale rows', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'os' => 'Linux',
+        'kernel' => '6.8.0-51-generic',
+        'probed_at' => now()->subDay(),
+    ]);
+
+    // Application with only stale storage items
+    $staleApp = Application::factory()->create(['server_id' => $server->id, 'name' => 'StaleApp', 'container_name' => 'stale-app', 'image' => 'stale:latest']);
+    StorageItem::factory()->forApplication($staleApp, 'stale_data_1', '/stale1')->create(['server_id' => $server->id, 'is_stale' => true, 'stale_since' => now()->subDays(10)]);
+    StorageItem::factory()->forApplication($staleApp, 'stale_data_2', '/stale2')->create(['server_id' => $server->id, 'is_stale' => true, 'stale_since' => now()->subDays(5)]);
+
+    // Application with non-stale items (should not be dismissible)
+    $activeApp = Application::factory()->create(['server_id' => $server->id, 'name' => 'ActiveApp', 'container_name' => 'active-app', 'image' => 'active:latest']);
+    StorageItem::factory()->forApplication($activeApp, 'active_data', '/active')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user);
+
+    // Open the stale items list: both stale rows are visible before dismissal
+    $component = Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('toggleStaleItems')
+        ->assertSet('showStaleItems', true)
+        ->assertSee('stale_data_1')
+        ->assertSee('stale_data_2');
+
+    // Dismiss the stale application on the same component
+    $component->call('dismissApplication', $staleApp->id)
+        ->assertHasNoErrors()
+        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success' && str_contains($params['slots']['text'], 'dismissed'))
+        // The stale list stays open, but its rows are now gone
+        ->assertSet('showStaleItems', true)
+        ->assertDontSee('stale_data_1')
+        ->assertDontSee('stale_data_2');
+
+    // Application should be archived in DB
+    expect($staleApp->refresh()->archived_at)->not()->toBeNull();
+
+    // Storage items should still exist in DB
+    expect(StorageItem::where('application_id', $staleApp->id)->count())->toBe(2);
+
+    // The dismissed app should not appear in the applications table
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->assertDontSee('StaleApp');
+
+    // Active app should still be visible
+    $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk()
+        ->assertSee('ActiveApp')
+        ->assertSee('active_data');
+});
+
+test('dismissing a stale application writes an application.dismiss audit row', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'os' => 'Linux',
+        'kernel' => '6.8.0-51-generic',
+        'probed_at' => now()->subDay(),
+    ]);
+
+    $staleApp = Application::factory()->create(['server_id' => $server->id, 'name' => 'StaleApp']);
+    StorageItem::factory()->forApplication($staleApp, 'stale_data', '/stale')->create(['server_id' => $server->id, 'is_stale' => true, 'stale_since' => now()->subDays(10)]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('dismissApplication', $staleApp->id)
+        ->assertHasNoErrors();
+
+    $log = AuditLog::where('action', AuditAction::APPLICATION_DISMISS)
+        ->where('resource_id', $staleApp->id)
+        ->first();
+
+    expect($log)->not()->toBeNull()
+        ->and($log->resource_label)->toBe('StaleApp')
+        ->and($log->context['server_id'])->toBe($server->id)
+        ->and(AuditLog::where('action', AuditAction::APPLICATION_DISMISS)->where('resource_id', $staleApp->id)->count())->toBe(1);
+});
+
+test('dismissing a stale application rejects pending proposals referencing it', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'os' => 'Linux',
+        'kernel' => '6.8.0-51-generic',
+        'probed_at' => now()->subDay(),
+    ]);
+
+    // Candidate application with non-stale item
+    $candidate = Application::factory()->create(['server_id' => $server->id, 'name' => 'CandidateApp', 'container_name' => 'candidate', 'image' => 'candidate:latest']);
+    StorageItem::factory()->forApplication($candidate, 'candidate_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    // Stale application (the one that will be dismissed)
+    $staleApp = Application::factory()->create(['server_id' => $server->id, 'name' => 'StaleApp', 'container_name' => 'stale', 'image' => 'stale:latest']);
+    StorageItem::factory()->forApplication($staleApp, 'stale_data', '/stale')->create(['server_id' => $server->id, 'is_stale' => true, 'stale_since' => now()->subDays(10)]);
+
+    // Pending proposal where staleApp is the new application
+    $proposal1 = ApplicationIdentityProposal::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $staleApp->id,
+        'candidate_application_ids' => [$candidate->id],
+        'status' => 'pending',
+        'resolved_at' => null,
+    ]);
+
+    // Another stale application
+    $staleApp2 = Application::factory()->create(['server_id' => $server->id, 'name' => 'AnotherStaleApp', 'container_name' => 'stale2', 'image' => 'stale2:latest']);
+    StorageItem::factory()->forApplication($staleApp2, 'stale2_data', '/stale2')->create(['server_id' => $server->id, 'is_stale' => true, 'stale_since' => now()->subDays(5)]);
+
+    // Pending proposal where staleApp is a candidate
+    $proposal2 = ApplicationIdentityProposal::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $staleApp2->id,
+        'candidate_application_ids' => [$candidate->id, $staleApp->id],
+        'status' => 'pending',
+        'resolved_at' => null,
+    ]);
+
+    $this->actingAs($user);
+
+    // Dismiss the stale application
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('dismissApplication', $staleApp->id)
+        ->assertHasNoErrors();
+
+    // Both proposals should be rejected
+    expect($proposal1->fresh()->status)->toBe('rejected')
+        ->and($proposal1->fresh()->resolved_at)->not()->toBeNull()
+        ->and($proposal2->fresh()->status)->toBe('rejected')
+        ->and($proposal2->fresh()->resolved_at)->not()->toBeNull();
+});
+
+test('an application with a non-stale StorageItem has no dismiss action', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'os' => 'Linux',
+        'kernel' => '6.8.0-51-generic',
+        'probed_at' => now()->subDay(),
+    ]);
+
+    // Application with non-stale item
+    $activeApp = Application::factory()->create(['server_id' => $server->id, 'name' => 'ActiveApp', 'container_name' => 'active', 'image' => 'active:latest']);
+    StorageItem::factory()->forApplication($activeApp, 'active_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    // Application with stale item
+    $staleApp = Application::factory()->create(['server_id' => $server->id, 'name' => 'StaleApp', 'container_name' => 'stale', 'image' => 'stale:latest']);
+    StorageItem::factory()->forApplication($staleApp, 'stale_data', '/stale')->create(['server_id' => $server->id, 'is_stale' => true, 'stale_since' => now()->subDays(10)]);
+
+    $this->actingAs($user);
+
+    // Check the page renders - stale app should have dismiss button, active app should not
+    $component = Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('toggleStaleItems');
+
+    $html = $component->html();
+
+    // Stale app's row should have the dismiss button
+    expect($html)->toContain('data-test="application-dismiss"');
+
+    // Now try to dismiss the active app - should fail with toast
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('dismissApplication', $activeApp->id)
+        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'danger' && str_contains($params['slots']['text'], 'active storage'));
+
+    // Active app should not be archived
+    expect($activeApp->fresh()->archived_at)->toBeNull();
+});

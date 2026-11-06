@@ -29,10 +29,11 @@ use Illuminate\Support\Carbon;
  * @property string|null $identity_key
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
+ * @property Carbon|null $archived_at
  *
  * @method string displayName()
  */
-#[Fillable(['server_id', 'slug', 'name', 'name_override', 'container_name', 'image', 'metadata', 'runtime_env', 'compose_project', 'compose_working_dir', 'compose_config_files', 'compose_service', 'compose_container_number', 'identity_key'])]
+#[Fillable(['server_id', 'slug', 'name', 'name_override', 'container_name', 'image', 'metadata', 'runtime_env', 'compose_project', 'compose_working_dir', 'compose_config_files', 'compose_service', 'compose_container_number', 'identity_key', 'archived_at'])]
 class Application extends Model
 {
     /** @use HasFactory<ApplicationFactory> */
@@ -61,6 +62,7 @@ class Application extends Model
             'metadata' => 'array',
             'runtime_env' => 'array',
             'compose_config_files' => 'array',
+            'archived_at' => 'datetime',
         ];
     }
 
