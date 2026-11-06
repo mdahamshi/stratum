@@ -740,3 +740,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-06 task-718 Recognize exclusion SKIPs in the plan review
 - 2026-11-06 task-719 Extract the application row component
 - 2026-11-06 task-720 Compute exclusion lookups once per render and run
+- 2026-11-06 task-721 Name compose stacks from their services

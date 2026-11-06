@@ -2324,16 +2324,19 @@ test('more than five unlabeled applications cap the hint at the first five names
         ->and($noteBody)->not->toContain('App6');
 });
 
-test('applications table groups services by compose stack with header showing project name and service count', function (): void {
+test('applications table groups services by compose stack with header showing computed stack label and service count', function (): void {
     $user = User::factory()->create();
-    $server = Server::factory()->create(['user_id' => $user->id]);
+    // Use a fixed server ID so the deterministic word is predictable
+    $server = Server::factory()->create(['id' => 1, 'user_id' => $user->id]);
 
-    // Stack 1: "termix" project with 3 services
+    // Stack 1: "termix" project with 3 services (web, api, worker are generic roles)
+    // The stack base will be "termix" (from slug), label = "termix-<word>"
     $app1 = Application::factory()->create([
         'server_id' => $server->id,
         'name' => 'Termix',
         'container_name' => 'termix-web',
         'image' => 'termix:latest',
+        'slug' => 'termix',
         'compose_project' => 'termix',
         'compose_working_dir' => '/opt/termix',
         'compose_service' => 'web',
@@ -2345,6 +2348,7 @@ test('applications table groups services by compose stack with header showing pr
         'name' => 'Termix',
         'container_name' => 'termix-api',
         'image' => 'termix:latest',
+        'slug' => 'termix',
         'compose_project' => 'termix',
         'compose_working_dir' => '/opt/termix',
         'compose_service' => 'api',
@@ -2356,18 +2360,21 @@ test('applications table groups services by compose stack with header showing pr
         'name' => 'Termix',
         'container_name' => 'termix-worker',
         'image' => 'termix:latest',
+        'slug' => 'termix',
         'compose_project' => 'termix',
         'compose_working_dir' => '/opt/termix',
         'compose_service' => 'worker',
     ]);
     StorageItem::factory()->forApplication($app3, 'termix_logs', '/logs')->create(['server_id' => $server->id, 'is_stale' => false]);
 
-    // Stack 2: "monitoring" project with 2 services (different working_dir)
+    // Stack 2: "monitoring" project with 2 services (prometheus, grafana are readable services)
+    // The stack base will be "grafana" (lowest container_name among service candidates), label = "grafana-<word>"
     $app4 = Application::factory()->create([
         'server_id' => $server->id,
         'name' => 'Prometheus',
         'container_name' => 'prometheus',
         'image' => 'prom/prometheus:latest',
+        'slug' => 'prometheus',
         'compose_project' => 'monitoring',
         'compose_working_dir' => '/opt/monitoring',
         'compose_service' => 'prometheus',
@@ -2379,6 +2386,7 @@ test('applications table groups services by compose stack with header showing pr
         'name' => 'Grafana',
         'container_name' => 'grafana',
         'image' => 'grafana/grafana:latest',
+        'slug' => 'grafana',
         'compose_project' => 'monitoring',
         'compose_working_dir' => '/opt/monitoring',
         'compose_service' => 'grafana',
@@ -2403,16 +2411,17 @@ test('applications table groups services by compose stack with header showing pr
 
     $html = $response->getContent();
 
-    // Stack 1 header: "termix" with 3 services
+    // Stack 1 header: computed label "termix-<word>" with 3 services
+    // Raw project/working_dir present as title tooltip
     expect($html)->toContain('data-test="compose-stack-header"')
-        ->and($html)->toContain('termix')
+        ->and($html)->toContain('termix-') // computed label starts with "termix-"
         ->and($html)->toContain('3 services')
-        ->and($html)->toContain('/opt/termix');
+        ->and($html)->toContain('title="termix (/opt/termix)"'); // raw key in title
 
-    // Stack 2 header: "monitoring" with 2 services
-    expect($html)->toContain('monitoring')
+    // Stack 2 header: computed label "grafana-<word>" with 2 services
+    expect($html)->toContain('grafana-') // computed label starts with "grafana-"
         ->and($html)->toContain('2 services')
-        ->and($html)->toContain('/opt/monitoring');
+        ->and($html)->toContain('title="monitoring (/opt/monitoring)"'); // raw key in title
 
     // All 5 stacked services should be present
     expect($html)->toContain('termix-web')
@@ -2427,9 +2436,50 @@ test('applications table groups services by compose stack with header showing pr
 
     // Verify the compose stack headers render with correct data-test attributes
     expect(substr_count($html, 'data-test="compose-stack-header"'))->toBe(2);
+});
 
-    // Verify standalone app does NOT have a compose stack header
-    // (we can't easily test "not preceded by header" but we can verify the header count is 2)
+test('a machine-generated compose project still gets a computed stack label', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['id' => 2, 'user_id' => $user->id]);
+
+    // Machine-generated project name (looks like a random hash)
+    $app1 = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'App',
+        'container_name' => 'e6qutscmfwqblrleknuox7vm_web',
+        'slug' => 'myapp',
+        'image' => 'myapp:latest',
+        'compose_project' => 'e6qutscmfwqblrleknuox7vm',
+        'compose_working_dir' => '/opt/stack',
+        'compose_service' => 'web',
+    ]);
+    StorageItem::factory()->forApplication($app1, 'e6qutscmfwqblrleknuox7vm_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $app2 = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'App',
+        'container_name' => 'e6qutscmfwqblrleknuox7vm_api',
+        'slug' => 'myapp',
+        'image' => 'myapp:latest',
+        'compose_project' => 'e6qutscmfwqblrleknuox7vm',
+        'compose_working_dir' => '/opt/stack',
+        'compose_service' => 'api',
+    ]);
+    StorageItem::factory()->forApplication($app2, 'e6qutscmfwqblrleknuox7vm_logs', '/logs')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $response = $this->actingAs($user)->get(route('servers.show', $server));
+
+    $response->assertOk();
+
+    $html = $response->getContent();
+
+    // Header should show computed label (base derived from slug/image, not raw hash)
+    // The raw project is a machine-generated hash, so the base will come from slug "myapp"
+    // or image title if available. With just slug "myapp", base = "myapp"
+    expect($html)->toContain('data-test="compose-stack-header"')
+        ->and($html)->toContain('myapp-') // computed label uses "myapp" base, not the hash
+        ->and($html)->toContain('2 services')
+        ->and($html)->toContain('title="e6qutscmfwqblrleknuox7vm (/opt/stack)"'); // raw key in title
 });
 
 test('excluding a stack writes one exclusion and audits; including deletes', function (): void {

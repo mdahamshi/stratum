@@ -473,6 +473,17 @@ new #[Title('Server')] class extends Component {
     }
 
     /**
+     * Computed stack labels keyed by the naming service's group key (project\0working_dir).
+     *
+     * @return array<string, string>
+     */
+    #[Computed]
+    public function stackLabels(): array
+    {
+        return ApplicationNaming::resolve($this->server->id, ApplicationNaming::factsFor($this->server->applications))['stacks'];
+    }
+
+    /**
      * Current user's classification corrections, keyed by path_signature.
      *
      * @return Collection<string, DataNature>
@@ -1546,31 +1557,37 @@ new #[Title('Server')] class extends Component {
 
                     <flux:table.rows>
                         @php
-                            // Group applications by (compose_project, compose_working_dir)
+                            // Group applications by (compose_project, compose_working_dir) using NUL separator
                             // Applications with null compose_project are "standalone" and render without a header
-                            $stacked = $this->applications->filter(fn($app) => $app->compose_project !== null)->groupBy(fn($app) => $app->compose_project . '|' . ($app->compose_working_dir ?? ''));
+                            $stacked = $this->applications->filter(fn($app) => $app->compose_project !== null)->groupBy(fn($app) => $app->compose_project . "\0" . ($app->compose_working_dir ?? ''));
                             $standalone = $this->applications->filter(fn($app) => $app->compose_project === null);
+                            // Computed stack labels keyed by project\0working_dir
+                            $stackLabels = $this->stackLabels;
                         @endphp
 
                         {{-- Render each compose stack with a header --}}
                         @foreach ($stacked as $key => $apps)
                             @php
-                                [$composeProject, $composeWorkingDir] = explode('|', $key, 2);
+                                // Key is project\0working_dir
+                                $keyParts = explode("\0", $key, 2);
+                                $composeProject = $keyParts[0] ?? '';
+                                $composeWorkingDir = $keyParts[1] ?? '';
                                 $serviceCount = $apps->count();
                                 // Check if this stack is excluded by checking the first app in the stack
                                 $firstApp = $apps->first();
                                 $isStackExcluded = $firstApp && $this->exclusionSet->matchingStackExclusion($firstApp) !== null;
+                                // Get computed stack label, fall back to raw project if not found
+                                $stackLabel = $stackLabels[$key] ?? $composeProject;
                             @endphp
-                            <flux:table.row :key="'stack-header-'.$composeProject.
-                            '-'.$composeWorkingDir" data-test="compose-stack-header" class="bg-zinc-50 dark:bg-zinc-800/50">
+                            <flux:table.row :key="'stack-header-'.str_replace("\0", '-' , $key)" data-test="compose-stack-header" class="bg-zinc-50 dark:bg-zinc-800/50">
                                 <flux:table.cell colspan="3" class="px-3 py-2">
                                     <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                                         <div class="flex items-center gap-2">
                                             <flux:icon.server-stack variant="mini" class="text-zinc-500 dark:text-zinc-400 shrink-0" />
                                             <div>
-                                                <span class="font-medium text-zinc-800 dark:text-white">{{ $composeProject }}</span>
-                                                @if ($composeWorkingDir !== '')
-                                                    <flux:text class="text-xs text-zinc-500 dark:text-zinc-400 ml-2">{{ $composeWorkingDir }}</flux:text>
+                                                <span class="font-medium text-zinc-800 dark:text-white">{{ $stackLabel }}</span>
+                                                @if ($composeProject !== '' || $composeWorkingDir !== '')
+                                                    <flux:text class="text-xs text-zinc-500 dark:text-zinc-400 ml-2" title="{{ $composeProject }}{{ $composeWorkingDir !== '' ? ' (' . $composeWorkingDir . ')' : '' }}">{{ $composeProject }}{{ $composeWorkingDir !== '' ? ' (' . $composeWorkingDir . ')' : '' }}</flux:text>
                                                 @endif
                                             </div>
                                             @if ($isStackExcluded)
