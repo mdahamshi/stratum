@@ -154,6 +154,18 @@ class BackupRunner
                 $databases = array_values($databases);
             }
 
+            // Exclude databases belonging to applications with backup exclusions
+            $exclusionResolver = new BackupExclusionResolver;
+            $exclusionSet = $exclusionResolver->forServer($server);
+            $databases = array_filter($databases, function (array $db) use ($server, $exclusionSet) {
+                $app = Application::where('server_id', $server->getKey())
+                    ->where('container_name', $db['container_name'])
+                    ->first();
+
+                return $app === null || ! $exclusionSet->excludes($app);
+            });
+            $databases = array_values($databases);
+
             // Run database dumps
             $backup->update(['phase' => BackupPhase::DUMPING_DATABASES]);
             $dbDumpResults = $this->dumpEngine->runDumps($server, $backup->getKey(), $stagingDir, $databases);
@@ -557,23 +569,22 @@ class BackupRunner
 
                 $env = $container['env'];
                 $labels = $container['labels'];
-                $composeProject = $labels['com.docker.compose.project'] ?? null;
-                $composeWorkingDir = $labels['com.docker.compose.project.working_dir'] ?? null;
-                $composeConfigFiles = isset($labels['com.docker.compose.project.config_files'])
-                    ? array_map('trim', explode(',', $labels['com.docker.compose.project.config_files']))
-                    : null;
+
+                $updateData = [
+                    'runtime_env' => $env,
+                    'compose_project' => $labels['com.docker.compose.project'] ?? null,
+                    'compose_working_dir' => $labels['com.docker.compose.project.working_dir'] ?? null,
+                    'compose_config_files' => isset($labels['com.docker.compose.project.config_files'])
+                        ? array_map('trim', explode(',', $labels['com.docker.compose.project.config_files']))
+                        : null,
+                ];
 
                 // Only update existing Application rows (discovery owns creation).
                 // Skip silently if no matching row exists — unknown containers do not
                 // create stub applications.
                 Application::where('server_id', $server->getKey())
                     ->where('container_name', $containerName)
-                    ->update([
-                        'runtime_env' => $env,
-                        'compose_project' => $composeProject,
-                        'compose_working_dir' => $composeWorkingDir,
-                        'compose_config_files' => $composeConfigFiles,
-                    ]);
+                    ->update($updateData);
             }
         } catch (\Throwable $e) {
             Log::warning('Failed to refresh captured runtime environments', [

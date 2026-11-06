@@ -14,6 +14,7 @@ use App\Models\Application;
 use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\BackupDestination;
+use App\Models\BackupExclusion;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
 use App\Models\BackupRepository;
@@ -335,6 +336,30 @@ JSON,
 
             // compose staging dir cleanup
             if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+
+            // compose: test -f for compose files and .env (source check)
+            if (str_starts_with($command, 'test -f ') && (str_contains($command, '/home/user/') || str_contains($command, '.env')) && ! str_contains($command, '/compose/')) {
+                return new CommandResult(0, "OK\n");
+            }
+
+            // compose: test -f for verify on staging destination
+            if (str_starts_with($command, 'test -f ') && str_contains($command, '/compose/') && str_contains($command, '&& echo OK')) {
+                return new CommandResult(0, "OK\n");
+            }
+
+            // compose: cat for compose files and .env (source read)
+            if (str_starts_with($command, 'cat ') && (str_contains($command, '/home/user/') || str_contains($command, '.env'))) {
+                if (str_ends_with($command, ".env'")) {
+                    return new CommandResult(0, "POSTGRES_PASSWORD=secret\n");
+                }
+
+                return new CommandResult(0, "version: '3'\nservices:\n  app:\n    image: nginx\n");
+            }
+
+            // compose: base64 write to staging destination
+            if (str_contains($command, 'base64 -d >') && str_contains($command, '/compose/')) {
                 return new CommandResult(0, '');
             }
 
@@ -5260,4 +5285,129 @@ JSON,
     expect($dumpCmds)->toHaveCount(1);
     expect($dumpCmds[0])->toContain('active-db');
     expect($dumpCmds[0])->not->toContain('archived-db');
+});
+
+it('excludes databases from applications with backup exclusion from dumps', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // Included application's database container
+    $includedContainerId = 'included123';
+    // Excluded application's database container
+    $excludedContainerId = 'excluded456';
+
+    $config = [
+        'docker_ps' => "{$includedContainerId}\n{$excludedContainerId}\n",
+        'docker_inspect' => <<<JSON
+{"Id":"{$includedContainerId}","Name":"/included-db","Config":{"Hostname":"included-db","Image":"postgres:16","Labels":{"com.docker.compose.service":"db","com.docker.compose.project":"includedproject","com.docker.compose.project.working_dir":"/home/user/includedproject"},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+{"Id":"{$excludedContainerId}","Name":"/excluded-db","Config":{"Hostname":"excluded-db","Image":"postgres:16","Labels":{"com.docker.compose.service":"db","com.docker.compose.project":"excludedproject","com.docker.compose.project.working_dir":"/home/user/excludedproject"},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+        'docker_snapshots_logs' => WireFixtures::resticSnapshotsLog('abc123', ['/mnt/data/test-app']),
+        'docker_restic_stats_logs' => '{"total_size":525}',
+    ];
+
+    // Create applications for both containers
+    Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'included-db',
+        'compose_project' => 'includedproject',
+        'compose_working_dir' => '/home/user/includedproject',
+        'compose_config_files' => ['docker-compose.yml'],
+        'backup_excluded_at' => null,
+    ]);
+
+    $excludedApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'excluded-db',
+        'compose_project' => 'excludedproject',
+        'compose_working_dir' => '/home/user/excludedproject',
+        'compose_config_files' => ['docker-compose.yml'],
+        'backup_excluded_at' => null,
+    ]);
+
+    // Create a stack exclusion for the excluded app's project
+    BackupExclusion::create([
+        'server_id' => $server->id,
+        'compose_project' => 'excludedproject',
+        'compose_working_dir' => '/home/user/excludedproject',
+        'excluded_at' => now(),
+    ]);
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config);
+
+    $runner = makeBackupRunner($executor);
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED)
+        ->and($backup->manifest['db_dumps'])->toHaveCount(1)
+        ->and($backup->manifest['db_dumps'][0]['container_name'])->toBe('included-db')
+        ->and($backup->manifest['db_dumps'][0]['service'])->toBe('db')
+        ->and($backup->manifest['db_dumps'][0]['compose_project'])->toBe('includedproject');
+
+    // Verify only one dump container was launched (for included-db, not excluded-db)
+    $dumpCmds = collect($executed)->filter(fn ($c) => str_starts_with($c, 'docker run -d --name stratum-dump-'))->values()->all();
+    expect($dumpCmds)->toHaveCount(1);
+    expect($dumpCmds[0])->toContain('included-db');
+    expect($dumpCmds[0])->not->toContain('excluded-db');
+});
+
+it('excludes databases from standalone applications with backup_excluded_at from dumps', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // Included standalone application's database container
+    $includedContainerId = 'included123';
+    // Excluded standalone application's database container
+    $excludedContainerId = 'excluded456';
+
+    $config = [
+        'docker_ps' => "{$includedContainerId}\n{$excludedContainerId}\n",
+        'docker_inspect' => <<<JSON
+{"Id":"{$includedContainerId}","Name":"/included-db","Config":{"Hostname":"included-db","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+{"Id":"{$excludedContainerId}","Name":"/excluded-db","Config":{"Hostname":"excluded-db","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+        'docker_snapshots_logs' => WireFixtures::resticSnapshotsLog('abc123', ['/mnt/data/test-app']),
+        'docker_restic_stats_logs' => '{"total_size":525}',
+    ];
+
+    // Create included standalone application
+    Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'included-db',
+        'compose_project' => null,
+        'compose_working_dir' => null,
+        'compose_config_files' => null,
+        'backup_excluded_at' => null,
+    ]);
+
+    // Create excluded standalone application (application-level exclusion via backup_excluded_at)
+    Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'excluded-db',
+        'compose_project' => null,
+        'compose_working_dir' => null,
+        'compose_config_files' => null,
+        'backup_excluded_at' => now(),
+    ]);
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config);
+
+    $runner = makeBackupRunner($executor);
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED)
+        ->and($backup->manifest['db_dumps'])->toHaveCount(1)
+        ->and($backup->manifest['db_dumps'][0]['container_name'])->toBe('included-db')
+        ->and($backup->manifest['db_dumps'][0]['service'])->toBe('')
+        ->and($backup->manifest['db_dumps'][0]['compose_project'])->toBe('');
+
+    // Verify only one dump container was launched (for included-db, not excluded-db)
+    $dumpCmds = collect($executed)->filter(fn ($c) => str_starts_with($c, 'docker run -d --name stratum-dump-'))->values()->all();
+    expect($dumpCmds)->toHaveCount(1);
+    expect($dumpCmds[0])->toContain('included-db');
+    expect($dumpCmds[0])->not->toContain('excluded-db');
 });

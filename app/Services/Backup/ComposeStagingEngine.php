@@ -43,6 +43,11 @@ class ComposeStagingEngine
             ->whereJsonLength('compose_config_files', '>', 0)
             ->get();
 
+        // Filter out applications excluded by backup exclusion resolver
+        $exclusionResolver = new BackupExclusionResolver;
+        $exclusionSet = $exclusionResolver->forServer($server);
+        $applications = $applications->filter(fn (Application $app) => ! $exclusionSet->excludes($app))->values();
+
         // Group applications by (compose_project, compose_working_dir)
         $groups = [];
         foreach ($applications as $app) {
@@ -151,9 +156,13 @@ class ComposeStagingEngine
             }
         }
 
-        // Stage .env file if working_dir is set and .env exists
+        // Stage .env file if working_dir is set
+        $envSourcePath = null;
         if ($workingDir !== '') {
             $envSourcePath = $workingDir.'/.env';
+        }
+
+        if ($envSourcePath !== null) {
             $envDestPath = "{$composeStagingDir}/.env";
 
             $stageResult = $this->stageFile($server, $envSourcePath, $envDestPath);

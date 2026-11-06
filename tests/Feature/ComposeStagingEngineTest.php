@@ -6,6 +6,7 @@ use App\Enums\BackupStatus;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupDestination;
+use App\Models\BackupExclusion;
 use App\Models\BackupPlan;
 use App\Models\Server;
 use App\Services\Backup\ComposeStagingEngine;
@@ -1495,4 +1496,134 @@ it('excludes archived applications from compose staging', function (): void {
     expect($staged)->toHaveCount(2); // only active project's files
     expect(array_keys($staged))->not->toContain('/var/tmp/stratum/1/1/compose/archivedproject/docker-compose.yml');
     expect(array_keys($staged))->not->toContain('/var/tmp/stratum/1/1/compose/archivedproject/.env');
+});
+
+it('excludes applications with backup exclusion from compose staging', function (): void {
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'path_prefix' => 'test/repo',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
+        'plan_id' => $plan->id,
+        'status' => BackupStatus::RUNNING,
+    ]);
+
+    // Included application with compose files
+    $includedApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'included-app',
+        'compose_project' => 'includedproject',
+        'compose_working_dir' => '/home/user/includedproject',
+        'compose_config_files' => ['docker-compose.yml'],
+        'backup_excluded_at' => null,
+    ]);
+
+    // Excluded application with compose files (stack exclusion via BackupExclusion)
+    $excludedApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'excluded-app',
+        'compose_project' => 'excludedproject',
+        'compose_working_dir' => '/home/user/excludedproject',
+        'compose_config_files' => ['docker-compose.yml'],
+        'backup_excluded_at' => null,
+    ]);
+
+    // Create a stack exclusion for the excluded app's project
+    BackupExclusion::create([
+        'server_id' => $server->id,
+        'compose_project' => 'excludedproject',
+        'compose_working_dir' => '/home/user/excludedproject',
+        'excluded_at' => now(),
+    ]);
+
+    $executed = [];
+    [$executor] = cannedComposeExecutor($server, $executed);
+
+    $engine = new ComposeStagingEngine($executor);
+    $results = $engine->runStaging($server, $backup->id, '/var/tmp/stratum/1/1/compose');
+
+    // Only the included app should be staged
+    expect($results)->toHaveCount(1)
+        ->and($results[0]['project'])->toBe('includedproject')
+        ->and($results[0]['working_dir'])->toBe('/home/user/includedproject')
+        ->and($results[0]['files'])->toHaveCount(2) // docker-compose.yml + .env
+        ->and($results[0]['status'])->toBe('verified');
+
+    // Verify the excluded app's compose files were NOT staged
+    $staged = stagedContents($executed);
+    expect($staged)->toHaveCount(2); // only included project's files
+    expect(array_keys($staged))->not->toContain('/var/tmp/stratum/1/1/compose/excludedproject/docker-compose.yml');
+    expect(array_keys($staged))->not->toContain('/var/tmp/stratum/1/1/compose/excludedproject/.env');
+});
+
+it('excludes standalone application with backup_excluded_at from compose staging', function (): void {
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'path_prefix' => 'test/repo',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
+        'plan_id' => $plan->id,
+        'status' => BackupStatus::RUNNING,
+    ]);
+
+    // Included standalone application with compose files
+    $includedApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'included-standalone',
+        'compose_project' => null,
+        'compose_working_dir' => null,
+        'compose_config_files' => ['docker-compose.yml'],
+        'backup_excluded_at' => null,
+    ]);
+
+    // Excluded standalone application with compose files (application-level exclusion)
+    $excludedApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'excluded-standalone',
+        'compose_project' => null,
+        'compose_working_dir' => null,
+        'compose_config_files' => ['docker-compose.yml'],
+        'backup_excluded_at' => now(),
+    ]);
+
+    $executed = [];
+    [$executor] = cannedComposeExecutor($server, $executed);
+
+    $engine = new ComposeStagingEngine($executor);
+    $results = $engine->runStaging($server, $backup->id, '/var/tmp/stratum/1/1/compose');
+
+    // Only the included app should be staged
+    expect($results)->toHaveCount(1)
+        ->and($results[0]['project'])->toBe('unknown') // no compose_project
+        ->and($results[0]['working_dir'])->toBe('')
+        ->and($results[0]['files'])->toHaveCount(1) // docker-compose.yml only
+        ->and($results[0]['status'])->toBe('verified');
+
+    // Verify the excluded app's compose files were NOT staged
+    $staged = stagedContents($executed);
+    expect($staged)->toHaveCount(1); // only included project's files
 });

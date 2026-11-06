@@ -728,3 +728,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-06 task-708 Exclude archived applications from backup staging and dumps
 - 2026-11-06 task-709 Persist stack and standalone backup exclusions
 - 2026-11-06 task-710 Skip excluded applications in the backup plan
+- 2026-11-06 task-711 Honor backup exclusions in compose staging and dumps
