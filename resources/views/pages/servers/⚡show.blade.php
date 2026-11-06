@@ -1282,6 +1282,13 @@ new #[Title('Server')] class extends Component {
                                         </div>
                                     @else
                                         {{ $application->displayName() }}
+
+                                        {{-- Hint for applications without a stable identity label --}}
+                                        @if ($application->identity_key === null)
+                                            <flux:text class="mt-1 text-sm text-zinc-500 dark:text-zinc-400" data-test="identity-label-hint">
+                                                {{ __('No stable identity label — add com.stratum.application to this container\'s compose service, then re-scan.') }}
+                                            </flux:text>
+                                        @endif
                                     @endif
 
                                     {{-- Identity confirmation prompt for new applications with pending proposals --}}

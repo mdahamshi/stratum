@@ -2094,3 +2094,50 @@ test('an application with a non-stale StorageItem has no dismiss action', functi
     // Active app should not be archived
     expect($activeApp->fresh()->archived_at)->toBeNull();
 });
+
+test('an application with null identity_key renders the identity label hint', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    // Application with non-stale item and null identity_key
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Jellyfin',
+        'container_name' => 'jellyfin',
+        'image' => 'lscr.io/linuxserver/jellyfin:latest',
+        'identity_key' => null,
+    ]);
+    StorageItem::factory()->forApplication($app, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $response = $this->actingAs($user)->get(route('servers.show', $server));
+
+    $response->assertOk()
+        ->assertSee('Jellyfin')
+        // The hint should render exactly once
+        ->assertSee('No stable identity label — add com.stratum.application to this container\'s compose service, then re-scan.')
+        ->assertSeeHtml('data-test="identity-label-hint"');
+
+    expect(substr_count($response->getContent(), 'No stable identity label'))->toBe(1);
+});
+
+test('an application with identity_key set does not render the identity label hint', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    // Application with non-stale item and identity_key set
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Jellyfin',
+        'container_name' => 'jellyfin',
+        'image' => 'lscr.io/linuxserver/jellyfin:latest',
+        'identity_key' => 'myapp-key-123',
+    ]);
+    StorageItem::factory()->forApplication($app, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $response = $this->actingAs($user)->get(route('servers.show', $server));
+
+    $response->assertOk()
+        ->assertSee('Jellyfin')
+        ->assertDontSee('No stable identity label — add com.stratum.application to this container\'s compose service, then re-scan.')
+        ->assertDontSeeHtml('data-test="identity-label-hint"');
+});
