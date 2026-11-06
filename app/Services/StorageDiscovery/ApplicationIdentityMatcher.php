@@ -54,6 +54,7 @@ class ApplicationIdentityMatcher
         /** @var Collection<int, Application> $candidates */
         $candidates = Application::where('server_id', $server->getKey())
             ->whereNotIn('id', $claimedApplicationIds)
+            ->whereNull('archived_at')
             ->get();
 
         // Rung 1: com.stratum.application label -> identity_key

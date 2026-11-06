@@ -2526,3 +2526,65 @@ TXT;
         ->and($application->name_override)->toBe('my-custom-name')
         ->and($application->displayName())->toBe('my-custom-name');
 });
+
+it('excludes archived applications from identity matching and creates a new application', function (): void {
+    $dockerPs = "archived-app\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"archived-app","Name":"/archived-app","Config":{"Hostname":"archived-app","Image":"myapp:latest","Labels":{"com.docker.compose.project":"myproject","com.docker.compose.service":"web","com.docker.compose.container-number":"1"},"Env":[]},"Mounts":[{"Type":"volume","Name":"archived_data","Source":"/var/lib/docker/volumes/archived_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $paths = [
+        'data' => '/var/lib/docker/volumes/archived_data/_data',
+    ];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+VOLUME NAME   LINKS   SIZE
+archived_data 1 100 B
+TXT;
+    $sizes = [];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
+    );
+
+    config(['application_naming.words' => ['sunshine']]);
+
+    $service = new StorageDiscoveryService($executor);
+    $service->discover($this->server);
+
+    // First run creates the application
+    $archivedApp = Application::where('server_id', $this->server->id)->where('container_name', 'archived-app')->firstOrFail();
+    $archivedAppId = $archivedApp->id;
+    $archivedApp->archived_at = now();
+    $archivedApp->save();
+
+    // Second run: new container with SAME compose identity but different container name
+    $dockerPs = "new-app\n";
+    $inspectOutput = <<<'TXT'
+{"Id":"new-app","Name":"/new-app","Config":{"Hostname":"new-app","Image":"myapp:latest","Labels":{"com.docker.compose.project":"myproject","com.docker.compose.service":"web","com.docker.compose.container-number":"1"},"Env":[]},"Mounts":[{"Type":"volume","Name":"archived_data","Source":"/var/lib/docker/volumes/archived_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $service->discover($this->server);
+
+    // The archived application should remain unchanged
+    $archivedApp->refresh();
+    expect($archivedApp->id)->toBe($archivedAppId)
+        ->and($archivedApp->archived_at)->not()->toBeNull()
+        ->and($archivedApp->container_name)->toBe('archived-app');
+
+    // A NEW application should be created for the new container
+    $newApp = Application::where('server_id', $this->server->id)->where('container_name', 'new-app')->firstOrFail();
+    expect($newApp->id)->not()->toBe($archivedAppId)
+        ->and($newApp->archived_at)->toBeNull()
+        ->and($newApp->compose_project)->toBe('myproject')
+        ->and($newApp->compose_service)->toBe('web')
+        ->and($newApp->compose_container_number)->toBe(1)
+        ->and(Application::where('server_id', $this->server->id)->count())->toBe(2)
+        ->and(StorageItem::where('server_id', $this->server->id)->count())->toBe(2);
+});

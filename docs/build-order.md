@@ -718,3 +718,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-06 task-698 Make the container-fact list literally single
 - 2026-11-06 task-699 Dismiss a stale application and keep its history
 - 2026-11-06 task-700 Hint applications without a stable identity label
+- 2026-11-06 task-701 Exclude archived applications from identity matching
