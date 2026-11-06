@@ -1,22 +1,22 @@
 # Graph Report - stratum  (2026-11-06)
 
 ## Corpus Check
-- 1003 files · ~683,406 words
+- 1003 files · ~683,709 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 27 file(s) not represented in the graph (top: (none) 19, .shell 3, .example 1)
 
 ## Summary
-- 9393 nodes · 22174 edges · 518 communities (304 shown, 214 thin omitted)
-- Extraction: 88% EXTRACTED · 12% INFERRED · 0% AMBIGUOUS · INFERRED: 2752 edges (avg confidence: 0.88)
+- 9395 nodes · 22179 edges · 527 communities (299 shown, 228 thin omitted)
+- Extraction: 88% EXTRACTED · 12% INFERRED · 0% AMBIGUOUS · INFERRED: 2753 edges (avg confidence: 0.88)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `709a2dc3`
+- Built from commit: `225ab02e`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- RecoveryScoreNullsLastOrderingTest.php
+- BackupDestination
 - RunFeed.php
 - DeploymentPlanner
 - Project Rules Index
@@ -32,11 +32,11 @@
 - .run
 - CommandResult
 - MigrationDeployerTest.php
-- BackupRepository
+- .build
 - Backup Pipeline Review — 2026-10-03
 - AGENTS.md
 - .resolve
-- AuditLogger
+- VerificationRun
 - Build Order
 - ServerExecutor
 - .matches
@@ -48,7 +48,7 @@
 - Database Performance Best Practices
 - Dependabot Configuration (dependabot.yml)
 - Factories and Test Data
-- RunRestoreJob
+- 7 — Restore
 - RepositoriesTabTest.php
 - Detection Checklist (dimensions A-J)
 - Livewire Development Skill
@@ -104,12 +104,12 @@
 - classifications/⚡index.blade.php
 - Caching Best Practices
 - Error Handling Best Practices
-- ScriptGeneratorTest.php
+- SshServerExecutor
 - Laravel Best Practices Skill
 - Eloquent Best Practices
 - MigrateDeployRowsTest.php
 - Convention and Style Best Practices
-- PlansIndexListTest.php
+- PlanDiffService
 - Collection Best Practices
 - .from
 - SshConnectionTest.php
@@ -122,7 +122,7 @@
 - Laravel Fortify Development Skill
 - Events and Notifications Best Practices
 - Laravel 13
-- RestoreStatus
+- .make
 - ⚡show.blade.php
 - ServerVerificationPageTest.php
 - test-postgres.sh
@@ -137,8 +137,8 @@
 - PurgeBackupRepositoryJobTest.php
 - psr-4
 - laravel
-- BackupStatus
-- UserClassificationCorrection
+- Illuminate\Foundation\Testing\RefreshDatabase
+- ReportSnapshotBuilderTest.php
 - Apple Touch Icon (Laravel brand mark)
 - Factories and Test Data Rule
 - Flux UI Development Skill
@@ -153,7 +153,8 @@
 - Crawler Policy
 - Naming and Structure Rule
 - BackupRepository
-- data_nature
+- ScriptGeneratorTest.php
+- SshConnection.php
 - ⚡ssh-keys.blade.php
 - RestoreRunnerTest.php
 - BackupDestinationsPageTest.php
@@ -164,14 +165,14 @@
 - test-postgres-down.sh
 - Storvanta — Site Identity
 - SshKeyGenerator
-- SweepRestoreTreesJobTest.php
 - MetricsCollectorTest.php
-- DeployComposeRewriter
+- ServerDiscoveryJob
 - .nonEmpty
 - RestoreAdversarialSweepTest.php
 - Illuminate\Support\Str
 - IntegrityRunnerTest.php
 - RestoresCreatePageTest.php
+- BackupPolicyResolver
 - ClassificationEngineTest.php
 - .redact
 - Livewire\Livewire
@@ -223,16 +224,15 @@
 - VerificationCadenceTest.php
 - .parse
 - Two-Step Script Flow (host/guest split)
-- Pest.php
+- DiskFootprintCalculatorTest.php
 - BackupFailureModesE2ETest.php
 - DiskLayoutDiskMapperTest.php
-- ExecutionAlertsTest.php
+- .resolve
 - .parseAll
 - storvanta-website-copy.md
 - recovery-score-card.blade.php
-- VerificationRun
+- ExecutionAlertsTest.php
 - ⚡verification.blade.php
-- CredentialLeakRegressionTest.php
 - RunRestoreJobTest.php
 - .excludes
 - ResticWrapper
@@ -250,20 +250,20 @@
 - BackupRepositoryTest.php
 - Session: Full backup-pipeline review (design / bugs / gaps / holes) + end-to-end verification — REPORT + TESTS ONLY
 - RunBackupPlanJob
-- TimeoutException
+- HostConnectionTesterTest.php
 - BackupSchedulingE2ETest.php
 - CreateNewUser
 - phase-9-demo-asset.md
 - StorageMeasurementStore
-- BackupRunner.php
+- AuditLogModelTest
 - Findings
 - ⚡migrate.blade.php
 - Illuminate\Database\Eloquent\Relations\BelongsTo
 - PlanScheduleCardTest.php
 - ResticRepositoryBusyException
-- Illuminate\Support\Collection
+- .count
 - BackupPipelineLiveE2ETest.php
-- StorageMeasurementCollector.php
+- StorageDiscoveryService.php
 - RetentionSetNotAllZero
 - BackupPolicyResolverTest.php
 - docker-build-push.sh
@@ -274,12 +274,12 @@
 - RecoveryScoreCalculator
 - E2 E
 - MountSourceResolver
-- VerificationCadence
+- VerificationRunStatus
 - Batch 2 — structural
 - BackupPlanLatestFinalizedTest.php
-- HostFact
+- ProxmoxGuestDetectorTest.php
 - assertElementHasClass
-- .execute
+- .quote
 - Application
 - Illuminate\Database\Migrations\Migration
 - VerificationRun
@@ -288,33 +288,29 @@
 - SshServerExecutorTest.php
 - BackupPolicyDeclarationParserTest.php
 - Illuminate\Support\Facades\DB
-- HostKeyAcceptUiTest.php
-- BackupPlan
 - 4. New findings
 - ResticWrapperForgetSnapshotTest.php
-- RestoreTreeSweeper
+- AuthenticationException
 - WithinTierConfidenceAdjuster
 - RestoreComposeRewriter
 - AlertsIndexPageTest.php
-- StorageItem
+- DiskFootprintCalculator
 - MigrationWizardPageTest.php
 - ScratchRetentionSweeper
 - Jobs Services
 - install.sh
 - Livewire
-- VerificationRunStatus
 - .parseAll
 - file-browser.blade.php
 - {{ $dismiss }}
 - RestoreTestRunnerMultiAppTest.php
 - BackupDriver
-- BackupPlanBuilderSharedMountTest.php
+- ResticWrapperRestoreHeartbeatTest.php
 - ServerPreferredDestinationTest.php
 - Backup
 - Server
-- ResticWrapper
-- DashboardTest.php
-- Method and searches
+- ResticWrapperListDirectoryTest.php
+- StoreBackupDestinationRequest
 - ApplicationIdentityMergerTest.php
 - Collection Best Practices
 - DuSizeParser
@@ -322,31 +318,30 @@
 - FortifyServiceProvider
 - Routing and Controller Best Practices
 - .parseListing
-- .parseSnapshotPaths
+- AuditLogger.php
 - ServerExecutor
 - TestPostgresScriptTest.php
 - UserSshKey
 - FortifyServiceProvider.php
 - application-row.blade.php
-- mockServer
-- ADR 0002: Account deletion policy — cascade owned resources, restrict on restore history
+- StaleInFlightBackupReaper
+- EmailVerificationTest.php
 - Findings
 - AuditLogFactory
 - ServersEditTest.php
 - WireHost.php
 - BackupExclusionTest
 - 2 — Classification engine (the core IP)
-- StaleInFlightVerificationReaper
+- ServerConnectionStatus
 - ResticWrapperPurgeTest.php
-- Audit — frozen docs vs code (2026-11-03)
+- AuditSessionEventsTest
 - ByteSize
-- RestoreRunner
+- .resolveIncludes
 - ADR 0003: PostgreSQL for write model
-- .attributes
-- ApplicationIdentityProposalFactory.php
-- PasswordResetTest.php
-- 2026_09_05_000001_add_backup_policy_declaration_to_storage_items_table.php
-- 0001_01_01_000001_create_cache_table.php
+- ResticWrapperInitTest.php
+- Illuminate\Database\Eloquent\Factories\Factory
+- Referenced prior findings (not re-reported)
+- makeCrossHostRestoreRunner
 - Findings
 - Infer Conventions Skill
 - .parse
@@ -366,89 +361,98 @@
 - Laravel Fortify Development Skill
 - 2026_09_14_000001_create_storage_measurement_snapshots_tables.php
 - StorageDiscoveryServiceUnitTest
-- Critical Findings
+- RuntimeException
+- BackupPlan
 - DataNature
 - MountScopeDetectorTest.php
 - Flux UI Development Skill
-- Engineering Review — 2026-10-02
-- Carbon\Carbon
-- 2026_09_12_000100_add_component_columns_to_restores_table.php
+- PlanFinalization
+- StorageItemSizeSnapshot
 - 2026_09_15_100000_add_host_key_fingerprint_to_servers_table.php
-- 2026_09_27_081218_add_mount_scope_to_storage_items_table.php
+- .describe
 - 2026_10_31_000003_add_plan_skip_to_storage_items_table.php
 - 2026_10_14_000000_add_include_paths_to_restores_table.php
-- 2026_11_05_000007_add_name_override_to_applications_table.php
+- ResticWrapperForgetTest.php
 - 2026_10_31_000002_add_excludes_to_backup_plan_items_table.php
 - 2026_11_05_000003_drop_verification_memory_limit_from_applications_table.php
 - restoreCreatePageXPath
 - .display
 - .recordDiskUsage
-- .verification
 - .exec
-- ExecutionSeamErrorTailTest.php
+- 2026_11_01_000010_add_location_to_backup_repositories.php
 - ServersIndexPageTest.php
 - OwnsViaServerTest.php
-- BackupExclusionSet
-- .parse
+- 2025_08_14_170933_add_two_factor_columns_to_users_table.php
+- ConnectionProbe.php
 - ⚡plan.blade.php
 - Illuminate\Database\Seeder
-- PasswordValidationRules
-- Illuminate\Foundation\Testing\RefreshDatabase
+- 2026_09_04_000002_add_discovery_signals_to_storage_items_table.php
+- TestCase
 - Illuminate\Support\Facades\Gate
-- .parse
+- 2026_09_07_000002_add_docker_volume_name_to_storage_items_table.php
 - 2026_09_01_000016_add_original_tier_to_user_classification_corrections_table.php
+- 2026_09_07_000003_add_size_unresolved_reason_to_storage_items_table.php
 - LiveRun
 - DiskLayoutAdvisory
-- BrandAssetsTest
+- 2026_09_10_083104_add_repository_password_to_backup_destinations_table.php
+- 2026_09_11_104809_add_host_guest_script_columns_to_disk_layout_advisories.php
 - 2026_09_11_123157_add_schedule_fields_to_backup_plans_table.php
 - 2026_09_04_000001_add_proxmox_storage_pools_to_host_facts_table.php
 - 2026_11_02_000001_add_purged_at_to_backup_repositories.php
 - Shareable Stratum Reports — alpha plan
 - 2026_09_04_000003_rekey_storage_items_and_add_is_stale_table.php
-- 2026_09_06_151139_add_ssh_key_id_to_servers_table.php
-- 2026_09_11_123158_add_retention_fields_to_backup_destinations_table.php
-- 2026_09_12_000101_add_audit_context_to_user_classification_corrections_table.php
+- 2026_09_11_123159_add_preferred_backup_destination_id_to_servers_table.php
+- 2026_09_11_170000_add_connection_status_to_servers_table.php
+- 2026_09_13_000001_add_is_not_backable_to_storage_items_table.php
 - compose-downloads.blade.php
 - 2026_09_01_000017_add_user_id_to_servers_table.php
 - 2026_09_13_010511_add_verification_cadence_fields_to_backup_plans_table.php
 - 2026_11_06_000002_add_archived_at_to_applications_table.php
-- 2026_09_01_000008_create_backup_plan_items_table.php
-- 2026_09_27_200500_add_stale_since_to_storage_items_table.php
+- 2026_10_18_133207_add_runtime_env_to_applications_table.php
+- 2026_10_24_000001_add_filesystem_to_disk_usage_snapshots_table.php
 - 2026_10_23_103828_add_compose_columns_to_applications_table.php
-- 2026_11_02_000002_add_deleted_at_to_backup_repositories.php
+- 2026_10_26_000002_add_deploy_after_restore_to_restores_table.php
 - 2026_09_17_000001_create_daily_metric_snapshots_table.php
 - Audit 11 — Mechanical quick scan (markers, commented-out code, debug leftovers, N+1, missing indexes, naming)
-- Disk Layout Advisor
-- 2026_09_01_000003_create_applications_table.php
+- 2026_10_31_000000_add_progress_columns_to_restores_table.php
+- 2026_11_02_000003_add_pruned_at_to_backups.php
 - 2026_09_01_000006_create_classifications_table.php
-- 2026_09_01_000010_create_backups_table.php
+- 2026_11_05_000005_add_identity_columns_to_applications_table.php
 - 2026_09_14_000002_add_target_server_id_to_restores_table.php
 - Laravel Convention and Style Best Practices
-- 2026_11_05_000001_add_verification_memory_limit_to_applications_table.php
 - 2026_09_16_020416_create_audit_logs_table.php
-- 2026_10_13_000001_drop_script_path_from_disk_layout_advisories_table.php
-- 2026_11_05_000002_create_verification_run_apps_table.php
-- 2026_11_05_000006_create_application_identity_proposals_table.php
+- 2026_09_01_000001_create_servers_table.php
+- 2026_09_01_000011_create_verification_runs_table.php
+- 2026_09_01_000012_create_restores_table.php
 - 2026_11_06_000004_add_backup_excluded_at_to_applications_table.php
-- UserSshKeySeeder.php
-- 2026_11_06_000003_create_backup_exclusions_table.php
+- UserSshKeySeeder
+- 2026_09_01_000014_create_disk_layout_advisories_table.php
 - UI Foundations
 - BackupPlanItemSeeder.php
 - BackupPlanSeeder.php
 - ClassificationSeeder.php
 - 2026_09_08_162939_add_finalization_fields_to_backup_plans_table.php
-- RecoveryScoreSeeder.php
+- 2026_09_01_000015_create_user_classification_corrections_table.php
 - RestoreSeeder.php
-- ServerSeeder.php
+- 2026_09_13_022106_drop_ssh_key_from_servers_table.php
 - VerificationRunSeeder.php
 - HostFactSeeder
 - StorageItemSeeder
-- 2026_09_01_000005_create_classification_rules_table.php
+- 2026_09_14_000001_create_alerts_table.php
+- BackupPlan
+- Restore-Safety Procedure Check
+- .runDumps
+- .buildTargetPath
+- BackupDestinationSeeder.php
+- BackupSeeder.php
+- DiskLayoutAdvisorySeeder.php
+- makeAdvisoryUiHostFixture
+- {closure#55}
 
 ## God Nodes (most connected - your core abstractions)
 1. `Server` - 634 edges
 2. `CommandResult` - 379 edges
-3. `backup_repository_for()` - 300 edges
+3. `backup_repository_for()` - 301 edges
 4. `ServerExecutor` - 283 edges
 5. `StorageItem` - 210 edges
 6. `User` - 208 edges
@@ -518,15 +522,19 @@
 - **Laravel best-practices rule index** — skills_laravel_best_practices_skill, skills_laravel_best_practices_rules_advanced_queries, skills_laravel_best_practices_rules_architecture, skills_laravel_best_practices_rules_blade_views, skills_laravel_best_practices_rules_caching, skills_laravel_best_practices_rules_collections, skills_laravel_best_practices_rules_config, skills_laravel_best_practices_rules_db_performance, skills_laravel_best_practices_rules_eloquent, skills_laravel_best_practices_rules_error_handling, skills_laravel_best_practices_rules_events_notifications, skills_laravel_best_practices_rules_http_client, skills_laravel_best_practices_rules_mail, skills_laravel_best_practices_rules_migrations, skills_laravel_best_practices_rules_queue_jobs, skills_laravel_best_practices_rules_routing [INFERRED 0.95]
 - **Testing Best Practices Rule Suite** — _agents_skills_testing_best_practices_skill_skill, _agents_skills_testing_best_practices_rules_finding_features_finding_features, _agents_skills_testing_best_practices_rules_naming_naming, _agents_skills_testing_best_practices_rules_assertions_assertions, _agents_skills_testing_best_practices_rules_endpoint_tests_endpoint_tests, _agents_skills_testing_best_practices_rules_isolation_isolation, _agents_skills_testing_best_practices_rules_performance_performance, _agents_skills_testing_best_practices_rules_review_review [INFERRED 0.95]
 
-## Communities (518 total, 214 thin omitted)
+## Communities (527 total, 228 thin omitted)
+
+### Community 0 - "BackupDestination"
+Cohesion: 0.06
+Nodes (11): BackupRecoveryKitController, BackupDestination, HasBackupRestoreCounts, {closure#1}(), {closure#2}(), RecoveryKitBuilder, ADR 0006: One restic repository per server., Alternatives Considered (+3 more)
 
 ### Community 1 - "RunFeed.php"
-Cohesion: 0.10
-Nodes (13): RunFeedItem, RunState, CANCELED, FAILED, IN_FLIGHT, SUCCEEDED, RunType, BACKUP (+5 more)
+Cohesion: 0.05
+Nodes (27): RunFeedItem, DeploymentStatus, FAILED, PENDING, RUNNING, SUCCEEDED, RunState, CANCELED (+19 more)
 
 ### Community 2 - "DeploymentPlanner"
-Cohesion: 0.10
-Nodes (35): DeploymentPlanner, {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}() (+27 more)
+Cohesion: 0.09
+Nodes (36): DeploymentPlanner, DeploymentSlugCollisionException, {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}() (+28 more)
 
 ### Community 3 - "Project Rules Index"
 Cohesion: 0.05
@@ -534,15 +542,15 @@ Nodes (53): App Rules, Backup Planning Rules, §3.1 Classification Resolution Ch
 
 ### Community 4 - "Server"
 Cohesion: 0.05
-Nodes (28): UserSshKey, AlertPolicy, ApplicationPolicy, BackupPlanItemPolicy, BackupPlanPolicy, BackupPolicy, ClassificationPolicy, OwnsViaServer (+20 more)
+Nodes (27): AlertPolicy, ApplicationPolicy, BackupDestinationPolicy, BackupPlanItemPolicy, BackupPlanPolicy, BackupPolicy, ClassificationPolicy, OwnsViaServer (+19 more)
 
 ### Community 5 - "RunVerificationJob"
-Cohesion: 0.11
-Nodes (28): RunVerificationJob, RunVerificationNowJob, {closure#19}(), {closure#11}(), {closure#3}(), {closure#4}(), {closure#6}(), {closure#7}() (+20 more)
+Cohesion: 0.08
+Nodes (41): RunVerificationJob, RunVerificationNowJob, {closure#19}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#2}() (+33 more)
 
 ### Community 6 - "Restore"
 Cohesion: 0.06
-Nodes (34): RunDeploymentJob, ProvidesRestoreArtifacts, Deployment, Restore, ADR 0005: One-click migration deploy — compose stack redeploy from captured files, Alternatives Considered, Consequences, Context (+26 more)
+Nodes (33): RunDeploymentJob, ProvidesRestoreArtifacts, Deployment, Restore, ADR 0005: One-click migration deploy — compose stack redeploy from captured files, Alternatives Considered, Consequences, Context (+25 more)
 
 ### Community 7 - "Pest Framework"
 Cohesion: 0.31
@@ -550,10 +558,10 @@ Nodes (14): HTTP Client Best Practices, Laravel HTTP Client, Assertions Rules, E
 
 ### Community 8 - "StorageDiscoveryService"
 Cohesion: 0.04
-Nodes (56): StorageDiscoveryService, Method and searches, 1.4 — Storage discovery service, 7.5 — Gap-fill rounds (2026-09-12), cannedDiscoveryExecutor(), {closure#11}(), {closure#13}(), {closure#14}() (+48 more)
+Nodes (53): StorageDiscoveryService, 7.5 — Gap-fill rounds (2026-09-12), cannedDiscoveryExecutor(), {closure#11}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#17}() (+45 more)
 
 ### Community 9 - "DeployRecordingExecutor"
-Cohesion: 0.16
+Cohesion: 0.17
 Nodes (38): {closure#147}(), {closure#148}(), {closure#149}(), {closure#150}(), {closure#151}(), {closure#19}(), {closure#20}(), {closure#21}() (+30 more)
 
 ### Community 10 - "package.json"
@@ -562,27 +570,27 @@ Nodes (38): dependencies, @laravel/passkeys, laravel-vite-plugin, tailwindcss, @
 
 ### Community 12 - ".run"
 Cohesion: 0.14
-Nodes (38): {closure#14}(), {closure#17}(), {closure#19}(), {closure#23}(), {closure#24}(), {closure#39}(), {closure#4}(), {closure#40}() (+30 more)
+Nodes (37): {closure#11}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#14}(), {closure#17}(), {closure#19}(), {closure#23}() (+29 more)
 
 ### Community 13 - ".run"
-Cohesion: 0.11
-Nodes (62): cannedBackupExecutor(), cannedComposeBackupExecutor(), {closure#109}(), {closure#116}(), {closure#119}(), {closure#120}(), {closure#121}(), {closure#128}() (+54 more)
+Cohesion: 0.10
+Nodes (63): cannedBackupExecutor(), cannedComposeBackupExecutor(), {closure#109}(), {closure#116}(), {closure#119}(), {closure#120}(), {closure#121}(), {closure#128}() (+55 more)
 
 ### Community 14 - "CommandResult"
-Cohesion: 0.04
-Nodes (67): CommandResult, {closure#1}(), {closure#20}(), {closure#29}(), {closure#38}(), {closure#10}(), {closure#104}(), {closure#110}() (+59 more)
+Cohesion: 0.03
+Nodes (92): CommandResult, TimeoutException, RestoreTreeSweeper, 0.1 — Resolve version drift first (blocks everything below), 0.4 — Execution & policy scaffolds, 0 — Domain skeleton scaffold, {closure#1}(), {closure#8}() (+84 more)
 
 ### Community 15 - "MigrationDeployerTest.php"
 Cohesion: 0.02
 Nodes (4): {closure#16}(), {closure#41}(), {closure#5}(), {closure#8}()
 
-### Community 16 - "BackupRepository"
-Cohesion: 0.09
-Nodes (13): BackupRepository, BackupRepositoryPolicy, {closure#1}(), {closure#2}(), {closure#6}(), {closure#5}(), {closure#7}(), {closure#9}() (+5 more)
+### Community 16 - ".build"
+Cohesion: 0.07
+Nodes (6): {closure#5}(), {closure#7}(), {closure#9}(), {closure#61}(), {closure#72}(), {closure#91}()
 
 ### Community 17 - "Backup Pipeline Review — 2026-10-03"
-Cohesion: 0.07
-Nodes (28): 1. Executive summary, 2. Method and environment, 3. Prior-finding reconciliation, 7. Test-suite quality, 8.1 A single `RemoteProbe` seam for container lifecycle — **finding (B2E-9, P2-2, P2-1)**, 8.3 Snapshot-content inspection as a first-class step — **finding (B2E-5, B2E-10)**, 8.4 One reaper contract for all three pipelines — **finding (B2E-2)**, 8.5 Budget declarations that cannot drift — **finding (B2E-2, P2-3)** (+20 more)
+Cohesion: 0.05
+Nodes (37): 15 — CI/CD & deployment, 17 — Engineering review remediation (2026-10-02), Batch 1 — P0s + surgical P1s, [P1-1] On-demand verification now runs end-to-end with verification supervisor, Test Coverage Gaps, Top 10 Actions (by urgency), 10. Considered and dropped, 1. Executive summary (+29 more)
 
 ### Community 18 - "AGENTS.md"
 Cohesion: 0.08
@@ -592,17 +600,17 @@ Nodes (25): AgentServerExecutor, BackupPlanItem, BackupPolicyResolver, BackupRec
 Cohesion: 0.22
 Nodes (23): {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}() (+15 more)
 
-### Community 20 - "AuditLogger"
-Cohesion: 0.10
-Nodes (9): BackupRecoveryKitController, FailedListener, LockoutListener, LoginListener, LogoutListener, AuditLogger, {closure#1}(), {closure#2}() (+1 more)
+### Community 20 - "VerificationRun"
+Cohesion: 0.07
+Nodes (14): AuditResult, FAILURE, SUCCESS, FailedListener, LockoutListener, LoginListener, LogoutListener, VerificationRun (+6 more)
 
 ### Community 21 - "Build Order"
 Cohesion: 0.09
 Nodes (29): Build Order, BackupRunner, ClassificationRunner, CleanupOldBackupsJob, CommandResult, ConnectionProbe, CreateBackupJob, CuratedRuleMatcher (+21 more)
 
 ### Community 22 - "ServerExecutor"
-Cohesion: 0.16
-Nodes (39): ComposeCommandBuilder, ComposeStackLauncher, DatabaseImporter, DeployBundleBuilder, MigrationDeployer, ContainerPollResult, {closure#1}(), {closure#3}() (+31 more)
+Cohesion: 0.21
+Nodes (40): ServerExecutor, ComposeCommandBuilder, ComposeStackLauncher, DatabaseImporter, DeployBundleBuilder, MigrationDeployer, ContainerPollResult, {closure#1}() (+32 more)
 
 ### Community 23 - ".matches"
 Cohesion: 0.15
@@ -610,7 +618,7 @@ Nodes (21): ID AUD-04-01 · bucket MUST-FIX · category: duplicated domain algor
 
 ### Community 24 - "ReportPreviewPageTest.php"
 Cohesion: 0.03
-Nodes (69): {closure#5}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#18}() (+61 more)
+Nodes (63): {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#18}(), {closure#19}() (+55 more)
 
 ### Community 25 - "Horizon Configuration Skill"
 Cohesion: 0.10
@@ -640,10 +648,6 @@ Nodes (6): Dependabot Configuration (dependabot.yml), Dependabot update cooldown
 Cohesion: 0.13
 Nodes (17): Security Tests, Cross-Tenant Access, Endpoint Tests (rules/endpoint-tests.md), Escaping User-Provided Content, Injection into Dynamic Query Components, Laravel Defenses (mass assignment / unauthorized access / unescaped output), Organization Factory, QuotaApproaching Notification (+9 more)
 
-### Community 32 - "RunRestoreJob"
-Cohesion: 0.09
-Nodes (20): RunRestoreJob, Restore, RestoreStatus Enum, §7 completion notes (2026-09-12), 7 — Restore, {closure#10}(), {closure#11}(), {closure#12}() (+12 more)
-
 ### Community 33 - "RepositoriesTabTest.php"
 Cohesion: 0.03
 Nodes (8): {closure#85}(), {closure#86}(), {closure#97}(), {closure#57}(), {closure#6}(), {closure#64}(), {closure#16}(), modalSegment()
@@ -657,20 +661,20 @@ Cohesion: 0.10
 Nodes (18): $errors Magic Property, $intercept Magic Property, Livewire 4 JavaScript Integration, Alpine.js Integration, Async Actions, Class-Based Components, Livewire Islands, Livewire 4 (+10 more)
 
 ### Community 36 - "Recovery Score"
-Cohesion: 0.13
-Nodes (21): VerificationRunKind Enum, VerificationRunStatus Enum, DiskLayoutAdvisory Model, RecoveryScore Model, VerificationRun Model, RestoreRunner Service, Build Order, Backup Completed (+13 more)
+Cohesion: 0.16
+Nodes (18): VerificationRunKind Enum, VerificationRunStatus Enum, RecoveryScore Model, VerificationRun Model, RestoreRunner Service, Build Order, Backup Completed, Verification Cadence (+10 more)
 
 ### Community 37 - "Laravel Best Practices Skill"
 Cohesion: 0.09
 Nodes (25): Database Migrations, Migration Best Practices, Composite Index Design, Advanced Query Best Practices, Correlated Subqueries & Conditional Aggregates, Component Attribute Bag & @pushOnce, Blade and View Best Practices, View Composers & @aware (+17 more)
 
 ### Community 38 - "ResticWrapper.php"
-Cohesion: 0.06
-Nodes (17): ResticProgressRecorder, {closure#1}(), {closure#2}(), {closure#4}(), {closure#6}(), PollOptions, {closure#36}(), {closure#37}() (+9 more)
+Cohesion: 0.12
+Nodes (8): ResticProgressPersister, ResticProgressRecorder, {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), ResticProgressPersisterTest, ResticProgressRecorderTest
 
 ### Community 39 - "SshConnection"
-Cohesion: 0.11
-Nodes (12): {closure#2}(), SshConnection, SshServerExecutor, 0.4 — Execution & policy scaffolds, 1.1 — SshServerExecutor implementation, 1.2 — Host fact model + connection probe, 1.7 — UI additions (Host connection & discovery), 1.8 — Per-user SSH key management ✅ (+4 more)
+Cohesion: 0.17
+Nodes (5): {closure#2}(), SshConnection, {closure#1}(), {closure#4}(), {closure#5}()
 
 ### Community 40 - "SizeUnresolvedReason"
 Cohesion: 0.18
@@ -682,11 +686,11 @@ Nodes (16): Authorization (Policies and Gates), Blade Output Escaping, Composer 
 
 ### Community 42 - "Illuminate\Database\Schema\Blueprint"
 Cohesion: 0.03
-Nodes (44): {closure#1}(), {closure#2}(), {closure#3}(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#1}(), {closure#2}() (+36 more)
+Nodes (42): {closure#1}(), {closure#2}(), {closure#3}(), {closure#1}(), {closure#2}(), {closure#1}(), {closure#2}(), {closure#3}() (+34 more)
 
 ### Community 43 - "ComposeStackLauncherTest.php"
 Cohesion: 0.05
-Nodes (17): buildLauncherProject(), {closure#13}(), {closure#19}(), {closure#25}(), {closure#29}(), {closure#36}(), {closure#4}(), {closure#41}() (+9 more)
+Nodes (18): buildLauncherProject(), {closure#13}(), {closure#19}(), {closure#25}(), {closure#29}(), {closure#36}(), {closure#4}(), {closure#41}() (+10 more)
 
 ### Community 44 - "permission"
 Cohesion: 0.10
@@ -709,16 +713,16 @@ Cohesion: 0.18
 Nodes (13): Security Tests Rule, Cross-Tenant Access Testing, Escaping User-Provided Content, Injection Into Dynamic Query Components, Mass Assignment Defense Testing, Unexpected Key Testing, Unprivileged Role Testing, Factories and Test Data Rule (+5 more)
 
 ### Community 49 - "DeployBundleBuilderTest.php"
-Cohesion: 0.10
-Nodes (14): {closure#1}(), {closure#10}(), {closure#15}(), {closure#16}(), {closure#23}(), {closure#27}(), {closure#3}(), {closure#34}() (+6 more)
+Cohesion: 0.07
+Nodes (47): DeployComposeRewriter, buildProject(), {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}() (+39 more)
 
 ### Community 50 - "Policy"
-Cohesion: 0.04
-Nodes (41): Policy, ASK, EXCLUDE, REQUIRED, REVIEW, SKIP, BackupExclusionResolver, BackupPolicyResolver (+33 more)
+Cohesion: 0.05
+Nodes (22): Policy, ASK, EXCLUDE, REQUIRED, REVIEW, SKIP, {closure#14}(), {closure#15}() (+14 more)
 
 ### Community 51 - "CollectStorageMeasurementsJob"
-Cohesion: 0.07
-Nodes (25): CollectStorageMeasurementsJob, RecordDailyMetricsJob, {closure#1}(), {closure#2}(), {closure#4}(), AGENTS.md invariant sweep (rules 1–3), Bucket-count summary, {closure#11}() (+17 more)
+Cohesion: 0.06
+Nodes (29): CollectStorageMeasurementsJob, RecordDailyMetricsJob, Bucket-count summary, ID AUD-05-02 · bucket SHOULD-FIX · category: weak — name promises more than the body checks, ID AUD-05-03 · bucket IDEA · category: brittle-on-incidental-detail, ID AUD-05-04 · bucket IDEA · category: tautological assertion used to silence the risky-test heuristic, ID AUD-05-05 · bucket IDEA · category: helper duplicated across test files, ID AUD-05-06 · bucket IDEA · category: duplicate coverage (identical guest-redirect test) (+21 more)
 
 ### Community 52 - "Testing Best Practices Skill"
 Cohesion: 0.12
@@ -745,16 +749,16 @@ Cohesion: 0.18
 Nodes (11): Mail Best Practices, After-Commit Mail Dispatch, Markdown Mailables, Queued Mailables, Assertions Rule, Arrange-Act-Assert, Assert a Known Value, Subject-Specific Assertions (+3 more)
 
 ### Community 58 - "BackupDestinationRequiredFieldsTest.php"
-Cohesion: 0.12
-Nodes (20): StoreBackupDestinationRequest, 14 — Deep analysis & gap round, backupDestinationPayload(), {closure#1}(), {closure#15}(), {closure#17}(), {closure#18}(), {closure#19}() (+12 more)
+Cohesion: 0.15
+Nodes (18): backupDestinationPayload(), {closure#1}(), {closure#15}(), {closure#17}(), {closure#18}(), {closure#19}(), {closure#2}(), {closure#20}() (+10 more)
 
 ### Community 59 - "TargetHostResticBrowserTest.php"
 Cohesion: 0.16
 Nodes (11): TargetHostResticBrowser, cannedTargetHostExecutor(), {closure#1}(), {closure#2}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#8}() (+3 more)
 
 ### Community 60 - "DestinationTestConnectionUiTest.php"
-Cohesion: 0.16
-Nodes (37): DestinationConnectionTester, ResticRepository, {closure#10}(), {closure#12}(), {closure#14}(), {closure#15}(), {closure#16}(), {closure#17}() (+29 more)
+Cohesion: 0.11
+Nodes (38): BackupRepository, BackupRepositoryPolicy, DestinationConnectionTester, {closure#10}(), {closure#12}(), {closure#14}(), {closure#15}(), {closure#16}() (+30 more)
 
 ### Community 61 - "Queue and Job Best Practices"
 Cohesion: 0.12
@@ -763,10 +767,6 @@ Nodes (17): HTTP Client Best Practices, Explicit HTTP Client Timeouts, Idempoten
 ### Community 62 - "CommandResult"
 Cohesion: 0.07
 Nodes (3): ID AUD-08-01 · bucket MUST-FIX · category: queue job outlives its `retry_after` reservation, Can defer (remaining review findings — round 3 decision after batch 1), WireHost
-
-### Community 63 - "Illuminate\Support\Facades\Log"
-Cohesion: 0.13
-Nodes (7): VerificationRunKind, INTEGRITY, RESTORE_SAFETY, RESTORE_TEST, SweepRestoreTreesJob, BackupFailedNotification, ResticJsonParser
 
 ### Community 64 - "BackupRunner"
 Cohesion: 0.20
@@ -782,7 +782,7 @@ Nodes (23): ControlPlaneResticBrowser, ResticProcessRunner, cannedProcessRunner(
 
 ### Community 67 - "RunMigrationJobTest.php"
 Cohesion: 0.08
-Nodes (32): RunMigrationJob, Batch 2 — structural, {closure#10}(), {closure#11}(), {closure#12}(), {closure#14}(), {closure#15}(), {closure#16}() (+24 more)
+Nodes (31): RunMigrationJob, {closure#10}(), {closure#11}(), {closure#12}(), {closure#14}(), {closure#15}(), {closure#16}(), {closure#17}() (+23 more)
 
 ### Community 69 - "Laravel Framework"
 Cohesion: 0.22
@@ -797,12 +797,12 @@ Cohesion: 0.22
 Nodes (9): Security Best Practices, Authorization (Policies & Gates), CSRF Protection, Encrypted Attribute Casts, Mass Assignment Protection, Endpoint Tests Rule, Endpoint Coverage, Policy-Level Authorization Tests (+1 more)
 
 ### Community 72 - ".quote"
-Cohesion: 0.10
-Nodes (25): {closure#1}(), buildImporterProject(), {closure#10}(), {closure#12}(), {closure#14}(), {closure#15}(), {closure#17}(), {closure#18}() (+17 more)
+Cohesion: 0.11
+Nodes (24): buildImporterProject(), {closure#10}(), {closure#12}(), {closure#14}(), {closure#15}(), {closure#17}(), {closure#18}(), {closure#20}() (+16 more)
 
 ### Community 73 - "RestoreTestRunner.php"
-Cohesion: 0.07
-Nodes (23): VerificationRunApplicationStatus, FAILED, PASSED, PENDING, VerificationRunApplication, {closure#1}(), {closure#2}(), {closure#4}() (+15 more)
+Cohesion: 0.16
+Nodes (6): VerificationRunApplication, {closure#1}(), {closure#2}(), {closure#4}(), {closure#5}(), {closure#6}()
 
 ### Community 74 - "Infer Conventions skill"
 Cohesion: 0.22
@@ -814,7 +814,7 @@ Nodes (10): Domain Docs, Frozen Spec, AgentServerExecutor, Architecture Spec, Ba
 
 ### Community 76 - "BackupRetentionRestoreScoreE2ETest.php"
 Cohesion: 0.12
-Nodes (17): {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#15}(), {closure#16}(), {closure#18}(), {closure#19}() (+9 more)
+Nodes (15): {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#15}(), {closure#16}(), {closure#18}() (+7 more)
 
 ### Community 77 - "Queue and Job Best Practices"
 Cohesion: 0.22
@@ -860,9 +860,9 @@ Nodes (8): Caching Best Practices, Cache::add() atomic writes, Failover cache st
 Cohesion: 0.25
 Nodes (7): Error Handling Best Practices, bootstrap/app.php handler callbacks, context() structured exception data, Exception report()/render() methods, JSON exception rendering policy, Exception report throttling (Lottery/Limit), ShouldntReport
 
-### Community 89 - "ScriptGeneratorTest.php"
-Cohesion: 0.15
-Nodes (15): ScriptGenerator, {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}() (+7 more)
+### Community 89 - "SshServerExecutor"
+Cohesion: 0.14
+Nodes (10): SshServerExecutor, Audit 10 — Docs and rules drift, Findings, Referenced, not re-reported, Summary, 1.1 — SshServerExecutor implementation, 1.2 — Host fact model + connection probe, 1.5 — Phase 1 quality gate (+2 more)
 
 ### Community 90 - "Laravel Best Practices Skill"
 Cohesion: 0.10
@@ -874,15 +874,15 @@ Nodes (7): Attribute Casts Method, Eloquent Best Practices, Global Scopes Sparin
 
 ### Community 92 - "MigrateDeployRowsTest.php"
 Cohesion: 0.03
-Nodes (81): {closure#1}(), {closure#10}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}() (+73 more)
+Nodes (83): {closure#1}(), {closure#10}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}() (+75 more)
 
 ### Community 93 - "Convention and Style Best Practices"
 Cohesion: 0.29
 Nodes (7): Convention and Style Best Practices, Laravel Helpers and Utilities, Project Naming Conventions, Tailwind CSS Development Skill, CSS-First Configuration (@theme), Tailwind Dark Mode, Tailwind CSS v4
 
-### Community 94 - "PlansIndexListTest.php"
-Cohesion: 0.08
-Nodes (12): BackupPhase, BACKING_UP, DUMPING_DATABASES, FINALIZING, STAGING_COMPOSE, {closure#1}(), {closure#2}(), {closure#3}() (+4 more)
+### Community 94 - "PlanDiffService"
+Cohesion: 0.16
+Nodes (7): PlanDiffService, PlanItemChange, PlanItemSnapshot, ID AUD-05-01 · bucket SHOULD-FIX · category: duplicate coverage (whole file), Plan Diff, 3 — Backup planner, {closure#1}()
 
 ### Community 95 - "Collection Best Practices"
 Cohesion: 0.43
@@ -893,8 +893,8 @@ Cohesion: 0.22
 Nodes (13): {closure#42}(), {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#2}(), {closure#3}(), {closure#4}() (+5 more)
 
 ### Community 97 - "SshConnectionTest.php"
-Cohesion: 0.07
-Nodes (7): FakeSshConnection, FakeSshConnection, {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), resticCommandWithCredentials()
+Cohesion: 0.09
+Nodes (5): {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), resticCommandWithCredentials()
 
 ### Community 98 - "config"
 Cohesion: 0.29
@@ -932,9 +932,9 @@ Nodes (6): Dispatch Queued Notifications After Commit, Event Discovery, Events a
 Cohesion: 0.33
 Nodes (6): Larastan, Laravel 13, Livewire 4, Pest, PHP 8.5, Pint
 
-### Community 107 - "RestoreStatus"
-Cohesion: 0.09
-Nodes (14): DeploymentStatus, FAILED, PENDING, RUNNING, SUCCEEDED, {closure#1}(), {closure#2}(), {closure#4}() (+6 more)
+### Community 107 - ".make"
+Cohesion: 0.25
+Nodes (14): {closure#14}(), {closure#16}(), {closure#17}(), {closure#23}(), {closure#24}(), {closure#25}(), {closure#27}(), {closure#28}() (+6 more)
 
 ### Community 109 - "⚡show.blade.php"
 Cohesion: 0.10
@@ -942,7 +942,7 @@ Nodes (20): cancelEditingStack, confirmAcceptHostKey, confirmDeleteServer, confi
 
 ### Community 110 - "ServerVerificationPageTest.php"
 Cohesion: 0.09
-Nodes (22): {closure#1}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#18}(), {closure#19}(), {closure#20}(), {closure#21}() (+14 more)
+Nodes (23): {closure#1}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#18}(), {closure#19}(), {closure#20}(), {closure#21}() (+15 more)
 
 ### Community 111 - "test-postgres.sh"
 Cohesion: 0.42
@@ -954,7 +954,7 @@ Nodes (6): Blade and View Best Practices, $attributes->merge() attribute bags, @
 
 ### Community 114 - "User"
 Cohesion: 0.06
-Nodes (8): User, BackupCompletedWithSkipsNotification, BackupPlanSkippedNotification, LocalTime, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}()
+Nodes (7): User, LocalTime, {closure#1}(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}()
 
 ### Community 115 - "Assertions Rule"
 Cohesion: 0.33
@@ -992,13 +992,13 @@ Nodes (5): autoload, psr-4, App\\, Database\\Factories\\, Database\\Seeders\\
 Cohesion: 0.40
 Nodes (5): extra, laravel, post-create-project, dont-discover, installer
 
-### Community 125 - "BackupStatus"
-Cohesion: 0.05
-Nodes (9): BackupStatus, CANCELED, COMPLETED, FAILED, QUEUED, RUNNING, {closure#1}(), {closure#2}() (+1 more)
+### Community 125 - "Illuminate\Foundation\Testing\RefreshDatabase"
+Cohesion: 0.03
+Nodes (28): BackupStatus, CANCELED, COMPLETED, FAILED, QUEUED, RUNNING, RestoreStatus, COMPLETED (+20 more)
 
-### Community 126 - "UserClassificationCorrection"
-Cohesion: 0.10
-Nodes (16): UserClassificationCorrection, {closure#1}(), {closure#2}(), Strategy 1: Per-key safe aliases inside the curated table, Strategy 2: A full-repository alias map consulted only for rule lookup, Strategy 3: Changing `imageSlug()` itself, Three candidate strategies, {closure#1}() (+8 more)
+### Community 126 - "ReportSnapshotBuilderTest.php"
+Cohesion: 0.12
+Nodes (11): Report, ReportExporter, {closure#1}(), {closure#1}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}() (+3 more)
 
 ### Community 127 - "Apple Touch Icon (Laravel brand mark)"
 Cohesion: 0.40
@@ -1013,8 +1013,8 @@ Cohesion: 0.50
 Nodes (4): Flux UI Components, Flux UI Free Edition, Flux UI Development Skill, Heroicons/Lucide Icon Integration
 
 ### Community 130 - "AppServiceProvider"
-Cohesion: 0.13
-Nodes (7): AppServiceProvider, {closure#4}(), SnapshotBrowser, {closure#1}(), {closure#3}(), {closure#6}(), {closure#8}()
+Cohesion: 0.16
+Nodes (5): AppServiceProvider, {closure#1}(), {closure#3}(), {closure#6}(), {closure#8}()
 
 ### Community 132 - "Architecture Best Practices"
 Cohesion: 0.67
@@ -1037,8 +1037,8 @@ Cohesion: 0.50
 Nodes (4): Issue Tracker, Gitea Issue Tracker, Triage Labels, Canonical Triage Labels
 
 ### Community 137 - "ServersCreateTest.php"
-Cohesion: 0.07
-Nodes (40): ServerDiscoveryJob, bindServingExecutor(), {closure#1}(), {closure#10}(), {closure#12}(), {closure#13}(), {closure#15}(), {closure#16}() (+32 more)
+Cohesion: 0.13
+Nodes (23): bindServingExecutor(), {closure#1}(), {closure#10}(), {closure#12}(), {closure#13}(), {closure#15}(), {closure#18}(), {closure#2}() (+15 more)
 
 ### Community 138 - "Stratum Site Favicon"
 Cohesion: 0.67
@@ -1054,15 +1054,15 @@ Nodes (4): describe() Groups, Test File Layout, Naming and Structure Rule, it() 
 
 ### Community 141 - "BackupRepository"
 Cohesion: 0.10
-Nodes (38): {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}() (+30 more)
+Nodes (39): {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}() (+31 more)
 
-### Community 142 - "data_nature"
-Cohesion: 0.12
-Nodes (28): config/classification_rules.php (curated table), Backup policy (data_nature,tier), .backup-policy file, Classification logging, Classification Model, ClassificationRule, Confidence score, CONFIDENT (tier) (+20 more)
+### Community 142 - "ScriptGeneratorTest.php"
+Cohesion: 0.06
+Nodes (47): ScriptGenerator, config/classification_rules.php (curated table), Disk Layout Advisor, Restore-Safety Warning, Two-Script Split (Hypervisor vs Guest), ScriptGenerator, Backup policy (data_nature,tier), .backup-policy file (+39 more)
 
 ### Community 145 - "RestoreRunnerTest.php"
 Cohesion: 0.05
-Nodes (6): cannedCrossHostRestoreExecutor(), cannedRestoreExecutor(), {closure#29}(), {closure#34}(), {closure#36}(), makeCrossHostRestoreRunner()
+Nodes (3): {closure#1}(), {closure#2}(), {closure#25}()
 
 ### Community 146 - "BackupDestinationsPageTest.php"
 Cohesion: 0.02
@@ -1084,17 +1084,13 @@ Nodes (15): 1. Brand foundation, 2. Color palette, 3. Logo concept, 4. Typograph
 Cohesion: 0.35
 Nodes (6): SshKeyGenerator, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}()
 
-### Community 154 - "SweepRestoreTreesJobTest.php"
-Cohesion: 0.17
-Nodes (6): {closure#1}(), {closure#2}(), {closure#3}(), {closure#5}(), {closure#6}(), {closure#7}()
-
 ### Community 155 - "MetricsCollectorTest.php"
-Cohesion: 0.12
+Cohesion: 0.13
 Nodes (20): MetricsCollector, {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}() (+12 more)
 
-### Community 156 - "DeployComposeRewriter"
-Cohesion: 0.15
-Nodes (18): DeployComposeRewriter, {closure#30}(), {closure#31}(), {closure#32}(), {closure#33}(), {closure#35}(), {closure#36}(), {closure#37}() (+10 more)
+### Community 156 - "ServerDiscoveryJob"
+Cohesion: 0.12
+Nodes (15): ServerDiscoveryJob, {closure#8}(), {closure#9}(), {closure#10}(), {closure#13}(), {closure#15}(), {closure#16}(), {closure#17}() (+7 more)
 
 ### Community 157 - ".nonEmpty"
 Cohesion: 0.27
@@ -1105,24 +1101,28 @@ Cohesion: 0.17
 Nodes (18): advAssertCredentialsOnlyInEnvAssignments(), advAssertNoSecretLeak(), advBrowseConfiguration(), advBrowseExecutor(), advMakeRunner(), advRestoreExecutor(), {closure#1}(), {closure#10}() (+10 more)
 
 ### Community 161 - "IntegrityRunnerTest.php"
-Cohesion: 0.18
-Nodes (17): cannedIntegrityExecutor(), {closure#10}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}(), {closure#17}() (+9 more)
+Cohesion: 0.16
+Nodes (18): cannedIntegrityExecutor(), {closure#10}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}(), {closure#17}() (+10 more)
 
 ### Community 162 - "RestoresCreatePageTest.php"
 Cohesion: 0.04
 Nodes (15): {closure#1}(), {closure#24}(), {closure#4}(), {closure#43}(), {closure#57}(), {closure#58}(), {closure#6}(), {closure#67}() (+7 more)
+
+### Community 163 - "BackupPolicyResolver"
+Cohesion: 0.28
+Nodes (13): BackupExclusionResolver, BackupPolicyResolver, SharedMountPolicyResolver, Backup Planner, Plan Finalization, Policy Resolution Matrix, {closure#24}(), {closure#9}() (+5 more)
 
 ### Community 164 - "ClassificationEngineTest.php"
 Cohesion: 0.21
 Nodes (26): {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}(), {closure#17}() (+18 more)
 
 ### Community 165 - ".redact"
-Cohesion: 0.12
-Nodes (21): CommandRedactor, 10. Considered and dropped, {closure#1}(), {closure#10}(), {closure#11}(), {closure#13}(), {closure#14}(), {closure#15}() (+13 more)
+Cohesion: 0.14
+Nodes (20): CommandRedactor, {closure#1}(), {closure#10}(), {closure#11}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}() (+12 more)
 
 ### Community 166 - "Livewire\Livewire"
-Cohesion: 0.06
-Nodes (5): backupRaceAttributes(), {closure#1}(), {closure#2}(), {closure#14}(), {closure#3}()
+Cohesion: 0.05
+Nodes (8): backupRaceAttributes(), {closure#1}(), {closure#2}(), {closure#14}(), {closure#3}(), {closure#6}(), {closure#7}(), {closure#8}()
 
 ### Community 167 - "WireFixtures"
 Cohesion: 0.12
@@ -1130,19 +1130,19 @@ Nodes (3): ID AUD-06-01 · bucket SHOULD-FIX · category: fixture invents keys t
 
 ### Community 168 - ".detect"
 Cohesion: 0.06
-Nodes (14): DatabaseContainerDetector, ContainerMountParser, ADR 0001: Stable image to app slug mapping for curated rules, Confirmed mismatches, Per-key table: curated keys, official image repositories, and slug from `imageSlug()`, Recommendation, DatabaseContainerDetectorTest, {closure#1}() (+6 more)
+Nodes (18): DatabaseContainerDetector, ContainerMountParser, ADR 0001: Stable image to app slug mapping for curated rules, Confirmed mismatches, Per-key table: curated keys, official image repositories, and slug from `imageSlug()`, Recommendation, Strategy 1: Per-key safe aliases inside the curated table, Strategy 2: A full-repository alias map consulted only for rule lookup (+10 more)
 
 ### Community 169 - "MetricsIndexPageTest.php"
 Cohesion: 0.12
 Nodes (3): {closure#13}(), {closure#14}(), {closure#16}()
 
 ### Community 173 - "BackupHappyPathE2ETest.php"
-Cohesion: 0.10
-Nodes (16): {closure#26}(), {closure#31}(), {closure#1}(), {closure#15}(), {closure#16}(), {closure#18}(), {closure#20}(), {closure#3}() (+8 more)
+Cohesion: 0.09
+Nodes (14): {closure#1}(), {closure#15}(), {closure#16}(), {closure#18}(), {closure#20}(), {closure#3}(), {closure#4}(), {closure#5}() (+6 more)
 
 ### Community 174 - "assertScrollRegion"
-Cohesion: 0.10
-Nodes (17): {closure#10}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#6}(), {closure#7}(), {closure#9}(), {closure#16}() (+9 more)
+Cohesion: 0.06
+Nodes (21): {closure#10}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#6}(), {closure#7}(), {closure#9}(), {closure#16}() (+13 more)
 
 ### Community 176 - "ComposeStagingEngine"
 Cohesion: 0.10
@@ -1153,24 +1153,24 @@ Cohesion: 0.18
 Nodes (10): clearFilters, confirmLikely({{ $classification->id }}), editCorrection({{ $classification->id }}, , openBulkResolveModal, overrideConfident({{ $classification->id }}, , overrideLikely({{ $classification->id }}, , reclassify, removeCorrection({{ $classification->id }}) (+2 more)
 
 ### Community 178 - ".execute"
-Cohesion: 0.10
-Nodes (26): RemoteContainerProbe, cannedRemoteContainerProbeExecutor(), {closure#10}(), {closure#11}(), {closure#14}(), {closure#15}(), {closure#18}(), {closure#19}() (+18 more)
+Cohesion: 0.08
+Nodes (31): PollOptions, RemoteContainerProbe, cannedRemoteContainerProbeExecutor(), {closure#10}(), {closure#11}(), {closure#14}(), {closure#15}(), {closure#17}() (+23 more)
 
 ### Community 180 - "RestoreSafetyCheckerTest.php"
 Cohesion: 0.08
-Nodes (26): LxcMountOutcome, RECREATED_PER_PROCEDURE, SILENTLY_WIPED, SURVIVED, RestoreSafetyResult, FAIL, NEUTRAL, PASS (+18 more)
+Nodes (25): LxcMountOutcome, RECREATED_PER_PROCEDURE, SILENTLY_WIPED, SURVIVED, RestoreSafetyResult, FAIL, NEUTRAL, PASS (+17 more)
 
 ### Community 181 - "PlanFinalizationScreenTest.php"
 Cohesion: 0.05
 Nodes (19): {closure#3}(), BackupQueueHealth, {closure#1}(), {closure#16}(), {closure#18}(), {closure#20}(), {closure#22}(), {closure#24}() (+11 more)
 
 ### Community 182 - "ComposeBundleBuilderTest.php"
-Cohesion: 0.17
-Nodes (16): DeploymentSlugCollisionException, ComposeBundleBuilder, {closure#26}(), {closure#1}(), {closure#11}(), {closure#2}(), {closure#3}(), {closure#4}() (+8 more)
+Cohesion: 0.23
+Nodes (15): ComposeBundleBuilder, {closure#26}(), {closure#1}(), {closure#11}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}() (+7 more)
 
 ### Community 183 - "AuditAction"
-Cohesion: 0.03
-Nodes (53): AuditAction, ADVISORY_CONFIRM_RUN, ADVISORY_REGENERATE, APPLICATION_DISMISS, APPLICATION_RENAME, AUTH_LOCKOUT, AUTH_LOGIN, AUTH_LOGIN_FAILED (+45 more)
+Cohesion: 0.05
+Nodes (45): AuditAction, ADVISORY_CONFIRM_RUN, ADVISORY_REGENERATE, APPLICATION_DISMISS, APPLICATION_RENAME, AUTH_LOCKOUT, AUTH_LOGIN, AUTH_LOGIN_FAILED (+37 more)
 
 ### Community 184 - "RecoveryScoreCardTest.php"
 Cohesion: 0.23
@@ -1181,40 +1181,40 @@ Cohesion: 0.13
 Nodes (32): ClassificationResolution, EscalationResolver, PathSignatureBuilder, ID AUD-04-07 · bucket SHOULD-FIX · category: duplicated domain resolution (effective nature/tier, latest classification) · location: app/Services/DiskLayout/EscalationResolver.php:105-121, resources/views/pages/classifications/⚡index.blade.php:674-683,695-704,720-723, app/Services/BackupPlanBuilder.php:88 · evidence: three copies of "resolve an item's effective classification". `EscalationResolver::effectiveNatureFor()` (its own docblock, line 29, says "Mirrors the classification page's `effectiveNatureFor`") looks the path signature up in `correctedNatures`, else falls back to the latest `Classification` row (relation-loaded sort-by-id, or `classifications()->latest('id')->first()`); the Livewire page's `effectiveNatureFor()` (674) and `effectiveTierFor()` (695) do the same correction lookup (returning `data_nature` or promoting tier to `EXPLICIT`), and its `latestClassificationFor()` (720) has a docblock stating it "Mirrors `BackupPlanBuilder`'s `classifications()->latest('id')->first()`" — `BackupPlanBuilder.php:88` being the third `latest('id')` site · impact: display (classification page), the Disk Layout escalation decision (`EscalationResolver`) and plan-building (`BackupPlanBuilder`) each resolve "which classification is current, and what does the correction say" independently; they can disagree about a path's effective nature, and the correction lookup + latest-row rule lives in three places · proposed fix: one `ClassificationResolution` service exposing `effectiveNatureFor()` / `effectiveTierFor()` / `latestFor(StorageItem)` consumed by the page, the resolver and the builder · size: M · depends-on: phase-14b #1 (BackupPlanBuilder bypassing the ClassificationEngine); this adds the correction-lookup duplication between the page and `EscalationResolver` · confidence: VERIFIED · spec note: consolidating the *resolution/read* code is allowed — it must **not** merge the two data sources. `UserClassificationCorrection` stays a separate model from the curated `config/classification_rules.php` table (AGENTS.md rule 8); the shared service reads both, it does not fuse them., ID AUD-11-08 · bucket IDEA · category: missing index / classifications.storage_item_id · location: query sites — app/Services/BackupPlanBuilder.php:88 (`$item->classifications()->latest('id')->first()`) and resources/views/pages/classifications/⚡index.blade.php:722; migration — database/migrations/2026_09_01_000006_create_classifications_table.php:13 defines `storage_item_id` via `foreignId()->constrained()` (no index) · evidence: 16m indexed four hot-path FKs (harden:95-109) but left this one; the "latest classification per storage item" query is the classification model's canonical read, run once per item during plan build and once per item in AUD-11-04's loops · impact: seq-scan of `classifications` per storage item on plan builds and on the classification page · proposed fix: Index `storage_item_id` (ideally `(storage_item_id, id)` to cover the `latest(id)` ordering). · size: S · depends-on: AUD-11-04 (same page's per-item reads) · confidence: VERIFIED, Wave 3 — query/seam consolidation (respects ordering), path_signature, {closure#1}() (+24 more)
 
 ### Community 186 - ".detect"
-Cohesion: 0.24
-Nodes (9): MountTypeDetector, {closure#3}(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}() (+1 more)
+Cohesion: 0.15
+Nodes (10): MountTypeDetector, 1.4 — Storage discovery service, {closure#3}(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}() (+2 more)
 
 ### Community 190 - "RestoreFileBrowserTest.php"
 Cohesion: 0.09
 Nodes (29): browseComponent(), browseComponentControlPlane(), browseLsExecuted(), cannedBrowseExecutor(), cannedControlPlaneBrowser(), {closure#1}(), {closure#10}(), {closure#11}() (+21 more)
 
 ### Community 191 - "Method and searches"
-Cohesion: 0.18
-Nodes (10): Bucket-count summary, ID AUD-07-01 · bucket SHOULD-FIX · category: test passes for a wrong reason (setup is a silent no-op), ID AUD-07-02 · bucket SHOULD-FIX · category: test does not invoke the unit under test (inline copy of the production query), ID AUD-07-03 · bucket SHOULD-FIX · category: assertion depends on physical row order with no `orderBy`, ID AUD-07-04 · bucket SHOULD-FIX · category: ordering tiebreaker asserted as SQL text (and one test names an impossible outcome), ID AUD-07-05 · bucket IDEA · category: test name promises a DB rule the body never checks (stale SQLite workaround), ID AUD-07-06 · bucket IDEA · category: driver-conditional branch is dead; name promises index coverage that is absent, ID AUD-07-07 · bucket IDEA · category: documentation still instructs SQLite-specific, non-observable test patterns (+2 more)
+Cohesion: 0.20
+Nodes (9): Bucket-count summary, ID AUD-07-01 · bucket SHOULD-FIX · category: test passes for a wrong reason (setup is a silent no-op), ID AUD-07-02 · bucket SHOULD-FIX · category: test does not invoke the unit under test (inline copy of the production query), ID AUD-07-03 · bucket SHOULD-FIX · category: assertion depends on physical row order with no `orderBy`, ID AUD-07-05 · bucket IDEA · category: test name promises a DB rule the body never checks (stale SQLite workaround), ID AUD-07-06 · bucket IDEA · category: driver-conditional branch is dead; name promises index coverage that is absent, ID AUD-07-07 · bucket IDEA · category: documentation still instructs SQLite-specific, non-observable test patterns, Method and searches (+1 more)
 
 ### Community 193 - "RestoreTreeRetention"
-Cohesion: 0.24
+Cohesion: 0.25
 Nodes (15): RestoreTreeKind, RESTORE_TARGET, SCRATCH_TEST, RestoreTreeRetention, cannedRetentionExecutor(), {closure#10}(), {closure#11}(), {closure#2}() (+7 more)
 
 ### Community 195 - "VerificationRunsJobsTest.php"
-Cohesion: 0.12
-Nodes (25): CreateIntegrityVerificationRunsJob, CreateRestoreTestVerificationRunsJob, P1, {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#15}() (+17 more)
+Cohesion: 0.11
+Nodes (28): CreateIntegrityVerificationRunsJob, CreateRestoreTestVerificationRunsJob, {closure#1}(), {closure#2}(), {closure#4}(), P1, {closure#10}(), {closure#11}() (+20 more)
 
 ### Community 197 - "BackupPlanLatestFinalizedTest.php"
-Cohesion: 0.14
-Nodes (9): DiskFootprintCalculator, DiskUsageReadings, {closure#2}(), {closure#3}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}() (+1 more)
+Cohesion: 0.12
+Nodes (9): DuePlanScheduler, ID AUD-04-02 · bucket SHOULD-FIX · category: duplicated query with divergent ordering (latest plan per server) · location: app/Services/DuePlanScheduler.php:38-46, app/Services/Verification/VerificationCadence.php:90-98, app/Services/Verification/RecoveryScoreCalculator.php:327-335, app/Jobs/RunMigrationJob.php:74-76 · evidence: "the newest finalized, unblocked plan for a server" is computed four times with three different definitions of *newest*. `DuePlanScheduler` collects `schedule_enabled` finalized/unblocked plans and sorts by **`generated_at` desc, tie-break `id` desc**; `VerificationCadence::duePlans()` does `BackupPlan::whereNotNull('finalized_at')->whereNull('blocked_reason')->orderBy('finalized_at','desc')->get()->groupBy('server_id')->first()`; `RecoveryScoreCalculator::getLatestFinalizedPlan()` does `latest('finalized_at')` with the same two null predicates; `RunMigrationJob` guard 4 takes `backupPlans()->latest('id')->first()` and *then* checks `finalized_at`/`blocked_reason`, i.e. newest-by-**id**, not newest-by-**finalized_at** · impact: because a plan can be generated later but finalized earlier (or vice versa), the scheduler, the verification cadence, the recovery score and the migration guard can each name a different "current" plan for the same server. A superseded plan can be dispatched for verification/scoring while a different one is scheduled for backup. The three order columns (`generated_at`, `finalized_at`, `id`) are undocumented divergence, not a deliberate choice · proposed fix: one query (e.g. `BackupPlan::latestFinalizedFor(Server): ?BackupPlan`, with the tie-break spelled out and contract-tested) consumed by all four sites · size: M · depends-on: phase-14b #1 (BackupPlanBuilder shallow-module) and docs/reviews/backup-pipeline-review-2026-10-03.md §8.6 ("which plan is this server backing up"); those flagged the concept — this records the concrete four-site divergence · confidence: LIKELY (semantics *may* be intentionally distinct, but no docblock or test says so)., {closure#2}(), {closure#3}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}() (+1 more)
 
 ### Community 223 - "ServersShowTest.php"
 Cohesion: 0.02
 Nodes (3): {closure#45}(), {closure#48}(), {closure#49}()
 
 ### Community 224 - "ClassificationEngine"
-Cohesion: 0.07
-Nodes (18): ExplicitMetadataMatcher, NotBackablePathMatcher, UnknownFallbackMatcher, UserClassificationCorrectionLookupMatcher, ClassificationEngine, Audit 10 — Docs and rules drift, Findings, Method and searches (+10 more)
+Cohesion: 0.06
+Nodes (26): UserClassificationCorrection, ExplicitMetadataMatcher, NotBackablePathMatcher, UnknownFallbackMatcher, {closure#1}(), {closure#2}(), UserClassificationCorrectionLookupMatcher, ClassificationEngine (+18 more)
 
 ### Community 233 - "DiskLayoutAdvisoryUiTest.php"
-Cohesion: 0.09
-Nodes (43): {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}() (+35 more)
+Cohesion: 0.10
+Nodes (40): {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}() (+32 more)
 
 ### Community 244 - "servers/⚡create.blade.php"
 Cohesion: 0.50
@@ -1224,88 +1224,80 @@ Nodes (3): openAddDestinationModal, pages.backups.partials.destination-form, vie
 Cohesion: 0.50
 Nodes (3): openAddDestinationModal, pages.backups.partials.destination-form, viewPublic
 
-### Community 253 - ".parse"
-Cohesion: 0.14
-Nodes (3): ResticCheckOutputParser, ResticCheckFixtures, ResticCheckOutputParserTest
-
-### Community 255 - "Pest.php"
-Cohesion: 0.16
-Nodes (13): RestoreTestSubjectSelector, {closure#17}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#2}() (+5 more)
-
 ### Community 256 - "BackupFailureModesE2ETest.php"
-Cohesion: 0.12
-Nodes (28): {closure#1}(), {closure#10}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#16}(), {closure#17}(), {closure#18}() (+20 more)
+Cohesion: 0.15
+Nodes (19): {closure#1}(), {closure#10}(), {closure#12}(), {closure#13}(), {closure#18}(), {closure#19}(), {closure#2}(), {closure#22}() (+11 more)
 
 ### Community 257 - "DiskLayoutDiskMapperTest.php"
 Cohesion: 0.18
 Nodes (12): DiskLayoutDiskMapper, {closure#1}(), {closure#10}(), {closure#11}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}() (+4 more)
 
-### Community 258 - "ExecutionAlertsTest.php"
-Cohesion: 0.10
-Nodes (25): AlertType, BACKUP_FAILED, DISK_USAGE, REQUIRED_MOUNT_GONE, RESTORE_COMPLETED, RESTORE_FAILED, VERIFICATION_FAILED, VOLUME_GROWTH (+17 more)
+### Community 258 - ".resolve"
+Cohesion: 0.27
+Nodes (8): SharedMountPolicy, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}()
 
 ### Community 259 - ".parseAll"
-Cohesion: 0.24
-Nodes (9): DockerVolumeSizeParser, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}() (+1 more)
+Cohesion: 0.12
+Nodes (17): DockerVolumeSizeParser, .backup-policy file, Bind mount, Classification, DataNature, Named volume, StorageItem, Tier (+9 more)
 
 ### Community 260 - "storvanta-website-copy.md"
 Cohesion: 0.22
 Nodes (8): Core value propositions, Hero, HTML metadata, Lean backups, Meta description, SEO title, Storage intelligence, Verified recovery
 
-### Community 263 - "VerificationRun"
+### Community 263 - "ExecutionAlertsTest.php"
 Cohesion: 0.08
-Nodes (9): VerificationRun, ExecutionAlerts, ResticCheckResult, IntegrityRunner, VerificationRunLifecycle, Wave 1 — failure paths & budgets (mostly no dependencies), {closure#13}(), {closure#15}() (+1 more)
+Nodes (24): AlertType, BACKUP_FAILED, DISK_USAGE, REQUIRED_MOUNT_GONE, RESTORE_COMPLETED, RESTORE_FAILED, VERIFICATION_FAILED, VOLUME_GROWTH (+16 more)
 
 ### Community 264 - "⚡verification.blade.php"
 Cohesion: 0.40
 Nodes (4): generateReport, runIntegrityCheckNow, runVerificationNow, toggleRunDetails({{ $run->id }})
 
-### Community 265 - "CredentialLeakRegressionTest.php"
-Cohesion: 0.18
-Nodes (8): {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), expectOnlyMaskedCredentials(), leakCanaryCredentials(), leakCanaryExecutor()
-
 ### Community 266 - "RunRestoreJobTest.php"
-Cohesion: 0.13
-Nodes (12): {closure#1}(), {closure#10}(), {closure#11}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}(), {closure#2}() (+4 more)
+Cohesion: 0.08
+Nodes (28): RunRestoreJob, {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#17}(), {closure#18}() (+20 more)
 
 ### Community 267 - ".excludes"
-Cohesion: 0.18
-Nodes (10): Audit 12 — Consolidation (merge, dedupe, triage, proposed fix tasks, verification baseline), Cross-slice contradictions, Proposed atomic fix tasks (text only), Triage: SHOULD-FIX, Verification baseline, Wave 2 — dead code / config (no dependencies), Wave 4 — test integrity (independent of wave 3 except where noted), Wave 5 — docs/rules drift (+2 more)
+Cohesion: 0.20
+Nodes (9): Audit 12 — Consolidation (merge, dedupe, triage, proposed fix tasks, verification baseline), Proposed atomic fix tasks (text only), Triage: SHOULD-FIX, Verification baseline, Wave 2 — dead code / config (no dependencies), Wave 4 — test integrity (independent of wave 3 except where noted), Wave 5 — docs/rules drift, Wave 6 — performance / indexes (+1 more)
 
 ### Community 268 - "ResticWrapper"
 Cohesion: 0.07
-Nodes (40): BackupRepositoryProvisioner, BackupRunner, DatabaseDumpEngine, ADR 0001: Orphan-run reaper and create-QUEUED-before-dispatch on all backup paths, Amendment (2026-10-01, GF-34a), Amendment (2026-10-03, P1-7), Amendment (2026-11-02, task-483), Consequences (+32 more)
+Nodes (64): BackupRepositoryProvisioner, BackupRunDeleter, BackupRunner, DatabaseDumpEngine, ResticRepository, ResticWrapper, RestoreRunner, Amendment (2026-10-01, GF-34a) (+56 more)
 
 ### Community 273 - "ShellQuote"
-Cohesion: 0.13
-Nodes (13): {closure#1}(), ShellQuote, {closure#1}(), {closure#10}(), {closure#11}(), {closure#2}(), {closure#3}(), {closure#4}() (+5 more)
+Cohesion: 0.21
+Nodes (11): {closure#1}(), {closure#10}(), {closure#11}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}() (+3 more)
 
 ### Community 274 - "Laravel Fortify Development skill"
 Cohesion: 0.22
 Nodes (11): search-docs, Laravel Fortify Development skill, Fortify Actions (app/Actions/Fortify), Fortify Contracts, Fortify Features, FortifyServiceProvider, Laravel Fortify, Laravel Sanctum (+3 more)
 
 ### Community 282 - "BackupRepositoryTest.php"
-Cohesion: 0.12
-Nodes (11): ID AUD-08-04 · bucket SHOULD-FIX · category: FAILED run row carries no failure reason, {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}() (+3 more)
+Cohesion: 0.10
+Nodes (12): ID AUD-08-04 · bucket SHOULD-FIX · category: FAILED run row carries no failure reason, {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}() (+4 more)
 
 ### Community 283 - "Session: Full backup-pipeline review (design / bugs / gaps / holes) + end-to-end verification — REPORT + TESTS ONLY"
-Cohesion: 0.11
-Nodes (17): Appendix — mission brief, verbatim (2026-10-03), Checklist, Commit instructions, Constraints (direct consequences of existing project rules), Deliberately out of scope (per mission), Docs update instructions, Ending, Part A — Review (read-only analysis) (+9 more)
+Cohesion: 0.12
+Nodes (16): Appendix — mission brief, verbatim (2026-10-03), Checklist, Commit instructions, Constraints (direct consequences of existing project rules), Deliberately out of scope (per mission), Docs update instructions, Ending, Part A — Review (read-only analysis) (+8 more)
 
 ### Community 284 - "RunBackupPlanJob"
-Cohesion: 0.09
-Nodes (44): CreateBackupJob, RunBackupPlanJob, BackupDriver Enum, Backup Engine, BackupStatus Enum, Schedules & Retention, Must fix before real-world testing, Part B — End-to-end verification (executable evidence) (+36 more)
+Cohesion: 0.11
+Nodes (40): CreateBackupJob, RunBackupPlanJob, Must fix before real-world testing, Important Findings (P2), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}() (+32 more)
 
-### Community 285 - "TimeoutException"
-Cohesion: 0.07
-Nodes (36): AuthenticationException, ConnectionException, DiscoveryFailedException, HostKeyMismatchException, TimeoutException, HostConnectionTester, B2E-9 [P2] — A failed `docker inspect` mid-poll is read as "container exited", then the container is force-removed, {closure#1}() (+28 more)
+### Community 285 - "HostConnectionTesterTest.php"
+Cohesion: 0.24
+Nodes (14): HostConnectionTester, {closure#1}(), {closure#10}(), {closure#11}(), {closure#13}(), {closure#2}(), {closure#3}(), {closure#4}() (+6 more)
 
 ### Community 286 - "BackupSchedulingE2ETest.php"
 Cohesion: 0.20
 Nodes (15): {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#16}(), {closure#3}() (+7 more)
 
+### Community 287 - "CreateNewUser"
+Cohesion: 0.17
+Nodes (4): CreateNewUser, ResetUserPassword, PasswordValidationRules, ProfileValidationRules
+
 ### Community 289 - "StorageMeasurementStore"
-Cohesion: 0.29
+Cohesion: 0.27
 Nodes (15): StorageMeasurementCollector, StorageMeasurementStore, {closure#10}(), {closure#14}(), {closure#18}(), {closure#2}(), {closure#22}(), {closure#25}() (+7 more)
 
 ### Community 292 - "Findings"
@@ -1317,24 +1309,28 @@ Cohesion: 0.40
 Nodes (4): confirmMigration, closeConfirm, retryDeployment({{ $restore->id }}), $set(
 
 ### Community 295 - "Illuminate\Database\Eloquent\Relations\BelongsTo"
-Cohesion: 0.02
-Nodes (25): ApplicationIdentityProposal, {closure#1}(), ComposeStack, HasBackupRestoreCounts, DailyMetricSnapshot, StorageItemSizeSnapshot, {closure#1}(), AlertFactory (+17 more)
+Cohesion: 0.04
+Nodes (8): ApplicationIdentityProposal, {closure#1}(), {closure#2}(), {closure#3}(), {closure#1}(), DailyMetricSnapshot, UserSshKey, BackupFactory
+
+### Community 297 - "PlanScheduleCardTest.php"
+Cohesion: 0.06
+Nodes (6): BackupPhase, BACKING_UP, DUMPING_DATABASES, FINALIZING, STAGING_COMPOSE, {closure#24}()
 
 ### Community 300 - "ResticRepositoryBusyException"
-Cohesion: 0.12
-Nodes (7): ResticLsParser, ResticRepositoryBusyException, 19 — Restore file browser + selective restore, Amendments (2026-10-15), Completion notes (19), Deferred (recorded, not built), {closure#20}()
+Cohesion: 0.15
+Nodes (8): {closure#4}(), ResticRepositoryBusyException, SnapshotBrowser, 19 — Restore file browser + selective restore, Amendments (2026-10-15), Completion notes (19), Deferred (recorded, not built), {closure#20}()
 
-### Community 301 - "Illuminate\Support\Collection"
-Cohesion: 0.26
-Nodes (7): StorageSignalParser, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}()
+### Community 301 - ".count"
+Cohesion: 0.13
+Nodes (10): PlanBlockedException, StorageSignalParser, 1.7 — UI additions (Host connection & discovery), {closure#5}(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}() (+2 more)
 
 ### Community 302 - "BackupPipelineLiveE2ETest.php"
-Cohesion: 0.14
-Nodes (13): {closure#11}(), {closure#12}(), {closure#14}(), {closure#3}(), {closure#4}(), {closure#7}(), {closure#8}(), {closure#9}() (+5 more)
+Cohesion: 0.12
+Nodes (14): {closure#11}(), {closure#12}(), {closure#14}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#7}(), {closure#8}() (+6 more)
 
-### Community 304 - "StorageMeasurementCollector.php"
-Cohesion: 0.17
-Nodes (11): {closure#1}(), {closure#3}(), DockerVolumePath, {closure#2}(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}() (+3 more)
+### Community 304 - "StorageDiscoveryService.php"
+Cohesion: 0.08
+Nodes (16): {closure#1}(), {closure#3}(), ApplicationIdentityMatcher, DockerVolumePath, {closure#1}(), {closure#12}(), {closure#2}(), {closure#4}() (+8 more)
 
 ### Community 308 - "ApplicationNamingTest.php"
 Cohesion: 0.08
@@ -1345,56 +1341,52 @@ Cohesion: 0.07
 Nodes (4): {closure#18}(), {closure#20}(), {closure#23}(), {closure#3}()
 
 ### Community 312 - "RecoveryScoreCalculator"
-Cohesion: 0.13
-Nodes (14): BackupSavings, RecoveryScoreCalculator, NULLS ordering (`NULLS LAST` / `NULLS FIRST`), 16 — Post-audit improvements (2026-09-28 deep audit), Can defer, Should fix before beta, 8 — Verified restore + Recovery Score, What exists to reuse (recon, 2026-10-20) (+6 more)
+Cohesion: 0.10
+Nodes (18): BackupSavings, RecoveryScoreCalculator, Case-sensitive `LIKE` / `ILIKE`, Nulls / Case-Sensitivity Implications, NULLS ordering (`NULLS LAST` / `NULLS FIRST`), ID AUD-07-04 · bucket SHOULD-FIX · category: ordering tiebreaker asserted as SQL text (and one test names an impossible outcome), 16 — Post-audit improvements (2026-09-28 deep audit), Can defer (+10 more)
 
 ### Community 314 - "MountSourceResolver"
-Cohesion: 0.12
-Nodes (11): {closure#2}(), MountSourceResolver, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}() (+3 more)
+Cohesion: 0.17
+Nodes (10): MountSourceResolver, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}() (+2 more)
 
-### Community 315 - "VerificationCadence"
-Cohesion: 0.05
-Nodes (18): RecoveryScore, Report, ReportExporter, ReportSnapshotBuilder, VerificationCadence, {closure#1}(), {closure#1}(), {closure#3}() (+10 more)
+### Community 315 - "VerificationRunStatus"
+Cohesion: 0.04
+Nodes (17): VerificationRunKind, INTEGRITY, RESTORE_SAFETY, RESTORE_TEST, VerificationRunStatus, FAILED, PASSED, QUEUED (+9 more)
 
 ### Community 316 - "Batch 2 — structural"
-Cohesion: 0.33
-Nodes (3): DatabaseSeeder, Method and searches, ID AUD-03-04 · bucket SHOULD-FIX · category: write-only column · location: database/migrations/2026_09_14_000001_create_alerts_table.php:17 (`context` json column), app/Services/Alerts/AlertEvaluator.php:86,159,254 (writer), app/Models/Alert.php:29,58 (fillable + `array` cast) · evidence: every alert is persisted with a structured `context` payload — `growth_bytes`, `window_hours`, `used_pct`, `mount`, `contributions` (the named-cause list), `data_nature`, `threshold_bytes` / `threshold_pct` — but no production code reads it: `resources/views/pages/alerts/⚡index.blade.php:95-102` renders only `alert_type`, `message` and `created_at`, and there is no `->context` / `['context']` read in `app/` or `resources/` (the only occurrences are the writer and the model's fillable/cast). The page even advertises "Named-cause alerts" (blade:63) while the structured causes it stores are never surfaced · impact: A JSON column is written on every alert and cast on every read for no consumer; because `AlertEvaluator::formatDiskUsageMessage()` already folds the contributions into `message`, the structured payload is pure redundancy today and drifts from the prose as the two evolve independently · proposed fix: Either render `context.contributions`/`threshold_pct` in the alerts table (using the column as designed), or stop writing/casting `context` and drop the column · size: M · depends-on: none · confidence: VERIFIED
+Cohesion: 0.22
+Nodes (5): DatabaseSeeder, Bucket-count summary, Method and searches, Referenced prior findings (not re-reported), Batch 2 — structural
 
-### Community 317 - "BackupPlanLatestFinalizedTest.php"
-Cohesion: 0.10
-Nodes (3): DuePlanScheduler, CronSchedule, CronScheduleTest
-
-### Community 318 - "HostFact"
-Cohesion: 0.10
-Nodes (16): ProxmoxGuestType, LXC, VM, HostFact, ProxmoxGuestDetector, HostFactFactory, 1. Inline fixes applied (doc-stale), 1.3 — Proxmox guest detection (same probe, separate parse) (+8 more)
+### Community 318 - "ProxmoxGuestDetectorTest.php"
+Cohesion: 0.21
+Nodes (9): ProxmoxGuestDetector, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}() (+1 more)
 
 ### Community 319 - "assertElementHasClass"
 Cohesion: 0.16
 Nodes (16): {closure#95}(), {closure#63}(), {closure#68}(), {closure#19}(), {closure#20}(), {closure#1}(), {closure#12}(), {closure#28}() (+8 more)
 
+### Community 320 - ".quote"
+Cohesion: 0.09
+Nodes (3): {closure#1}(), {closure#1}(), {closure#6}()
+
 ### Community 321 - "Application"
 Cohesion: 0.04
-Nodes (44): {closure#2}(), Application, StorageItem, {closure#2}(), ApplicationIdentityMatcher, {closure#1}(), {closure#2}(), {closure#3}() (+36 more)
+Nodes (37): {closure#2}(), Application, ComposeStack, StorageItem, {closure#1}(), {closure#1}(), {closure#2}(), {closure#1}() (+29 more)
 
 ### Community 322 - "Illuminate\Database\Migrations\Migration"
-Cohesion: 0.04
-Nodes (11): ApplicationNamingBackfill, {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}() (+3 more)
+Cohesion: 0.05
+Nodes (6): ApplicationNamingBackfill, {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}()
 
 ### Community 323 - "VerificationRun"
-Cohesion: 0.03
-Nodes (22): Unconsulted policies tracking rule, Alert, BackupPlanItem, DiskLayoutAdvisory, {closure#1}(), {closure#2}(), {closure#4}(), Bucket-count summary (+14 more)
+Cohesion: 0.02
+Nodes (41): Unconsulted policies tracking rule, ProxmoxGuestType, LXC, VM, Alert, BackupPlanItem, DiskLayoutAdvisory, DiskUsageSnapshot (+33 more)
 
 ### Community 324 - "ResticProcessResult"
 Cohesion: 0.21
 Nodes (3): ResticProcessResult, SymfonyResticProcessRunner, SymfonyResticProcessRunnerRealTest
 
-### Community 325 - "BackupDestinationOwnershipTest.php"
-Cohesion: 0.11
-Nodes (4): BackupDestinationPolicy, {closure#7}(), {closure#8}(), {closure#9}()
-
 ### Community 326 - "SshServerExecutorTest.php"
 Cohesion: 0.10
-Nodes (9): boundUserSshKey(), {closure#1}(), {closure#14}(), {closure#17}(), {closure#20}(), {closure#8}(), {closure#9}(), otherServerWithNewKey() (+1 more)
+Nodes (10): boundUserSshKey(), {closure#1}(), {closure#14}(), {closure#17}(), {closure#20}(), {closure#6}(), {closure#8}(), {closure#9}() (+2 more)
 
 ### Community 327 - "BackupPolicyDeclarationParserTest.php"
 Cohesion: 0.24
@@ -1402,39 +1394,27 @@ Nodes (10): BackupPolicyDeclarationParser, {closure#1}(), {closure#2}(), {closur
 
 ### Community 328 - "Illuminate\Support\Facades\DB"
 Cohesion: 0.04
-Nodes (12): {closure#1}(), {closure#2}(), {closure#3}(), down(), partialUniqueIndexes(), up(), {closure#1}(), {closure#2}() (+4 more)
-
-### Community 330 - "HostKeyAcceptUiTest.php"
-Cohesion: 0.09
-Nodes (7): ServerConnectionStatus, CONNECTED, CONNECTING, DISCOVERING, FAILED, HOST_KEY_MISMATCH, PENDING
-
-### Community 331 - "BackupPlan"
-Cohesion: 0.03
-Nodes (12): PlanBlockedException, BackupPlan, PlanDiffService, PlanFinalization, {closure#1}(), BackupPlanFactory, ID AUD-05-01 · bucket SHOULD-FIX · category: duplicate coverage (whole file), 3 — Backup planner (+4 more)
+Nodes (9): {closure#1}(), {closure#2}(), {closure#3}(), down(), partialUniqueIndexes(), up(), {closure#1}(), {closure#2}() (+1 more)
 
 ### Community 332 - "4. New findings"
-Cohesion: 0.13
-Nodes (14): 4. New findings, B2E-10 [P2] — `snapshotPaths()` still accepts an empty snapshot id, B2E-12 [P3] — `CreateBackupJob` iterates every user under a 60-second timeout, B2E-13 [P3] — The restore-safety component credits stale and arbitrary advisories, B2E-14 [P3] — Verification results persist exception messages without the redaction pass, B2E-15 [P3] — `RecoveryScore::create()` appends a row per calculation with no dedupe or retention, B2E-18 [P1] — A plain-HTTP S3 endpoint is unreachable, and the failure costs up to two hours before anything is reported, B2E-3 [P1] — A stranded same-plan QUEUED row silently costs a whole day of backups (+6 more)
+Cohesion: 0.10
+Nodes (18): ADR 0002: Account deletion policy — cascade owned resources, restrict on restore history, Alternatives Considered, Consequences, Context, Decision, Test Environment, 4. New findings, B2E-10 [P2] — `snapshotPaths()` still accepts an empty snapshot id (+10 more)
 
 ### Community 333 - "ResticWrapperForgetSnapshotTest.php"
 Cohesion: 0.22
 Nodes (9): {closure#1}(), {closure#10}(), {closure#11}(), {closure#2}(), {closure#5}(), {closure#7}(), {closure#8}(), {closure#9}() (+1 more)
 
-### Community 334 - "RestoreTreeSweeper"
-Cohesion: 0.27
-Nodes (6): RestoreTreeSweeper, {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}()
+### Community 334 - "AuthenticationException"
+Cohesion: 0.22
+Nodes (4): AuthenticationException, HostKeyMismatchException, {closure#16}(), {closure#7}()
 
 ### Community 336 - "WithinTierConfidenceAdjuster"
 Cohesion: 0.21
 Nodes (5): DisposablePatternMatcher, HeuristicPatternMatcher, WithinTierConfidenceAdjuster, Wave 0 — MUST-FIX (do first; no dependencies), Within-tier adjustments
 
 ### Community 337 - "RestoreComposeRewriter"
-Cohesion: 0.32
+Cohesion: 0.16
 Nodes (10): RestoreComposeRewriter, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}() (+2 more)
-
-### Community 339 - "StorageItem"
-Cohesion: 0.22
-Nodes (8): .backup-policy file, Bind mount, Classification, DataNature, Named volume, StorageItem, Tier, tmpfs mount
 
 ### Community 340 - "MigrationWizardPageTest.php"
 Cohesion: 0.04
@@ -1444,12 +1424,8 @@ Nodes (17): {closure#16}(), {closure#18}(), {closure#20}(), {closure#22}(), {clo
 Cohesion: 0.28
 Nodes (9): ScratchRetentionSweeper, cannedSweepExecutor(), {closure#11}(), {closure#2}(), {closure#3}(), {closure#5}(), {closure#7}(), {closure#8}() (+1 more)
 
-### Community 345 - "VerificationRunStatus"
-Cohesion: 0.07
-Nodes (5): VerificationRunStatus, FAILED, PASSED, QUEUED, RUNNING
-
 ### Community 347 - ".parseAll"
-Cohesion: 0.24
+Cohesion: 0.29
 Nodes (9): FileTypeProbeParser, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}() (+1 more)
 
 ### Community 348 - "file-browser.blade.php"
@@ -1457,40 +1433,32 @@ Cohesion: 0.25
 Nodes (7): applySelection, browseDirectory(@js($entry[, clearSelection, navigateToBreadcrumb(@js($crumb[, navigateToRoot, toggleSelectAll, toggleSelection(@js($entry[
 
 ### Community 350 - "RestoreTestRunnerMultiAppTest.php"
-Cohesion: 0.09
-Nodes (30): RestoreTestRunner, {closure#14}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#15}() (+22 more)
+Cohesion: 0.07
+Nodes (39): RestoreSafetyChecker, RestoreTestRunner, RestoreTestSubjectSelector, Cross-slice contradictions, 1. Inline fixes applied (doc-stale), {closure#10}(), {closure#11}(), {closure#12}() (+31 more)
 
 ### Community 351 - "BackupDriver"
 Cohesion: 0.04
-Nodes (21): BackupDriver, B2, HETZNER, MINIO, R2, RUSTFS, S3, WASABI (+13 more)
+Nodes (19): BackupDriver, B2, HETZNER, MINIO, R2, RUSTFS, S3, WASABI (+11 more)
 
-### Community 353 - "BackupPlanBuilderSharedMountTest.php"
+### Community 353 - "ResticWrapperRestoreHeartbeatTest.php"
 Cohesion: 0.24
-Nodes (6): {closure#10}(), {closure#2}(), {closure#4}(), {closure#6}(), {closure#8}(), givenFindmnt()
+Nodes (8): cleanupContainer(), {closure#1}(), {closure#2}(), {closure#4}(), {closure#5}(), __construct(), restoreHeartbeatExecutor(), runAndPoll()
 
 ### Community 354 - "ServerPreferredDestinationTest.php"
 Cohesion: 0.33
 Nodes (5): bindServingExecutorForPicker(), {closure#1}(), {closure#2}(), {closure#3}(), userWithKeyForPicker()
 
 ### Community 355 - "Backup"
-Cohesion: 0.04
-Nodes (29): Backup, BackupDestination, BackupRunCanceler, BackupRunDeleter, {closure#1}(), {closure#2}(), ADR 0004: Backup run deletion policy — explicit in-code cascade, record-only semantics, Alternatives Considered (+21 more)
+Cohesion: 0.05
+Nodes (20): Backup, BackupCompletedWithSkipsNotification, BackupFailedNotification, BackupPlanSkippedNotification, BackupRunCanceler, {closure#1}(), {closure#2}(), {closure#1}() (+12 more)
 
 ### Community 356 - "Server"
 Cohesion: 0.04
-Nodes (37): Server, {closure#1}(), {closure#2}(), {closure#3}(), RemoteTreeSweeper, {closure#1}(), {closure#3}(), {closure#1}() (+29 more)
+Nodes (43): Server, {closure#1}(), {closure#2}(), {closure#3}(), RemoteTreeSweeper, {closure#1}(), {closure#3}(), {closure#2}() (+35 more)
 
-### Community 357 - "ResticWrapper"
-Cohesion: 0.10
-Nodes (28): ResticWrapper, {closure#1}(), {closure#2}(), {closure#4}(), forgetPruneExecutor(), {closure#1}(), {closure#2}(), {closure#3}() (+20 more)
-
-### Community 358 - "DashboardTest.php"
-Cohesion: 0.05
-Nodes (6): DiskUsageSnapshot, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#13}()
-
-### Community 359 - "Method and searches"
-Cohesion: 0.29
-Nodes (6): ID AUD-05-02 · bucket SHOULD-FIX · category: weak — name promises more than the body checks, ID AUD-05-03 · bucket IDEA · category: brittle-on-incidental-detail, ID AUD-05-04 · bucket IDEA · category: tautological assertion used to silence the risky-test heuristic, ID AUD-05-05 · bucket IDEA · category: helper duplicated across test files, ID AUD-05-06 · bucket IDEA · category: duplicate coverage (identical guest-redirect test), Method and searches
+### Community 357 - "ResticWrapperListDirectoryTest.php"
+Cohesion: 0.24
+Nodes (12): cannedListDirectoryExecutor(), {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#2}(), {closure#5}(), {closure#6}() (+4 more)
 
 ### Community 360 - "ApplicationIdentityMergerTest.php"
 Cohesion: 0.26
@@ -1501,7 +1469,7 @@ Cohesion: 0.40
 Nodes (6): Collection Best Practices, #[CollectedBy] custom collections, cursor() vs lazy() iteration, Higher-order messages, lazyById() updating iteration, toQuery() bulk Eloquent ops
 
 ### Community 362 - "DuSizeParser"
-Cohesion: 0.30
+Cohesion: 0.22
 Nodes (7): DuSizeParser, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}()
 
 ### Community 363 - "⚡report.blade.php"
@@ -1512,77 +1480,81 @@ Nodes (3): copyMarkdown, downloadHtml, downloadJson
 Cohesion: 0.33
 Nodes (5): Routing and Controller Best Practices, Controllers focused on HTTP concerns, Implicit route model binding, Resource controllers, Scoped nested bindings
 
-### Community 370 - ".parseSnapshotPaths"
-Cohesion: 0.25
-Nodes (7): Bucket-count summary, ID AUD-06-02 · bucket SHOULD-FIX · category: fixture uses the wrong field name for a real restic struct, ID AUD-06-03 · bucket SHOULD-FIX · category: fixture header does not match real `docker system df -v` output, ID AUD-06-04 · bucket SHOULD-FIX · category: live test asserts a wire key as a manifest key (unfixed B2E-17 remnant), ID AUD-06-05 · bucket IDEA · category: fabricated tool vocabulary used as a "real output" sample, ID AUD-06-06 · bucket IDEA · category: dead fixture property, Method and searches
-
 ### Community 371 - "ServerExecutor"
-Cohesion: 0.07
-Nodes (42): ServerExecutor, ConnectionProbeFailedException, BackupPlanBuilder, {closure#1}(), ClassificationRunner, ConnectionProbe, 1.5 — Phase 1 quality gate, P2 (+34 more)
+Cohesion: 0.06
+Nodes (45): ConnectionException, ConnectionProbeFailedException, DiscoveryFailedException, BackupPlanBuilder, {closure#1}(), ClassificationRunner, ConnectionProbe, B2E-9 [P2] — A failed `docker inspect` mid-poll is read as "container exited", then the container is force-removed (+37 more)
 
 ### Community 372 - "TestPostgresScriptTest.php"
 Cohesion: 0.18
 Nodes (8): {closure#10}(), {closure#13}(), {closure#16}(), {closure#2}(), {closure#6}(), stratumGateCleanup(), stratumGateRun(), stratumGateSandbox()
 
 ### Community 374 - "FortifyServiceProvider.php"
-Cohesion: 0.12
+Cohesion: 0.13
 Nodes (6): DispatchLockoutEvent, {closure#8}(), {closure#10}(), {closure#8}(), {closure#9}(), {closure#3}()
 
 ### Community 375 - "application-row.blade.php"
 Cohesion: 0.22
 Nodes (8): cancelEditing, confirmApplicationIdentity({{ $proposal->id }}), confirmExcludeApplication({{ $application->id }}), confirmIncludeApplication({{ $application->id }}), rejectApplicationIdentity({{ $proposal->id }}), resetApplicationName({{ $application->id }}), saveApplicationName, startEditing({{ $application->id }})
 
-### Community 376 - "mockServer"
-Cohesion: 0.28
-Nodes (15): buildProject(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#17}(), {closure#19}(), {closure#21}() (+7 more)
-
-### Community 378 - "ADR 0002: Account deletion policy — cascade owned resources, restrict on restore history"
+### Community 376 - "StaleInFlightBackupReaper"
 Cohesion: 0.22
-Nodes (7): ADR 0002: Account deletion policy — cascade owned resources, restrict on restore history, Alternatives Considered, Consequences, Context, Decision, Test Environment, B2E-6 [P2] — `verification_runs` has no index; `restores` has only `target_server_id`
+Nodes (6): StaleInFlightBackupReaper, {closure#118}(), {closure#129}(), {closure#130}(), {closure#131}(), {closure#132}()
 
 ### Community 379 - "Findings"
-Cohesion: 0.17
-Nodes (11): Bucket-count summary, Findings, ID AUD-02-01 · bucket SHOULD-FIX · category: dead-code / unreferenced view · location: resources/views/layouts/app/header.blade.php:1 · evidence: no `<x-layouts::app.header>` / `@extends('layouts.app.header')` / `view('layouts.app.header')` reference exists anywhere in `app/ resources/ tests/`; the app shell uses `x-layouts::app.sidebar` (resources/views/layouts/app.blade.php:1) and the Livewire default layout is `layouts::app` (vendor/livewire/livewire/config/livewire.php:47). The file is an alternate full-page starter-kit layout (dot-grid `<main>` + sticky header) never selected · impact: ~84 lines of dead markup; its Flux icon references (`folder-git-2`, `layout-grid`, `book-open-text`) would otherwise look like live icon usage. · proposed fix: Delete `resources/views/layouts/app/header.blade.php`. · size: S · depends-on: none · confidence: VERIFIED, ID AUD-02-02 · bucket SHOULD-FIX · category: dead-code / unreferenced views · locations: resources/views/layouts/auth/card.blade.php:1, resources/views/layouts/auth/split.blade.php:1 · evidence: neither is referenced by any `<x-layouts::auth.card|split>`, `@extends`, `view('…')` or test; the auth pages use `layouts::auth.simple` / `layouts::auth` (apps' `FortifyServiceProvider::configureViews()` maps login/register/forgot/reset/verify/confirm/two-factor to `auth.*` views). `split.blade.php` is cited only as a historical coincidence in `.ai/rules/views.md:23` (str-089 Tailwind-safelist anecdote), not as a live render target · impact: Two unused alternate auth shells (~33 and ~50 lines); `split`'s `text-lg` also silently backs a Tailwind safelist rule for a class that no longer needs it. · proposed fix: Delete both layouts (and, if desired, reword the str-089 example in `.ai/rules/views.md` to a live file). · size: S · depends-on: none · confidence: VERIFIED, ID AUD-02-03 · bucket SHOULD-FIX · category: dead-code / unreferenced component · location: resources/views/components/placeholder-pattern.blade.php:1 · evidence: zero references to `<x-placeholder-pattern>` (or any `placeholder-pattern` use) in `app/ resources/ tests/`; the only other hits are generated graphify artifacts (`graphify-out/graph.json`, `graphify-out/.graphify_labels.json`). It is a Laravel starter-kit decorative component (`@props(['id' => uniqid()])`) · impact: Dead anonymous component shipped in the default skeleton; no runtime impact but pure surface. · proposed fix: Delete the component. · size: S · depends-on: none · confidence: VERIFIED, ID AUD-02-04 · bucket SHOULD-FIX · category: dead-code / unreferenced Flux override · location: resources/views/flux/navlist/group.blade.php:1 · evidence: no live `<flux:navlist.group>` tag exists in the repo (the only `flux:navlist` hits are the vendor package's own stub); the live navigation sidebar uses `flux:sidebar.group` (resources/views/layouts/app/sidebar.blade.php). The override is therefore never resolved · impact: A 51-line component override that shadows a Flux component nothing uses; dead weight and a maintenance trap if `<flux:navlist>` is introduced later. · proposed fix: Delete `resources/views/flux/navlist/` (or wire it to a real `<flux:navlist.group>` if navigation is intended to move to navlist). · size: S · depends-on: none · confidence: VERIFIED, ID AUD-02-05 · bucket SHOULD-FIX · category: dead-code / unreferenced method · location: resources/views/pages/backups/⚡destinations.blade.php:427 · evidence: `public function driverUpdated(string $value): void { $this->driver = $value; }` has exactly one occurrence in the repo (its own declaration). It is not a Livewire hook: the driver `<flux:select>` binds `wire:model="driver"` (resources/views/pages/backups/partials/destination-form.blade.php:10), which sets `$this->driver` directly and would fire `updatedDriver`/`updated('driver')`, not `driverUpdated()`. No `$this->driverUpdated(` call site, no `#[On]`, no test reference · impact: Dead public method; also misleading because it implies a manual sync step that does not exist. · proposed fix: Delete the `driverUpdated()` method. · size: S · depends-on: none · confidence: VERIFIED, ID AUD-02-06 · bucket IDEA · category: dead imports · locations: resources/views/pages/alerts/⚡index.blade.php:3 (`use App\Enums\AlertType;`), resources/views/pages/dashboard/⚡index.blade.php:3 (`use App\Enums\BackupStatus;`), resources/views/pages/dashboard/⚡index.blade.php:13 (`use Illuminate\Support\Collection;`), resources/views/pages/servers/⚡migrate.blade.php:12 (`use App\Models\BackupDestination;`), resources/views/pages/servers/⚡migrate.blade.php:17 (`use App\Models\StorageItem;`), resources/views/pages/backups/⚡destinations.blade.php:10 (`use App\Http\Requests\UpdateBackupDestinationRequest;`), resources/views/pages/backups/⚡destinations.blade.php:14 (`use App\Models\User;`) · evidence: each imported short name occurs exactly once in its file (the `use` line), verified by second-occurrence grep · impact: Noise; the stale `User` import misstates the dependency direction of a page that actually scopes everything by the authenticated user; `Collection`/`BackupStatus`/`AlertType` imports suggest helpers that are no longer used. · proposed fix: Remove the seven unused `use` statements. · size: S · depends-on: none · confidence: VERIFIED (+3 more)
+Cohesion: 0.22
+Nodes (9): Findings, ID AUD-02-01 · bucket SHOULD-FIX · category: dead-code / unreferenced view · location: resources/views/layouts/app/header.blade.php:1 · evidence: no `<x-layouts::app.header>` / `@extends('layouts.app.header')` / `view('layouts.app.header')` reference exists anywhere in `app/ resources/ tests/`; the app shell uses `x-layouts::app.sidebar` (resources/views/layouts/app.blade.php:1) and the Livewire default layout is `layouts::app` (vendor/livewire/livewire/config/livewire.php:47). The file is an alternate full-page starter-kit layout (dot-grid `<main>` + sticky header) never selected · impact: ~84 lines of dead markup; its Flux icon references (`folder-git-2`, `layout-grid`, `book-open-text`) would otherwise look like live icon usage. · proposed fix: Delete `resources/views/layouts/app/header.blade.php`. · size: S · depends-on: none · confidence: VERIFIED, ID AUD-02-02 · bucket SHOULD-FIX · category: dead-code / unreferenced views · locations: resources/views/layouts/auth/card.blade.php:1, resources/views/layouts/auth/split.blade.php:1 · evidence: neither is referenced by any `<x-layouts::auth.card|split>`, `@extends`, `view('…')` or test; the auth pages use `layouts::auth.simple` / `layouts::auth` (apps' `FortifyServiceProvider::configureViews()` maps login/register/forgot/reset/verify/confirm/two-factor to `auth.*` views). `split.blade.php` is cited only as a historical coincidence in `.ai/rules/views.md:23` (str-089 Tailwind-safelist anecdote), not as a live render target · impact: Two unused alternate auth shells (~33 and ~50 lines); `split`'s `text-lg` also silently backs a Tailwind safelist rule for a class that no longer needs it. · proposed fix: Delete both layouts (and, if desired, reword the str-089 example in `.ai/rules/views.md` to a live file). · size: S · depends-on: none · confidence: VERIFIED, ID AUD-02-03 · bucket SHOULD-FIX · category: dead-code / unreferenced component · location: resources/views/components/placeholder-pattern.blade.php:1 · evidence: zero references to `<x-placeholder-pattern>` (or any `placeholder-pattern` use) in `app/ resources/ tests/`; the only other hits are generated graphify artifacts (`graphify-out/graph.json`, `graphify-out/.graphify_labels.json`). It is a Laravel starter-kit decorative component (`@props(['id' => uniqid()])`) · impact: Dead anonymous component shipped in the default skeleton; no runtime impact but pure surface. · proposed fix: Delete the component. · size: S · depends-on: none · confidence: VERIFIED, ID AUD-02-04 · bucket SHOULD-FIX · category: dead-code / unreferenced Flux override · location: resources/views/flux/navlist/group.blade.php:1 · evidence: no live `<flux:navlist.group>` tag exists in the repo (the only `flux:navlist` hits are the vendor package's own stub); the live navigation sidebar uses `flux:sidebar.group` (resources/views/layouts/app/sidebar.blade.php). The override is therefore never resolved · impact: A 51-line component override that shadows a Flux component nothing uses; dead weight and a maintenance trap if `<flux:navlist>` is introduced later. · proposed fix: Delete `resources/views/flux/navlist/` (or wire it to a real `<flux:navlist.group>` if navigation is intended to move to navlist). · size: S · depends-on: none · confidence: VERIFIED, ID AUD-02-05 · bucket SHOULD-FIX · category: dead-code / unreferenced method · location: resources/views/pages/backups/⚡destinations.blade.php:427 · evidence: `public function driverUpdated(string $value): void { $this->driver = $value; }` has exactly one occurrence in the repo (its own declaration). It is not a Livewire hook: the driver `<flux:select>` binds `wire:model="driver"` (resources/views/pages/backups/partials/destination-form.blade.php:10), which sets `$this->driver` directly and would fire `updatedDriver`/`updated('driver')`, not `driverUpdated()`. No `$this->driverUpdated(` call site, no `#[On]`, no test reference · impact: Dead public method; also misleading because it implies a manual sync step that does not exist. · proposed fix: Delete the `driverUpdated()` method. · size: S · depends-on: none · confidence: VERIFIED, ID AUD-02-06 · bucket IDEA · category: dead imports · locations: resources/views/pages/alerts/⚡index.blade.php:3 (`use App\Enums\AlertType;`), resources/views/pages/dashboard/⚡index.blade.php:3 (`use App\Enums\BackupStatus;`), resources/views/pages/dashboard/⚡index.blade.php:13 (`use Illuminate\Support\Collection;`), resources/views/pages/servers/⚡migrate.blade.php:12 (`use App\Models\BackupDestination;`), resources/views/pages/servers/⚡migrate.blade.php:17 (`use App\Models\StorageItem;`), resources/views/pages/backups/⚡destinations.blade.php:10 (`use App\Http\Requests\UpdateBackupDestinationRequest;`), resources/views/pages/backups/⚡destinations.blade.php:14 (`use App\Models\User;`) · evidence: each imported short name occurs exactly once in its file (the `use` line), verified by second-occurrence grep · impact: Noise; the stale `User` import misstates the dependency direction of a page that actually scopes everything by the authenticated user; `Collection`/`BackupStatus`/`AlertType` imports suggest helpers that are no longer used. · proposed fix: Remove the seven unused `use` statements. · size: S · depends-on: none · confidence: VERIFIED, ID AUD-02-07 · bucket IDEA · category: production-unused Form Request (TEST-ONLY) · location: app/Http/Requests/UpdateBackupDestinationRequest.php:16 · evidence: the class has no production call site — its only non-declaration references are an unused `use` in the page (AUD-02-06) and `tests/Feature/Backup/BackupDestinationRequiredFieldsTest.php:72` (`(new UpdateBackupDestinationRequest)->rules()`). The edit path validates through `StoreBackupDestinationRequest` (the page imports it at resources/views/pages/backups/⚡destinations.blade.php:9 and calls the store-side rule set); `UpdateBackupDestinationRequest::rules()` merely delegates to `StoreBackupDestinationRequest::destinationRules()` · impact: Low. A redundant request class that only exists as a test entry point; a reader may assume update validation differs from create validation when it does not. · proposed fix: Either delete the class and point the test at `StoreBackupDestinationRequest::destinationRules()`, or actually route update validation through it if a distinct update rule set is intended. · size: S · depends-on: none · confidence: VERIFIED (+1 more)
 
 ### Community 382 - "ServersEditTest.php"
-Cohesion: 0.14
-Nodes (5): {closure#13}(), {closure#4}(), {closure#5}(), {closure#6}(), createUserWithKeyForEdit()
+Cohesion: 0.15
+Nodes (4): {closure#13}(), {closure#4}(), {closure#5}(), createUserWithKeyForEdit()
 
 ### Community 383 - "WireHost.php"
 Cohesion: 0.15
 Nodes (7): 5. Scenario suite, Master-side takeover notes (recorded 2026-10-04), Reconciliation with the recorded p18b counts, Suite counts, Worker-added scenarios (risks surfaced by Part A), UnexpectedWireCommand, unquote()
 
-### Community 386 - "StaleInFlightVerificationReaper"
-Cohesion: 0.21
-Nodes (6): {closure#2}(), {closure#2}(), InFlightReaper, StaleInFlightRestoreReaper, StaleInFlightVerificationReaper, B2E-2 [P1] — The verification reaper force-fails live restore-test runs
+### Community 384 - "BackupExclusionTest"
+Cohesion: 0.09
+Nodes (9): BackupExclusionSet, Bucket-count summary, ID AUD-06-02 · bucket SHOULD-FIX · category: fixture uses the wrong field name for a real restic struct, ID AUD-06-03 · bucket SHOULD-FIX · category: fixture header does not match real `docker system df -v` output, ID AUD-06-04 · bucket SHOULD-FIX · category: live test asserts a wire key as a manifest key (unfixed B2E-17 remnant), ID AUD-06-05 · bucket IDEA · category: fabricated tool vocabulary used as a "real output" sample, ID AUD-06-06 · bucket IDEA · category: dead fixture property, Method and searches (+1 more)
+
+### Community 386 - "ServerConnectionStatus"
+Cohesion: 0.08
+Nodes (13): BackupTrigger, MANUAL, SCHEDULED, ServerConnectionStatus, CONNECTED, CONNECTING, DISCOVERING, FAILED (+5 more)
 
 ### Community 387 - "ResticWrapperPurgeTest.php"
 Cohesion: 0.22
 Nodes (9): cleanupContainer(), {closure#1}(), {closure#2}(), {closure#5}(), {closure#7}(), {closure#8}(), {closure#9}(), purgeRepoExecutor() (+1 more)
 
-### Community 388 - "Audit — frozen docs vs code (2026-11-03)"
-Cohesion: 0.25
-Nodes (7): 2. Report-only findings, 3. Prior-audit reconciliation, 5. Record, 6. Decisions and follow-ups (2026-11-03, user), Ambiguous — wording admits two readings; no edit made, Audit — frozen docs vs code (2026-11-03), Code-divergence — the code does not implement a normative doc claim
-
 ### Community 389 - "ByteSize"
 Cohesion: 0.22
 Nodes (7): ByteSize, Findings, ID AUD-01-01 · bucket SHOULD-FIX · category: dead-code / unused Eloquent relations · location: app/Models/StorageItem.php:82, app/Models/BackupPlan.php:72, app/Models/VerificationRun.php:54 · evidence: `StorageItem::backupPlanItems()`, `BackupPlan::nextPlans()` and `VerificationRun::restoreSafetyResults()` are declared but never referenced anywhere in production or tests — not as a property access, and not through the dynamic loaders `with()`/`load()`/`whereHas()`/`has()`. Each is the unused inverse of a relation that *is* used (`BackupPlanItem::storageItem`, `BackupPlan::previousPlan`/`previous_plan_id`, `DiskLayoutAdvisory::lastRestoreSafetyResult`) · impact: Dead public API on core models; invites accidental use of the inverse instead of the canonical direction and adds surface area to every model change. · proposed fix: Delete the three relation methods. · size: S · depends-on: none · confidence: VERIFIED, ID AUD-01-02 · bucket SHOULD-FIX · category: dead-code / unenforced policy method · location: app/Policies/BackupDestinationPolicy.php:10 · evidence: `viewAny()` returns `true` unconditionally and is the only `viewAny` in the repo; no `authorize('viewAny', …)`, `Gate::` call or Blade `@can` references it (the destinations page authorizes `view`/`create`/`update`/`delete` — `resources/views/pages/backups/⚡destinations.blade.php:215,222,245,328`). The other 15 policies do not define `viewAny` at all · impact: A policy method that looks like an access control but is never consulted; a future reader may believe listing is gated when it is not. · proposed fix: Delete `viewAny()` from `BackupDestinationPolicy` (or wire the list action through it if a list-level gate is intended). · size: S · depends-on: none · confidence: VERIFIED, ID AUD-01-03 · bucket SHOULD-FIX · category: dead-code / unused constant · location: app/Support/DiskLayoutDiskMapper.php:19 · evidence: `DiskLayoutDiskMapper::SYSTEM_DISK_METHOD = 'largest_non_dm'` is the only occurrence of both the constant name and the string `largest_non_dm` in `app/ tests/ resources/ database/` (the behaviour it names is described prose-only in the class docblock and `docs/build-order.md` §4) · impact: Misleads readers into thinking the method is selectable/configurable when it is hard-coded in `systemDisk()`; dead constant. · proposed fix: Remove the constant (or reference it in `systemDisk()`/docs if it is meant to be the named heuristic). · size: S · depends-on: none · confidence: VERIFIED, ID AUD-01-04 · bucket IDEA · category: production-unused public methods (TEST-ONLY) · locations: app/Services/PlanFinalization.php:28 (`canFinalize`), app/Support/CronSchedule.php:90 (`describe`), app/Support/ByteSize.php:55 (`isNull`), app/Support/ByteSize.php:63 (`raw`), app/Services/Backup/DestinationCheckResult.php:41 (`succeeded`) · evidence: each method is exercised only from `tests/`; no `->method(` / `::method(` call site exists in production. Prod uses the alternatives instead: `PlanFinalization::finalize()` (resources/views/pages/plans/⚡index.blade.php:217) re-implements the same gate, `CronSchedule` UI renders `->diffForHumans()`/raw cron instead of `describe()`, and `DestinationCheckResult` consumers branch on `$result->status` directly (resources/views/pages/backups/⚡destinations.blade.php:454-455). `ByteSize` itself is heavily used via `from()/toHuman()/toNullableHuman()` · impact: Low — a public method with no production caller is drift risk and test surface with no consumer; `canFinalize()` duplicates the `finalize()` gate, so the two can diverge. · proposed fix: Decide per method — delete `canFinalize()`, `describe()`, `isNull()`, `raw()`, `succeeded()` if not intended as a public API, or wire them; otherwise mark them `@internal`/add a "used by tests as specification" note. · size: S · depends-on: none · confidence: VERIFIED, ID AUD-01-06 · bucket IDEA · category: dead imports · locations: app/Jobs/RunBackupPlanJob.php:9 (`use App\Models\Server;`), app/Jobs/RunVerificationJob.php:6 (`use App\Models\Server;`), app/Services/DiskLayout/EscalationResolver.php:6 (`use App\Models\Classification;`), app/Services/DuePlanScheduler.php:17 (`use Illuminate\Support\Facades\Notification;`) · evidence: each imported short name occurs exactly once in its file (the `use` line) — verified by second-occurrence grep · impact: Noise; can trip "unused import" tooling and mislead about dependencies. · proposed fix: Remove the four unused `use` statements. · size: S · depends-on: none · confidence: VERIFIED
 
-### Community 390 - "RestoreRunner"
-Cohesion: 0.23
-Nodes (7): RestoreRunner, {closure#21}(), {closure#22}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}()
+### Community 390 - ".resolveIncludes"
+Cohesion: 0.40
+Nodes (4): {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}()
 
 ### Community 391 - "ADR 0003: PostgreSQL for write model"
-Cohesion: 0.25
-Nodes (7): ADR 0003: PostgreSQL for write model, Case-sensitive `LIKE` / `ILIKE`, Consequences, Context, Decision, Nulls / Case-Sensitivity Implications, Report
+Cohesion: 0.33
+Nodes (5): ADR 0003: PostgreSQL for write model, Consequences, Context, Decision, Report
 
-### Community 392 - ".attributes"
-Cohesion: 0.27
-Nodes (4): ResticProgressPersister, {closure#3}(), {closure#5}(), ResticProgressPersisterTest
+### Community 392 - "ResticWrapperInitTest.php"
+Cohesion: 0.31
+Nodes (8): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), initRepoExecutor()
+
+### Community 393 - "Illuminate\Database\Eloquent\Factories\Factory"
+Cohesion: 0.03
+Nodes (21): AlertFactory, ApplicationFactory, ApplicationIdentityProposalFactory, BackupDestinationFactory, BackupPlanFactory, BackupPlanItemFactory, ComposeStackFactory, DailyMetricSnapshotFactory (+13 more)
+
+### Community 396 - "Referenced prior findings (not re-reported)"
+Cohesion: 0.29
+Nodes (3): ID AUD-04-10 · bucket IDEA · category: duplicated helper within one class (longest-prefix grouping) · location: app/Services/StorageDiscoveryService.php:756-771 (`groupByLongestPrefix`) and :780-795 (`groupRecordsByLongestPrefix`) · evidence: the two methods are the same nested loop — for each input, walk `longestFirst($hostPaths)` and assign to the first `matchesRoot()` prefix — differing only in the element type (a `string` hit vs an `array{path,modified_at}` record whose `['path']` is matched). The scalar variant pre-seeds `array_fill_keys($hostPaths, [])` (758) while the record variant does not (782) · impact: internal duplication in an already-oversized service (1001 lines); the two must be kept in sync, and the seed divergence is an inconsistency waiting to bite the record path · proposed fix: one generic grouper taking a `callable $pathOf` extractor · size: S · depends-on: none · confidence: VERIFIED., Method and searches, Referenced prior findings (not re-reported)
+
+### Community 397 - "makeCrossHostRestoreRunner"
+Cohesion: 0.25
+Nodes (7): Required reading (in this order), cannedCrossHostRestoreExecutor(), cannedRestoreExecutor(), {closure#29}(), {closure#34}(), {closure#36}(), makeCrossHostRestoreRunner()
 
 ### Community 398 - "Findings"
-Cohesion: 0.17
-Nodes (11): Findings, ID AUD-04-02 · bucket SHOULD-FIX · category: duplicated query with divergent ordering (latest plan per server) · location: app/Services/DuePlanScheduler.php:38-46, app/Services/Verification/VerificationCadence.php:90-98, app/Services/Verification/RecoveryScoreCalculator.php:327-335, app/Jobs/RunMigrationJob.php:74-76 · evidence: "the newest finalized, unblocked plan for a server" is computed four times with three different definitions of *newest*. `DuePlanScheduler` collects `schedule_enabled` finalized/unblocked plans and sorts by **`generated_at` desc, tie-break `id` desc**; `VerificationCadence::duePlans()` does `BackupPlan::whereNotNull('finalized_at')->whereNull('blocked_reason')->orderBy('finalized_at','desc')->get()->groupBy('server_id')->first()`; `RecoveryScoreCalculator::getLatestFinalizedPlan()` does `latest('finalized_at')` with the same two null predicates; `RunMigrationJob` guard 4 takes `backupPlans()->latest('id')->first()` and *then* checks `finalized_at`/`blocked_reason`, i.e. newest-by-**id**, not newest-by-**finalized_at** · impact: because a plan can be generated later but finalized earlier (or vice versa), the scheduler, the verification cadence, the recovery score and the migration guard can each name a different "current" plan for the same server. A superseded plan can be dispatched for verification/scoring while a different one is scheduled for backup. The three order columns (`generated_at`, `finalized_at`, `id`) are undocumented divergence, not a deliberate choice · proposed fix: one query (e.g. `BackupPlan::latestFinalizedFor(Server): ?BackupPlan`, with the tie-break spelled out and contract-tested) consumed by all four sites · size: M · depends-on: phase-14b #1 (BackupPlanBuilder shallow-module) and docs/reviews/backup-pipeline-review-2026-10-03.md §8.6 ("which plan is this server backing up"); those flagged the concept — this records the concrete four-site divergence · confidence: LIKELY (semantics *may* be intentionally distinct, but no docblock or test says so)., ID AUD-04-03 · bucket SHOULD-FIX · category: duplicated helper (shell quoting) · location: app/Services/Backup/BackupRunner.php:429, app/Services/Backup/DatabaseDumpEngine.php:398, app/Services/Backup/DestinationConnectionTester.php:306, app/Services/Backup/ResticWrapper.php:437, app/Services/Measurements/StorageMeasurementCollector.php:246 (+`shellQuotedPaths` :256), app/Services/Restore/RestoreTreeRetention.php:96, app/Services/Restore/RestoreTreeSweeper.php:117, app/Services/StorageDiscoveryService.php:986 (+`shellQuotedPaths` :997), app/Services/Verification/RestoreTestRunner.php:566, app/Services/Verification/ScratchRetentionSweeper.php:93 · evidence: `private static function shellQuote(string $value): string { return "'".str_replace("'", "'\\''", $value)."'"; }` is defined **ten** times, byte-identical. The two-argument map helper `shellQuotedPaths(array $paths)` is likewise defined twice (`StorageMeasurementCollector:256`, `StorageDiscoveryService:997`) · impact: shell quoting guards every remote command built from a path or container name. A defect or hardening fix applied at one call site silently misses the other nine, and a missed quote is a word-splitting/injection hazard in `sh -c` (the exact class of bug `AGENTS.md` rule 1/2 is trying to keep contained). Ten copies of a one-line security-sensitive helper is the highest-fan-out duplication in the tree · proposed fix: add `App\Support\ShellQuote::quote(string): string` (and `::paths(array): string`) and delete all ten/two private copies · size: S · depends-on: none · confidence: VERIFIED., ID AUD-04-04 · bucket SHOULD-FIX · category: duplicated class (in-flight reaper) with behavioral divergence · location: app/Services/Backup/StaleInFlightBackupReaper.php, app/Services/Restore/StaleInFlightRestoreReaper.php, app/Services/Verification/StaleInFlightVerificationReaper.php · evidence: three classes (109/99/103 lines) with the same shape: read `config('<domain>.reap_threshold_seconds') ?? config('<domain>.max_run_seconds', 7200)` with the identical "`??` is load-bearing" docblock; sweep a RUNNING arm and a QUEUED arm; flip each stale row to FAILED with a note in the manifest/`results`/`error` field; return the sum. They differ only in model, scope key (Backup/Restore scoped to server or server+destination; Verification to server+kind), status enum and error field. **Divergence is already present:** the Backup and Restore RUNNING arms key staleness on `updated_at` (heartbeat age — StaleInFlightBackupReaper.php:63, StaleInFlightRestoreReaper.php:67), but the Verification RUNNING arm keys on `started_at` (StaleInFlightVerificationReaper.php:66), so its own docblock ("the process died mid-run") describes an age that a live multi-hour verification never refreshes the way the other two do · impact: a safety mechanism that must stay in lockstep across three domains is copy-pasted, and the copies have *already* drifted on the heartbeat column. A future fix to the reap window will land in one file and not the others · proposed fix: one parameterized `InFlightReaper` (model class, scope closure, status enum, heartbeat column, error field) invoked for backup/restore/verification · size: M · depends-on: docs/reviews/backup-pipeline-review-2026-10-03.md §8.4 (`InFlightGuard`); that doc proposed the single guard — this records the three copies and the heartbeat-column drift as new evidence · confidence: VERIFIED., ID AUD-04-05 · bucket SHOULD-FIX · category: duplicated remote container poll loop + cleanup idiom · location: app/Services/Backup/DatabaseDumpEngine.php:279-312, app/Services/Backup/ResticWrapper.php:389, app/Services/Verification/RestoreTestRunner.php:369-427; `docker rm -f {name} 2>/dev/null || true` appears at 23 sites across DatabaseDumpEngine.php, DestinationConnectionTester.php, ResticWrapper.php and RestoreTestRunner.php · evidence: all three poll methods share the skeleton `$start = time(); while (true) { if (time()-$start >= $timeout) return timeout; usleep($interval*1000); $this->executor->execute($server, "docker inspect --format '{{json .State}}' {$name}"); … }`. The state parse is where they diverge: DatabaseDumpEngine and ResticWrapper both call `ResticJsonParser::parseContainerState($stdout)`, while `RestoreTestRunner::pollHealth()` re-implements it as `json_decode(trim($result->stdout), true)` + manual `Running`/`ExitCode`/`Health` handling · impact: the two identical pollers and the divergent third are a drift surface; the JSON-parse divergence is the live instance (already recorded as a known inconsistency, see referenced findings), and the container create/inspect/`rm -f` lifecycle around each poll is likewise re-typed per call site · proposed fix: one `RemoteContainerProbe` collaborator (create → poll → inspect → `rm -f`) that owns the loop, the timeout budget and the `ResticJsonParser` state decode, used by all three · size: L · depends-on: docs/reviews/backup-pipeline-review-2026-10-03.md §8.1 (`RemoteProbe`) and docs/engineering-review-2026-10-02.md:374-376 (the JSON-parse inconsistency); this adds the 23-site `docker rm -f` cleanup idiom and the exact three-loop inventory · confidence: VERIFIED., ID AUD-04-06 · bucket SHOULD-FIX · category: duplicated class (remote scratch/restore sweeper) · location: app/Services/Restore/RestoreTreeSweeper.php and app/Services/Verification/ScratchRetentionSweeper.php · evidence: two classes of the same shape — list the candidate roots, `find … -mtime +{days} …` over them, subtract paths that are currently in flight (each asks `Restore::executingOn($server)`/in-flight set), `rm -rf` the remainder, and re-stat. `parsePaths()` is byte-identical in both (`RestoreTreeSweeper.php:111` / `ScratchRetentionSweeper.php:87`), the `shellQuote()` copy is shared (AUD-04-03), and both carry the same "never touch a path outside the known scratch root" dirname guard · impact: the `rm -rf` guard is the most dangerous code in the app (AGENTS.md rule 9 — restores never in-place; the sweeper may only delete known scratch/restore trees). Two hand-maintained copies of that guard mean a hardening applied to one tree-sweeper can be absent from the other · proposed fix: a shared `RemoteTreeSweeper` parameterized by root resolver and keep-predicate · size: M · depends-on: none · confidence: VERIFIED., ID AUD-04-08 · bucket SHOULD-FIX · category: incomplete consolidation (task-014 latest-completed-backup helper) · location: app/Services/Verification/RestoreTestRunner.php:75-80, app/Services/Verification/RecoveryScoreCalculator.php:24-31 and :192 · evidence: `task-014` shipped `RecoveryScoreCalculator::latestCompletedBackup()` (24-31) as the canonical "latest completed backup for a server" query (`where status=COMPLETED` + `orderByRaw('completed_at desc nulls last, id desc')`). It is bypassed in three places: `RestoreTestRunner::run()` re-inlines the same query (75-80, adding `whereNotNull('snapshot_id')`), and `RecoveryScoreCalculator` itself re-inlines its own helper at :192 rather than calling it. `orderByRaw('completed_at desc nulls last, id desc')` therefore appears three times (two of them in the very class that defines the helper) · impact: the "nulls last" reasoning (a RUNNING row's NULL `completed_at` must not win a Postgres DESC) is documented at the helper but re-spelled at each inline copy; a change to the canonical query (e.g. also requiring a restorable snapshot) will not propagate, and the helper's existence implies a single source of truth that does not exist · proposed fix: route all three through the helper (extend it with a `restorableOnly` flag for the `RestoreTestRunner` variant) · size: S · depends-on: task-014 (shipped consolidation); this is the residual, not a re-report of it · confidence: VERIFIED., ID AUD-04-10 · bucket IDEA · category: duplicated helper within one class (longest-prefix grouping) · location: app/Services/StorageDiscoveryService.php:756-771 (`groupByLongestPrefix`) and :780-795 (`groupRecordsByLongestPrefix`) · evidence: the two methods are the same nested loop — for each input, walk `longestFirst($hostPaths)` and assign to the first `matchesRoot()` prefix — differing only in the element type (a `string` hit vs an `array{path,modified_at}` record whose `['path']` is matched). The scalar variant pre-seeds `array_fill_keys($hostPaths, [])` (758) while the record variant does not (782) · impact: internal duplication in an already-oversized service (1001 lines); the two must be kept in sync, and the seed divergence is an inconsistency waiting to bite the record path · proposed fix: one generic grouper taking a `callable $pathOf` extractor · size: S · depends-on: none · confidence: VERIFIED. (+3 more)
+Cohesion: 0.22
+Nodes (9): Findings, ID AUD-04-03 · bucket SHOULD-FIX · category: duplicated helper (shell quoting) · location: app/Services/Backup/BackupRunner.php:429, app/Services/Backup/DatabaseDumpEngine.php:398, app/Services/Backup/DestinationConnectionTester.php:306, app/Services/Backup/ResticWrapper.php:437, app/Services/Measurements/StorageMeasurementCollector.php:246 (+`shellQuotedPaths` :256), app/Services/Restore/RestoreTreeRetention.php:96, app/Services/Restore/RestoreTreeSweeper.php:117, app/Services/StorageDiscoveryService.php:986 (+`shellQuotedPaths` :997), app/Services/Verification/RestoreTestRunner.php:566, app/Services/Verification/ScratchRetentionSweeper.php:93 · evidence: `private static function shellQuote(string $value): string { return "'".str_replace("'", "'\\''", $value)."'"; }` is defined **ten** times, byte-identical. The two-argument map helper `shellQuotedPaths(array $paths)` is likewise defined twice (`StorageMeasurementCollector:256`, `StorageDiscoveryService:997`) · impact: shell quoting guards every remote command built from a path or container name. A defect or hardening fix applied at one call site silently misses the other nine, and a missed quote is a word-splitting/injection hazard in `sh -c` (the exact class of bug `AGENTS.md` rule 1/2 is trying to keep contained). Ten copies of a one-line security-sensitive helper is the highest-fan-out duplication in the tree · proposed fix: add `App\Support\ShellQuote::quote(string): string` (and `::paths(array): string`) and delete all ten/two private copies · size: S · depends-on: none · confidence: VERIFIED., ID AUD-04-04 · bucket SHOULD-FIX · category: duplicated class (in-flight reaper) with behavioral divergence · location: app/Services/Backup/StaleInFlightBackupReaper.php, app/Services/Restore/StaleInFlightRestoreReaper.php, app/Services/Verification/StaleInFlightVerificationReaper.php · evidence: three classes (109/99/103 lines) with the same shape: read `config('<domain>.reap_threshold_seconds') ?? config('<domain>.max_run_seconds', 7200)` with the identical "`??` is load-bearing" docblock; sweep a RUNNING arm and a QUEUED arm; flip each stale row to FAILED with a note in the manifest/`results`/`error` field; return the sum. They differ only in model, scope key (Backup/Restore scoped to server or server+destination; Verification to server+kind), status enum and error field. **Divergence is already present:** the Backup and Restore RUNNING arms key staleness on `updated_at` (heartbeat age — StaleInFlightBackupReaper.php:63, StaleInFlightRestoreReaper.php:67), but the Verification RUNNING arm keys on `started_at` (StaleInFlightVerificationReaper.php:66), so its own docblock ("the process died mid-run") describes an age that a live multi-hour verification never refreshes the way the other two do · impact: a safety mechanism that must stay in lockstep across three domains is copy-pasted, and the copies have *already* drifted on the heartbeat column. A future fix to the reap window will land in one file and not the others · proposed fix: one parameterized `InFlightReaper` (model class, scope closure, status enum, heartbeat column, error field) invoked for backup/restore/verification · size: M · depends-on: docs/reviews/backup-pipeline-review-2026-10-03.md §8.4 (`InFlightGuard`); that doc proposed the single guard — this records the three copies and the heartbeat-column drift as new evidence · confidence: VERIFIED., ID AUD-04-05 · bucket SHOULD-FIX · category: duplicated remote container poll loop + cleanup idiom · location: app/Services/Backup/DatabaseDumpEngine.php:279-312, app/Services/Backup/ResticWrapper.php:389, app/Services/Verification/RestoreTestRunner.php:369-427; `docker rm -f {name} 2>/dev/null || true` appears at 23 sites across DatabaseDumpEngine.php, DestinationConnectionTester.php, ResticWrapper.php and RestoreTestRunner.php · evidence: all three poll methods share the skeleton `$start = time(); while (true) { if (time()-$start >= $timeout) return timeout; usleep($interval*1000); $this->executor->execute($server, "docker inspect --format '{{json .State}}' {$name}"); … }`. The state parse is where they diverge: DatabaseDumpEngine and ResticWrapper both call `ResticJsonParser::parseContainerState($stdout)`, while `RestoreTestRunner::pollHealth()` re-implements it as `json_decode(trim($result->stdout), true)` + manual `Running`/`ExitCode`/`Health` handling · impact: the two identical pollers and the divergent third are a drift surface; the JSON-parse divergence is the live instance (already recorded as a known inconsistency, see referenced findings), and the container create/inspect/`rm -f` lifecycle around each poll is likewise re-typed per call site · proposed fix: one `RemoteContainerProbe` collaborator (create → poll → inspect → `rm -f`) that owns the loop, the timeout budget and the `ResticJsonParser` state decode, used by all three · size: L · depends-on: docs/reviews/backup-pipeline-review-2026-10-03.md §8.1 (`RemoteProbe`) and docs/engineering-review-2026-10-02.md:374-376 (the JSON-parse inconsistency); this adds the 23-site `docker rm -f` cleanup idiom and the exact three-loop inventory · confidence: VERIFIED., ID AUD-04-06 · bucket SHOULD-FIX · category: duplicated class (remote scratch/restore sweeper) · location: app/Services/Restore/RestoreTreeSweeper.php and app/Services/Verification/ScratchRetentionSweeper.php · evidence: two classes of the same shape — list the candidate roots, `find … -mtime +{days} …` over them, subtract paths that are currently in flight (each asks `Restore::executingOn($server)`/in-flight set), `rm -rf` the remainder, and re-stat. `parsePaths()` is byte-identical in both (`RestoreTreeSweeper.php:111` / `ScratchRetentionSweeper.php:87`), the `shellQuote()` copy is shared (AUD-04-03), and both carry the same "never touch a path outside the known scratch root" dirname guard · impact: the `rm -rf` guard is the most dangerous code in the app (AGENTS.md rule 9 — restores never in-place; the sweeper may only delete known scratch/restore trees). Two hand-maintained copies of that guard mean a hardening applied to one tree-sweeper can be absent from the other · proposed fix: a shared `RemoteTreeSweeper` parameterized by root resolver and keep-predicate · size: M · depends-on: none · confidence: VERIFIED., ID AUD-04-08 · bucket SHOULD-FIX · category: incomplete consolidation (task-014 latest-completed-backup helper) · location: app/Services/Verification/RestoreTestRunner.php:75-80, app/Services/Verification/RecoveryScoreCalculator.php:24-31 and :192 · evidence: `task-014` shipped `RecoveryScoreCalculator::latestCompletedBackup()` (24-31) as the canonical "latest completed backup for a server" query (`where status=COMPLETED` + `orderByRaw('completed_at desc nulls last, id desc')`). It is bypassed in three places: `RestoreTestRunner::run()` re-inlines the same query (75-80, adding `whereNotNull('snapshot_id')`), and `RecoveryScoreCalculator` itself re-inlines its own helper at :192 rather than calling it. `orderByRaw('completed_at desc nulls last, id desc')` therefore appears three times (two of them in the very class that defines the helper) · impact: the "nulls last" reasoning (a RUNNING row's NULL `completed_at` must not win a Postgres DESC) is documented at the helper but re-spelled at each inline copy; a change to the canonical query (e.g. also requiring a restorable snapshot) will not propagate, and the helper's existence implies a single source of truth that does not exist · proposed fix: route all three through the helper (extend it with a `restorableOnly` flag for the `RestoreTestRunner` variant) · size: S · depends-on: task-014 (shipped consolidation); this is the residual, not a re-report of it · confidence: VERIFIED., ID AUD-04-09 · bucket IDEA · category: duplicated authorization pattern across policies · location: app/Policies/{Alert,Application,BackupPlanItem,BackupPlan,Backup,Classification,DiskLayoutAdvisory,HostFact,RecoveryScore,Restore,StorageItem,VerificationRun}Policy.php (each :25 `private function ownsServer()`), plus ServerPolicy.php:42, UserClassificationCorrectionPolicy.php:25 and UserSshKeyPolicy.php:30 (`owns`) · evidence: all fifteen policies define a private ownership guard returning `$user->id === $model->server?->user_id` (or `->user_id` for the directly-owned `Server`/`UserSshKey`) and a `view`/`update`/`delete` triad that delegates to it verbatim (e.g. `AlertPolicy.php:10-25`) · impact: fifteen near-identical files; a change to the ownership rule (an admin bypass, a shared-team rule, a soft-delete-aware check) must be applied fifteen times. This is distinct from AUD-02-09, which flags policies that are *never consulted* — the duplication here is in the policies that are · proposed fix: an `OwnsViaServer` trait (or base policy) requiring a `protected function serverOf(Model): ?Server` hook, with the triad supplied once · size: M · depends-on: none (AUD-02-09 is the orthogonal "unconsulted policies" finding) · confidence: VERIFIED., ID AUD-04-11 · bucket IDEA · category: duplicated config-default literal · location: `Config::get('backup.restic_image', 'restic/restic:latest')` ×6 — ResticWrapper.php:51,121,200,258,312 and DestinationConnectionTester.php:269; `config('backup.staging_dir', '/var/tmp/stratum')` — BackupRunner.php:409,419 and RecoveryScoreCalculator.php:85; `config('verification.health_check_timeout_seconds', 300)` etc. · evidence: the fallback default is written as a literal at every read instead of living in `config/*.php` (the keys exist, but with a default that some call sites override in code) · impact: changing the default restic image tag or the staging root requires editing every literal read; a missed site silently diverges from the others. Low severity but a broad, mechanical cleanup · proposed fix: set the real defaults in `config/backup.php` / `config/verification.php` and drop the per-call literal second argument · size: S · depends-on: none · confidence: VERIFIED. (+1 more)
 
 ### Community 399 - "Infer Conventions Skill"
 Cohesion: 0.27
@@ -1594,15 +1566,15 @@ Nodes (5): DiskLayoutParser, {closure#1}(), {closure#2}(), {closure#3}(), {closu
 
 ### Community 402 - "Illuminate\Support\Facades\Schema"
 Cohesion: 0.04
-Nodes (11): {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}(), {closure#2}() (+3 more)
+Nodes (11): {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}() (+3 more)
 
 ### Community 403 - "Deploy Runbook"
 Cohesion: 0.20
 Nodes (9): 15f — Deploy = Human Gate, 15g — Migrations on Deploy, 15g — Operator Setup Items, 15g — Rollback, Contract migration: one-way orphan purge, Deploy Runbook, First-rehearsal (Docker Compose resource + build-on-host), Steady-state (GHCR promote) (+1 more)
 
 ### Community 404 - "EnumCheckConstraintsTest.php"
-Cohesion: 0.03
-Nodes (49): Boolean column naming convention, Index naming convention, Laravel / Livewire conventions, Run pest through bin/ci/test-postgres.sh, never direct, BackupTrigger, MANUAL, SCHEDULED, DeploymentPhase (+41 more)
+Cohesion: 0.05
+Nodes (40): Boolean column naming convention, Index naming convention, Laravel / Livewire conventions, Run pest through bin/ci/test-postgres.sh, never direct, DiskLayoutAdvisoryStatus, DETECTED, RESTORE_VERIFIED, SCRIPT_GENERATED (+32 more)
 
 ### Community 409 - "Architecture Best Practices"
 Cohesion: 0.22
@@ -1613,20 +1585,20 @@ Cohesion: 0.17
 Nodes (11): Findings, ID AUD-11-01 · bucket SHOULD-FIX · category: residual marker / stale TODO · location: config/database.php:20 · evidence: the tree's only real TODO/FIXME/HACK/XXX marker is `// TODO: PostgreSQL is the target production stack per architecture.md.`, and it sits directly above `'default' => env('DB_CONNECTION', 'pgsql')` (line 21) — the stated goal is already met: PostgreSQL *is* the default connection and the Postgres-specific `SchemaHygieneTest`/`bin/ci` suite runs on it (ADR 0003). The TODO is a done-task note left behind · impact: a marker that reads as a pending decision; an agent "acting" on the TODO could re-open a settled default, and the marker's existence makes future marker sweeps noisier · proposed fix: Delete the comment line. · size: S · depends-on: none · confidence: VERIFIED, ID AUD-11-02 · bucket SHOULD-FIX · category: commented-out code / framework scaffold · location: app/Providers/HorizonServiceProvider.php:18-20 · evidence: three commented-out `Horizon::routeSmsNotificationsTo('15556667777')` / `Horizon::routeMailNotificationsTo('example@example.com')` / `Horizon::routeSlackNotificationsTo('slack-webhook-url', '#channel')` calls — unmodified Laravel Horizon scaffold in a provider the project owns · impact: dead example notification routes in the app heroku-meant ops provider; the adjacent `gate()` empty whitelist (`:31-33`) is the real maintenance trap and is already tracked (P14C-3), but the commented lines make this provider look like it was wired and then turned off · proposed fix: Delete the three commented lines. · size: S · depends-on: P14C-3 (Horizon gate, already tracked in `.scratch/phase-14c-findings.md:39-43`) · confidence: VERIFIED, ID AUD-11-03 · bucket IDEA · category: commented-out code / framework scaffold · location: config/cache.php:70, config/horizon.php:135,139 · evidence: Laravel-published config keeping its commented examples verbatim — `// Memcached::OPT_CONNECT_TIMEOUT => 2000,`, `// App\Jobs\ExampleJob::class,`, `// 'notifications',`. The `memcached` driver block is itself inert (the app uses `redis` + `database` cache, `config/cache.php:41-61`) · impact: none at runtime; the `ExampleJob::class` reference is to a class that does not exist, and config files are the first place a reader checks for what the app actually does · proposed fix: Delete the commented example lines (and optionally the whole inert `memcached` block). · size: S · depends-on: none · confidence: VERIFIED, ID AUD-11-04 · bucket SHOULD-FIX · category: N+1 / eager load defeated · location: resources/views/pages/classifications/⚡index.blade.php:720-723 (method), loop sites :91-98, :843-860, :883-885 · evidence: `servers()` eager-loads `storageItems.classifications` (`:68`), but `latestClassificationFor()` re-runs `$storageItem->classifications()->latest('id')->first()` (a fresh query per call) instead of reading the loaded collection. It is called inside three nested loops — `unresolvedCountPerServer` over `$server->storageItems` (`:91-98`), the `$filteredItems` filter closure (`:843-860`), and the `@foreach ($filteredItems as $item)` render (`:883-885`) — so each item is queried up to three times per page render, once per loop · impact: O(items) extra queries on a page whose loader already fetched the rows; the page degrades linearly with fleet size and re-queries the same rows on every filter togg · proposed fix: Read from the eager-loaded collection — e.g. `$storageItem->classifications->sortByDesc('id')->first()` — preserving the documented "latest id, never all runs" rule, or eager-load a `latestClassification` relation. · size: M · depends-on: none · confidence: VERIFIED, ID AUD-11-05 · bucket SHOULD-FIX · category: N+1 / missing eager load · location: resources/views/pages/plans/⚡index.blade.php:83-87 (`->with([...])`) vs call sites :447, :618, :1134 · evidence: `servers()` `with()` loads `backupPlans.items.storageItem.application` and `backupPlans.previousPlan.items…` but neither `backupPlans.server` nor `server.preferredBackupDestination`. The view then evaluates `$plan->server->resolvablePreferredDestination(Auth::user())` in three places; `Server::resolvablePreferredDestination()` (app/Models/Server.php:91-108) reads `$this->preferredBackupDestination` (`:97`). Because the plans were loaded *through* the server, Eloquent does not back-fill `$plan->server`, so each call lazily re-queries the server and then the destination — ~2 queries per plan, per render site · impact: 2N extra queries on every plans page load; grows with fleet size · proposed fix: Add `'backupPlans.server.preferredBackupDestination'` to the `->with([...])` (the pattern already exists in `app/Services/DuePlanScheduler.php:30`). · size: S · depends-on: none · confidence: VERIFIED, ID AUD-11-06 · bucket SHOULD-FIX · category: missing index / backups lookup + ordering columns · location: query sites — resources/views/pages/plans/⚡index.blade.php:137-139 and resources/views/pages/backups/⚡destinations.blade.php:196-208,412-414 (`orderByRaw('started_at desc nulls last, id desc')`), app/Services/DuePlanScheduler.php:93-106 (`plan_id` + `started_at`/`created_at` day-window); migration — database/migrations/2026_09_01_000010_create_backups_table.php:11-22 defines `plan_id` (line 14) and `started_at` (line 18) with no index; the only indexes ever added are the composite `(server_id, destination_id, status)` (harden:107-109) and the partial unique `(server_id, destination_id) WHERE status IN ('queued','running')` (partial-unique migration:32-38) — neither leads with `plan_id` nor covers `started_at` · evidence: the "latest run per plan/destination" and the scheduler's once-per-day arm are the hottest backup reads and none has a plan-leading or time-ordered index on Postgres · impact: seq-scan + sort of `backups` per plan on the plans page and per scheduler tick per user · proposed fix: Add an index on `plan_id` (or `(plan_id, started_at)`) and consider `(destination_id, started_at)`. · size: S · depends-on: none · confidence: VERIFIED, ID AUD-11-07 · bucket SHOULD-FIX · category: missing index / verification_runs PASSED lookups · location: query sites — app/Services/Verification/RecoveryScoreCalculator.php:186-193 (`server_id`, `kind`, `status = PASSED`, `orderByRaw('completed_at desc nulls last, id desc')`, called at :213, :253, :293) and app/Services/Verification/VerificationCadence.php:65-71 (`server_id`, `kind`, `status = PASSED`, `completed_at` range); migration — database/migrations/2026_09_01_000011_create_verification_runs_table.php:11-21 defines no index; the only index is the partial unique `(server_id, kind) WHERE status IN ('queued','running')` (partial-unique migration:39-45) · evidence: the partial index's predicate covers only in-flight rows; the PASSED "has this ever succeeded" lookups the score calculator and cadence run per server per computation have no usable index on Postgres · impact: recovery-score computation and cadence checks seq-scan `verification_runs` per server, several times per score · proposed fix: Add an index on `(server_id, kind, status, completed_at)` (or the narrower `(server_id, completed_at)` order-compatible set). · size: S · depends-on: none · confidence: VERIFIED (+3 more)
 
 ### Community 411 - "CleanupOldBackupsJob"
-Cohesion: 0.08
-Nodes (27): CleanupBackupRepositoryJob, CleanupOldBackupsJob, ADR 0005: Backup run deletion forgets the remote snapshot, Alternatives Considered, Consequences, Context, Decision, Per-Destination Retention (+19 more)
+Cohesion: 0.07
+Nodes (29): CleanupBackupRepositoryJob, CleanupOldBackupsJob, ADR 0005: Backup run deletion forgets the remote snapshot, Alternatives Considered, Consequences, Context, Decision, BackupStatus Enum (+21 more)
 
 ### Community 412 - "2026_11_01_000009_contract_backup_repositories.php"
 Cohesion: 0.29
 Nodes (5): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), purgeOrphans()
 
 ### Community 415 - ".ok"
-Cohesion: 0.12
-Nodes (9): StaleInFlightBackupReaper, ConnectionCheckResult, [P1-5] Same-image containers collide: one database dump overwrites the other, both recorded `ok`, 6. Failure matrix, Tier B — live local run (p18c, str-180), {closure#118}(), {closure#129}(), {closure#131}() (+1 more)
+Cohesion: 0.27
+Nodes (3): ConnectionCheckResult, [P1-5] Same-image containers collide: one database dump overwrites the other, both recorded `ok`, 6. Failure matrix
 
 ### Community 416 - "Illuminate\Contracts\Validation\ValidationRule"
-Cohesion: 0.24
-Nodes (3): RelativePath, Timezone, {closure#1}()
+Cohesion: 0.19
+Nodes (4): {closure#1}(), RelativePath, Timezone, {closure#1}()
 
 ### Community 417 - "Laravel Best Practices skill"
 Cohesion: 0.14
@@ -1636,9 +1608,13 @@ Nodes (13): Configuration Best Practices, App::environment() checks, env() only 
 Cohesion: 0.46
 Nodes (8): app/Actions/Fortify Action Classes, Laravel Fortify Development Skill, Fortify Email Verification, Fortify Headless Authentication Backend, Passkeys (WebAuthn), Fortify Login Rate Limiting, Fortify SPA Authentication Mode, Two-Factor Authentication (2FA/TOTP)
 
-### Community 423 - "Critical Findings"
-Cohesion: 0.22
-Nodes (8): Critical Findings, [P1-2] Scheduled verification now runs end-to-end with verification supervisor, [P1-3] A signal-killed remote command is recorded as exit code 0 — success, [P1-4] Dump sidecar has no `--network`, and the network skip logic is inverted, [P1-6] Shell injection into `sh -c` from target container environment variables, [P1-7] The orphan reaper can force-fail a legitimately live run, then the guard admits a second concurrent run, [P1-8] The scheduler dispatches backups for *every* finalized plan, not the latest — stale plans stay live schedules, [P1-9] Restore/verification pipelines never inherited ADR 0001's orphan-row lessons
+### Community 421 - "RuntimeException"
+Cohesion: 0.09
+Nodes (8): DeploymentPhase, DUMPS, IMAGES, START, VOLUMES, ResticJsonParser, ShellQuote, AGENTS.md invariant sweep (rules 1–3)
+
+### Community 423 - "BackupPlan"
+Cohesion: 0.14
+Nodes (7): BackupPlan, RecoveryScore, ReportSnapshotBuilder, {closure#1}(), [P1-2] Scheduled verification now runs end-to-end with verification supervisor, [P1-9] Restore/verification pipelines never inherited ADR 0001's orphan-row lessons, {closure#2}()
 
 ### Community 424 - "DataNature"
 Cohesion: 0.06
@@ -1652,13 +1628,17 @@ Nodes (8): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#
 Cohesion: 0.48
 Nodes (7): Flux UI Development Skill, Flux UI Component Library, flux:icon Artisan Command, Flux UI Free Edition Components, Heroicons Default Icon Set, Lucide Icon Set, Tailwind CSS Styling for Flux
 
-### Community 427 - "Engineering Review — 2026-10-02"
-Cohesion: 0.20
-Nodes (9): Architectural Recommendations, Architecture Consistency, Domain Invariants, Engineering Review — 2026-10-02, Executive Summary, Failure Matrix, Improvements (P3/P4), Operational Risks (+1 more)
+### Community 427 - "PlanFinalization"
+Cohesion: 0.10
+Nodes (18): {closure#1}(), PlanFinalization, Architectural Recommendations, Architecture Consistency, Critical Findings, Domain Invariants, Engineering Review — 2026-10-02, Executive Summary (+10 more)
 
-### Community 428 - "Carbon\Carbon"
-Cohesion: 0.06
-Nodes (9): RestoreStatus, COMPLETED, FAILED, QUEUED, RUNNING, {closure#1}(), {closure#2}(), {closure#3}() (+1 more)
+### Community 432 - ".describe"
+Cohesion: 0.29
+Nodes (6): {closure#5}(), {closure#2}(), {closure#30}(), {closure#2}(), {closure#7}(), {closure#2}()
+
+### Community 435 - "ResticWrapperForgetTest.php"
+Cohesion: 0.38
+Nodes (4): {closure#1}(), {closure#2}(), {closure#4}(), forgetPruneExecutor()
 
 ### Community 438 - "restoreCreatePageXPath"
 Cohesion: 0.27
@@ -1672,61 +1652,49 @@ Nodes (4): Version, {closure#1}(), {closure#2}(), {closure#3}()
 Cohesion: 0.38
 Nodes (3): {closure#7}(), {closure#8}(), {closure#9}()
 
-### Community 443 - ".verification"
-Cohesion: 0.25
-Nodes (6): 15 — CI/CD & deployment, 17 — Engineering review remediation (2026-10-02), Batch 1 — P0s + surgical P1s, [P1-1] On-demand verification now runs end-to-end with verification supervisor, Test Coverage Gaps, Top 10 Actions (by urgency)
-
 ### Community 444 - ".exec"
 Cohesion: 0.43
 Nodes (5): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#1}()
 
-### Community 445 - "ExecutionSeamErrorTailTest.php"
+### Community 445 - "2026_11_01_000010_add_location_to_backup_repositories.php"
 Cohesion: 0.33
-Nodes (8): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), executionSeamBackupExecutor(), runBackupAndReadDumpReason()
+Nodes (3): {closure#1}(), {closure#2}(), {closure#3}()
 
 ### Community 447 - "OwnsViaServerTest.php"
 Cohesion: 0.31
 Nodes (8): {closure#1}(), {closure#2}(), {closure#3}(), __construct(), ownerIdOf(), ownsviaserverDirectPolicy(), ownsviaserverPolicyFor(), serverOf()
 
-### Community 449 - ".parse"
-Cohesion: 0.39
-Nodes (5): DockerVersionParser, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}()
+### Community 449 - "ConnectionProbe.php"
+Cohesion: 0.18
+Nodes (9): DockerVersionParser, OsParser, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#1}(), {closure#2}() (+1 more)
 
 ### Community 450 - "⚡plan.blade.php"
 Cohesion: 0.33
 Nodes (5): openRunBackupModal({{ $plan->id }}), rebuildPlan, togglePlanDiff({{ $plan->id }}), togglePlanItemSkip({{ $item->id }}), $wire.updatePlanSchedule({{ $plan->id }}, 
 
 ### Community 451 - "Illuminate\Database\Seeder"
-Cohesion: 0.17
-Nodes (5): ApplicationSeeder, BackupDestinationSeeder, BackupSeeder, DiskLayoutAdvisorySeeder, UserClassificationCorrectionSeeder
+Cohesion: 0.21
+Nodes (4): ApplicationSeeder, RecoveryScoreSeeder, ServerSeeder, UserClassificationCorrectionSeeder
 
-### Community 453 - "Illuminate\Foundation\Testing\RefreshDatabase"
-Cohesion: 0.05
-Nodes (4): AuditLoggerTest, AuditSessionEventsTest, VerificationRunApplicationTest, TestCase
-
-### Community 455 - ".parse"
-Cohesion: 0.43
-Nodes (4): OsParser, {closure#1}(), {closure#2}(), {closure#3}()
+### Community 453 - "TestCase"
+Cohesion: 0.06
+Nodes (7): VerificationRunApplicationStatus, FAILED, PASSED, PENDING, BrandAssetsTest, VerificationRunApplicationTest, TestCase
 
 ### Community 459 - "LiveRun"
-Cohesion: 0.29
-Nodes (4): {closure#1}(), {closure#2}(), {closure#5}(), LiveRun
+Cohesion: 0.40
+Nodes (3): {closure#1}(), {closure#2}(), LiveRun
 
 ### Community 460 - "DiskLayoutAdvisory"
 Cohesion: 0.33
 Nodes (5): BackupPlanItem, Disk Layout Advisor, DiskLayoutAdvisory, Policy, Recovery Score
 
 ### Community 466 - "Shareable Stratum Reports — alpha plan"
-Cohesion: 0.29
-Nodes (6): Hard requirements (apply to every section), Open items for the user (non-blocking for A), Payload contract (v1), Section map (one per session, in order), Settled decisions (grilling round, 2026-10-20), Shareable Stratum Reports — alpha plan
+Cohesion: 0.15
+Nodes (9): AuditLog, Hard requirements (apply to every section), Open items for the user (non-blocking for A), Payload contract (v1), Section map (one per session, in order), Settled decisions (grilling round, 2026-10-20), Shareable Stratum Reports — alpha plan, {closure#1}() (+1 more)
 
 ### Community 480 - "Audit 11 — Mechanical quick scan (markers, commented-out code, debug leftovers, N+1, missing indexes, naming)"
 Cohesion: 0.40
 Nodes (4): Audit 11 — Mechanical quick scan (markers, commented-out code, debug leftovers, N+1, missing indexes, naming), Bucket-count summary, Method and searches, Referenced prior findings (not re-reported)
-
-### Community 481 - "Disk Layout Advisor"
-Cohesion: 0.50
-Nodes (4): Disk Layout Advisor, Restore-Safety Warning, Two-Script Split (Hypervisor vs Guest), ScriptGenerator
 
 ### Community 487 - "Laravel Convention and Style Best Practices"
 Cohesion: 0.33
@@ -1735,6 +1703,22 @@ Nodes (5): Laravel Convention and Style Best Practices, Str, Arr, Number, Uri Ut
 ### Community 503 - "UI Foundations"
 Cohesion: 0.67
 Nodes (4): ByteSize, UI Foundations, Flux Component Library, Tier/DataNature/Policy Color Sync
+
+### Community 518 - "BackupPlan"
+Cohesion: 0.50
+Nodes (4): BackupPlan, BackupPlanItem, Per-Plan Schedule, Preferred Destination Per Server
+
+### Community 519 - "Restore-Safety Procedure Check"
+Cohesion: 0.67
+Nodes (3): DiskLayoutAdvisory Model, Restore-Safety Procedure Check, Restore-Safety Procedure Verified
+
+### Community 525 - "makeAdvisoryUiHostFixture"
+Cohesion: 0.67
+Nodes (3): {closure#2}(), {closure#39}(), makeAdvisoryUiHostFixture()
+
+### Community 526 - "{closure#55}"
+Cohesion: 0.67
+Nodes (3): {closure#55}(), {closure#58}(), restoreLsFixture()
 
 ## Ambiguous Edges - Review These
 - `Shared Head Partial (links favicons)` → `Apple Touch Icon (Laravel brand mark)`  [AMBIGUOUS]
@@ -1745,21 +1729,21 @@ Nodes (4): ByteSize, UI Foundations, Flux Component Library, Tier/DataNature/Pol
 ## Knowledge Gaps
 - **688 isolated node(s):** `VOLUME_GROWTH`, `DISK_USAGE`, `REQUIRED_MOUNT_GONE`, `BACKUP_FAILED`, `RESTORE_FAILED` (+683 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 3693 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **214 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **228 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Server` connect `Server` to `RecoveryScoreNullsLastOrderingTest.php`, `DeploymentPlanner`, `Server`, `RunVerificationJob`, `Restore`, `StorageDiscoveryService`, `DeployRecordingExecutor`, `ResticJsonParserTest`, `.run`, `.run`, `CommandResult`, `MigrationDeployerTest.php`, `BackupRepository`, `AuditLogger`, `ServerExecutor`, `ReportPreviewPageTest.php`, `MountType`, `RepositoriesTabTest.php`, `ResticWrapper.php`, `SshConnection`, `ComposeStackLauncherTest.php`, `DeployBundleBuilderTest.php`, `Policy`, `CollectStorageMeasurementsJob`, `TargetHostResticBrowserTest.php`, `DestinationTestConnectionUiTest.php`, `CommandResult`, `Illuminate\Support\Facades\Log`, `BackupRunnerTest.php`, `ControlPlaneResticBrowserTest.php`, `RunMigrationJobTest.php`, `ServerOwnedModelPoliciesTest.php`, `.quote`, `RestoreTestRunner.php`, `BackupRetentionRestoreScoreE2ETest.php`, `DestinationTestConnectionUiTest.php`, `ScriptGeneratorTest.php`, `MigrateDeployRowsTest.php`, `PlansIndexListTest.php`, `RestoreStatus`, `RestoreTargetServerTest.php`, `ServerVerificationPageTest.php`, `PlanDiffViewTest.php`, `User`, `AlertEvaluatorTest.php`, `PurgeBackupRepositoryJobTest.php`, `BackupStatus`, `UserClassificationCorrection`, `AppServiceProvider`, `RecoveryScoreCalculatorTest.php`, `ServersCreateTest.php`, `RestoreRunnerTest.php`, `BackupDestinationsPageTest.php`, `RestoreTestRunnerTest.php`, `StorageMeasurementStoreTest.php`, `SweepRestoreTreesJobTest.php`, `MetricsCollectorTest.php`, `.nonEmpty`, `RestoreAdversarialSweepTest.php`, `Illuminate\Support\Str`, `IntegrityRunnerTest.php`, `RestoresCreatePageTest.php`, `BackupDestinationEncryptionTest.php`, `ClassificationEngineTest.php`, `.redact`, `Livewire\Livewire`, `.detect`, `MetricsIndexPageTest.php`, `assertScrollRegion`, `ComposeStagingEngine`, `.execute`, `RestoreSafetyCheckerTest.php`, `PlanFinalizationScreenTest.php`, `ComposeBundleBuilderTest.php`, `AuditAction`, `RecoveryScoreCardTest.php`, `ClassificationResolution`, `.detect`, `RestoreFileBrowserTest.php`, `RestoreTreeRetention`, `VerificationRunsJobsTest.php`, `BackupPlanLatestFinalizedTest.php`, `ServersShowTest.php`, `ClassificationEngine`, `DiskLayoutAdvisoryUiTest.php`, `VerificationCadenceTest.php`, `Pest.php`, `ExecutionAlertsTest.php`, `ClassificationEditCorrectionTest.php`, `VerificationRun`, `CredentialLeakRegressionTest.php`, `RunRestoreJobTest.php`, `ResticWrapper`, `ShellQuote`, `FileBrowser`, `BackupRepositoryTest.php`, `RunBackupPlanJob`, `TimeoutException`, `StorageMeasurementStore`, `BackupRunner.php`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `PlanScheduleCardTest.php`, `ResticRepositoryBusyException`, `BackupPipelineLiveE2ETest.php`, `PlanReviewSurfacingTest.php`, `StorageMeasurementCollector.php`, `ApplicationNamingTest.php`, `BackupPlanReviewScreenTest.php`, `RecoveryScoreCalculator`, `MountSourceResolver`, `VerificationCadence`, `HostFact`, `.execute`, `Application`, `Illuminate\Database\Migrations\Migration`, `VerificationRun`, `ResticProcessResult`, `SshServerExecutorTest.php`, `HostKeyAcceptUiTest.php`, `BackupPlan`, `ResticWrapperForgetSnapshotTest.php`, `RestoreTreeSweeper`, `AlertsIndexPageTest.php`, `MigrationWizardPageTest.php`, `ScratchRetentionSweeper`, `VerificationRunStatus`, `ClassificationsReclassifyTest.php`, `.parseAll`, `RestoreTestRunnerMultiAppTest.php`, `BackupPlanBuilderSharedMountTest.php`, `ServerPreferredDestinationTest.php`, `Backup`, `ResticWrapper`, `DashboardTest.php`, `ApplicationIdentityMergerTest.php`, `ServerExecutor`, `UserSshKey`, `mockServer`, `LiveRun`, `ADR 0002: Account deletion policy — cascade owned resources, restrict on restore history`, `RecoveryKitTest.php`, `ServersEditTest.php`, `WireHost.php`, `StaleInFlightVerificationReaper`, `ResticWrapperPurgeTest.php`, `RestoreRunner`, `ApplicationIdentityProposalFactory.php`, `Illuminate\Support\Facades\Schema`, `ServerPolicyTest.php`, `ClassificationLikelyOverrideTest.php`, `CleanupOldBackupsJob`, `.ok`, `DeployBundleBuilder.php`, `StaleInFlightRestoreReaperTest.php`, `DataNature`, `Carbon\Carbon`, `.recordDiskUsage`, `ExecutionSeamErrorTailTest.php`, `ServersIndexPageTest.php`, `OwnsViaServerTest.php`, `Illuminate\Foundation\Testing\RefreshDatabase`, `.pollContainer`, `UserSshKeyTest.php`, `ServerSeeder.php`?**
-  _High betweenness centrality (0.271) - this node is a cross-community bridge._
+- **Why does `Server` connect `Server` to `BackupDestination`, `RunFeed.php`, `DeploymentPlanner`, `Server`, `RunVerificationJob`, `Restore`, `StorageDiscoveryService`, `.runDumps`, `.buildTargetPath`, `DeployRecordingExecutor`, `.run`, `.run`, `CommandResult`, `MigrationDeployerTest.php`, `.build`, `Backup Pipeline Review — 2026-10-03`, `VerificationRun`, `ServerExecutor`, `ReportPreviewPageTest.php`, `MountType`, `RepositoriesTabTest.php`, `ResticWrapper.php`, `SshConnection`, `ComposeStackLauncherTest.php`, `DeployBundleBuilderTest.php`, `Policy`, `CollectStorageMeasurementsJob`, `TargetHostResticBrowserTest.php`, `DestinationTestConnectionUiTest.php`, `CommandResult`, `Illuminate\Support\Facades\Log`, `BackupRunnerTest.php`, `ControlPlaneResticBrowserTest.php`, `RunMigrationJobTest.php`, `ServerOwnedModelPoliciesTest.php`, `.quote`, `RestoreTestRunner.php`, `BackupRetentionRestoreScoreE2ETest.php`, `DestinationTestConnectionUiTest.php`, `SshServerExecutor`, `MigrateDeployRowsTest.php`, `RestoreTargetServerTest.php`, `ServerVerificationPageTest.php`, `PlanDiffViewTest.php`, `User`, `AlertEvaluatorTest.php`, `PurgeBackupRepositoryJobTest.php`, `Illuminate\Foundation\Testing\RefreshDatabase`, `ReportSnapshotBuilderTest.php`, `RecoveryScoreCalculatorTest.php`, `ServersCreateTest.php`, `ScriptGeneratorTest.php`, `RestoreRunnerTest.php`, `BackupDestinationsPageTest.php`, `RestoreTestRunnerTest.php`, `StorageMeasurementStoreTest.php`, `PlanFinalizationTest.php`, `MetricsCollectorTest.php`, `ServerDiscoveryJob`, `RestoreAdversarialSweepTest.php`, `Illuminate\Support\Str`, `IntegrityRunnerTest.php`, `RestoresCreatePageTest.php`, `ClassificationEngineTest.php`, `Livewire\Livewire`, `MetricsIndexPageTest.php`, `assertScrollRegion`, `ComposeStagingEngine`, `.execute`, `RestoreSafetyCheckerTest.php`, `PlanFinalizationScreenTest.php`, `ComposeBundleBuilderTest.php`, `RecoveryScoreCardTest.php`, `ClassificationResolution`, `.detect`, `RestoreFileBrowserTest.php`, `RestoreTreeRetention`, `VerificationRunsJobsTest.php`, `BackupPlanLatestFinalizedTest.php`, `ServersShowTest.php`, `ClassificationEngine`, `DiskLayoutAdvisoryUiTest.php`, `VerificationCadenceTest.php`, `DiskFootprintCalculatorTest.php`, `ClassificationEditCorrectionTest.php`, `ExecutionAlertsTest.php`, `RunRestoreJobTest.php`, `ResticWrapper`, `FileBrowser`, `BackupRepositoryTest.php`, `RunBackupPlanJob`, `HostConnectionTesterTest.php`, `StorageMeasurementStore`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `PlanScheduleCardTest.php`, `ResticRepositoryBusyException`, `.count`, `BackupPipelineLiveE2ETest.php`, `PlanReviewSurfacingTest.php`, `StorageDiscoveryService.php`, `ApplicationNamingTest.php`, `BackupPlanReviewScreenTest.php`, `RecoveryScoreCalculator`, `VerificationRunStatus`, `.quote`, `Application`, `Illuminate\Database\Migrations\Migration`, `VerificationRun`, `ResticProcessResult`, `SshServerExecutorTest.php`, `Illuminate\Support\Facades\DB`, `HostKeyAcceptUiTest.php`, `PlanDiffServiceTest.php`, `4. New findings`, `ResticWrapperForgetSnapshotTest.php`, `AuthenticationException`, `AlertsIndexPageTest.php`, `DiskFootprintCalculator`, `MigrationWizardPageTest.php`, `ScratchRetentionSweeper`, `RunVerificationNowUiTest.php`, `ClassificationsReclassifyTest.php`, `RestoreTestRunnerMultiAppTest.php`, `ResticWrapperRestoreHeartbeatTest.php`, `ServerPreferredDestinationTest.php`, `Backup`, `ResticWrapperListDirectoryTest.php`, `DashboardTest.php`, `ApplicationIdentityMergerTest.php`, `DuSizeParser`, `ServerExecutor`, `UserSshKey`, `StaleInFlightBackupReaper`, `RecoveryKitTest.php`, `ServersEditTest.php`, `WireHost.php`, `ServerConnectionStatus`, `ResticWrapperPurgeTest.php`, `.resolveIncludes`, `ResticWrapperInitTest.php`, `Illuminate\Database\Eloquent\Factories\Factory`, `makeCrossHostRestoreRunner`, `Findings`, `ServerPolicyTest.php`, `ClassificationLikelyOverrideTest.php`, `CleanupOldBackupsJob`, `.ok`, `RuntimeException`, `StaleInFlightRestoreReaperTest.php`, `BackupPlan`, `DataNature`, `Carbon\Carbon`, `StorageItemSizeSnapshot`, `ResticWrapperForgetTest.php`, `PlanLastRunCalloutTest.php`, `.recordDiskUsage`, `RestoreIncludePathsTest.php`, `ServersIndexPageTest.php`, `OwnsViaServerTest.php`, `ConnectionProbe.php`, `Illuminate\Database\Seeder`, `TestCase`?**
+  _High betweenness centrality (0.280) - this node is a cross-community bridge._
 - **Are the 7 inferred relationships involving `Server` (e.g. with `ID AUD-02-09 · bucket IDEA · category: latent / policy registered but never consulted in production · locations: app/Policies/{HostFact,Application,StorageItem,BackupPlanItem,Backup,Restore,Alert,VerificationRun,RecoveryScore,DiskLayoutAdvisory,UserClassificationCorrection}Policy.php · evidence: all 16 policies are registered as model → policy maps in `AppServiceProvider::boot()` (app/Providers/AppServiceProvider.php:203-218). Only five are ever consulted by production code: `ServerPolicy`, `ClassificationPolicy`, `BackupPlanPolicy`, `BackupDestinationPolicy`, `UserSshKeyPolicy` (the sole targets of `$this->authorize(...)` in `app/` and `resources/views/`, e.g. of the 11 unused ones `Server`/`Classification`/`BackupPlan`/`BackupDestination` appear at resources/views/pages/backups/⚡destinations.blade.php:179,215,257,345 and resources/views/pages/classifications/⚡index.blade.php:183). The other 11 are exercised only by `tests/Feature/Authorization/ServerOwnedModelPoliciesTest.php` via `registerAuthorizationProbe()` (tests/TestCase.php:38) and `Gate::forUser()->denies(...)`. No `Gate::allows|denies|authorize`, `@can`, or `->can(` call site in `app/ resources/views/` names those 11 models · impact: Latent, not dead — the policies are real and tested, but no production route currently gates on them, so ownership of those records is enforced only transitively (through their owning `Server`) or not at all. This is the same "registered-but-unconsulted" shape as AUD-01-02 (`BackupDestinationPolicy::viewAny`) · proposed fix: Keep the policies (they are the intended authorization surface for not-yet-built routes), but track the gap: audit which of the 11 models are reachable without a production gate before shipping any route that returns them, and reference this finding from the phase that adds those routes. · size: M · depends-on: AUD-01-02 (same class of gap) · confidence: VERIFIED` and `ID AUD-04-09 · bucket IDEA · category: duplicated authorization pattern across policies · location: app/Policies/{Alert,Application,BackupPlanItem,BackupPlan,Backup,Classification,DiskLayoutAdvisory,HostFact,RecoveryScore,Restore,StorageItem,VerificationRun}Policy.php (each :25 `private function ownsServer()`), plus ServerPolicy.php:42, UserClassificationCorrectionPolicy.php:25 and UserSshKeyPolicy.php:30 (`owns`) · evidence: all fifteen policies define a private ownership guard returning `$user->id === $model->server?->user_id` (or `->user_id` for the directly-owned `Server`/`UserSshKey`) and a `view`/`update`/`delete` triad that delegates to it verbatim (e.g. `AlertPolicy.php:10-25`) · impact: fifteen near-identical files; a change to the ownership rule (an admin bypass, a shared-team rule, a soft-delete-aware check) must be applied fifteen times. This is distinct from AUD-02-09, which flags policies that are *never consulted* — the duplication here is in the policies that are · proposed fix: an `OwnsViaServer` trait (or base policy) requiring a `protected function serverOf(Model): ?Server` hook, with the triad supplied once · size: M · depends-on: none (AUD-02-09 is the orthogonal "unconsulted policies" finding) · confidence: VERIFIED.`) actually correct?**
   _`Server` has 7 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `VOLUME_GROWTH`, `DISK_USAGE`, `REQUIRED_MOUNT_GONE` to the rest of the system?**
   _688 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `RunFeed.php` be split into smaller, more focused modules?**
-  _Cohesion score 0.1028225806451613 - nodes in this community are weakly interconnected._
-- **Why does `ServerExecutor` connect `ServerExecutor` to `Server`, `RunVerificationJob`, `Restore`, `StorageDiscoveryService`, `DeployRecordingExecutor`, `.run`, `CommandResult`, `MigrationDeployerTest.php`, `BackupRepository`, `Backup Pipeline Review — 2026-10-03`, `AuditLogger`, `ServerExecutor`, `ReportPreviewPageTest.php`, `ResticWrapper.php`, `SshConnection`, `ComposeStackLauncherTest.php`, `DeployBundleBuilderTest.php`, `CollectStorageMeasurementsJob`, `TargetHostResticBrowserTest.php`, `DestinationTestConnectionUiTest.php`, `Illuminate\Support\Facades\Log`, `BackupRunnerTest.php`, `.quote`, `RestoreTestRunner.php`, `Docs Index`, `MigrateDeployRowsTest.php`, `ServersCreateTest.php`, `RestoreRunnerTest.php`, `RestoreTestRunnerTest.php`, `.nonEmpty`, `RestoreAdversarialSweepTest.php`, `IntegrityRunnerTest.php`, `RestoresCreatePageTest.php`, `.redact`, `Livewire\Livewire`, `ComposeStagingEngine`, `.execute`, `RestoreSafetyCheckerTest.php`, `ComposeBundleBuilderTest.php`, `AuditAction`, `RestoreFileBrowserTest.php`, `RestoreTreeRetention`, `ClassificationEngine`, `Pest.php`, `ExecutionAlertsTest.php`, `VerificationRun`, `CredentialLeakRegressionTest.php`, `.excludes`, `ResticWrapper`, `ShellQuote`, `Session: Full backup-pipeline review (design / bugs / gaps / holes) + end-to-end verification — REPORT + TESTS ONLY`, `RunBackupPlanJob`, `TimeoutException`, `StorageMeasurementStore`, `BackupRunner.php`, `BackupPipelineLiveE2ETest.php`, `StorageMeasurementCollector.php`, `VerificationCadence`, `HostFact`, `.execute`, `Application`, `4. New findings`, `ResticWrapperForgetSnapshotTest.php`, `RestoreTreeSweeper`, `MigrationWizardPageTest.php`, `ScratchRetentionSweeper`, `RestoreTestRunnerMultiAppTest.php`, `ServerPreferredDestinationTest.php`, `Backup`, `Server`, `ResticWrapper`, `Method and searches`, `LiveRun`, `ServersEditTest.php`, `ResticWrapperPurgeTest.php`, `RestoreRunner`, `CleanupOldBackupsJob`, `StorageDiscoveryServiceUnitTest`, `DeployBundleBuilder.php`, `DataNature`, `MountScopeDetectorTest.php`, `Engineering Review — 2026-10-02`, `ExecutionSeamErrorTailTest.php`, `Shareable Stratum Reports — alpha plan`?**
-  _High betweenness centrality (0.053) - this node is a cross-community bridge._
+- **Should `BackupDestination` be split into smaller, more focused modules?**
+  _Cohesion score 0.05920444033302498 - nodes in this community are weakly interconnected._
+- **Why does `ServerExecutor` connect `ServerExecutor` to `ServersEditTest.php`, `ResticWrapperPurgeTest.php`, `Server`, `RunVerificationJob`, `Restore`, `ExecutionAlertsTest.php`, `StorageDiscoveryService`, `ResticWrapperInitTest.php`, `.runDumps`, `.excludes`, `ResticWrapper`, `makeCrossHostRestoreRunner`, `CommandResult`, `.run`, `.build`, `Backup Pipeline Review — 2026-10-03`, `MigrationDeployerTest.php`, `RestoreRunnerTest.php`, `VerificationRun`, `RestoreTestRunnerTest.php`, `ReportPreviewPageTest.php`, `CleanupOldBackupsJob`, `HostConnectionTesterTest.php`, `RestoreAdversarialSweepTest.php`, `StorageMeasurementStore`, `RestoresCreatePageTest.php`, `IntegrityRunnerTest.php`, `StorageDiscoveryServiceUnitTest`, `RuntimeException`, `ResticWrapper.php`, `Livewire\Livewire`, `DataNature`, `MountScopeDetectorTest.php`, `PlanFinalization`, `ComposeStackLauncherTest.php`, `.count`, `DeployRecordingExecutor`, `BackupPipelineLiveE2ETest.php`, `ComposeStagingEngine`, `StorageDiscoveryService.php`, `.execute`, `CollectStorageMeasurementsJob`, `ResticWrapperForgetTest.php`, `DeployBundleBuilderTest.php`, `ComposeBundleBuilderTest.php`, `ServersCreateTest.php`, `.detect`, `TargetHostResticBrowserTest.php`, `DestinationTestConnectionUiTest.php`, `ProxmoxGuestDetectorTest.php`, `Illuminate\Support\Facades\Log`, `.quote`, `ConnectionProbe.php`, `RestoreTreeRetention`, `BackupRunnerTest.php`, `RestoreFileBrowserTest.php`, `.quote`, `RestoreTestRunner.php`, `Docs Index`, `4. New findings`, `ResticWrapperForgetSnapshotTest.php`, `AuthenticationException`, `Shareable Stratum Reports — alpha plan`, `MigrationWizardPageTest.php`, `ScratchRetentionSweeper`, `SshServerExecutor`, `MigrateDeployRowsTest.php`, `RestoreTestRunnerMultiAppTest.php`, `ClassificationEngine`, `ResticWrapperRestoreHeartbeatTest.php`, `ServerPreferredDestinationTest.php`, `Backup`, `Server`, `ResticWrapperListDirectoryTest.php`, `ServerExecutor`, `ReportSnapshotBuilderTest.php`?**
+  _High betweenness centrality (0.056) - this node is a cross-community bridge._
 
 ### Low-confidence Hints
 _AMBIGUOUS edges — the extractor was unsure. Verify before acting on these._
