@@ -706,3 +706,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-06 task-685 Match applications by stable Docker identity facts
 - 2026-11-06 task-688 Expose the computed application base for editing
 - 2026-11-06 task-686 Record ambiguous application matches for confirmation
+- 2026-11-06 task-687 Add an editable application name override

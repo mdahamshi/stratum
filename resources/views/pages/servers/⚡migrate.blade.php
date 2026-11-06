@@ -682,7 +682,7 @@ new #[Title('Migrate')] class extends Component {
                                 <flux:table.rows>
                                     @foreach ($this->databaseApplications as $app)
                                         <flux:table.row :key="$app->id">
-                                            <flux:table.cell>{{ $app->name }}</flux:table.cell>
+                                            <flux:table.cell>{{ $app->displayName() }}</flux:table.cell>
                                             <flux:table.cell class="font-mono text-sm">{{ $app->image }}
                                             </flux:table.cell>
                                             <flux:table.cell>{{ $app->container_name ?? '—' }}</flux:table.cell>

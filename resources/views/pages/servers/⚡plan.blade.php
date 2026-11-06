@@ -681,7 +681,7 @@ new #[Title('Backup plan')] class extends Component {
                             @php
                                 // Get the storage item from either current or previous plan
                                 $storageItem = $plan->items->firstWhere('storage_item_id', $change->storageItemId)?->storageItem ?? $plan->previousPlan?->items->firstWhere('storage_item_id', $change->storageItemId)?->storageItem;
-                                $appName = $storageItem?->application?->name ?? '—';
+                                $appName = $storageItem?->application?->displayName() ?? '—';
                                 $mountPath = $storageItem?->mount_path ?? '—';
                                 // Get size from the appropriate plan item
                                 $sizeBytes = $plan->items->firstWhere('storage_item_id', $change->storageItemId)?->size_bytes ?? ($plan->previousPlan?->items->firstWhere('storage_item_id', $change->storageItemId)?->size_bytes ?? 0);
@@ -1124,7 +1124,7 @@ new #[Title('Backup plan')] class extends Component {
                 <flux:table.rows>
                     @foreach ($plan->items as $item)
                         <flux:table.row :key="$item->id">
-                            <flux:table.cell>{{ $item->storageItem->application?->name ?? '—' }}
+                            <flux:table.cell>{{ $item->storageItem->application?->displayName() ?? '—' }}
                             </flux:table.cell>
                             <flux:table.cell>
                                 <div>{{ $item->mount_path }}</div>

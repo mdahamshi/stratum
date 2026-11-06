@@ -2471,3 +2471,58 @@ TXT;
     // No proposal should be created
     expect(ApplicationIdentityProposal::count())->toBe(0);
 });
+
+it('preserves name_override during re-discovery while updating computed name', function (): void {
+    $server = Server::factory()->create();
+
+    // First discovery: create the application
+    $dockerPs = "myapp-1\n";
+    $inspectOutput = <<<'TXT'
+{"Id":"myapp-1","Name":"/myapp-1","Config":{"Hostname":"myapp-1","Image":"myapp:latest","Labels":{"com.docker.compose.project":"myproject","com.docker.compose.service":"web","com.docker.compose.container-number":"1"},"Env":[]},"Mounts":[{"Type":"volume","Name":"myapp_data","Source":"/var/lib/docker/volumes/myapp_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $paths = [
+        'data' => '/var/lib/docker/volumes/myapp_data/_data',
+    ];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+VOLUME NAME   LINKS   SIZE
+myapp_data 1 100 B
+TXT;
+    $sizes = [];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
+    );
+
+    config(['application_naming.words' => ['sunshine']]);
+
+    $service = new StorageDiscoveryService($executor);
+    $service->discover($server);
+
+    // Get the created application and set a name_override
+    $application = Application::where('server_id', $server->id)->where('container_name', 'myapp-1')->firstOrFail();
+    $application->name_override = 'my-custom-name';
+    $application->save();
+
+    // Second run: same container with updated image (re-discovery)
+    $dockerPs = "myapp-1\n";
+    $inspectOutput = <<<'TXT'
+{"Id":"myapp-1","Name":"/myapp-1","Config":{"Hostname":"myapp-1","Image":"myapp:v2","Labels":{"com.docker.compose.project":"myproject","com.docker.compose.service":"web","com.docker.compose.container-number":"1"},"Env":[]},"Mounts":[{"Type":"volume","Name":"myapp_data","Source":"/var/lib/docker/volumes/myapp_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $service->discover($server);
+
+    $application->refresh();
+
+    // The computed name should be updated (new naming scheme: myapp-sunshine-web)
+    // The name_override should be preserved
+    expect($application->name)->toBe('myapp-sunshine-web')
+        ->and($application->name_override)->toBe('my-custom-name')
+        ->and($application->displayName())->toBe('my-custom-name');
+});

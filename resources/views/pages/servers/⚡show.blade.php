@@ -973,7 +973,7 @@ new #[Title('Server')] class extends Component {
                 <flux:table.rows>
                     @forelse ($this->nonStaleItems as $item)
                         <flux:table.row :key="$item->id">
-                            <flux:table.cell>{{ $item->application?->name ?? '—' }}</flux:table.cell>
+                            <flux:table.cell>{{ $item->application?->displayName() ?? '—' }}</flux:table.cell>
                             <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
                             <flux:table.cell>{{ $this->volumeDisplayName($item) }}</flux:table.cell>
                             <flux:table.cell align="end">
@@ -1019,7 +1019,7 @@ new #[Title('Server')] class extends Component {
                                 <flux:table.rows>
                                     @foreach ($this->staleItems as $item)
                                         <flux:table.row :key="$item->id">
-                                            <flux:table.cell>{{ $item->application?->name ?? '—' }}</flux:table.cell>
+                                            <flux:table.cell>{{ $item->application?->displayName() ?? '—' }}</flux:table.cell>
                                             <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
                                             <flux:table.cell>{{ $this->volumeDisplayName($item) }}</flux:table.cell>
                                             <flux:table.cell align="end">

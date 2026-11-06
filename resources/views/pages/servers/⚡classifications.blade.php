@@ -701,7 +701,7 @@ new #[Title('Classification results')] class extends Component {
             'size_bytes' => $item->size_bytes,
             'mount_type' => $item->mount_type,
             'host_os' => $hostOs,
-            'host_application' => $item->application?->name,
+            'host_application' => $item->application?->displayName(),
         ];
     }
 };
@@ -823,7 +823,7 @@ new #[Title('Classification results')] class extends Component {
                                     $displayConfidence = $this->displayConfidence($item, $classification);
                                 @endphp
                                 <flux:table.row :key="$classification->id">
-                                    <flux:table.cell>{{ $item->application?->name ?? '—' }}</flux:table.cell>
+                                    <flux:table.cell>{{ $item->application?->displayName() ?? '—' }}</flux:table.cell>
                                     <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
                                     <flux:table.cell>
                                         <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[$effectiveNature->badgeColor()] ?? 'text-zinc-600 dark:text-zinc-400' }} bg-transparent">
@@ -1067,7 +1067,7 @@ new #[Title('Classification results')] class extends Component {
                     @foreach ($unresolvedClassifications as $classification)
                         @php
                             $item = $classification->storageItem;
-                            $appName = $item->application?->name ?? '—';
+                            $appName = $item->application?->displayName() ?? '—';
                         @endphp
                         <div class="flex items-center justify-between py-2 border-b border-zinc-100 dark:border-zinc-800 last:border-0">
                             <div class="flex-1 min-w-0">

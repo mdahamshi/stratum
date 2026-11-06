@@ -150,7 +150,7 @@ class RestoreTestRunner
             VerificationRunApplication::create([
                 'verification_run_id' => $run->getKey(),
                 'application_id' => $application->getKey(),
-                'application_name' => $application->name,
+                'application_name' => $application->displayName(),
                 'status' => VerificationRunApplicationStatus::PENDING,
             ]);
         }
@@ -489,7 +489,7 @@ class RestoreTestRunner
 
         if (empty($runtimeEnv)) {
             throw new \RuntimeException(
-                "Owning app {$application->name} has no captured runtime environment — run discovery, then re-run the restore test"
+                "Owning app {$application->displayName()} has no captured runtime environment — run discovery, then re-run the restore test"
             );
         }
 
@@ -576,7 +576,7 @@ class RestoreTestRunner
                 && str_contains($lastHealthOutput, 'setns process: signal: killed'));
 
         if ($isOom) {
-            $name = $application !== null ? $application->name : 'application';
+            $name = $application !== null ? $application->displayName() : 'application';
             $cap = $this->resolvedMemoryCap();
 
             return "oom_killed: {$name} scratch container exceeded {$cap} - raise restore.scratch_memory_limit (or RESTORE_SCRATCH_MEMORY_LIMIT)";

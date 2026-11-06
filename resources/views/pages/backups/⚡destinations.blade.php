@@ -1207,7 +1207,7 @@ new #[Title('Backup Destinations')] class extends Component {
 
         $application = $backup->server?->applications?->firstWhere('container_name', $container);
 
-        return $application?->name ?? 'unknown-application';
+        return $application?->displayName() ?? 'unknown-application';
     }
 
     public function composeStackLabel(\App\Models\Backup $backup, array $entry): string

@@ -15,6 +15,7 @@ use Illuminate\Support\Carbon;
  * @property int $server_id
  * @property string $slug
  * @property string $name
+ * @property string|null $name_override
  * @property string|null $container_name
  * @property string|null $image
  * @property string|null $runtime_env
@@ -27,8 +28,10 @@ use Illuminate\Support\Carbon;
  * @property string|null $identity_key
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
+ *
+ * @method string displayName()
  */
-#[Fillable(['server_id', 'slug', 'name', 'container_name', 'image', 'metadata', 'runtime_env', 'compose_project', 'compose_working_dir', 'compose_config_files', 'compose_service', 'compose_container_number', 'identity_key'])]
+#[Fillable(['server_id', 'slug', 'name', 'name_override', 'container_name', 'image', 'metadata', 'runtime_env', 'compose_project', 'compose_working_dir', 'compose_config_files', 'compose_service', 'compose_container_number', 'identity_key'])]
 class Application extends Model
 {
     /** @use HasFactory<ApplicationFactory> */
@@ -58,5 +61,17 @@ class Application extends Model
             'runtime_env' => 'array',
             'compose_config_files' => 'array',
         ];
+    }
+
+    /**
+     * Get the display name for the application.
+     *
+     * Returns the user-authored override if set (non-empty), otherwise the computed name.
+     */
+    public function displayName(): string
+    {
+        return $this->name_override !== '' && $this->name_override !== null
+            ? $this->name_override
+            : $this->name;
     }
 }

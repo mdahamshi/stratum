@@ -13,9 +13,9 @@
                 <div class="mb-3 last:mb-0">
                     <div class="flex flex-wrap items-start justify-between gap-2 mb-1">
                         <flux:text size="sm" class="min-w-0 break-all font-medium text-zinc-700 dark:text-zinc-300">
-                            {{ $app->name }} ({{ $app->image }})
+                            {{ $app->displayName() }} ({{ $app->image }})
                         </flux:text>
-                        <flux:button variant="ghost" size="xs" x-data="{ copied: false }" x-on:click="navigator.clipboard.writeText(@js($command)); copied = true; setTimeout(() => copied = false, 2000)" class="shrink-0 text-[var(--color-access-blue)]" aria-label="{{ __('Copy relaunch command for') }} {{ $app->name }}" data-test="copy-relaunch-command"> <flux:icon.clipboard-document x-show="!copied" variant="mini" class="size-4" />
+                        <flux:button variant="ghost" size="xs" x-data="{ copied: false }" x-on:click="navigator.clipboard.writeText(@js($command)); copied = true; setTimeout(() => copied = false, 2000)" class="shrink-0 text-[var(--color-access-blue)]" aria-label="{{ __('Copy relaunch command for') }} {{ $app->displayName() }}" data-test="copy-relaunch-command"> <flux:icon.clipboard-document x-show="!copied" variant="mini" class="size-4" />
                             <flux:icon.clipboard-document-check x-show="copied" variant="mini" class="size-4 text-recovery-teal" />
                         </flux:button>
                     </div>

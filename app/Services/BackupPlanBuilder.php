@@ -300,7 +300,7 @@ class BackupPlanBuilder
                 $included = $entry['included'];
                 $size = $entry['size'];
 
-                $displayName = $item->application->name ?? $item->mount_path;
+                $displayName = $item->application?->displayName() ?? $item->mount_path;
                 $reason = sprintf(
                     '%s %s — %s / %s — %s',
                     $displayName,
