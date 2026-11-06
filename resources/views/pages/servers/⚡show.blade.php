@@ -66,6 +66,8 @@ new #[Title('Server')] class extends Component {
 
     public string $editingName = '';
 
+    public ?int $confirmingDismissApplicationId = null;
+
     /**
      * Identity candidate selection per proposal, keyed by proposal id.
      *
@@ -902,6 +904,14 @@ new #[Title('Server')] class extends Component {
     }
 
     /**
+     * Open the dismiss application confirmation modal.
+     */
+    public function confirmDismissApplication(int $applicationId): void
+    {
+        $this->confirmingDismissApplicationId = $this->confirmingDismissApplicationId === $applicationId ? null : $applicationId;
+    }
+
+    /**
      * Live validation hint for invalid characters in the application name.
      */
     #[Computed]
@@ -1064,6 +1074,8 @@ new #[Title('Server')] class extends Component {
 
         // Unset relevant computed state
         unset($this->applications, $this->applicationDefaults, $this->staleItems, $this->pendingIdentityProposals, $this->storageItems, $this->nonStaleItems);
+
+        $this->confirmingDismissApplicationId = null;
 
         Flux::toast(variant: 'success', text: __('Application dismissed.'));
     }
@@ -1440,9 +1452,9 @@ new #[Title('Server')] class extends Component {
                                             </flux:table.cell>
                                             <flux:table.cell>
                                                 @if ($canDismiss && $item->application)
-                                                    <flux:button wire:click="dismissApplication({{ $item->application->id }})" variant="danger" size="sm" data-test="application-dismiss">
+                                                    <x-row-action danger icon="trash" wire:click="confirmDismissApplication({{ $item->application->id }})" data-test="application-dismiss">
                                                         {{ __('Dismiss') }}
-                                                    </flux:button>
+                                                    </x-row-action>
                                                 @endif
                                             </flux:table.cell>
                                         </flux:table.row>
@@ -1820,5 +1832,38 @@ new #[Title('Server')] class extends Component {
                 </flux:button>
             </div>
         </form>
+    </flux:modal>
+
+    <flux:modal name="confirm-dismiss-application" class="max-w-lg" wire:model="confirmingDismissApplicationId" @close="$set('confirmingDismissApplicationId', null)">
+        @php
+            $dismissApp = $this->confirmingDismissApplicationId ? \App\Models\Application::find($this->confirmingDismissApplicationId) : null;
+        @endphp
+        @if ($dismissApp)
+            <div class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Dismiss this application?') }}</flux:heading>
+
+                    <flux:subheading class="mt-2">
+                        {{ __('You are about to dismiss') }} <strong>{{ $dismissApp->displayName() }}</strong>.
+                    </flux:subheading>
+
+                    <div class="mt-4 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 ring-1 ring-amber-200 dark:ring-amber-900">
+                        <flux:text class="text-sm text-amber-700 dark:text-amber-300">
+                            {{ __('The application\'s storage history is kept but the application is hidden and excluded from future matching.') }}
+                        </flux:text>
+                    </div>
+                </div>
+
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:modal.close>
+                        <flux:button variant="filled" data-test="application-dismiss-cancel">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
+
+                    <flux:button wire:click="dismissApplication({{ $dismissApp->id }})" variant="danger" data-test="application-dismiss-confirm">
+                        {{ __('Dismiss') }}
+                    </flux:button>
+                </div>
+            </div>
+        @endif
     </flux:modal>
 </section>

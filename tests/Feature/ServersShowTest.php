@@ -2056,6 +2056,107 @@ test('dismissing a stale application rejects pending proposals referencing it', 
         ->and($proposal2->fresh()->resolved_at)->not()->toBeNull();
 });
 
+test('confirming dismiss via modal dismisses the stale application', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'os' => 'Linux',
+        'kernel' => '6.8.0-51-generic',
+        'probed_at' => now()->subDay(),
+    ]);
+
+    // Application with only stale storage items
+    $staleApp = Application::factory()->create(['server_id' => $server->id, 'name' => 'StaleApp', 'container_name' => 'stale-app', 'image' => 'stale:latest']);
+    StorageItem::factory()->forApplication($staleApp, 'stale_data_1', '/stale1')->create(['server_id' => $server->id, 'is_stale' => true, 'stale_since' => now()->subDays(10)]);
+
+    $this->actingAs($user);
+
+    // Open stale items list and click the dismiss row action -> opens modal
+    $component = Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('toggleStaleItems')
+        ->call('confirmDismissApplication', $staleApp->id);
+
+    // Modal should be open with the application name
+    $component->assertSet('confirmingDismissApplicationId', $staleApp->id)
+        ->assertSee('StaleApp')
+        ->assertSee('storage history is kept')
+        ->assertSee('excluded from future matching');
+
+    // Confirm in the modal -> dismisses the application
+    $component->call('dismissApplication', $staleApp->id)
+        ->assertHasNoErrors()
+        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success' && str_contains($params['slots']['text'], 'dismissed'))
+        ->assertSet('confirmingDismissApplicationId', null);
+
+    // Application should be archived in DB
+    expect($staleApp->refresh()->archived_at)->not()->toBeNull();
+
+    // Storage items should still exist in DB
+    expect(StorageItem::where('application_id', $staleApp->id)->count())->toBe(1);
+});
+
+test('canceling dismiss modal closes it without dismissing', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'os' => 'Linux',
+        'kernel' => '6.8.0-51-generic',
+        'probed_at' => now()->subDay(),
+    ]);
+
+    $staleApp = Application::factory()->create(['server_id' => $server->id, 'name' => 'StaleApp']);
+    StorageItem::factory()->forApplication($staleApp, 'stale_data', '/stale')->create(['server_id' => $server->id, 'is_stale' => true, 'stale_since' => now()->subDays(10)]);
+
+    $this->actingAs($user);
+
+    // Open modal
+    $component = Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('toggleStaleItems')
+        ->call('confirmDismissApplication', $staleApp->id)
+        ->assertSet('confirmingDismissApplicationId', $staleApp->id);
+
+    // Cancel (close modal)
+    $component->call('confirmDismissApplication', $staleApp->id) // Toggle off
+        ->assertSet('confirmingDismissApplicationId', null);
+
+    // Application should NOT be archived
+    expect($staleApp->fresh()->archived_at)->toBeNull();
+});
+
+test('dismissal modal shows correct message for the application', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'os' => 'Linux',
+        'kernel' => '6.8.0-51-generic',
+        'probed_at' => now()->subDay(),
+    ]);
+
+    $staleApp = Application::factory()->create(['server_id' => $server->id, 'name' => 'MyStaleApp']);
+    StorageItem::factory()->forApplication($staleApp, 'stale_data', '/stale')->create(['server_id' => $server->id, 'is_stale' => true, 'stale_since' => now()->subDays(10)]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('toggleStaleItems')
+        ->call('confirmDismissApplication', $staleApp->id);
+
+    $html = $component->html();
+
+    // Modal should contain the application name and the explanation
+    expect($html)->toContain('MyStaleApp')
+        ->and($html)->toContain('storage history is kept')
+        ->and($html)->toContain('excluded from future matching')
+        ->and($html)->toContain('data-test="application-dismiss-confirm"')
+        ->and($html)->toContain('data-test="application-dismiss-cancel"');
+});
+
 test('an application with a non-stale StorageItem has no dismiss action', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
