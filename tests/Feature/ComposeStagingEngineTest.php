@@ -1434,3 +1434,65 @@ it('staging mkdir failure: non-permission stderr', function (): void {
     expect($results[0]['reason'])->toBe("Failed to create base staging directory: mkdir: cannot create directory '/var/tmp/stratum/1/1/compose': Read-only file system")
         ->and($results[0]['reason'])->not->toContain('sudo chown -R');
 });
+
+it('excludes archived applications from compose staging', function (): void {
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'path_prefix' => 'test/repo',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
+        'plan_id' => $plan->id,
+        'status' => BackupStatus::RUNNING,
+    ]);
+
+    // Non-archived application with compose files
+    $activeApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'active-app',
+        'compose_project' => 'activeproject',
+        'compose_working_dir' => '/home/user/activeproject',
+        'compose_config_files' => ['docker-compose.yml'],
+        'archived_at' => null,
+    ]);
+
+    // Archived application with compose files - should be excluded
+    $archivedApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'archived-app',
+        'compose_project' => 'archivedproject',
+        'compose_working_dir' => '/home/user/archivedproject',
+        'compose_config_files' => ['docker-compose.yml'],
+        'archived_at' => now(),
+    ]);
+
+    $executed = [];
+    [$executor] = cannedComposeExecutor($server, $executed);
+
+    $engine = new ComposeStagingEngine($executor);
+    $results = $engine->runStaging($server, $backup->id, '/var/tmp/stratum/1/1/compose');
+
+    // Only the active app should be staged
+    expect($results)->toHaveCount(1)
+        ->and($results[0]['project'])->toBe('activeproject')
+        ->and($results[0]['working_dir'])->toBe('/home/user/activeproject')
+        ->and($results[0]['files'])->toHaveCount(2) // docker-compose.yml + .env
+        ->and($results[0]['status'])->toBe('verified');
+
+    // Verify the archived app's compose files were NOT staged
+    $staged = stagedContents($executed);
+    expect($staged)->toHaveCount(2); // only active project's files
+    expect(array_keys($staged))->not->toContain('/var/tmp/stratum/1/1/compose/archivedproject/docker-compose.yml');
+    expect(array_keys($staged))->not->toContain('/var/tmp/stratum/1/1/compose/archivedproject/.env');
+});

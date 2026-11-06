@@ -140,6 +140,20 @@ class BackupRunner
             // Detect database containers
             $databases = $this->detectDatabases($server);
 
+            // Exclude databases belonging to archived applications
+            $archivedContainerNames = Application::where('server_id', $server->getKey())
+                ->whereNotNull('archived_at')
+                ->pluck('container_name')
+                ->filter()
+                ->all();
+
+            if (! empty($archivedContainerNames)) {
+                $databases = array_filter($databases, function (array $db) use ($archivedContainerNames) {
+                    return ! in_array($db['container_name'], $archivedContainerNames, true);
+                });
+                $databases = array_values($databases);
+            }
+
             // Run database dumps
             $backup->update(['phase' => BackupPhase::DUMPING_DATABASES]);
             $dbDumpResults = $this->dumpEngine->runDumps($server, $backup->getKey(), $stagingDir, $databases);

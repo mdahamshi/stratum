@@ -5212,3 +5212,52 @@ it('shipped Immich rule reaches restic --exclude', function (): void {
     $backupCmd = $backupCmds->first();
     expect($backupCmd)->toContain("--exclude '/mnt/photos/thumbs'");
 });
+
+it('excludes databases from archived applications from dumps', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // Active application's database container
+    $activeContainerId = 'active123';
+    // Archived application's database container
+    $archivedContainerId = 'archived456';
+
+    $config = [
+        'docker_ps' => "{$activeContainerId}\n{$archivedContainerId}\n",
+        'docker_inspect' => <<<JSON
+{"Id":"{$activeContainerId}","Name":"/active-db","Config":{"Hostname":"active-db","Image":"postgres:16","Labels":{"com.docker.compose.service":"db","com.docker.compose.project":"activeproject"},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+{"Id":"{$archivedContainerId}","Name":"/archived-db","Config":{"Hostname":"archived-db","Image":"postgres:16","Labels":{"com.docker.compose.service":"db","com.docker.compose.project":"archivedproject"},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+        'docker_snapshots_logs' => WireFixtures::resticSnapshotsLog('abc123', ['/mnt/data/test-app']),
+        'docker_restic_stats_logs' => '{"total_size":525}',
+    ];
+
+    // Create archived application with the same container_name as the archived db
+    Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'archived-db',
+        'compose_project' => 'archivedproject',
+        'compose_working_dir' => '/home/user/archivedproject',
+        'compose_config_files' => ['docker-compose.yml'],
+        'archived_at' => now(),
+    ]);
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config);
+
+    $runner = makeBackupRunner($executor);
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED)
+        ->and($backup->manifest['db_dumps'])->toHaveCount(1)
+        ->and($backup->manifest['db_dumps'][0]['container_name'])->toBe('active-db')
+        ->and($backup->manifest['db_dumps'][0]['service'])->toBe('db')
+        ->and($backup->manifest['db_dumps'][0]['compose_project'])->toBe('activeproject');
+
+    // Verify only one dump container was launched (for active-db, not archived-db)
+    $dumpCmds = collect($executed)->filter(fn ($c) => str_starts_with($c, 'docker run -d --name stratum-dump-'))->values()->all();
+    expect($dumpCmds)->toHaveCount(1);
+    expect($dumpCmds[0])->toContain('active-db');
+    expect($dumpCmds[0])->not->toContain('archived-db');
+});

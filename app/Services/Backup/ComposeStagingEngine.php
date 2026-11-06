@@ -38,6 +38,7 @@ class ComposeStagingEngine
     public function runStaging(Server $server, int $backupId, string $stagingBaseDir): array
     {
         $applications = Application::where('server_id', $server->getKey())
+            ->whereNull('archived_at')
             ->whereNotNull('compose_config_files')
             ->whereJsonLength('compose_config_files', '>', 0)
             ->get();
