@@ -1208,3 +1208,159 @@ test('storage table renders mount type and shared scope badges correctly', funct
     expect(preg_match('/data-test="storage-shared-badge"[^>]*>\s*Shared\s*</', $html))->toBe(1);
     expect($html)->toContain('title="Host-managed — back up at the source host"');
 });
+
+test('applications section lists only applications with non-stale storage items', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    // Application with non-stale storage item
+    $app1 = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin', 'container_name' => 'jellyfin-web', 'image' => 'lscr.io/linuxserver/jellyfin:latest']);
+    StorageItem::factory()->forApplication($app1, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    // Application with only stale storage item
+    $app2 = Application::factory()->create(['server_id' => $server->id, 'name' => 'Plex', 'container_name' => 'plex-web', 'image' => 'lscr.io/linuxserver/plex:latest']);
+    StorageItem::factory()->forApplication($app2, 'plex_data', '/data')->create(['server_id' => $server->id, 'is_stale' => true]);
+
+    // Application with no storage items
+    $app3 = Application::factory()->create(['server_id' => $server->id, 'name' => 'Immich', 'container_name' => 'immich-web', 'image' => 'lscr.io/linuxserver/immich:latest']);
+
+    $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk()
+        ->assertSee('Applications')
+        ->assertSee('Jellyfin')
+        ->assertSee('jellyfin-web')
+        ->assertSee('lscr.io/linuxserver/jellyfin:latest')
+        ->assertDontSee('Plex')
+        ->assertDontSee('Immich');
+});
+
+test('applications table renders the computed default name without the deterministic word', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $app = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin', 'container_name' => 'jellyfin-web', 'image' => 'lscr.io/linuxserver/jellyfin:latest']);
+    StorageItem::factory()->forApplication($app, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk()
+        // The display name should be the computed default (without the -word suffix)
+        ->assertSee('Jellyfin');
+});
+
+test('inline edit pre-fills the computed default without the deterministic word', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $app = Application::factory()->create(['server_id' => $server->id, 'slug' => 'jellyfin', 'name' => 'Jellyfin', 'container_name' => 'jellyfin-web', 'image' => 'lscr.io/linuxserver/jellyfin:latest']);
+    StorageItem::factory()->forApplication($app, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('startEditing', $app->id)
+        ->assertSet('editingApplicationId', $app->id)
+        // ApplicationNaming default for standalone container is the slug (lowercase)
+        ->assertSet('editingName', 'jellyfin');
+});
+
+test('saveApplicationName stores the exact typed value in name_override', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $app = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin', 'container_name' => 'jellyfin-web', 'image' => 'lscr.io/linuxserver/jellyfin:latest', 'name_override' => null]);
+    StorageItem::factory()->forApplication($app, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('startEditing', $app->id)
+        ->set('editingName', 'my-custom-name')
+        ->call('saveApplicationName')
+        ->assertHasNoErrors()
+        ->assertSet('editingApplicationId', null)
+        ->assertSet('editingName', '');
+
+    expect($app->refresh()->name_override)->toBe('my-custom-name')
+        ->and($app->refresh()->displayName())->toBe('my-custom-name');
+});
+
+test('resetApplicationName clears name_override and falls back to computed name', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $app = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin', 'container_name' => 'jellyfin-web', 'image' => 'lscr.io/linuxserver/jellyfin:latest', 'name_override' => 'Custom Name']);
+    StorageItem::factory()->forApplication($app, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('startEditing', $app->id)
+        ->set('editingName', 'Typed Value')
+        ->call('resetApplicationName', $app->id)
+        ->assertHasNoErrors()
+        ->assertSet('editingApplicationId', null)
+        ->assertSet('editingName', '');
+
+    expect($app->refresh()->name_override)->toBeNull()
+        ->and($app->refresh()->displayName())->toBe('Jellyfin');
+});
+
+test('a non-owner cannot edit an application name', function (): void {
+    $owner = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $owner->id]);
+
+    $app = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin', 'container_name' => 'jellyfin-web', 'image' => 'lscr.io/linuxserver/jellyfin:latest', 'name_override' => null]);
+    StorageItem::factory()->forApplication($app, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs(User::factory()->create())
+        ->get(route('servers.show', $server))
+        ->assertForbidden();
+});
+
+test('a non-owner cannot reset an application name', function (): void {
+    $owner = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $owner->id]);
+
+    $app = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin', 'container_name' => 'jellyfin-web', 'image' => 'lscr.io/linuxserver/jellyfin:latest', 'name_override' => 'Custom Name']);
+    StorageItem::factory()->forApplication($app, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs(User::factory()->create())
+        ->get(route('servers.show', $server))
+        ->assertForbidden();
+});
+
+test('applications table is horizontally scrollable on mobile', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $app = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin', 'container_name' => 'jellyfin-web', 'image' => 'lscr.io/linuxserver/jellyfin:latest']);
+    StorageItem::factory()->forApplication($app, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user);
+
+    $html = Livewire::test('pages::servers.show', ['server' => $server])->html();
+
+    assertScrollRegion($html, 'Applications', 'min-w-[40rem]');
+});
+
+test('edit input is full-width on small screens with wrapping buttons', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $app = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin', 'container_name' => 'jellyfin-web', 'image' => 'lscr.io/linuxserver/jellyfin:latest']);
+    StorageItem::factory()->forApplication($app, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('startEditing', $app->id);
+
+    $html = $component->html();
+
+    // Check for full-width input on small screens (sm:w-auto)
+    expect($html)->toContain('data-test="application-name-input"')
+        ->and($html)->toContain('w-full')
+        ->and($html)->toContain('sm:w-auto');
+});

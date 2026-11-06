@@ -707,3 +707,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-06 task-688 Expose the computed application base for editing
 - 2026-11-06 task-686 Record ambiguous application matches for confirmation
 - 2026-11-06 task-687 Add an editable application name override
+- 2026-11-06 task-689 Add an Applications table with inline rename and reset

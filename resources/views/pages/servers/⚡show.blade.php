@@ -7,6 +7,7 @@ use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\ProxmoxGuestType;
 use App\Enums\ServerConnectionStatus;
 use App\Jobs\ServerDiscoveryJob;
+use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupRepository;
 use App\Models\DiskLayoutAdvisory;
@@ -23,6 +24,7 @@ use App\Services\DiskLayout\EscalationResolver;
 use App\Services\DiskLayout\ScriptGenerator;
 use App\Services\Measurements\DiskFootprintCalculator;
 use App\Services\Measurements\DiskUsageReadings;
+use App\Services\StorageDiscovery\ApplicationNaming;
 use App\Services\StorageDiscovery\MountSourceResolver;
 use App\Support\ByteSize;
 use Flux\Flux;
@@ -57,12 +59,16 @@ new #[Title('Server')] class extends Component {
 
     public bool $scanBarDismissed = false;
 
+    public ?int $editingApplicationId = null;
+
+    public string $editingName = '';
+
     public function dismissScanBar(): void
     {
         $this->scanBarDismissed = true;
     }
 
-    public function volumeDisplayName(\App\Models\StorageItem $item): string
+    public function volumeDisplayName(StorageItem $item): string
     {
         $composeProject = $item->application?->compose_project;
 
@@ -366,6 +372,35 @@ new #[Title('Server')] class extends Component {
     public function staleItems(): Collection
     {
         return $this->storageItems->filter(fn(StorageItem $item): bool => $item->is_stale)->values();
+    }
+
+    /**
+     * The server's applications that have at least one non-stale StorageItem,
+     * eager-loaded with storageItems, ordered by name.
+     *
+     * @return Collection<int, Application>
+     */
+    #[Computed]
+    public function applications(): Collection
+    {
+        $nonStaleApplicationIds = $this->server->storageItems()->where('is_stale', false)->pluck('application_id')->filter()->unique()->values()->all();
+
+        if ($nonStaleApplicationIds === []) {
+            return collect();
+        }
+
+        return Application::query()->whereIn('id', $nonStaleApplicationIds)->with('storageItems')->orderBy('name')->get();
+    }
+
+    /**
+     * Computed default names for each application (base name without the deterministic word suffix).
+     *
+     * @return array<int, string>
+     */
+    #[Computed]
+    public function applicationDefaults(): array
+    {
+        return ApplicationNaming::defaultsFor($this->server->id, ApplicationNaming::factsFor($this->server->applications));
     }
 
     /**
@@ -786,6 +821,71 @@ new #[Title('Server')] class extends Component {
 
         $this->redirectRoute('servers.index', navigate: true);
     }
+
+    /**
+     * Start editing an application name.
+     */
+    public function startEditing(int $applicationId): void
+    {
+        $application = Application::findOrFail($applicationId);
+        $this->authorize('update', $application);
+
+        $this->editingApplicationId = $applicationId;
+
+        $default = $this->applicationDefaults[$application->container_name ?? ''] ?? $application->displayName();
+        $this->editingName = $default;
+    }
+
+    /**
+     * Save the edited application name.
+     */
+    public function saveApplicationName(): void
+    {
+        $application = Application::findOrFail($this->editingApplicationId);
+        $this->authorize('update', $application);
+
+        $this->validate([
+            'editingName' => 'required|string|max:64|regex:/^[A-Za-z0-9-]+$/',
+        ]);
+
+        $application->name_override = trim($this->editingName);
+        $application->save();
+
+        $this->editingApplicationId = null;
+        $this->editingName = '';
+
+        unset($this->applications, $this->applicationDefaults);
+
+        Flux::toast(variant: 'success', text: __('Application name updated.'));
+    }
+
+    /**
+     * Cancel editing an application name.
+     */
+    public function cancelEditing(): void
+    {
+        $this->editingApplicationId = null;
+        $this->editingName = '';
+    }
+
+    /**
+     * Reset an application name to its computed default.
+     */
+    public function resetApplicationName(int $applicationId): void
+    {
+        $application = Application::findOrFail($applicationId);
+        $this->authorize('update', $application);
+
+        $application->name_override = null;
+        $application->save();
+
+        $this->editingApplicationId = null;
+        $this->editingName = '';
+
+        unset($this->applications, $this->applicationDefaults);
+
+        Flux::toast(variant: 'success', text: __('Application name reset to default.'));
+    }
 };
 ?>
 
@@ -955,6 +1055,66 @@ new #[Title('Server')] class extends Component {
         <flux:callout variant="info" icon="information-circle" class="mt-8">
             {{ __('This server has not been probed yet. Run a scan to discover its host facts and storage.') }}
         </flux:callout>
+    @endif
+
+    @if ($this->applications->isNotEmpty())
+        <div class="mt-10">
+            <flux:heading level="2" class="mb-3">{{ __('Applications') }}</flux:heading>
+
+            <x-table-scroll :label="__('Applications')" data-test="applications-table">
+                <flux:table class="min-w-[40rem] lg:min-w-full">
+                    <flux:table.columns>
+                        <flux:table.column>{{ __('Name') }}</flux:table.column>
+                        <flux:table.column>{{ __('Container / image') }}</flux:table.column>
+                        <flux:table.column class="w-48">{{ __('Actions') }}</flux:table.column>
+                    </flux:table.columns>
+
+                    <flux:table.rows>
+                        @foreach ($this->applications as $application)
+                            <flux:table.row :key="$application->id">
+                                <flux:table.cell data-test="application-name">
+                                    @if ($this->editingApplicationId === $application->id)
+                                        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2">
+                                            <flux:input wire:model.live="editingName" class="w-full sm:w-auto flex-1" data-test="application-name-input" />
+                                            <flux:button wire:click="saveApplicationName" variant="primary" size="sm" class="w-full sm:w-auto" data-test="application-save">
+                                                {{ __('Save') }}
+                                            </flux:button>
+                                            <flux:button wire:click="cancelEditing" variant="outline" size="sm" class="w-full sm:w-auto" data-test="application-cancel">
+                                                {{ __('Cancel') }}
+                                            </flux:button>
+                                            @if ($application->name_override !== null)
+                                                <flux:button wire:click="resetApplicationName({{ $application->id }})" variant="outline" size="sm" class="w-full sm:w-auto" data-test="application-reset">
+                                                    {{ __('Reset') }}
+                                                </flux:button>
+                                            @endif
+                                        </div>
+                                    @else
+                                        {{ $application->displayName() }}
+                                    @endif
+                                </flux:table.cell>
+
+                                <flux:table.cell>
+                                    @if ($application->container_name)
+                                        <div class="font-mono text-sm">{{ $application->container_name }}</div>
+                                    @endif
+                                    @if ($application->image)
+                                        <div class="text-sm text-zinc-500 dark:text-zinc-400 truncate max-w-xs">{{ $application->image }}</div>
+                                    @endif
+                                </flux:table.cell>
+
+                                <flux:table.cell>
+                                    @if ($this->editingApplicationId !== $application->id)
+                                        <flux:button wire:click="startEditing({{ $application->id }})" variant="outline" size="sm" data-test="application-edit">
+                                            {{ __('Edit') }}
+                                        </flux:button>
+                                    @endif
+                                </flux:table.cell>
+                            </flux:table.row>
+                        @endforeach
+                    </flux:table.rows>
+                </flux:table>
+            </x-table-scroll>
+        </div>
     @endif
 
     <div class="mt-10">
