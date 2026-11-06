@@ -442,6 +442,17 @@ new #[Title('Server')] class extends Component {
     }
 
     /**
+     * Applications from the list that lack a stable identity key.
+     *
+     * @return Collection<int, Application>
+     */
+    #[Computed]
+    public function applicationsWithoutIdentityKey(): Collection
+    {
+        return $this->applications->filter(fn(Application $app): bool => $app->identity_key === null)->values();
+    }
+
+    /**
      * Computed default names for each application (base name without the deterministic word suffix).
      *
      * @return array<int, string>
@@ -1349,13 +1360,6 @@ new #[Title('Server')] class extends Component {
                                             </div>
                                         @else
                                             {{ $application->displayName() }}
-
-                                            {{-- Hint for applications without a stable identity label --}}
-                                            @if ($application->identity_key === null)
-                                                <flux:text class="mt-1 text-sm text-zinc-500 dark:text-zinc-400" data-test="identity-label-hint">
-                                                    {{ __('No stable identity label — add com.stratum.application to this container\'s compose service, then re-scan.') }}
-                                                </flux:text>
-                                            @endif
                                         @endif
 
                                         {{-- Identity confirmation prompt for new applications with pending proposals --}}
@@ -1451,13 +1455,6 @@ new #[Title('Server')] class extends Component {
                                         </div>
                                     @else
                                         {{ $application->displayName() }}
-
-                                        {{-- Hint for applications without a stable identity label --}}
-                                        @if ($application->identity_key === null)
-                                            <flux:text class="mt-1 text-sm text-zinc-500 dark:text-zinc-400" data-test="identity-label-hint">
-                                                {{ __('No stable identity label — add com.stratum.application to this container\'s compose service, then re-scan.') }}
-                                            </flux:text>
-                                        @endif
                                     @endif
 
                                     {{-- Identity confirmation prompt for new applications with pending proposals --}}
@@ -1522,6 +1519,14 @@ new #[Title('Server')] class extends Component {
                     </flux:table.rows>
                 </flux:table>
             </x-table-scroll>
+
+            {{-- Consolidated identity label hint for applications without stable identity --}}
+            @if ($this->applicationsWithoutIdentityKey->isNotEmpty())
+                <flux:text class="mt-3 text-sm text-zinc-500 dark:text-zinc-400" data-test="identity-label-hint">
+                    {{ __('No stable identity label: :names. Add com.stratum.application to their compose service labels, then re-scan.', ['names' => $this->applicationsWithoutIdentityKey->take(5)->map(fn($app) => $app->displayName())->join(', ') . ($this->applicationsWithoutIdentityKey->count() > 5 ? ' and ' . ($this->applicationsWithoutIdentityKey->count() - 5) . ' more' : '')]) }}
+                </flux:text>
+            @endif
+
         </div>
     @endif
 

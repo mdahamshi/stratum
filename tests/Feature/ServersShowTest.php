@@ -2214,8 +2214,8 @@ test('an application with null identity_key renders the identity label hint', fu
 
     $response->assertOk()
         ->assertSee('Jellyfin')
-        // The hint should render exactly once
-        ->assertSee('No stable identity label — add com.stratum.application to this container\'s compose service, then re-scan.')
+        // The consolidated hint should render exactly once with the application name
+        ->assertSee('No stable identity label: Jellyfin. Add com.stratum.application to their compose service labels, then re-scan.')
         ->assertSeeHtml('data-test="identity-label-hint"');
 
     expect(substr_count($response->getContent(), 'No stable identity label'))->toBe(1);
@@ -2239,8 +2239,88 @@ test('an application with identity_key set does not render the identity label hi
 
     $response->assertOk()
         ->assertSee('Jellyfin')
-        ->assertDontSee('No stable identity label — add com.stratum.application to this container\'s compose service, then re-scan.')
+        ->assertDontSee('No stable identity label')
         ->assertDontSeeHtml('data-test="identity-label-hint"');
+});
+
+test('mixed applications render only unlabeled names in the identity label hint', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    // Application with null identity_key (should appear in hint)
+    $app1 = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Jellyfin',
+        'container_name' => 'jellyfin',
+        'image' => 'lscr.io/linuxserver/jellyfin:latest',
+        'identity_key' => null,
+    ]);
+    StorageItem::factory()->forApplication($app1, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    // Application with identity_key set (should NOT appear in hint)
+    $app2 = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'Plex',
+        'container_name' => 'plex',
+        'image' => 'lscr.io/linuxserver/plex:latest',
+        'identity_key' => 'plex-key-123',
+    ]);
+    StorageItem::factory()->forApplication($app2, 'plex_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $response = $this->actingAs($user)->get(route('servers.show', $server));
+
+    $response->assertOk()
+        ->assertSee('Jellyfin')
+        ->assertSee('Plex')
+        // Only Jellyfin should be listed in the hint
+        ->assertSee('No stable identity label: Jellyfin. Add com.stratum.application to their compose service labels, then re-scan.')
+        ->assertDontSee('No stable identity label: Plex')
+        ->assertSeeHtml('data-test="identity-label-hint"');
+
+    expect(substr_count($response->getContent(), 'No stable identity label'))->toBe(1);
+});
+
+test('more than five unlabeled applications cap the hint at the first five names', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    foreach (range(1, 6) as $n) {
+        $app = Application::factory()->create([
+            'server_id' => $server->id,
+            'name' => 'App'.$n,
+            'container_name' => 'app'.$n,
+            'image' => 'app'.$n.':latest',
+            'identity_key' => null,
+        ]);
+
+        StorageItem::factory()->forApplication($app, 'app'.$n.'_config', '/config'.$n)->create([
+            'server_id' => $server->id,
+            'is_stale' => false,
+        ]);
+    }
+
+    $response = $this->actingAs($user)->get(route('servers.show', $server));
+
+    $response->assertOk()
+        ->assertSeeHtml('data-test="identity-label-hint"')
+        ->assertSee('No stable identity label: App1, App2, App3, App4, App5 and 1 more.')
+        ->assertDontSee('No stable identity label: App6');
+
+    $html = $response->getContent();
+
+    expect(substr_count($html, 'data-test="identity-label-hint"'))->toBe(1);
+
+    preg_match('/data-test="identity-label-hint"[^>]*>(.*?)<\/p>/s', $html, $note);
+
+    $noteBody = $note[1] ?? '';
+
+    expect($noteBody)->toContain('App1')
+        ->and($noteBody)->toContain('App2')
+        ->and($noteBody)->toContain('App3')
+        ->and($noteBody)->toContain('App4')
+        ->and($noteBody)->toContain('App5')
+        ->and($noteBody)->toContain('and 1 more.')
+        ->and($noteBody)->not->toContain('App6');
 });
 
 test('applications table groups services by compose stack with header showing project name and service count', function (): void {
