@@ -6,6 +6,7 @@ use App\Models\Application;
 use App\Models\BackupExclusion;
 use App\Models\Server;
 use App\Models\User;
+use App\Services\Backup\BackupExclusionSet;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Database\QueryException;
@@ -184,5 +185,37 @@ class BackupExclusionTest extends TestCase
         $application->fill(['backup_excluded_at' => $now])->save();
 
         $this->assertInstanceOf(CarbonInterface::class, $application->fresh()->backup_excluded_at);
+    }
+
+    public function test_stack_exclusion_matches_when_application_has_null_working_dir_and_exclusion_has_empty_string(): void
+    {
+        $user = User::factory()->create();
+        $server = Server::factory()->create(['user_id' => $user->id]);
+
+        // Create a stack exclusion with compose_working_dir = '' (empty string)
+        $exclusion = BackupExclusion::create([
+            'server_id' => $server->id,
+            'compose_project' => 'jellyfin',
+            'compose_working_dir' => '',
+            'excluded_at' => Carbon::now(),
+        ]);
+
+        // Create an application with compose_project set but compose_working_dir = null
+        $application = Application::factory()->create([
+            'server_id' => $server->id,
+            'compose_project' => 'jellyfin',
+            'compose_working_dir' => null,
+        ]);
+
+        // Build the exclusion set
+        $exclusionSet = new BackupExclusionSet(
+            [$exclusion->compose_project.':'.$exclusion->compose_working_dir => $exclusion],
+            []
+        );
+
+        // Both methods should match the stack exclusion
+        $this->assertTrue($exclusionSet->excludes($application), 'excludes() should match when application has null compose_working_dir and exclusion has empty string');
+        $this->assertNotNull($exclusionSet->matchingStackExclusion($application), 'matchingStackExclusion() should return the exclusion when application has null compose_working_dir and exclusion has empty string');
+        $this->assertEquals($exclusion->id, $exclusionSet->matchingStackExclusion($application)?->id);
     }
 }

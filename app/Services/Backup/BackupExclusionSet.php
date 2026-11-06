@@ -37,8 +37,10 @@ final class BackupExclusionSet
     public function excludes(Application $app): bool
     {
         // Stack exclusion: match by (compose_project, compose_working_dir)
-        if ($app->compose_project !== null && $app->compose_working_dir !== null) {
-            $key = $app->compose_project.':'.$app->compose_working_dir;
+        // Normalize null compose_working_dir to empty string for matching
+        if ($app->compose_project !== null) {
+            $workingDir = $app->compose_working_dir ?? '';
+            $key = $app->compose_project.':'.$workingDir;
 
             return isset($this->stackExclusions[$key]);
         }
@@ -53,8 +55,10 @@ final class BackupExclusionSet
      */
     public function matchingStackExclusion(Application $app): ?BackupExclusion
     {
-        if ($app->compose_project !== null && $app->compose_working_dir !== null) {
-            $key = $app->compose_project.':'.$app->compose_working_dir;
+        // Normalize null compose_working_dir to empty string for matching
+        if ($app->compose_project !== null) {
+            $workingDir = $app->compose_working_dir ?? '';
+            $key = $app->compose_project.':'.$workingDir;
 
             return $this->stackExclusions[$key] ?? null;
         }

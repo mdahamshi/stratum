@@ -736,3 +736,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-06 task-716 Make the stack exclusion actions quote-safe
 - 2026-11-06 task-725 Stabilize the report preview time assertions
 - 2026-11-06 task-726 Raise the test worker memory limit
+- 2026-11-06 task-717 Match stack exclusions when the working-dir label is absent
