@@ -738,3 +738,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-06 task-726 Raise the test worker memory limit
 - 2026-11-06 task-717 Match stack exclusions when the working-dir label is absent
 - 2026-11-06 task-718 Recognize exclusion SKIPs in the plan review
+- 2026-11-06 task-719 Extract the application row component
