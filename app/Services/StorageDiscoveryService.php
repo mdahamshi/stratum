@@ -292,17 +292,9 @@ class StorageDiscoveryService
                 // If there are multiple candidates, create or refresh a pending proposal
                 // for the new application with the candidate IDs
                 if ($candidates->count() > 1) {
+                    /** @var list<int> $candidateIds */
                     $candidateIds = $candidates->pluck('id')->all();
-                    ApplicationIdentityProposal::updateOrCreate(
-                        [
-                            'server_id' => $server->getKey(),
-                            'application_id' => $application->id,
-                            'status' => 'pending',
-                        ],
-                        [
-                            'candidate_application_ids' => $candidateIds,
-                        ]
-                    );
+                    $this->upsertPendingIdentityProposal($server, $application, $candidateIds);
                 } elseif ($candidates->isEmpty()) {
                     // Zero candidates: check for redeploy candidates (same compose
                     // project+working_dir and mount destination set) excluding the new app
@@ -314,17 +306,9 @@ class StorageDiscoveryService
                     );
 
                     if ($redeployCandidates->isNotEmpty()) {
+                        /** @var list<int> $candidateIds */
                         $candidateIds = $redeployCandidates->pluck('id')->all();
-                        ApplicationIdentityProposal::updateOrCreate(
-                            [
-                                'server_id' => $server->getKey(),
-                                'application_id' => $application->id,
-                                'status' => 'pending',
-                            ],
-                            [
-                                'candidate_application_ids' => $candidateIds,
-                            ]
-                        );
+                        $this->upsertPendingIdentityProposal($server, $application, $candidateIds);
                     }
                 }
             }
@@ -347,6 +331,26 @@ class StorageDiscoveryService
         $this->batchFileTypes($server, $items);
 
         return $this->disconnectAndReturn($server, $items);
+    }
+
+    /**
+     * Create or refresh a pending ApplicationIdentityProposal for the given application
+     * with the provided candidate application IDs.
+     *
+     * @param  list<int>  $candidateIds
+     */
+    private function upsertPendingIdentityProposal(Server $server, Application $application, array $candidateIds): void
+    {
+        ApplicationIdentityProposal::updateOrCreate(
+            [
+                'server_id' => $server->getKey(),
+                'application_id' => $application->id,
+                'status' => 'pending',
+            ],
+            [
+                'candidate_application_ids' => $candidateIds,
+            ]
+        );
     }
 
     /**
