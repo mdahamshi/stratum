@@ -45,6 +45,9 @@ enum AuditAction: string
     case APPLICATION_RENAME = 'application.rename';
     case APPLICATION_DISMISS = 'application.dismiss';
 
+    case BACKUP_EXCLUSION_EXCLUDE = 'backup_exclusion.exclude';
+    case BACKUP_EXCLUSION_INCLUDE = 'backup_exclusion.include';
+
     case REPOSITORY_PURGE = 'repository.purge';
     case REPOSITORY_DELETE = 'repository.delete';
     case REPOSITORY_PASSWORD_REVEAL = 'repository.password_reveal';
@@ -81,6 +84,8 @@ enum AuditAction: string
             self::RECOVERY_KIT_DOWNLOAD => 'Recovery Kit Download',
             self::APPLICATION_RENAME => 'Application Rename',
             self::APPLICATION_DISMISS => 'Application Dismiss',
+            self::BACKUP_EXCLUSION_EXCLUDE => 'Backup Exclusion Exclude',
+            self::BACKUP_EXCLUSION_INCLUDE => 'Backup Exclusion Include',
             self::REPOSITORY_PURGE => 'Repository Purge',
             self::REPOSITORY_DELETE => 'Repository Delete',
             self::REPOSITORY_PASSWORD_REVEAL => 'Repository Password Reveal',

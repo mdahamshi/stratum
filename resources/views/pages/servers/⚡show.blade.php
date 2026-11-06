@@ -10,6 +10,7 @@ use App\Jobs\ServerDiscoveryJob;
 use App\Models\Application;
 use App\Models\ApplicationIdentityProposal;
 use App\Models\Backup;
+use App\Models\BackupExclusion;
 use App\Models\BackupRepository;
 use App\Models\DiskLayoutAdvisory;
 use App\Models\DiskUsageSnapshot;
@@ -74,6 +75,13 @@ new #[Title('Server')] class extends Component {
      * @var array<int, int>
      */
     public array $identityCandidateSelection = [];
+
+    // Backup exclusion modal state
+    public ?string $confirmingExcludeStackKey = null; // "compose_project|compose_working_dir"
+    public ?string $confirmingIncludeStackKey = null;
+
+    public ?int $confirmingExcludeApplicationId = null;
+    public ?int $confirmingIncludeApplicationId = null;
 
     public function dismissScanBar(): void
     {
@@ -1112,6 +1120,252 @@ new #[Title('Server')] class extends Component {
 
         Flux::toast(variant: 'success', text: __('Application dismissed.'));
     }
+
+    /**
+     * Open the exclude-from-backups confirmation modal for a compose stack.
+     */
+    public function confirmExcludeStack(string $composeProject, string $composeWorkingDir): void
+    {
+        $this->confirmingExcludeStackKey = $composeProject . '|' . $composeWorkingDir;
+    }
+
+    /**
+     * Close the exclude stack modal.
+     */
+    public function closeExcludeStackModal(): void
+    {
+        $this->confirmingExcludeStackKey = null;
+    }
+
+    /**
+     * Open the include-in-backups confirmation modal for a compose stack.
+     */
+    public function confirmIncludeStack(string $composeProject, string $composeWorkingDir): void
+    {
+        $this->confirmingIncludeStackKey = $composeProject . '|' . $composeWorkingDir;
+    }
+
+    /**
+     * Close the include stack modal.
+     */
+    public function closeIncludeStackModal(): void
+    {
+        $this->confirmingIncludeStackKey = null;
+    }
+
+    /**
+     * Exclude a compose stack from backups.
+     *
+     * Creates a BackupExclusion for the server + (compose_project, compose_working_dir).
+     */
+    public function excludeStack(string $composeProject, string $composeWorkingDir, AuditLogger $audit): void
+    {
+        $this->authorize('update', $this->server);
+
+        // Check if already excluded
+        $existing = BackupExclusion::where('server_id', $this->server->id)->where('compose_project', $composeProject)->where('compose_working_dir', $composeWorkingDir)->first();
+
+        if ($existing) {
+            Flux::toast(variant: 'info', text: __('This stack is already excluded from backups.'));
+
+            $this->closeExcludeStackModal();
+
+            return;
+        }
+
+        // Get the applications in this stack to list affected services
+        $apps = $this->server->applications()->where('compose_project', $composeProject)->where('compose_working_dir', $composeWorkingDir)->whereNull('archived_at')->get();
+
+        $serviceNames = $apps->pluck('compose_service')->filter()->values()->all();
+
+        $exclusion = BackupExclusion::create([
+            'server_id' => $this->server->id,
+            'compose_project' => $composeProject,
+            'compose_working_dir' => $composeWorkingDir,
+            'excluded_at' => now(),
+        ]);
+
+        $audit->record(AuditAction::BACKUP_EXCLUSION_EXCLUDE, AuditResult::SUCCESS, BackupExclusion::class, $exclusion->getKey(), $composeProject, [
+            'server_id' => $this->server->id,
+            'compose_project' => $composeProject,
+            'compose_working_dir' => $composeWorkingDir,
+            'affected_services' => $serviceNames,
+        ]);
+
+        // Unset computed state to refresh the UI
+        unset($this->applications, $this->storageItems, $this->nonStaleItems, $this->staleItems);
+
+        $this->closeExcludeStackModal();
+
+        Flux::toast(variant: 'success', text: __('Stack excluded from backups.'));
+    }
+
+    /**
+     * Include a previously excluded compose stack in backups.
+     *
+     * Deletes the BackupExclusion for the server + (compose_project, compose_working_dir).
+     */
+    public function includeStack(string $composeProject, string $composeWorkingDir, AuditLogger $audit): void
+    {
+        $this->authorize('update', $this->server);
+
+        $exclusion = BackupExclusion::where('server_id', $this->server->id)->where('compose_project', $composeProject)->where('compose_working_dir', $composeWorkingDir)->first();
+
+        if (!$exclusion) {
+            Flux::toast(variant: 'info', text: __('This stack is not excluded from backups.'));
+
+            $this->closeIncludeStackModal();
+
+            return;
+        }
+
+        // Get the applications in this stack to list affected services
+        $apps = $this->server->applications()->where('compose_project', $composeProject)->where('compose_working_dir', $composeWorkingDir)->whereNull('archived_at')->get();
+
+        $serviceNames = $apps->pluck('compose_service')->filter()->values()->all();
+
+        $exclusionId = $exclusion->getKey();
+
+        $exclusion->delete();
+
+        $audit->record(AuditAction::BACKUP_EXCLUSION_INCLUDE, AuditResult::SUCCESS, BackupExclusion::class, $exclusionId, $composeProject, [
+            'server_id' => $this->server->id,
+            'compose_project' => $composeProject,
+            'compose_working_dir' => $composeWorkingDir,
+            'affected_services' => $serviceNames,
+        ]);
+
+        // Unset computed state to refresh the UI
+        unset($this->applications, $this->storageItems, $this->nonStaleItems, $this->staleItems);
+
+        $this->closeIncludeStackModal();
+
+        Flux::toast(variant: 'success', text: __('Stack included in backups.'));
+    }
+
+    /**
+     * Open the exclude-from-backups confirmation modal for a standalone application.
+     */
+    public function confirmExcludeApplication(int $applicationId): void
+    {
+        $this->confirmingExcludeApplicationId = $applicationId;
+    }
+
+    /**
+     * Close the exclude application modal.
+     */
+    public function closeExcludeApplicationModal(): void
+    {
+        $this->confirmingExcludeApplicationId = null;
+    }
+
+    /**
+     * Open the include-in-backups confirmation modal for a standalone application.
+     */
+    public function confirmIncludeApplication(int $applicationId): void
+    {
+        $this->confirmingIncludeApplicationId = $applicationId;
+    }
+
+    /**
+     * Close the include application modal.
+     */
+    public function closeIncludeApplicationModal(): void
+    {
+        $this->confirmingIncludeApplicationId = null;
+    }
+
+    /**
+     * Exclude a standalone application from backups.
+     *
+     * Sets Application.backup_excluded_at.
+     */
+    public function excludeApplication(int $applicationId, AuditLogger $audit): void
+    {
+        $this->authorize('update', $this->server);
+
+        $application = Application::findOrFail($applicationId);
+
+        if ($application->backup_excluded_at !== null) {
+            Flux::toast(variant: 'info', text: __('This application is already excluded from backups.'));
+
+            $this->closeExcludeApplicationModal();
+
+            return;
+        }
+
+        $application->backup_excluded_at = now();
+        $application->save();
+
+        $audit->record(AuditAction::BACKUP_EXCLUSION_EXCLUDE, AuditResult::SUCCESS, Application::class, $application->id, $application->displayName(), [
+            'server_id' => $this->server->id,
+            'compose_project' => $application->compose_project,
+            'compose_working_dir' => $application->compose_working_dir,
+            'compose_service' => $application->compose_service,
+        ]);
+
+        // Unset computed state to refresh the UI
+        unset($this->applications, $this->storageItems, $this->nonStaleItems, $this->staleItems);
+
+        $this->closeExcludeApplicationModal();
+
+        Flux::toast(variant: 'success', text: __('Application excluded from backups.'));
+    }
+
+    /**
+     * Include a previously excluded standalone application in backups.
+     *
+     * Clears Application.backup_excluded_at.
+     */
+    public function includeApplication(int $applicationId, AuditLogger $audit): void
+    {
+        $this->authorize('update', $this->server);
+
+        $application = Application::findOrFail($applicationId);
+
+        if ($application->backup_excluded_at === null) {
+            Flux::toast(variant: 'info', text: __('This application is not excluded from backups.'));
+
+            $this->closeIncludeApplicationModal();
+
+            return;
+        }
+
+        $application->backup_excluded_at = null;
+        $application->save();
+
+        $audit->record(AuditAction::BACKUP_EXCLUSION_INCLUDE, AuditResult::SUCCESS, Application::class, $application->id, $application->displayName(), [
+            'server_id' => $this->server->id,
+            'compose_project' => $application->compose_project,
+            'compose_working_dir' => $application->compose_working_dir,
+            'compose_service' => $application->compose_service,
+        ]);
+
+        // Unset computed state to refresh the UI
+        unset($this->applications, $this->storageItems, $this->nonStaleItems, $this->staleItems);
+
+        $this->closeIncludeApplicationModal();
+
+        Flux::toast(variant: 'success', text: __('Application included in backups.'));
+    }
+
+    /**
+     * Check if a compose stack is excluded from backups.
+     */
+    public function isStackExcluded(string $composeProject, string $composeWorkingDir): bool
+    {
+        return BackupExclusion::where('server_id', $this->server->id)->where('compose_project', $composeProject)->where('compose_working_dir', $composeWorkingDir)->exists();
+    }
+
+    /**
+     * Check if a standalone application is excluded from backups.
+     */
+    public function isApplicationExcluded(int $applicationId): bool
+    {
+        $application = Application::find($applicationId);
+
+        return $application?->backup_excluded_at !== null;
+    }
 };
 ?>
 
@@ -1308,6 +1562,7 @@ new #[Title('Server')] class extends Component {
                             @php
                                 [$composeProject, $composeWorkingDir] = explode('|', $key, 2);
                                 $serviceCount = $apps->count();
+                                $isStackExcluded = $this->isStackExcluded($composeProject, $composeWorkingDir);
                             @endphp
                             <flux:table.row :key="'stack-header-'.$composeProject.
                             '-'.$composeWorkingDir" data-test="compose-stack-header" class="bg-zinc-50 dark:bg-zinc-800/50">
@@ -1321,10 +1576,27 @@ new #[Title('Server')] class extends Component {
                                                     <flux:text class="text-xs text-zinc-500 dark:text-zinc-400 ml-2">{{ $composeWorkingDir }}</flux:text>
                                                 @endif
                                             </div>
+                                            @if ($isStackExcluded)
+                                                <flux:badge color="amber" size="sm" class="shrink-0">
+                                                    {{ __('Excluded from backups') }}
+                                                </flux:badge>
+                                            @endif
                                         </div>
-                                        <flux:badge color="indigo" size="sm" class="shrink-0">
-                                            {{ $serviceCount }} {{ Str::plural(__('service'), $serviceCount) }}
-                                        </flux:badge>
+                                        <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+                                            <flux:badge color="indigo" size="sm" class="shrink-0">
+                                                {{ $serviceCount }} {{ Str::plural(__('service'), $serviceCount) }}
+                                            </flux:badge>
+                                            {{-- Exclude/Include stack action --}}
+                                            @if ($isStackExcluded)
+                                                <flux:button wire:click="confirmIncludeStack('{{ $composeProject }}', '{{ $composeWorkingDir }}')" variant="outline" size="sm" data-test="stack-include-backups" icon="archive-box">
+                                                    {{ __('Include in backups') }}
+                                                </flux:button>
+                                            @else
+                                                <flux:button wire:click="confirmExcludeStack('{{ $composeProject }}', '{{ $composeWorkingDir }}')" variant="outline" size="sm" data-test="stack-exclude-backups" icon="archive-box">
+                                                    {{ __('Exclude from backups') }}
+                                                </flux:button>
+                                            @endif
+                                        </div>
                                     </div>
                                 </flux:table.cell>
                             </flux:table.row>
@@ -1509,9 +1781,29 @@ new #[Title('Server')] class extends Component {
 
                                 <flux:table.cell>
                                     @if ($this->editingApplicationId !== $application->id)
-                                        <flux:button wire:click="startEditing({{ $application->id }})" variant="outline" size="sm" data-test="application-edit">
-                                            {{ __('Edit') }}
-                                        </flux:button>
+                                        <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+                                            {{-- Exclude/Include application action --}}
+                                            @php $isAppExcluded = $this->isApplicationExcluded($application->id); @endphp
+                                            @if ($isAppExcluded)
+                                                <flux:button wire:click="confirmIncludeApplication({{ $application->id }})" variant="outline" size="sm" data-test="application-include-backups" icon="archive-box">
+                                                    {{ __('Include in backups') }}
+                                                </flux:button>
+                                            @else
+                                                <flux:button wire:click="confirmExcludeApplication({{ $application->id }})" variant="outline" size="sm" data-test="application-exclude-backups" icon="archive-box">
+                                                    {{ __('Exclude from backups') }}
+                                                </flux:button>
+                                            @endif
+
+                                            <flux:button wire:click="startEditing({{ $application->id }})" variant="outline" size="sm" data-test="application-edit">
+                                                {{ __('Edit') }}
+                                            </flux:button>
+                                        </div>
+
+                                        @if ($isAppExcluded)
+                                            <flux:badge color="amber" size="sm" class="mt-1 sm:mt-0 shrink-0">
+                                                {{ __('Excluded from backups') }}
+                                            </flux:badge>
+                                        @endif
                                     @endif
                                 </flux:table.cell>
                             </flux:table.row>
@@ -2023,6 +2315,192 @@ new #[Title('Server')] class extends Component {
 
                     <flux:button wire:click="dismissApplication({{ $dismissApp->id }})" variant="danger" data-test="application-dismiss-confirm">
                         {{ __('Dismiss') }}
+                    </flux:button>
+                </div>
+            </div>
+        @endif
+    </flux:modal>
+
+    {{-- Exclude Stack Modal --}}
+    <flux:modal name="confirm-exclude-stack" class="max-w-lg" wire:model="confirmingExcludeStackKey" @close="closeExcludeStackModal">
+        @php
+            [$excludeComposeProject, $excludeComposeWorkingDir] = $this->confirmingExcludeStackKey ? explode('|', $this->confirmingExcludeStackKey, 2) : [null, null];
+            $excludeApps = $excludeComposeProject ? $this->server->applications()->where('compose_project', $excludeComposeProject)->where('compose_working_dir', $excludeComposeWorkingDir)->whereNull('archived_at')->get() : collect();
+            $excludeServiceNames = $excludeApps->pluck('compose_service')->filter()->values()->all();
+        @endphp
+        @if ($excludeComposeProject)
+            <div class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Exclude this stack from backups?') }}</flux:heading>
+
+                    <flux:subheading class="mt-2">
+                        {{ __('You are about to exclude') }} <strong>{{ $excludeComposeProject }}</strong>
+                        @if ($excludeComposeWorkingDir !== '')
+                            {{ __(' (') }}{{ $excludeComposeWorkingDir }}{{ __('') }}
+                        @endif
+                        {{ __(' from backups.') }}
+                    </flux:subheading>
+
+                    @if ($excludeServiceNames)
+                        <div class="mt-3">
+                            <flux:text class="text-sm font-medium text-zinc-700 dark:text-zinc-300">{{ __('Affected services:') }}</flux:text>
+                            <ul class="mt-1 list-disc list-inside text-sm text-zinc-600 dark:text-zinc-400">
+                                @foreach ($excludeServiceNames as $service)
+                                    <li>{{ $service }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
+
+                    <div class="mt-4 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 ring-1 ring-amber-200 dark:ring-amber-900">
+                        <flux:text class="text-sm text-amber-700 dark:text-amber-300">
+                            {{ __('This will stop backing up the stack\'s storage items, compose files, and database dumps. The data remains on the server but will not be included in future backups.') }}
+                        </flux:text>
+                    </div>
+                </div>
+
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:modal.close>
+                        <flux:button variant="filled" data-test="stack-exclude-cancel">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
+
+                    <flux:button wire:click="excludeStack('{{ $excludeComposeProject }}', '{{ $excludeComposeWorkingDir }}')" variant="danger" data-test="stack-exclude-confirm">
+                        {{ __('Exclude from backups') }}
+                    </flux:button>
+                </div>
+            </div>
+        @endif
+    </flux:modal>
+
+    {{-- Include Stack Modal --}}
+    <flux:modal name="confirm-include-stack" class="max-w-lg" wire:model="confirmingIncludeStackKey" @close="closeIncludeStackModal">
+        @php
+            [$includeComposeProject, $includeComposeWorkingDir] = $this->confirmingIncludeStackKey ? explode('|', $this->confirmingIncludeStackKey, 2) : [null, null];
+            $includeApps = $includeComposeProject ? $this->server->applications()->where('compose_project', $includeComposeProject)->where('compose_working_dir', $includeComposeWorkingDir)->whereNull('archived_at')->get() : collect();
+            $includeServiceNames = $includeApps->pluck('compose_service')->filter()->values()->all();
+        @endphp
+        @if ($includeComposeProject)
+            <div class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Include this stack in backups?') }}</flux:heading>
+
+                    <flux:subheading class="mt-2">
+                        {{ __('You are about to include') }} <strong>{{ $includeComposeProject }}</strong>
+                        @if ($includeComposeWorkingDir !== '')
+                            {{ __(' (') }}{{ $includeComposeWorkingDir }}{{ __('') }}
+                        @endif
+                        {{ __(' in backups.') }}
+                    </flux:subheading>
+
+                    @if ($includeServiceNames)
+                        <div class="mt-3">
+                            <flux:text class="text-sm font-medium text-zinc-700 dark:text-zinc-300">{{ __('Affected services:') }}</flux:text>
+                            <ul class="mt-1 list-disc list-inside text-sm text-zinc-600 dark:text-zinc-400">
+                                @foreach ($includeServiceNames as $service)
+                                    <li>{{ $service }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
+
+                    <div class="mt-4 p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 ring-1 ring-emerald-200 dark:ring-emerald-900">
+                        <flux:text class="text-sm text-emerald-700 dark:text-emerald-300">
+                            {{ __('This will resume backing up the stack\'s storage items, compose files, and database dumps in future backups.') }}
+                        </flux:text>
+                    </div>
+                </div>
+
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:modal.close>
+                        <flux:button variant="filled" data-test="stack-include-cancel">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
+
+                    <flux:button wire:click="includeStack('{{ $includeComposeProject }}', '{{ $includeComposeWorkingDir }}')" variant="primary" data-test="stack-include-confirm">
+                        {{ __('Include in backups') }}
+                    </flux:button>
+                </div>
+            </div>
+        @endif
+    </flux:modal>
+
+    {{-- Exclude Application Modal --}}
+    <flux:modal name="confirm-exclude-application" class="max-w-lg" wire:model="confirmingExcludeApplicationId" @close="closeExcludeApplicationModal">
+        @php
+            $excludeApp = $this->confirmingExcludeApplicationId ? \App\Models\Application::find($this->confirmingExcludeApplicationId) : null;
+        @endphp
+        @if ($excludeApp)
+            <div class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Exclude this application from backups?') }}</flux:heading>
+
+                    <flux:subheading class="mt-2">
+                        {{ __('You are about to exclude') }} <strong>{{ $excludeApp->displayName() }}</strong> {{ __('from backups.') }}
+                    </flux:subheading>
+
+                    @if ($excludeApp->compose_service)
+                        <div class="mt-2">
+                            <flux:text class="text-sm text-zinc-600 dark:text-zinc-400">
+                                {{ __('Compose service:') }} <code>{{ $excludeApp->compose_service }}</code>
+                            </flux:text>
+                        </div>
+                    @endif
+
+                    <div class="mt-4 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 ring-1 ring-amber-200 dark:ring-amber-900">
+                        <flux:text class="text-sm text-amber-700 dark:text-amber-300">
+                            {{ __('This will stop backing up the application\'s storage items, compose files, and database dumps. The data remains on the server but will not be included in future backups.') }}
+                        </flux:text>
+                    </div>
+                </div>
+
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:modal.close>
+                        <flux:button variant="filled" data-test="application-exclude-cancel">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
+
+                    <flux:button wire:click="excludeApplication({{ $excludeApp->id }})" variant="danger" data-test="application-exclude-confirm">
+                        {{ __('Exclude from backups') }}
+                    </flux:button>
+                </div>
+            </div>
+        @endif
+    </flux:modal>
+
+    {{-- Include Application Modal --}}
+    <flux:modal name="confirm-include-application" class="max-w-lg" wire:model="confirmingIncludeApplicationId" @close="closeIncludeApplicationModal">
+        @php
+            $includeApp = $this->confirmingIncludeApplicationId ? \App\Models\Application::find($this->confirmingIncludeApplicationId) : null;
+        @endphp
+        @if ($includeApp)
+            <div class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Include this application in backups?') }}</flux:heading>
+
+                    <flux:subheading class="mt-2">
+                        {{ __('You are about to include') }} <strong>{{ $includeApp->displayName() }}</strong> {{ __('in backups.') }}
+                    </flux:subheading>
+
+                    @if ($includeApp->compose_service)
+                        <div class="mt-2">
+                            <flux:text class="text-sm text-zinc-600 dark:text-zinc-400">
+                                {{ __('Compose service:') }} <code>{{ $includeApp->compose_service }}</code>
+                            </flux:text>
+                        </div>
+                    @endif
+
+                    <div class="mt-4 p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 ring-1 ring-emerald-200 dark:ring-emerald-900">
+                        <flux:text class="text-sm text-emerald-700 dark:text-emerald-300">
+                            {{ __('This will resume backing up the application\'s storage items, compose files, and database dumps in future backups.') }}
+                        </flux:text>
+                    </div>
+                </div>
+
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:modal.close>
+                        <flux:button variant="filled" data-test="application-include-cancel">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
+
+                    <flux:button wire:click="includeApplication({{ $includeApp->id }})" variant="primary" data-test="application-include-confirm">
+                        {{ __('Include in backups') }}
                     </flux:button>
                 </div>
             </div>

@@ -11,6 +11,7 @@ use App\Models\ApplicationIdentityProposal;
 use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\BackupDestination;
+use App\Models\BackupExclusion;
 use App\Models\BackupPlan;
 use App\Models\BackupRepository;
 use App\Models\DiskUsageSnapshot;
@@ -2429,4 +2430,52 @@ test('applications table groups services by compose stack with header showing pr
 
     // Verify standalone app does NOT have a compose stack header
     // (we can't easily test "not preceded by header" but we can verify the header count is 2)
+});
+
+test('excluding a stack writes one exclusion and audits; including deletes', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $app = Application::factory()->create(['server_id' => $server->id, 'compose_project' => 'mystack', 'compose_working_dir' => '/opt/mystack', 'compose_service' => 'web', 'archived_at' => null]);
+    StorageItem::factory()->forApplication($app, 'mystack_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('excludeStack', 'mystack', '/opt/mystack')
+        ->assertSee('Excluded from backups');
+
+    expect(BackupExclusion::where('server_id', $server->id)->where('compose_project', 'mystack')->where('compose_working_dir', '/opt/mystack')->count())->toBe(1);
+    expect(AuditLog::where('action', AuditAction::BACKUP_EXCLUSION_EXCLUDE->value)->count())->toBe(1);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('includeStack', 'mystack', '/opt/mystack')
+        ->assertDontSee('Excluded from backups');
+
+    expect(BackupExclusion::where('server_id', $server->id)->where('compose_project', 'mystack')->where('compose_working_dir', '/opt/mystack')->count())->toBe(0);
+    expect(AuditLog::where('action', AuditAction::BACKUP_EXCLUSION_INCLUDE->value)->count())->toBe(1);
+});
+
+test('excluding a standalone application sets backup_excluded_at and audits', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $app = Application::factory()->create(['server_id' => $server->id, 'compose_project' => null, 'compose_working_dir' => null, 'backup_excluded_at' => null]);
+    StorageItem::factory()->forApplication($app, 'app_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('excludeApplication', $app->id)
+        ->assertSee('Excluded from backups');
+
+    $app->refresh();
+    expect($app->backup_excluded_at)->not->toBeNull();
+    expect(AuditLog::where('action', AuditAction::BACKUP_EXCLUSION_EXCLUDE->value)->count())->toBeGreaterThanOrEqual(1);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('includeApplication', $app->id)
+        ->assertDontSee('Excluded from backups');
+
+    $app->refresh();
+    expect($app->backup_excluded_at)->toBeNull();
+    expect(AuditLog::where('action', AuditAction::BACKUP_EXCLUSION_INCLUDE->value)->count())->toBeGreaterThanOrEqual(1);
 });

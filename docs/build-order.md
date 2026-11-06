@@ -731,3 +731,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-06 task-711 Honor backup exclusions in compose staging and dumps
 - 2026-11-06 task-712 Group the Applications table by compose stack
 - 2026-11-06 task-715 Consolidate the identity-label hint into one table note
+- 2026-11-06 task-713 Exclude a stack or standalone application from backups
