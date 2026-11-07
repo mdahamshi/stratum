@@ -86,7 +86,8 @@ it('happy path: PASSED with rto_seconds when container is healthy', function ():
         ->and($run->rto_seconds)->toBeInt()->toBeGreaterThanOrEqual(0)
         ->and($run->started_at)->not->toBeNull()
         ->and($run->completed_at)->not->toBeNull()
-        ->and($run->results['health_check'])->toBe('healthy');
+        ->and($run->results['health_check'])->toBe('healthy')
+        ->and($run->results)->not->toHaveKey('failure');
 
     // Scratch container launched with application image
     $runCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
@@ -241,7 +242,11 @@ it('FAILED when no HEALTHCHECK and container exits non-zero', function (): void 
         ->and($child->health_check)->toBe('exited')
         ->and($child->error)->not->toBeEmpty()
         ->and($child->error)->toContain('1')
-        ->and($child->failure_class)->toBe(RestoreTestFailureClass::ContainerStart);
+        ->and($child->failure_class)->toBe(RestoreTestFailureClass::ContainerStart)
+        ->and($run->results['failure']['class'])->toBe('container_start')
+        ->and($run->results['failure']['label'])->toBe('Container startup failure')
+        ->and($run->results['failure']['retryable'])->toBeFalse()
+        ->and($run->results['failure']['application'])->toBe($child->application_name);
 });
 
 it('FAILED when scratch container fails to launch', function (): void {

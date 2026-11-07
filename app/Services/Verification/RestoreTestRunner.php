@@ -168,6 +168,8 @@ class RestoreTestRunner
      */
     public function finalize(VerificationRun $run): void
     {
+        $this->syncFailureSummary($run);
+
         $children = $run->applications()->orderBy('id')->get();
 
         $passed = $children->isNotEmpty() && $children->every(
@@ -185,6 +187,7 @@ class RestoreTestRunner
         if ($passed) {
             $results['health_check'] = 'healthy';
             unset($results['error']);
+            unset($results['failure']);
         } else {
             $failedChildren = $children->filter(
                 fn (VerificationRunApplication $child): bool => $child->status === VerificationRunApplicationStatus::FAILED
@@ -286,6 +289,8 @@ class RestoreTestRunner
                 'completed_at' => now(),
             ]);
 
+            $this->syncFailureSummary($run);
+
             throw new \RuntimeException('Application no longer exists');
         }
 
@@ -306,6 +311,8 @@ class RestoreTestRunner
                 'completed_at' => now(),
             ]);
 
+            $this->syncFailureSummary($run);
+
             throw $e;
         }
 
@@ -319,6 +326,8 @@ class RestoreTestRunner
             'failure_class' => $result['failure_class'],
             'completed_at' => now(),
         ]);
+
+        $this->syncFailureSummary($run);
 
         return $run->applications()
             ->where('status', VerificationRunApplicationStatus::PENDING)
@@ -790,6 +799,47 @@ class RestoreTestRunner
         }
 
         return $value;
+    }
+
+    /**
+     * Re-derive the run-level `failure` summary from its child rows.
+     *
+     * Picks the first FAILED child whose failure_class is non-null and merges
+     * a `failure` array (class/label/hint/retryable/application) into results;
+     * when no such child exists, unsets results['failure']. The run is written
+     * only when the computed value differs from the persisted one.
+     */
+    private function syncFailureSummary(VerificationRun $run): void
+    {
+        $children = $run->applications()->orderBy('id')->get();
+
+        $classified = $children->first(
+            fn (VerificationRunApplication $child): bool => $child->status === VerificationRunApplicationStatus::FAILED
+                && $child->failure_class !== null
+        );
+
+        $results = $run->results ?? [];
+
+        if ($classified === null) {
+            $computed = null;
+            unset($results['failure']);
+        } else {
+            $failureClass = $classified->failure_class;
+            $computed = [
+                'class' => $failureClass->value,
+                'label' => $failureClass->label(),
+                'hint' => $failureClass->hint(),
+                'retryable' => $failureClass->isRetryable(),
+                'application' => $classified->application_name,
+            ];
+            $results['failure'] = $computed;
+        }
+
+        $current = $run->results['failure'] ?? null;
+
+        if ($computed !== $current) {
+            $run->update(['results' => $results]);
+        }
     }
 
     /**
