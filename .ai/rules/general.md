@@ -29,6 +29,11 @@ Run before marking a task done; the three gates (pint, phpstan, pest) run on eve
 - Recovery Score math needs a test for each component and each modifier (staleness cap, unknown-data penalty) independently, plus the two worked examples in verification-model.md section 5 as regression tests.
 - Don't mock ServerExecutor responses with made-up output — base fixtures on real `docker inspect` / `lsblk` / `findmnt` output shapes.
 
+## UI assertions target behavior, not styling
+- A page/feature test asserts an app-owned hook (`data-test`), visible text, or an ARIA role/value — never a Tailwind utility string (`animate-spin text-zinc-400`, `bg-amber-400/25`).
+- A page test never asserts a vendor marker (`data-flux-*`). A component-contract test (the component is the test's subject) may assert the markup the component promises its consumers; prefer an app-owned `data-test` hook when adding one.
+- Removal test: if deleting the asserted markup leaves every gate green and no other test red, the assertion was a change-detector — delete it. Otherwise keep it and rewrite it to a hook/text/ARIA assertion.
+
 ## A Pest group excluded from the default suite has ZERO gate coverage
 Groups like `e2e-live` are excluded in `phpunit.xml`, so the default suite never runs them —
 a group that is dead at HEAD (fatal in `beforeAll`, namespace/file-path mismatch) survives
