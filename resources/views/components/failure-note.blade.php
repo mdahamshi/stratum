@@ -13,7 +13,7 @@
             @endif
         </div>
         @if ($text !== null && trim((string) $text) !== '')
-            <flux:button variant="ghost" size="xs" x-data="{ copied: false }" x-on:click="navigator.clipboard?.writeText(@js($text)); copied = true; setTimeout(() => copied = false, 2000)" data-test="copy-failure-note" aria-label="{{ __('Copy error output') }}">
+            <flux:button variant="ghost" size="xs" class="shrink-0" x-data="{ copied: false }" x-on:click="navigator.clipboard?.writeText(@js($text)); copied = true; setTimeout(() => copied = false, 2000)" data-test="copy-failure-note" aria-label="{{ __('Copy error output') }}">
                 <flux:icon.clipboard-document variant="mini" x-show="!copied" class="size-4" />
                 <flux:icon.clipboard-document-check variant="mini" x-show="copied" class="size-4 text-green-600" />
             </flux:button>

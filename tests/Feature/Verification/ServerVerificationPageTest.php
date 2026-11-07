@@ -640,7 +640,7 @@ it('shows health_check and disk_space for passed run when present', function ():
         ->assertSee('health_check')
         ->assertSee('ok')
         ->assertSee('disk_space')
-        ->assertSee('space-y-1 font-mono text-sm break-all', false);
+        ->assertSee('whitespace-pre-wrap break-all font-mono text-sm', false);
 });
 
 it('renders the verification history table as a horizontally scrollable region', function (): void {
@@ -966,4 +966,103 @@ it('renders the placeholder and no copy button for a failed run without an error
 
     expect($html)->toContain('Run failed — no error output was captured.')
         ->and($html)->not->toContain('data-test="copy-failure-note"');
+});
+
+it('wraps a long application error and exposes a copy button carrying the full error', function (): void {
+    $f = makeVerificationPageServer();
+
+    $error = 'restore failed: '.str_repeat('permission denied ', 40);
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+        'results' => ['health_check' => 'healthy'],
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_name' => 'Immich',
+        'status' => VerificationRunApplicationStatus::FAILED,
+        'health_check' => 'unhealthy',
+        'rto_seconds' => 90,
+        'error' => $error,
+    ]);
+
+    $this->actingAs($f['user']);
+    $html = Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleRunDetails', $run->id)
+        ->html();
+
+    expect($html)->toContain('whitespace-pre-wrap break-all font-mono text-sm')
+        ->and($html)->toContain('overflow-y-auto');
+
+    preg_match('/^.*aria-label="'.preg_quote(__('Copy'), '/').'"[^>]*>.*$/m', $html, $matches);
+    // fallback: match the line carrying the copy button
+    if (empty($matches[0])) {
+        preg_match('/^.*navigator\.clipboard\?\.\writeText.*$/m', $html, $matches);
+    }
+    expect($matches[0] ?? '')->toContain($error);
+});
+
+it('renders the placeholder and no copy button for a null application error', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+        'results' => [],
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_name' => 'Jellyfin',
+        'status' => VerificationRunApplicationStatus::PASSED,
+        'health_check' => 'healthy',
+        'rto_seconds' => 120,
+        'error' => null,
+    ]);
+
+    $this->actingAs($f['user']);
+    $html = Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleRunDetails', $run->id)
+        ->html();
+
+    expect($html)->toContain('—')
+        ->and($html)->not->toContain('navigator.clipboard?.writeText(');
+});
+
+it('wraps a long results value and exposes a copy button carrying the full results text', function (): void {
+    $f = makeVerificationPageServer();
+
+    $longValue = str_repeat('healthy-', 40);
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+        'results' => [
+            'health_check' => $longValue,
+        ],
+    ]);
+
+    $this->actingAs($f['user']);
+    $html = Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleRunDetails', $run->id)
+        ->html();
+
+    expect($html)->toContain('whitespace-pre-wrap break-all font-mono text-sm')
+        ->and($html)->toContain('overflow-y-auto');
+
+    $resultLines = 'health_check: '.$longValue;
+
+    preg_match('/^.*navigator\.clipboard\?\.\writeText.*$/m', $html, $matches);
+    expect($matches[0] ?? '')->toContain($longValue);
 });

@@ -473,6 +473,20 @@ new #[Title('Verification')] class extends Component {
                                             $isFailed = $run->status === \App\Enums\VerificationRunStatus::FAILED;
                                             $error = $isFailed && isset($runResults['error']) ? $runResults['error'] : null;
                                             $hasError = is_string($error) && trim($error) !== '';
+
+                                            $resultLines = [];
+                                            if (isset($runResults['health_check'])) {
+                                                $resultLines[] = 'health_check: ' . $runResults['health_check'];
+                                            }
+                                            if (isset($runResults['disk_space'])) {
+                                                $diskSpaceValue = is_array($runResults['disk_space']) ? json_encode($runResults['disk_space']) : $runResults['disk_space'];
+                                                $resultLines[] = 'disk_space: ' . $diskSpaceValue;
+                                            }
+                                            if (isset($runResults['restore_safety'])) {
+                                                $restoreSafetyValue = is_array($runResults['restore_safety']) ? json_encode($runResults['restore_safety']) : $runResults['restore_safety'];
+                                                $resultLines[] = 'restore_safety: ' . $restoreSafetyValue;
+                                            }
+                                            $resultLines = implode("\n", $resultLines);
                                         @endphp
 
                                         @if ($isFailed)
@@ -513,7 +527,7 @@ new #[Title('Verification')] class extends Component {
                                                                         <span class="text-zinc-400">—</span>
                                                                     @endif
                                                                 </flux:table.cell>
-                                                                <flux:table.cell>{{ $child->error ?? '—' }}</flux:table.cell>
+                                                                <flux:table.cell><x-copyable-text :text="$child->error" /></flux:table.cell>
                                                             </flux:table.row>
                                                         @endforeach
                                                     </flux:table.rows>
@@ -525,7 +539,7 @@ new #[Title('Verification')] class extends Component {
                                             <div class="p-4 rounded-lg bg-white dark:bg-zinc-900 ring-1 ring-zinc-200 dark:ring-zinc-700">
                                                 <flux:text class="text-xs uppercase tracking-wide text-zinc-400 mb-2">
                                                     {{ __('Results') }}</flux:text>
-                                                <div class="space-y-1 font-mono text-sm break-all">
+                                                <x-copyable-text :copy-text="$resultLines" max-height="max-h-32">
                                                     @if (isset($runResults['health_check']))
                                                         <div><span class="text-zinc-500">health_check:</span> {{ $runResults['health_check'] }}</div>
                                                     @endif
@@ -535,7 +549,7 @@ new #[Title('Verification')] class extends Component {
                                                     @if (isset($runResults['restore_safety']))
                                                         <div><span class="text-zinc-500">restore_safety:</span> {{ is_array($runResults['restore_safety']) ? json_encode($runResults['restore_safety']) : $runResults['restore_safety'] }}</div>
                                                     @endif
-                                                </div>
+                                                </x-copyable-text>
                                             </div>
                                         @endif
                                     </div>
