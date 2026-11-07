@@ -474,9 +474,15 @@ new #[Title('Server')] class extends Component {
      * @return array<int, string>
      */
     #[Computed]
+    public function naming(): array
+    {
+        return ApplicationNaming::resolve($this->server->id, ApplicationNaming::factsFor($this->server->applications));
+    }
+
+    #[Computed]
     public function applicationDefaults(): array
     {
-        return ApplicationNaming::defaultsFor($this->server->id, ApplicationNaming::factsFor($this->server->applications));
+        return $this->naming['defaults'];
     }
 
     /**
@@ -487,7 +493,7 @@ new #[Title('Server')] class extends Component {
     #[Computed]
     public function stackLabels(): array
     {
-        return ApplicationNaming::resolve($this->server->id, ApplicationNaming::factsFor($this->server->applications))['stacks'];
+        return $this->naming['stacks'];
     }
 
     /**
@@ -974,7 +980,7 @@ new #[Title('Server')] class extends Component {
         $this->editingApplicationId = null;
         $this->editingName = '';
 
-        unset($this->applications, $this->applicationDefaults);
+        unset($this->applications, $this->naming);
 
         Flux::toast(variant: 'success', text: __('Application name updated.'));
     }
@@ -1033,7 +1039,7 @@ new #[Title('Server')] class extends Component {
         $this->editingApplicationId = null;
         $this->editingName = '';
 
-        unset($this->applications, $this->applicationDefaults);
+        unset($this->applications, $this->naming);
 
         Flux::toast(variant: 'success', text: __('Application name reset to default.'));
     }
@@ -1126,7 +1132,7 @@ new #[Title('Server')] class extends Component {
         $this->editingStackKey = null;
         $this->editingStackName = '';
 
-        unset($this->applications, $this->stackLabels);
+        unset($this->applications, $this->naming);
 
         Flux::toast(variant: 'success', text: __('Stack name updated.'));
     }
@@ -1177,7 +1183,7 @@ new #[Title('Server')] class extends Component {
         $this->editingStackKey = null;
         $this->editingStackName = '';
 
-        unset($this->applications, $this->stackLabels);
+        unset($this->applications, $this->naming);
 
         Flux::toast(variant: 'success', text: __('Stack name reset to default.'));
     }
@@ -1302,7 +1308,7 @@ new #[Title('Server')] class extends Component {
         ]);
 
         // Unset relevant computed state
-        unset($this->applications, $this->applicationDefaults, $this->staleItems, $this->pendingIdentityProposals, $this->storageItems, $this->nonStaleItems);
+        unset($this->applications, $this->naming, $this->staleItems, $this->pendingIdentityProposals, $this->storageItems, $this->nonStaleItems);
 
         $this->confirmingDismissApplicationId = null;
 
