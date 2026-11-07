@@ -23,7 +23,7 @@ final class BackupExclusionResolver
         $stackExclusions = ComposeStack::where('server_id', $server->getKey())
             ->whereNotNull('excluded_at')
             ->get()
-            ->keyBy(fn (ComposeStack $e): string => $e->compose_project.':'.$e->compose_working_dir)
+            ->keyBy(fn (ComposeStack $e): string => ComposeStack::keyFor($e->compose_project, $e->compose_working_dir))
             ->all();
 
         // Load application IDs that have backup_excluded_at set (and no compose_project)

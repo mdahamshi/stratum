@@ -42,4 +42,15 @@ class ComposeStack extends Model
     {
         return $this->belongsTo(Server::class);
     }
+
+    /**
+     * Build a delimiter-safe stack key from a compose project and working dir.
+     *
+     * Uses NUL as the separator so project/working-dir values containing
+     * ":" or "|" cannot collide or be confused with the delimiter.
+     */
+    public static function keyFor(string $composeProject, ?string $composeWorkingDir): string
+    {
+        return $composeProject."\0".($composeWorkingDir ?? '');
+    }
 }

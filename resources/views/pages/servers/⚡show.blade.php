@@ -68,7 +68,7 @@ new #[Title('Server')] class extends Component {
 
     public string $editingName = '';
 
-    public ?string $editingStackKey = null; // "compose_project|compose_working_dir"
+    public ?string $editingStackKey = null; // ComposeStack::keyFor(compose_project, compose_working_dir)
 
     public string $editingStackName = '';
 
@@ -82,7 +82,7 @@ new #[Title('Server')] class extends Component {
     public array $identityCandidateSelection = [];
 
     // Backup exclusion modal state
-    public ?string $confirmingExcludeStackKey = null; // "compose_project|compose_working_dir"
+    public ?string $confirmingExcludeStackKey = null; // ComposeStack::keyFor(compose_project, compose_working_dir)
     public ?string $confirmingIncludeStackKey = null;
 
     public ?int $confirmingExcludeApplicationId = null;
@@ -1042,12 +1042,12 @@ new #[Title('Server')] class extends Component {
     {
         $this->authorize('update', $this->server);
 
-        $this->editingStackKey = $composeProject . '|' . $composeWorkingDir;
+        $this->editingStackKey = ComposeStack::keyFor($composeProject, $composeWorkingDir);
 
         // Get the current stack label (override or computed)
         $stack = ComposeStack::where('server_id', $this->server->id)->where('compose_project', $composeProject)->where('compose_working_dir', $composeWorkingDir)->first();
 
-        $computedLabel = $this->stackLabels[$composeProject . "\0" . $composeWorkingDir] ?? $composeProject;
+        $computedLabel = $this->stackLabels[ComposeStack::keyFor($composeProject, $composeWorkingDir)] ?? $composeProject;
 
         $this->editingStackName = $stack?->name_override ?? $computedLabel;
     }
@@ -1061,7 +1061,7 @@ new #[Title('Server')] class extends Component {
             return;
         }
 
-        [$composeProject, $composeWorkingDir] = explode('|', $this->editingStackKey, 2);
+        [$composeProject, $composeWorkingDir] = explode("\0", $this->editingStackKey, 2);
 
         $this->authorize('update', $this->server);
 
@@ -1090,11 +1090,11 @@ new #[Title('Server')] class extends Component {
 
         // If the stack already existed, update the name_override
         if ($stack->wasRecentlyCreated === false) {
-            $oldLabel = $stack->name_override ?? ($this->stackLabels[$composeProject . "\0" . $composeWorkingDir] ?? $composeProject);
+            $oldLabel = $stack->name_override ?? ($this->stackLabels[ComposeStack::keyFor($composeProject, $composeWorkingDir)] ?? $composeProject);
             $stack->name_override = trim($this->editingStackName);
             $stack->save();
         } else {
-            $oldLabel = $this->stackLabels[$composeProject . "\0" . $composeWorkingDir] ?? $composeProject;
+            $oldLabel = $this->stackLabels[ComposeStack::keyFor($composeProject, $composeWorkingDir)] ?? $composeProject;
         }
 
         $newLabel = $stack->name_override;
@@ -1140,7 +1140,7 @@ new #[Title('Server')] class extends Component {
         }
 
         $oldLabel = $stack->name_override;
-        $newLabel = $this->stackLabels[$composeProject . "\0" . $composeWorkingDir] ?? $composeProject;
+        $newLabel = $this->stackLabels[ComposeStack::keyFor($composeProject, $composeWorkingDir)] ?? $composeProject;
 
         // Delete the row if excluded_at is null, otherwise just clear name_override
         if ($stack->excluded_at === null) {
@@ -1295,7 +1295,7 @@ new #[Title('Server')] class extends Component {
      */
     public function confirmExcludeStack(string $composeProject, string $composeWorkingDir): void
     {
-        $this->confirmingExcludeStackKey = $composeProject . '|' . $composeWorkingDir;
+        $this->confirmingExcludeStackKey = ComposeStack::keyFor($composeProject, $composeWorkingDir);
     }
 
     /**
@@ -1311,7 +1311,7 @@ new #[Title('Server')] class extends Component {
      */
     public function confirmIncludeStack(string $composeProject, string $composeWorkingDir): void
     {
-        $this->confirmingIncludeStackKey = $composeProject . '|' . $composeWorkingDir;
+        $this->confirmingIncludeStackKey = ComposeStack::keyFor($composeProject, $composeWorkingDir);
     }
 
     /**
@@ -1722,7 +1722,7 @@ new #[Title('Server')] class extends Component {
                         @php
                             // Group applications by (compose_project, compose_working_dir) using NUL separator
                             // Applications with null compose_project are "standalone" and render without a header
-                            $stacked = $this->applications->filter(fn($app) => $app->compose_project !== null)->groupBy(fn($app) => $app->compose_project . "\0" . ($app->compose_working_dir ?? ''));
+                            $stacked = $this->applications->filter(fn($app) => $app->compose_project !== null)->groupBy(fn($app) => ComposeStack::keyFor((string) $app->compose_project, $app->compose_working_dir));
                             $standalone = $this->applications->filter(fn($app) => $app->compose_project === null);
                             // Computed stack labels keyed by project\0working_dir
                             $stackLabels = $this->stackLabels;
@@ -1747,10 +1747,10 @@ new #[Title('Server')] class extends Component {
                                 // Display label: override if set, otherwise computed
                                 $displayLabel = $hasOverride ? $stack->name_override : $computedLabel;
                                 // Check if we're editing this stack
-                                $stackKey = $composeProject . '|' . $composeWorkingDir;
+                                $stackKey = ComposeStack::keyFor($composeProject, $composeWorkingDir);
                                 $isEditingStack = $this->editingStackKey === $stackKey;
                             @endphp
-                            <flux:table.row :key="'stack-header-'.str_replace("\0", '-' , $key)" data-test="compose-stack-header" class="bg-zinc-50 dark:bg-zinc-800/50">
+                            <flux:table.row :key="'stack-header-'.crc32($key)" data-test="compose-stack-header" class="bg-zinc-50 dark:bg-zinc-800/50">
                                 <flux:table.cell colspan="3" class="px-3 py-2">
                                     <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                                         <div class="flex items-center gap-2">
@@ -2340,7 +2340,7 @@ new #[Title('Server')] class extends Component {
     {{-- Exclude Stack Modal --}}
     <flux:modal name="confirm-exclude-stack" class="max-w-lg" wire:model="confirmingExcludeStackKey" @close="closeExcludeStackModal">
         @php
-            [$excludeComposeProject, $excludeComposeWorkingDir] = $this->confirmingExcludeStackKey ? explode('|', $this->confirmingExcludeStackKey, 2) : [null, null];
+            [$excludeComposeProject, $excludeComposeWorkingDir] = $this->confirmingExcludeStackKey ? explode("\0", $this->confirmingExcludeStackKey, 2) : [null, null];
             $excludeApps = $excludeComposeProject ? $this->server->applications()->where('compose_project', $excludeComposeProject)->where('compose_working_dir', $excludeComposeWorkingDir)->whereNull('archived_at')->get() : collect();
             $excludeServiceNames = $excludeApps->pluck('compose_service')->filter()->values()->all();
         @endphp
@@ -2391,7 +2391,7 @@ new #[Title('Server')] class extends Component {
     {{-- Include Stack Modal --}}
     <flux:modal name="confirm-include-stack" class="max-w-lg" wire:model="confirmingIncludeStackKey" @close="closeIncludeStackModal">
         @php
-            [$includeComposeProject, $includeComposeWorkingDir] = $this->confirmingIncludeStackKey ? explode('|', $this->confirmingIncludeStackKey, 2) : [null, null];
+            [$includeComposeProject, $includeComposeWorkingDir] = $this->confirmingIncludeStackKey ? explode("\0", $this->confirmingIncludeStackKey, 2) : [null, null];
             $includeApps = $includeComposeProject ? $this->server->applications()->where('compose_project', $includeComposeProject)->where('compose_working_dir', $includeComposeWorkingDir)->whereNull('archived_at')->get() : collect();
             $includeServiceNames = $includeApps->pluck('compose_service')->filter()->values()->all();
         @endphp

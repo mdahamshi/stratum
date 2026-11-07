@@ -260,7 +260,7 @@ class BackupExclusionTest extends TestCase
 
         // Build the exclusion set
         $exclusionSet = new BackupExclusionSet(
-            [$exclusion->compose_project.':'.$exclusion->compose_working_dir => $exclusion],
+            [ComposeStack::keyFor($exclusion->compose_project, $exclusion->compose_working_dir) => $exclusion],
             []
         );
 
@@ -310,7 +310,7 @@ class BackupExclusionTest extends TestCase
 
         // Build the exclusion set
         $exclusionSet = new BackupExclusionSet(
-            [$exclusion->compose_project.':'.$exclusion->compose_working_dir => $exclusion],
+            [ComposeStack::keyFor($exclusion->compose_project, $exclusion->compose_working_dir) => $exclusion],
             []
         );
 
@@ -342,7 +342,7 @@ class BackupExclusionTest extends TestCase
 
         // Build the exclusion set
         $exclusionSet = new BackupExclusionSet(
-            [$exclusion->compose_project.':'.$exclusion->compose_working_dir => $exclusion],
+            [ComposeStack::keyFor($exclusion->compose_project, $exclusion->compose_working_dir) => $exclusion],
             []
         );
 

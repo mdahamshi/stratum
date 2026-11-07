@@ -2608,7 +2608,7 @@ test('inline stack rename persists and renders the override in the header', func
     // Start editing the stack name
     Livewire::test('pages::servers.show', ['server' => $server])
         ->call('startEditingStack', 'termix', '/opt/termix')
-        ->assertSet('editingStackKey', 'termix|/opt/termix')
+        ->assertSet('editingStackKey', ComposeStack::keyFor('termix', '/opt/termix'))
         ->assertSet('editingStackName', $computedLabel);
 
     // Save a custom name
@@ -2962,7 +2962,7 @@ test('cancelEditingStack closes the editor without saving', function (): void {
 
     $component = Livewire::test('pages::servers.show', ['server' => $server])
         ->call('startEditingStack', 'mystack', '/opt/mystack')
-        ->assertSet('editingStackKey', 'mystack|/opt/mystack')
+        ->assertSet('editingStackKey', ComposeStack::keyFor('mystack', '/opt/mystack'))
         ->set('editingStackName', 'Typed Value')
         ->call('cancelEditingStack')
         ->assertSet('editingStackKey', null)

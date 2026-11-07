@@ -18,7 +18,7 @@ use App\Models\ComposeStack;
 final class BackupExclusionSet
 {
     /**
-     * @param  array<string, ComposeStack>  $stackExclusions  Keyed by "project:working_dir"
+     * @param  array<string, ComposeStack>  $stackExclusions  Keyed by ComposeStack::keyFor(project, working_dir)
      * @param  array<int, int>  $appExclusionIds  Application IDs that have backup_excluded_at set
      */
     public function __construct(
@@ -39,8 +39,7 @@ final class BackupExclusionSet
         // Stack exclusion: match by (compose_project, compose_working_dir)
         // Normalize null compose_working_dir to empty string for matching
         if ($app->compose_project !== null) {
-            $workingDir = $app->compose_working_dir ?? '';
-            $key = $app->compose_project.':'.$workingDir;
+            $key = ComposeStack::keyFor($app->compose_project, $app->compose_working_dir);
 
             $stack = $this->stackExclusions[$key] ?? null;
 
@@ -59,8 +58,7 @@ final class BackupExclusionSet
     {
         // Normalize null compose_working_dir to empty string for matching
         if ($app->compose_project !== null) {
-            $workingDir = $app->compose_working_dir ?? '';
-            $key = $app->compose_project.':'.$workingDir;
+            $key = ComposeStack::keyFor($app->compose_project, $app->compose_working_dir);
 
             $stack = $this->stackExclusions[$key] ?? null;
 
