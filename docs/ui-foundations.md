@@ -130,6 +130,23 @@ Binary units, base-1024 ladder (B → KB → MB → GB → TB → PB); promotes 
 current unit. Precision: 1 decimal KB, 2 decimals for MB+ (trailing zeros stripped).
 Negative inputs clamped to 0.
 
+## Long text in tables and detail rows
+
+Flux tables default to `table-fixed whitespace-nowrap`; long diagnostic values (errors, paths,
+JSON, command output) must opt out so the table does not widen:
+
+- Wrap with `whitespace-pre-wrap break-words` (or `break-all` for unbroken tokens) on the
+  wrapping element; keep the block `min-w-0`.
+- Cap height with `max-h-* overflow-y-auto`; never `overflow-auto` in a table cell.
+- Copy affordance: use the shared `x-copyable-text` component (icon-only button, `shrink-0`)
+  for diagnostic text when the full value matters.
+- Prefer wrapping over truncation for diagnostics; truncate only identifiers that remain
+  copyable.
+
+Precedents: `x-failure-note` uses `max-h-24 overflow-y-auto whitespace-pre-wrap break-all`;
+the run-details cells use `x-copyable-text` with `max-h-20` (results `max-h-32`) and
+`break-all`.
+
 ## Layout conventions
 
 - **Persistent nav shell** (Phase 1.6): Servers / Backups / Settings sections. Keep it
