@@ -825,6 +825,9 @@ it('maps each poll result to a restore-test failure class', function (): void {
     expect(ContainerPollResult::launchFailed('pull access denied for repo')->failureClass())
         ->toBe(RestoreTestFailureClass::ImagePrepare);
 
+    expect(ContainerPollResult::launchFailed('Got permission denied while trying to connect to the Docker daemon socket')->failureClass())
+        ->toBe(RestoreTestFailureClass::ContainerCreate);
+
     expect(ContainerPollResult::launchFailed('container name already in use')->failureClass())
         ->toBe(RestoreTestFailureClass::ContainerCreate);
 

@@ -369,7 +369,7 @@ class ContainerPollResult
         if ($this->health_status === 'launch_failed') {
             $launchError = (string) ($this->launch_error ?? '');
 
-            if (preg_match('/pull access denied|manifest unknown|no such image|unable to find image|unauthorized|denied/i', $launchError) === 1) {
+            if (preg_match('/pull access denied|manifest unknown|no such image|unable to find image|unauthorized/i', $launchError) === 1) {
                 return RestoreTestFailureClass::ImagePrepare;
             }
 
