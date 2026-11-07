@@ -140,18 +140,27 @@ class BackupRunner
             // Detect database containers
             $databases = $this->detectDatabases($server);
 
-            // Load all applications for this server once, keyed by container_name
-            // for fast lookups in both the archived and exclusion filters.
-            $applicationsByContainerName = Application::where('server_id', $server->getKey())
+            // Load all applications for this server once. Keep every row (do not
+            // collapse by container_name): archived names must reflect ALL
+            // archived rows, and the exclusion lookup keeps the first application
+            // per container_name (pre-refactor first() semantics).
+            $applications = Application::where('server_id', $server->getKey())
                 ->whereNotNull('container_name')
-                ->get()
-                ->keyBy('container_name')
-                ->all();
+                ->get();
 
-            // Exclude databases belonging to archived applications
-            $archivedContainerNames = array_filter(
-                array_map(fn (Application $app): ?string => $app->archived_at ? $app->container_name : null, $applicationsByContainerName)
-            );
+            // Exclude databases belonging to archived applications: union of
+            // every archived row's container_name.
+            $archivedContainerNames = array_values(array_unique(array_filter(
+                array_map(fn (Application $app): ?string => $app->archived_at ? $app->container_name : null, $applications->all())
+            )));
+
+            // Exclusion lookup: first application per container_name.
+            $applicationsByContainerName = [];
+            foreach ($applications as $application) {
+                if (! array_key_exists($application->container_name, $applicationsByContainerName)) {
+                    $applicationsByContainerName[$application->container_name] = $application;
+                }
+            }
 
             if (! empty($archivedContainerNames)) {
                 $databases = array_filter($databases, function (array $db) use ($archivedContainerNames) {
