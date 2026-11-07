@@ -431,8 +431,8 @@ new #[Title('Verification')] class extends Component {
                         <flux:table.column align="end">{{ __('Details') }}</flux:table.column>
                     </flux:table.columns>
 
-                    <flux:table.rows>
-                        @foreach ($this->runs as $run)
+                    @foreach ($this->runs as $run)
+                        <flux:table.rows wire:key="run-{{ $run->id }}">
                             <flux:table.row :key="$run->id" wire:click="toggleRunDetails({{ $run->id }})" :data-test="$this->runId === $run->id ? 'run-highlight-'.$run->id : null" x-init="{{ $this->runId === $run->id ? '$el.scrollIntoView({ behavior: \'smooth\', block: \'nearest\' })' : '' }}" :class="$this->runId === $run->id ? 'ring-2 ring-access-blue dark:ring-access-blue' : ''">
                                 <flux:table.cell>{{ $run->kind->label() }}</flux:table.cell>
                                 <flux:table.cell>
@@ -555,8 +555,8 @@ new #[Title('Verification')] class extends Component {
                                     </div>
                                 </td>
                             </tr>
-                        @endforeach
-                    </flux:table.rows>
+                        </flux:table.rows>
+                    @endforeach
                 </flux:table>
             </x-table-scroll>
         @else

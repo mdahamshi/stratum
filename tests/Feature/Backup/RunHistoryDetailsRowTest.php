@@ -592,6 +592,15 @@ it('keeps the expanded backup-details row as the immediate next tr sibling of it
     }
     expect($backupRow)->not->toBeNull();
 
+    // The backup row and its details row share the same keyed tbody (flux:table.rows).
+    $backupTbody = $backupRow->parentNode;
+    while ($backupTbody && $backupTbody->nodeType !== XML_ELEMENT_NODE) {
+        $backupTbody = $backupTbody->parentNode;
+    }
+    expect($backupTbody)->not->toBeNull();
+    expect($backupTbody->nodeName)->toBe('tbody');
+    expect($backupTbody->getAttribute('wire:key'))->toBe('backup-'.$latestBackup->id);
+
     $detailsRow = $backupRow->nextSibling;
     while ($detailsRow && $detailsRow->nodeType !== XML_ELEMENT_NODE) {
         $detailsRow = $detailsRow->nextSibling;
@@ -600,10 +609,14 @@ it('keeps the expanded backup-details row as the immediate next tr sibling of it
     expect($detailsRow)->not->toBeNull();
     expect($detailsRow->nodeName)->toBe('tr');
     expect($detailsRow->getAttribute('wire:key'))->toBe('backup-expanded-'.$latestBackup->id);
+    expect($detailsRow->parentNode)->toBe($backupTbody);
 
-    $followingRow = $detailsRow->nextSibling;
-    while ($followingRow && $followingRow->nodeType !== XML_ELEMENT_NODE) {
-        $followingRow = $followingRow->nextSibling;
+    // The first/latest group is not the last group: a following keyed tbody exists.
+    $followingTbody = $backupTbody->nextSibling;
+    while ($followingTbody && $followingTbody->nodeType !== XML_ELEMENT_NODE) {
+        $followingTbody = $followingTbody->nextSibling;
     }
-    expect($followingRow)->not->toBeNull();
+    expect($followingTbody)->not->toBeNull();
+    expect($followingTbody->nodeName)->toBe('tbody');
+    expect($followingTbody->getAttribute('wire:key'))->not->toBe('');
 });

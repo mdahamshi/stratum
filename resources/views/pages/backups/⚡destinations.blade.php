@@ -1785,8 +1785,8 @@ new #[Title('Backup Destinations')] class extends Component {
                         <flux:table.column align="end">{{ __('Actions') }}</flux:table.column>
                     </flux:table.columns>
 
-                    <flux:table.rows>
-                        @foreach ($this->backupHistory as $backup)
+                    @foreach ($this->backupHistory as $backup)
+                        <flux:table.rows wire:key="backup-{{ $backup->id }}">
                             <flux:table.row :key="$backup->id" class="cursor-pointer" wire:click="toggleDetails({{ $backup->id }})" {!! $expandedBackupId === $backup->id ? 'data-test="backup-row-' . $backup->id . '"' : '' !!}>
                                 <flux:table.cell><span class="font-mono text-xs">#{{ $backup->id }}</span></flux:table.cell>
                                 <flux:table.cell>
@@ -2050,8 +2050,8 @@ new #[Title('Backup Destinations')] class extends Component {
                                     </div>
                                 </td>
                             </tr>
-                        @endforeach
-                    </flux:table.rows>
+                        </flux:table.rows>
+                    @endforeach
                 </flux:table>
             </x-table-scroll>
 

@@ -931,6 +931,15 @@ it('keeps the expanded run-details row as the immediate next tr sibling of its r
     }
     expect($runRow)->not->toBeNull();
 
+    // The run row and its details row share the same keyed tbody (flux:table.rows).
+    $runTbody = $runRow->parentNode;
+    while ($runTbody && $runTbody->nodeType !== XML_ELEMENT_NODE) {
+        $runTbody = $runTbody->parentNode;
+    }
+    expect($runTbody)->not->toBeNull();
+    expect($runTbody->nodeName)->toBe('tbody');
+    expect($runTbody->getAttribute('wire:key'))->toBe('run-'.$latestRun->id);
+
     $detailsRow = $runRow->nextSibling;
     while ($detailsRow && $detailsRow->nodeType !== XML_ELEMENT_NODE) {
         $detailsRow = $detailsRow->nextSibling;
@@ -939,13 +948,16 @@ it('keeps the expanded run-details row as the immediate next tr sibling of its r
     expect($detailsRow)->not->toBeNull();
     expect($detailsRow->nodeName)->toBe('tr');
     expect($detailsRow->getAttribute('wire:key'))->toBe('run-details-'.$latestRun->id);
+    expect($detailsRow->parentNode)->toBe($runTbody);
 
-    // The details row must not be the table's last row.
-    $followingRow = $detailsRow->nextSibling;
-    while ($followingRow && $followingRow->nodeType !== XML_ELEMENT_NODE) {
-        $followingRow = $followingRow->nextSibling;
+    // The first/latest group is not the last group: a following keyed tbody exists.
+    $followingTbody = $runTbody->nextSibling;
+    while ($followingTbody && $followingTbody->nodeType !== XML_ELEMENT_NODE) {
+        $followingTbody = $followingTbody->nextSibling;
     }
-    expect($followingRow)->not->toBeNull();
+    expect($followingTbody)->not->toBeNull();
+    expect($followingTbody->nodeName)->toBe('tbody');
+    expect($followingTbody->getAttribute('wire:key'))->not->toBe('');
 });
 
 it('renders the placeholder and no copy button for a failed run without an error', function (): void {
