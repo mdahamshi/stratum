@@ -871,6 +871,7 @@ new #[Title('Backup plan')] class extends Component {
                         $excludedCovered = 0;
                         $excludedRule = 0;
                         $excludedSkipped = 0;
+                        $excludedBackups = 0;
                     @endphp
                     @foreach ($plan->items as $item)
                         {{-- Counted into excluded_size_bytes by the builder: a
@@ -882,6 +883,8 @@ new #[Title('Backup plan')] class extends Component {
                                 @php $excludedCovered += $item->size_bytes; @endphp
                             @elseif ($this->isSharedMount($item->reason))
                                 @php $excludedShared += $item->size_bytes; @endphp
+                            @elseif ($this->isExclusionSkip($item->reason))
+                                @php $excludedBackups += $item->size_bytes; @endphp
                             @elseif ($this->isManualSkip($item->reason))
                                 @php $excludedSkipped += $item->size_bytes; @endphp
                             @else
@@ -908,6 +911,10 @@ new #[Title('Backup plan')] class extends Component {
                         <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[Policy::EXCLUDE->badgeColor()] }} bg-transparent" data-test="excluded-skipped" title="{{ __('Skipped by you') }}">
                             {{ \App\Support\ByteSize::from($excludedSkipped)->toNullableHuman() }}
                             {{ __('skipped') }}
+                        </flux:badge>
+                        <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[Policy::EXCLUDE->badgeColor()] }} bg-transparent" data-test="excluded-backups" title="{{ __('Excluded by backups') }}">
+                            {{ \App\Support\ByteSize::from($excludedBackups)->toNullableHuman() }}
+                            {{ __('backups') }}
                         </flux:badge>
                     </div>
                 </div>

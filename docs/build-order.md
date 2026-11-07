@@ -747,3 +747,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-06 task-727 Wrap and copy the run failure note
 - 2026-11-06 task-728 Keep the expanded run details under its run row
 - 2026-11-07 task-734 Preserve duplicate container names in BackupRunner
+- 2026-11-07 task-735 Bucket exclusion SKIPs in the plan summary

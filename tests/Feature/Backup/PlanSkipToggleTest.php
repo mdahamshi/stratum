@@ -150,3 +150,46 @@ test('manual plan_skip item still shows Unskip action', function (): void {
     expect($html)->toContain('data-test="unskip-item-'.$planItem->id.'"');
     assertElementHasClass($html, 'unskip-item-'.$planItem->id, 'row-action');
 });
+
+test('exclusion-SKIP bytes are not in excluded-rule; manual plan_skip stays in excluded-skipped', function (): void {
+    // Exclusion-SKIP item (stack exclusion)
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'name' => 'Jellyfin',
+        'slug' => 'jellyfin',
+        'compose_project' => 'jellyfin',
+        'compose_working_dir' => '/opt/docker/jellyfin',
+    ]);
+    $excludedItem = StorageItem::factory()->forApplication($app, 'config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 1024]);
+    Classification::factory()->persistent()->create(['storage_item_id' => $excludedItem->id]);
+
+    ComposeStack::create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'jellyfin',
+        'compose_working_dir' => '/opt/docker/jellyfin',
+        'excluded_at' => Carbon::now(),
+    ]);
+
+    // Manual plan_skip item
+    $app2 = Application::factory()->create(['server_id' => $this->server->id, 'name' => 'App']);
+    $skippedItem = StorageItem::factory()->forApplication($app2, 'data', '/data')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 2048, 'plan_skip' => true]);
+    Classification::factory()->persistent()->create(['storage_item_id' => $skippedItem->id]);
+
+    app(BackupPlanBuilder::class)->build($this->server);
+
+    $this->actingAs($this->user);
+
+    $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
+
+    $sizeOf = function (string $html, string $dataTest): ?string {
+        $pattern = '/data-test="'.$dataTest.'".*?(\d[\d.]*\s(?:B|KB|MB|GB|TB|PB))/s';
+
+        return preg_match($pattern, $html, $matches) === 1 ? $matches[1] : null;
+    };
+
+    expect($sizeOf($html, 'excluded-rule'))->toBe('0 B');
+    expect($sizeOf($html, 'excluded-skipped'))->toBe('2 KB');
+    expect($sizeOf($html, 'excluded-backups'))->toBe('1 KB');
+});
