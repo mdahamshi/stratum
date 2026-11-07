@@ -51,18 +51,57 @@ function cannedRemoteContainerProbeExecutor(
     $healthTimeout = $overrides['health_timeout'] ?? false;
     $launchTimeout = $overrides['launch_timeout'] ?? false;
 
+    // Image preflight defaults: present, pull succeeds.
+    $imageMissing = false;
+    $pullFailed = false;
+    $pullError = 'docker: Error response from daemon: pull access denied';
+    foreach ($overrides as $key => $value) {
+        $lower = strtolower((string) $key);
+        if (str_contains($lower, 'missing') || str_contains($lower, 'inspect_fail')) {
+            if ($value) {
+                $imageMissing = true;
+            }
+        }
+        if (str_contains($lower, 'pull') && (str_contains($lower, 'fail') || str_contains($lower, 'error'))) {
+            if (is_string($value) && $value !== '') {
+                $pullFailed = true;
+                $pullError = $value;
+            } elseif ($value) {
+                $pullFailed = true;
+            }
+        }
+    }
+
     $inspectIndex = 0;
     $launchCalled = false;
 
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command, $timeoutSeconds = null) use (&$executed, &$inspectSequence, &$inspectIndex, $launchResult, &$launchCalled, $healthTimeout, $launchTimeout): CommandResult {
+        ->andReturnUsing(function ($srv, $command, $timeoutSeconds = null) use (&$executed, &$inspectSequence, &$inspectIndex, $launchResult, &$launchCalled, $healthTimeout, $launchTimeout, $imageMissing, $pullFailed, $pullError): CommandResult {
             $executed[] = $command;
 
             // Pre-cleanup: docker rm -f
             if (str_contains($command, 'docker rm -f')) {
                 return new CommandResult(0, '');
+            }
+
+            // Image inspect preflight
+            if (str_contains($command, 'docker image inspect')) {
+                if ($imageMissing) {
+                    return new CommandResult(1, '', 'No such image: ...');
+                }
+
+                return new CommandResult(0, '[]');
+            }
+
+            // Image pull preflight
+            if (str_contains($command, 'docker pull')) {
+                if ($pullFailed) {
+                    return new CommandResult(1, '', $pullError);
+                }
+
+                return new CommandResult(0, 'pulled');
             }
 
             // Launch: docker run -d
@@ -706,4 +745,70 @@ it('propagates a connection-shaped launch timeout out of runAndPoll', function (
 
     expect(fn () => $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', new PollOptions(classifyLaunchTimeout: true)))
         ->toThrow(TimeoutException::class, 'SSH connection to db.example:22 timed out');
+});
+
+it('records no docker pull when the image is already present', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, []);
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::simple(), 'alpine:latest');
+
+    expect($result->health_status)->not->toBe('image_failed');
+
+    $pulls = collect($executed)->filter(fn ($c) => str_contains($c, 'docker pull'));
+    expect($pulls)->toHaveCount(0);
+
+    $inspects = collect($executed)->filter(fn ($c) => str_contains($c, 'docker image inspect'));
+    expect($inspects)->toHaveCount(1);
+});
+
+it('records docker pull before run when the image is missing', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'image_missing' => true,
+    ]);
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::simple(), 'alpine:latest');
+
+    expect($result->health_status)->not->toBe('image_failed');
+
+    $pullIndex = null;
+    $runIndex = null;
+    foreach ($executed as $i => $cmd) {
+        if ($pullIndex === null && str_contains($cmd, 'docker pull')) {
+            $pullIndex = $i;
+        }
+        if ($runIndex === null && str_contains($cmd, 'docker run -d')) {
+            $runIndex = $i;
+        }
+    }
+    expect($pullIndex)->not->toBeNull()
+        ->and($runIndex)->not->toBeNull()
+        ->and($pullIndex)->toBeLessThan($runIndex);
+});
+
+it('returns image_failed and records no run when pull fails', function (): void {
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'image_missing' => true,
+        'pull_failed' => true,
+    ]);
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::simple(), 'alpine:latest');
+
+    expect($result->health_status)->toBe('image_failed')
+        ->and($result->exit_code)->toBe(-1)
+        ->and($result->launch_error)->toContain('could not be prepared');
+
+    $runs = collect($executed)->filter(fn ($c) => str_contains($c, 'docker run -d'));
+    expect($runs)->toHaveCount(0);
 });

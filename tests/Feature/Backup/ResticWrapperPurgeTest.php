@@ -100,7 +100,7 @@ it('uses a 6900s purge budget when the config key is absent', function (): void 
     {
         public ?PollOptions $captured = null;
 
-        public function runAndPoll(Server $server, string $containerName, string $launchCommand, PollOptions $options): ContainerPollResult
+        public function runAndPoll(Server $server, string $containerName, string $launchCommand, PollOptions $options, ?string $image = null): ContainerPollResult
         {
             $this->captured = $options;
 

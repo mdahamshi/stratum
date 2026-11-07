@@ -47,6 +47,16 @@ function jobMakeIntegrityRunner(Server $server, array &$executed, array $overrid
         ->andReturnUsing(function ($srv, $command) use (&$executed, $passedOutput): CommandResult {
             $executed[] = $command;
 
+            // docker image inspect preflight (default: present)
+            if (str_contains($command, 'docker image inspect')) {
+                return new CommandResult(0, '[]');
+            }
+
+            // docker pull preflight (default: success)
+            if (str_contains($command, 'docker pull')) {
+                return new CommandResult(0, 'pulled');
+            }
+
             // mkdir -p for restic cache directory
             if (str_starts_with($command, 'mkdir -p')) {
                 return new CommandResult(0, '');

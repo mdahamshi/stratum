@@ -100,6 +100,16 @@ return [
     'container_launch_timeout_seconds' => env('RESTORE_CONTAINER_LAUNCH_TIMEOUT_SECONDS', 120),
 
     /**
+     * Timeout in seconds that bounds the `docker pull` (and `docker image
+     * inspect`) preflight that prepares an image before a container launch.
+     *
+     * This is the bounded image pull before a container launch: it caps how
+     * long the control plane waits for a missing image to be pulled onto the
+     * target host before booting the container. If exceeded, the launch is
+     * treated as `image_failed` and the container is never started.
+     */
+    'image_pull_timeout_seconds' => env('RESTORE_IMAGE_PULL_TIMEOUT_SECONDS', 600),
+    /**
      * Timeout in seconds for a restic ls browse operation.
      *
      * Browse is stateless (no DB row exists to heartbeat), so this is a hard

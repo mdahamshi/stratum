@@ -820,13 +820,17 @@ class ResticWrapper
         // Add RESTIC_CACHE_DIR to container env
         $envWithCache = array_merge($env, ['RESTIC_CACHE_DIR' => '/cache']);
 
-        $cmd = $this->buildResticCommand($containerName, $envWithCache, $resticCmd, $resticImage, $cacheMount);
+        $cmd = $this->buildResticCommand($containerName, $envWithCache, $resticCmd, $resticImage, $cacheMount, true);
 
         // Run and poll via the shared probe
         $options = $backupId !== null ? PollOptions::forBackup($backupId) : PollOptions::simple();
 
         try {
-            $pollResult = $this->probe->runAndPoll($server, $containerName, $cmd, $options);
+            $pollResult = $this->probe->runAndPoll($server, $containerName, $cmd, $options, $resticImage);
+
+            if ($pollResult->health_status === 'image_failed') {
+                throw new \RuntimeException("Failed to prepare restic check image: {$pollResult->launch_error}");
+            }
 
             if ($pollResult->health_status === 'launch_failed') {
                 throw new \RuntimeException("Failed to launch restic check container: {$pollResult->launch_error}");
@@ -924,6 +928,7 @@ class ResticWrapper
         string $resticSubcommand,
         string $resticImage,
         string $extraVolumeMounts = '',
+        bool $pullNever = false,
     ): string {
         $envString = implode(' ', array_map(
             fn ($k, $v) => "-e {$k}=".ShellQuote::quote($v),
@@ -931,6 +936,8 @@ class ResticWrapper
             array_values($env),
         ));
 
-        return "docker run -d --name {$containerName} {$envString} {$extraVolumeMounts} {$resticImage} {$resticSubcommand}";
+        $pullNeverFlag = $pullNever ? ' --pull=never' : '';
+
+        return "docker run -d --name {$containerName}{$pullNeverFlag} {$envString} {$extraVolumeMounts} {$resticImage} {$resticSubcommand}";
     }
 }

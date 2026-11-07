@@ -399,7 +399,7 @@ class RestoreTestRunner
             // Step 2: spin up scratch container from application image and poll health
             $cmd = $this->buildScratchContainerCommand($server, $application, $scratchContainer, $target, $presentItems);
 
-            $pollResult = $this->probe->runAndPoll($server, $scratchContainer, $cmd, PollOptions::forHealthCheck());
+            $pollResult = $this->probe->runAndPoll($server, $scratchContainer, $cmd, PollOptions::forHealthCheck(), (string) $application->image);
 
             $rtoSeconds = (int) round(microtime(true) - $startedAt);
 
@@ -467,7 +467,7 @@ class RestoreTestRunner
             $mountFlags .= ' -v '.ShellQuote::quote($mount['source']).':'.ShellQuote::quote($mount['target']);
         }
 
-        return "docker run -d --name {$scratchContainer}"
+        return "docker run -d --name {$scratchContainer} --pull=never"
             .$this->scratchIsolationFlags()
             .$envFlags
             .$mountFlags
@@ -588,6 +588,10 @@ class RestoreTestRunner
 
         if ($pollResult->health_status === 'launch_failed') {
             return 'launch_failed: '.ResticJsonParser::tailErrorOutput($pollResult->launch_error ?? '');
+        }
+
+        if ($pollResult->health_status === 'image_failed') {
+            return 'image_failed: '.$pollResult->launch_error;
         }
 
         if ($pollResult->health_status === 'unhealthy') {

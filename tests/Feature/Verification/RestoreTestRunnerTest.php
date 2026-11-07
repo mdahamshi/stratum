@@ -745,6 +745,7 @@ it('launches the scratch container with network isolation and resource caps', fu
 
     $target = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}/{$application->getKey()}";
     expect($launch)->toContain("-v '{$target}':'{$target}'")
+        ->and($launch)->toContain('--pull=never')
         ->and($launch)->toEndWith('lscr.io/linuxserver/jellyfin:latest');
 });
 

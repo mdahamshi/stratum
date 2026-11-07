@@ -151,6 +151,27 @@ function jobCannedRestoreTestExecutor(
     // for the scratch container throws a TimeoutException.
     $scratchLaunchTimeout = (bool) ($overrides['scratch_launch_timeout'] ?? false);
     $scratchLaunchError = $scratchLaunchFailed ? $scratchLaunchStderr : null;
+
+    // Image preflight overrides for the scratch container image.
+    $imageMissing = false;
+    $pullFailed = false;
+    $pullError = 'docker: Error response from daemon: pull access denied';
+    foreach ($overrides as $key => $value) {
+        $lower = strtolower((string) $key);
+        if (str_contains($lower, 'missing') || str_contains($lower, 'inspect_fail')) {
+            if ($value) {
+                $imageMissing = true;
+            }
+        }
+        if (str_contains($lower, 'pull') && (str_contains($lower, 'fail') || str_contains($lower, 'error'))) {
+            if (is_string($value) && $value !== '') {
+                $pullFailed = true;
+                $pullError = $value;
+            } elseif ($value) {
+                $pullFailed = true;
+            }
+        }
+    }
     $healthCallCount = 0;
     $restorePollCount = 0;
     $snapPollCount = 0;
@@ -158,7 +179,7 @@ function jobCannedRestoreTestExecutor(
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command, $timeoutSeconds = null) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $freeBytes, $sweepListing, $scratchLaunchFailed, $scratchLaunchError, $scratchLaunchTimeout, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
+        ->andReturnUsing(function ($srv, $command, $timeoutSeconds = null) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $freeBytes, $sweepListing, $scratchLaunchFailed, $scratchLaunchError, $scratchLaunchTimeout, $imageMissing, $pullFailed, $pullError, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
             $executed[] = $command;
 
             // --- Restic snapshots container lifecycle ---
@@ -216,6 +237,24 @@ function jobCannedRestoreTestExecutor(
             }
 
             // --- Scratch container lifecycle ---
+
+            // docker image inspect preflight for the scratch image
+            if (str_contains($command, 'docker image inspect')) {
+                if ($imageMissing) {
+                    return new CommandResult(1, '', 'No such image: ...');
+                }
+
+                return new CommandResult(0, '[]');
+            }
+
+            // docker pull preflight for the scratch image
+            if (str_contains($command, 'docker pull')) {
+                if ($pullFailed) {
+                    return new CommandResult(1, '', $pullError);
+                }
+
+                return new CommandResult(0, 'pulled');
+            }
 
             // docker rm -f stratum-restore-test-* (pre-cleanup and final cleanup)
             if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restore-test-')) {

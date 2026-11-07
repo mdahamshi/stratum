@@ -357,6 +357,14 @@ function cannedExecutionAlertIntegrityExecutor(Server $server, array &$executed,
         ->andReturnUsing(function ($srv, $command) use (&$executed, $exitCode, $logs): CommandResult {
             $executed[] = $command;
 
+            if (str_contains($command, 'docker image inspect')) {
+                return new CommandResult(0, '[]');
+            }
+
+            if (str_contains($command, 'docker pull')) {
+                return new CommandResult(0, 'pulled');
+            }
+
             if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restic-check-')) {
                 return new CommandResult(0, '');
             }

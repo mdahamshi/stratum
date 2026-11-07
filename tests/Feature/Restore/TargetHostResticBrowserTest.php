@@ -49,7 +49,7 @@ class RecordingRemoteContainerProbe extends RemoteContainerProbe
         parent::__construct($executor);
     }
 
-    public function runAndPoll(Server $server, string $containerName, string $launchCommand, PollOptions $options): ContainerPollResult
+    public function runAndPoll(Server $server, string $containerName, string $launchCommand, PollOptions $options, ?string $image = null): ContainerPollResult
     {
         $this->recordedCalls[] = [
             'command' => $launchCommand,

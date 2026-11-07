@@ -8,6 +8,7 @@ use App\Models\Backup;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Services\Backup\ResticJsonParser;
+use App\Support\ShellQuote;
 use Illuminate\Support\Facades\Config;
 
 /**
@@ -41,8 +42,35 @@ class RemoteContainerProbe
      * @param  PollOptions  $options  Timeout, interval, heartbeat, health-check behavior
      * @return ContainerPollResult Exit code, timed_out flag, health status, and raw state
      */
-    public function runAndPoll(Server $server, string $containerName, string $launchCommand, PollOptions $options): ContainerPollResult
+    public function runAndPoll(Server $server, string $containerName, string $launchCommand, PollOptions $options, ?string $image = null): ContainerPollResult
     {
+        // Image preflight: when an image is supplied, make sure it is present on
+        // the target host before we ever issue `docker run`. A missing image is
+        // pulled (bounded by the pull budget); a failed/timeout pull returns an
+        // `image_failed` result and `docker run` is never issued.
+        if ($image !== null && $image !== '') {
+            $quotedImage = ShellQuote::quote($image);
+            $pullBudget = (int) Config::get('restore.image_pull_timeout_seconds', 600);
+
+            try {
+                $inspectResult = $this->executor->execute($server, "docker image inspect {$quotedImage}", $pullBudget);
+            } catch (TimeoutException $e) {
+                return ContainerPollResult::imageFailed($image, 'docker image inspect timed out');
+            }
+
+            if ($inspectResult->failed()) {
+                try {
+                    $pullResult = $this->executor->execute($server, "docker pull {$quotedImage}", $pullBudget);
+                } catch (TimeoutException $e) {
+                    return ContainerPollResult::imageFailed($image, $e->getMessage());
+                }
+
+                if ($pullResult->failed()) {
+                    return ContainerPollResult::imageFailed($image, $pullResult->stderr);
+                }
+            }
+        }
+
         // Pre-cleanup: remove any leftover container with the same name
         $this->cleanupContainer($server, $containerName);
 
@@ -299,6 +327,18 @@ class ContainerPollResult
             health_status: 'launch_timed_out',
             state: ['running' => false, 'exit_code' => -1, 'health' => null, 'oom_killed' => false],
             launch_error: "docker run did not return within {$timeoutSeconds}s",
+            oom_killed: false,
+        );
+    }
+
+    public static function imageFailed(string $image, string $detail): self
+    {
+        return new self(
+            timed_out: false,
+            exit_code: -1,
+            health_status: 'image_failed',
+            state: ['running' => false, 'exit_code' => -1, 'health' => null, 'oom_killed' => false],
+            launch_error: 'image '.$image.' could not be prepared: '.ResticJsonParser::tailErrorOutput($detail),
             oom_killed: false,
         );
     }

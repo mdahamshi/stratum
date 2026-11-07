@@ -46,7 +46,7 @@ it('invokes the onHeartbeat callback on every poll during restore', function ():
             $this->pollCount = $pollCount;
         }
 
-        public function runAndPoll(Server $server, string $containerName, string $launchCommand, PollOptions $options): ContainerPollResult
+        public function runAndPoll(Server $server, string $containerName, string $launchCommand, PollOptions $options, ?string $image = null): ContainerPollResult
         {
             if ($options->onPoll !== null) {
                 for ($i = 0; $i < $this->pollCount; $i++) {
@@ -85,7 +85,7 @@ it('does not require the onHeartbeat callback (optional)', function (): void {
 
     $probe = new class($executor) extends RemoteContainerProbe
     {
-        public function runAndPoll(Server $server, string $containerName, string $launchCommand, PollOptions $options): ContainerPollResult
+        public function runAndPoll(Server $server, string $containerName, string $launchCommand, PollOptions $options, ?string $image = null): ContainerPollResult
         {
             if ($options->onPoll !== null) {
                 ($options->onPoll)();

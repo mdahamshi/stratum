@@ -60,10 +60,39 @@ function cannedIntegrityExecutor(
     $launchFailed = $overrides['check_launch_failed'] ?? false;
     $launchError = $overrides['check_launch_error'] ?? 'docker: Error response from daemon: pull access denied';
 
+    // Image preflight defaults: inspect succeeds, pull succeeds.
+    $imageMissing = false;
+    $pullFailed = false;
+    $pullError = $launchError;
+    foreach ($overrides as $key => $value) {
+        $lower = strtolower((string) $key);
+        if (str_contains($lower, 'missing') || str_contains($lower, 'inspect_fail') || $lower === 'inspect_exit_code') {
+            if ($lower === 'inspect_exit_code') {
+                if ((int) $value > 0) {
+                    $imageMissing = true;
+                }
+            } elseif ($value) {
+                $imageMissing = true;
+            }
+        }
+        if (str_contains($lower, 'pull') && (str_contains($lower, 'fail') || str_contains($lower, 'error') || str_contains($lower, 'exit_code'))) {
+            if (str_contains($lower, 'exit_code')) {
+                if ((int) $value > 0) {
+                    $pullFailed = true;
+                }
+            } elseif (is_string($value) && $value !== '') {
+                $pullFailed = true;
+                $pullError = $value;
+            } elseif ($value) {
+                $pullFailed = true;
+            }
+        }
+    }
+
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use (&$executed, $exitCode, $logs, $launchFailed, $launchError): CommandResult {
+        ->andReturnUsing(function ($srv, $command) use (&$executed, $exitCode, $logs, $launchFailed, $launchError, $imageMissing, $pullFailed, $pullError): CommandResult {
             $executed[] = $command;
 
             // docker rm -f stratum-restic-check-* (pre-cleanup / failure / final cleanup)
@@ -74,6 +103,24 @@ function cannedIntegrityExecutor(
             // mkdir -p for the restic cache dir
             if (str_contains($command, 'mkdir -p')) {
                 return new CommandResult(0, '');
+            }
+
+            // docker image inspect preflight
+            if (str_contains($command, 'docker image inspect')) {
+                if ($imageMissing) {
+                    return new CommandResult(1, '', 'No such image: ...');
+                }
+
+                return new CommandResult(0, '[]');
+            }
+
+            // docker pull preflight
+            if (str_contains($command, 'docker pull')) {
+                if ($pullFailed) {
+                    return new CommandResult(1, '', $pullError);
+                }
+
+                return new CommandResult(0, 'pulled');
             }
 
             // restic check launch
@@ -364,6 +411,34 @@ it('a FAILED integrity run (damaged repo) writes one FAILURE audit row', functio
 | No Recovery Score recalculation for INTEGRITY; RESTORE_TEST still recalculates
 |--------------------------------------------------------------------------
 */
+
+it('issues --pull=never on the restic check launch command', function (): void {
+    [$server, , , $run] = createIntegrityFixtures();
+
+    $executed = [];
+    makeIntegrityRunner($server, $executed)->run($run);
+
+    $checkLaunch = collect($executed)->first(fn ($c) => str_contains($c, 'restic/restic') && str_contains($c, 'check --read-data'));
+    expect($checkLaunch)->not->toBeNull()
+        ->and($checkLaunch)->toContain('--pull=never');
+});
+
+it('fails the run with the operator message when the check image cannot be prepared', function (): void {
+    [$server, , , $run] = createIntegrityFixtures();
+
+    $executed = [];
+    $integrity = makeIntegrityRunner($server, $executed, [
+        'image_missing' => true,
+        'pull_failed' => true,
+        'pull_error' => 'docker: Error response from daemon: pull access denied',
+    ]);
+
+    expect(fn () => driveIntegrityThroughJob($run, $integrity))->toThrow(RuntimeException::class);
+
+    $run->refresh();
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->results['error'])->toContain('Failed to prepare restic check image');
+});
 
 it('does not recalculate the Recovery Score for an INTEGRITY run through the job', function (): void {
     [$server, , , $run] = createIntegrityFixtures();
