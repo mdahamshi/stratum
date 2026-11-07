@@ -1842,13 +1842,13 @@ new #[Title('Server')] class extends Component {
                             </flux:table.row>
 
                             @foreach ($apps as $application)
-                                <x-application-row :application="$application" :isStacked="true" :editingApplicationId="$this->editingApplicationId" :editingName="$this->editingName" :editingNameHint="$this->editingNameHint" :applicationDefaults="$this->applicationDefaults" :pendingIdentityProposals="$this->pendingIdentityProposals" :identityCandidateSelection="$this->identityCandidateSelection" :isExcluded="$this->exclusionSet->excludes($application)" />
+                                <x-application-row :application="$application" :isStacked="true" :editingApplicationId="$this->editingApplicationId" :editingName="$this->editingName" :editingNameHint="$this->editingNameHint" :pendingIdentityProposals="$this->pendingIdentityProposals" :identityCandidateSelection="$this->identityCandidateSelection" :isExcluded="$this->exclusionSet->excludes($application)" />
                             @endforeach
                         @endforeach
 
                         {{-- Render standalone applications (no compose_project) without a header --}}
                         @foreach ($standalone as $application)
-                            <x-application-row :application="$application" :isStacked="false" :editingApplicationId="$this->editingApplicationId" :editingName="$this->editingName" :editingNameHint="$this->editingNameHint" :applicationDefaults="$this->applicationDefaults" :pendingIdentityProposals="$this->pendingIdentityProposals" :identityCandidateSelection="$this->identityCandidateSelection" :isExcluded="$this->exclusionSet->excludes($application)" />
+                            <x-application-row :application="$application" :isStacked="false" :editingApplicationId="$this->editingApplicationId" :editingName="$this->editingName" :editingNameHint="$this->editingNameHint" :pendingIdentityProposals="$this->pendingIdentityProposals" :identityCandidateSelection="$this->identityCandidateSelection" :isExcluded="$this->exclusionSet->excludes($application)" />
                         @endforeach
                     </flux:table.rows>
                 </flux:table>

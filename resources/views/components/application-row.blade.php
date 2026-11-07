@@ -4,7 +4,6 @@
     'editingApplicationId' => null,
     'editingName' => '',
     'editingNameHint' => null,
-    'applicationDefaults' => [],
     'pendingIdentityProposals' => [],
     'identityCandidateSelection' => [],
     'isExcluded' => false,
@@ -14,7 +13,6 @@
     $proposal = $pendingIdentityProposals->firstWhere('application_id', $application->id);
     $candidates = $proposal?->candidateApplications ?? collect();
     $isEditing = $editingApplicationId === $application->id;
-    $defaultName = $applicationDefaults[$application->container_name ?? ''] ?? $application->displayName();
 @endphp
 
 <flux:table.row :key="$application->id">

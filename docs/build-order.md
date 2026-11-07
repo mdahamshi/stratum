@@ -753,3 +753,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-07 task-730 Close the stack editor on reset
 - 2026-11-07 task-731 Load ComposeStack metadata once per render
 - 2026-11-07 task-732 Resolve application naming once per render
+- 2026-11-07 task-733 Remove the dead application-row prop
