@@ -38,7 +38,7 @@ Each application's verified restore test outcome is classified into one of seven
 | `image_prepare` | Image preparation error | `docker image inspect`, then bounded `docker pull` governed by `restore.image_pull_timeout_seconds` (default 600), then `docker run --pull=never` | ✅ | Verify the container image name and registry credentials, then retry. |
 | `container_create` | Docker execution error | `docker run -d` launch (create + start in one call), launch timeout bounded by `restore.container_launch_timeout_seconds` (default 120) | ✅ | Inspect Docker daemon health and available resources, then retry. |
 | `container_start` | Container startup failure | Container exiting non-zero after launch (no healthcheck or before reaching healthy). No `docker container start` command. | ❌ | Review the container logs and startup command, then fix and retry. |
-| `readiness` | Readiness failure | Health check never reaches healthy within the window, or unhealthy exit | ❌ | Check the application health endpoint and startup timing, then retry. |
+| `readiness` | Readiness failure | Health check never reaches healthy within the window, or container exits before healthcheck passes (readiness_exit) | ❌ | Check the image HEALTHCHECK command and the application startup timing, then retry. |
 | `verification` | Restore verification failure | Scratch container runs with `--network none`; no data-assertion step is performed yet | ❌ | Review the verification steps and retry the restore test. |
 
 The `verification` class is reserved because the scratch container runs with `--network none` and there is no data-assertion step, so 'app responds but data is invalid' is not detectable yet.

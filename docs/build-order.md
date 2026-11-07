@@ -768,3 +768,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-07 task-748 Classify container exits that carry a healthcheck
 - 2026-11-07 task-749 Narrow the image-preparation stderr match
 - 2026-11-07 task-750 Polish the failure class hint and retryable marker
+- 2026-11-07 task-751 Document the exit-before-healthy readiness case
