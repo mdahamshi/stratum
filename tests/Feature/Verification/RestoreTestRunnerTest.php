@@ -267,6 +267,28 @@ it('FAILED when no HEALTHCHECK and container exits non-zero', function (): void 
         ->and($run->results['failure']['application'])->toBe($child->application_name);
 });
 
+it('FAILED with readiness_exit when the scratch container exits 0 before its health check passes', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed, [
+        'health_inspects' => [
+            ['stdout' => '{"Running":false,"ExitCode":0,"Health":{"Status":"starting"}}'],
+        ],
+    ]);
+    runShippedRestoreTest($runner, $run);
+
+    $run->refresh();
+
+    $child = $run->applications()->orderBy('id')->first();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($child->health_check)->toBe('starting')
+        ->and($child->error)->toStartWith('readiness_exit:')
+        ->and($child->failure_class)->toBe(RestoreTestFailureClass::Readiness);
+});
+
 it('FAILED when scratch container fails to launch', function (): void {
     config(['verification.health_check_timeout_seconds' => 300]);
     [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();

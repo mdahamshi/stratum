@@ -386,9 +386,12 @@ class ContainerPollResult
             return RestoreTestFailureClass::Readiness;
         }
 
-        if (in_array($this->health_status, ['exited', 'no_healthcheck'], true)
-            && $this->exit_code !== 0) {
+        if ($this->state['running'] === false && $this->exit_code !== 0) {
             return RestoreTestFailureClass::ContainerStart;
+        }
+
+        if ($this->state['running'] === false && $this->state['health'] !== null) {
+            return RestoreTestFailureClass::Readiness;
         }
 
         return null;

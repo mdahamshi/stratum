@@ -639,6 +639,10 @@ class RestoreTestRunner
             return $reason;
         }
 
+        if ($pollResult->state['running'] === false && $pollResult->exit_code === 0 && $pollResult->state['health'] !== null) {
+            return 'readiness_exit: container exited 0 before its health check passed';
+        }
+
         if ($pollResult->health_status === 'launch_timed_out') {
             return 'launch_timed_out: '.($pollResult->launch_error ?? '');
         }

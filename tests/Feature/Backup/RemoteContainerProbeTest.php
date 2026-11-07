@@ -862,4 +862,18 @@ it('maps each poll result to a restore-test failure class', function (): void {
         'health' => ['status' => 'healthy', 'failing_streak' => null, 'log' => []],
         'oom_killed' => false,
     ])->failureClass())->toBeNull();
+
+    expect(ContainerPollResult::exited([
+        'running' => false,
+        'exit_code' => 137,
+        'health' => ['status' => 'starting', 'failing_streak' => null, 'log' => []],
+        'oom_killed' => false,
+    ])->failureClass())->toBe(RestoreTestFailureClass::ContainerStart);
+
+    expect(ContainerPollResult::exited([
+        'running' => false,
+        'exit_code' => 0,
+        'health' => ['status' => 'starting', 'failing_streak' => null, 'log' => []],
+        'oom_killed' => false,
+    ])->failureClass())->toBe(RestoreTestFailureClass::Readiness);
 });
