@@ -14,6 +14,9 @@ use App\Enums\RestoreTreeKind;
 use App\Enums\VerificationRunApplicationStatus;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
+use App\Exceptions\ConnectionException;
+use App\Exceptions\RestoreTestStageException;
+use App\Exceptions\TimeoutException;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\DiskLayoutAdvisory;
@@ -278,7 +281,24 @@ class RestoreTestRunner
         $server = $run->server;
 
         $env = $this->resticRepository->build($backup->repository)['env'];
-        $snapshotPaths = $this->resticWrapper->snapshotPaths($server, $backup->snapshot_id, $env);
+
+        try {
+            $snapshotPaths = $this->resticWrapper->snapshotPaths($server, $backup->snapshot_id, $env);
+        } catch (\Throwable $e) {
+            $stageException = new RestoreTestStageException(RestoreTestFailureClass::Connect, $e);
+
+            $child->update([
+                'status' => VerificationRunApplicationStatus::FAILED,
+                'error' => $stageException->getMessage(),
+                'failure_class' => $stageException->failureClass,
+                'started_at' => now(),
+                'completed_at' => now(),
+            ]);
+
+            $this->syncFailureSummary($run);
+
+            throw $stageException;
+        }
 
         $child->update(['started_at' => now()]);
 
@@ -308,6 +328,7 @@ class RestoreTestRunner
             $child->update([
                 'status' => VerificationRunApplicationStatus::FAILED,
                 'error' => $e->getMessage(),
+                'failure_class' => $e instanceof RestoreTestStageException ? $e->failureClass : null,
                 'completed_at' => now(),
             ]);
 
@@ -403,14 +424,27 @@ class RestoreTestRunner
                 })->values();
             }
 
-            $this->resticWrapper->restore($server, $backup->snapshot_id, $target, $env, $includes, null, function () use ($run): void {
-                $run->touch();
-            });
+            try {
+                $this->resticWrapper->restore($server, $backup->snapshot_id, $target, $env, $includes, null, function () use ($run): void {
+                    $run->touch();
+                });
+            } catch (\Throwable $e) {
+                throw new RestoreTestStageException(RestoreTestFailureClass::Restore, $e);
+            }
 
             // Step 2: spin up scratch container from application image and poll health
             $cmd = $this->buildScratchContainerCommand($server, $application, $scratchContainer, $target, $presentItems);
 
-            $pollResult = $this->probe->runAndPoll($server, $scratchContainer, $cmd, PollOptions::forHealthCheck(), (string) $application->image);
+            try {
+                $pollResult = $this->probe->runAndPoll($server, $scratchContainer, $cmd, PollOptions::forHealthCheck(), (string) $application->image);
+            } catch (\Throwable $e) {
+                if ($e instanceof ConnectionException
+                    || ($e instanceof TimeoutException && str_starts_with($e->getMessage(), 'SSH connection to '))) {
+                    throw new RestoreTestStageException(RestoreTestFailureClass::Connect, $e);
+                }
+
+                throw new RestoreTestStageException(RestoreTestFailureClass::ContainerCreate, $e);
+            }
 
             $rtoSeconds = (int) round(microtime(true) - $startedAt);
 

@@ -56,6 +56,7 @@ use App\Enums\RestoreStatus;
 use App\Enums\Tier;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
+use App\Exceptions\ConnectionException;
 use App\Exceptions\TimeoutException;
 use App\Models\Application;
 use App\Models\Backup;
@@ -153,6 +154,14 @@ function jobCannedRestoreTestExecutor(
     $scratchLaunchTimeout = (bool) ($overrides['scratch_launch_timeout'] ?? false);
     $scratchLaunchError = $scratchLaunchFailed ? $scratchLaunchStderr : null;
 
+    // Scratch-container launch connection failure (optional): when set,
+    // `docker run -d` for the scratch container throws a ConnectionException.
+    $scratchLaunchConnectionFailure = (bool) ($overrides['scratch_launch_connection_failure'] ?? false);
+
+    // Snapshots launch connection failure (optional): when set, the restic
+    // snapshots container launch throws a ConnectionException.
+    $snapshotConnectionFailure = (bool) ($overrides['snapshot_connection_failure'] ?? false);
+
     // Image preflight overrides for the scratch container image.
     $imageMissing = false;
     $pullFailed = false;
@@ -180,7 +189,7 @@ function jobCannedRestoreTestExecutor(
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command, $timeoutSeconds = null) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $healthStartingTimeout, $freeBytes, $sweepListing, $scratchLaunchFailed, $scratchLaunchError, $scratchLaunchTimeout, $imageMissing, $pullFailed, $pullError, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
+        ->andReturnUsing(function ($srv, $command, $timeoutSeconds = null) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $healthStartingTimeout, $freeBytes, $sweepListing, $scratchLaunchFailed, $scratchLaunchError, $scratchLaunchTimeout, $scratchLaunchConnectionFailure, $snapshotConnectionFailure, $imageMissing, $pullFailed, $pullError, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
             $executed[] = $command;
 
             // --- Restic snapshots container lifecycle ---
@@ -192,6 +201,10 @@ function jobCannedRestoreTestExecutor(
 
             // restic snapshots launch
             if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                if ($snapshotConnectionFailure) {
+                    throw new ConnectionException('SSH connection to host failed');
+                }
+
                 return new CommandResult(0, 'snap-container-id');
             }
 
@@ -264,6 +277,10 @@ function jobCannedRestoreTestExecutor(
 
             // docker run -d --name stratum-restore-test-* (launch scratch)
             if (str_contains($command, 'docker run -d') && str_contains($command, 'stratum-restore-test-')) {
+                if ($scratchLaunchConnectionFailure) {
+                    throw new ConnectionException('SSH connection to host failed');
+                }
+
                 if ($scratchLaunchTimeout) {
                     throw new TimeoutException('SSH command timed out: docker run -d --name test-container alpine sleep 1');
                 }

@@ -382,6 +382,11 @@ it('restic restore errors propagate as FAILED', function (): void {
                 return new CommandResult(0, '');
             }
 
+            // df -Pk free-space probe
+            if (str_contains($command, 'df -Pk')) {
+                return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 104857600      22% /\n");
+            }
+
             // restic snapshots launch
             if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
                 return new CommandResult(0, 'snap-container-id');
@@ -424,7 +429,45 @@ it('restic restore errors propagate as FAILED', function (): void {
 
     $run->refresh();
 
-    expect($run->status)->toBe(VerificationRunStatus::FAILED);
+    $child = $run->applications()->orderBy('id')->first();
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($child->failure_class)->toBe(RestoreTestFailureClass::Restore)
+        ->and($run->results['failure']['class'])->toBe('restore');
+});
+
+it('records Connect failure_class when snapshotPaths connection fails', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed, [
+        'snapshot_connection_failure' => true,
+    ]);
+    runShippedRestoreTest($runner, $run);
+
+    $run->refresh();
+    $child = $run->applications()->orderBy('id')->first();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($child->failure_class)->toBe(RestoreTestFailureClass::Connect)
+        ->and($run->results['failure']['class'])->toBe('connect');
+});
+
+it('records Connect failure_class when scratch launch connection fails', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed, [
+        'scratch_launch_connection_failure' => true,
+    ]);
+    runShippedRestoreTest($runner, $run);
+
+    $run->refresh();
+    $child = $run->applications()->orderBy('id')->first();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($child->failure_class)->toBe(RestoreTestFailureClass::Connect);
 });
 
 it('RESTORE_SAFETY recorded only when an escalated advisory exists', function (): void {
