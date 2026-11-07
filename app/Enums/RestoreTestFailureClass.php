@@ -33,7 +33,7 @@ enum RestoreTestFailureClass: string
             self::ImagePrepare => 'Verify the container image name and registry credentials, then retry.',
             self::ContainerCreate => 'Inspect Docker daemon health and available resources, then retry.',
             self::ContainerStart => 'Review the container logs and startup command, then fix and retry.',
-            self::Readiness => 'Check the application health endpoint and startup timing, then retry.',
+            self::Readiness => 'Check the image HEALTHCHECK command and the application startup timing, then retry.',
             self::Verification => 'Review the verification steps and retry the restore test.',
         };
     }

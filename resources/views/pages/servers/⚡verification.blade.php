@@ -496,7 +496,7 @@ new #[Title('Verification')] class extends Component {
                                                     <flux:badge color="red">{{ $failure['label'] }}</flux:badge>
                                                     <flux:text class="text-sm" data-test="failure-class-hint">{{ $failure['hint'] }}</flux:text>
                                                     @if (!empty($failure['retryable']))
-                                                        <span data-test="failure-retryable">{{ __('Retryable') }}</span>
+                                                        <flux:badge color="zinc" data-test="failure-retryable">{{ __('Retryable') }}</flux:badge>
                                                     @endif
                                                 </div>
                                             @endif

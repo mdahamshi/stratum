@@ -1125,6 +1125,52 @@ it('shows failure class details for a failed run with results.failure', function
         ->and($html)->toContain($failureClass->label());
 });
 
+it('shows Readiness failure details without retryable marker', function (): void {
+    $f = makeVerificationPageServer();
+
+    $failureClass = RestoreTestFailureClass::Readiness;
+
+    $run = VerificationRun::factory()->failed()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+        'results' => [
+            'error' => 'Restore failed: readiness check timed out',
+            'failure' => [
+                'class' => $failureClass->value,
+                'label' => $failureClass->label(),
+                'hint' => $failureClass->hint(),
+                'retryable' => false,
+                'application' => 'Immich',
+            ],
+        ],
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_name' => 'Immich',
+        'status' => VerificationRunApplicationStatus::FAILED,
+        'health_check' => 'unhealthy',
+        'rto_seconds' => 90,
+        'error' => 'restore failed: readiness check timed out',
+        'failure_class' => $failureClass,
+    ]);
+
+    $this->actingAs($f['user']);
+    $html = Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleRunDetails', $run->id)
+        ->html();
+
+    expect($html)->toContain('data-test="failure-class"')
+        ->and($html)->toContain($failureClass->label())
+        ->and($html)->toContain($failureClass->hint())
+        ->and($html)->toContain('HEALTHCHECK')
+        ->and($html)->not->toContain('data-test="failure-retryable"')
+        ->and($html)->toContain('data-test="child-failure-class"')
+        ->and($html)->toContain($failureClass->label());
+});
+
 it('shows no failure class for a legacy failed run without results.failure', function (): void {
     $f = makeVerificationPageServer();
 
