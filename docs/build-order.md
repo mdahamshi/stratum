@@ -761,3 +761,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-07 task-741 Prepare the scratch image before the container launch
 - 2026-11-07 task-742 Record the failure class for container-stage restore failures
 - 2026-11-07 task-743 Summarize the failure class on the verification run
+- 2026-11-07 task-744 Show the failure class in run details

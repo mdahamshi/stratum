@@ -3,6 +3,7 @@
 use App\Enums\DataNature;
 use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\ProxmoxGuestType;
+use App\Enums\RestoreTestFailureClass;
 use App\Enums\Tier;
 use App\Enums\VerificationRunApplicationStatus;
 use App\Enums\VerificationRunKind;
@@ -1077,4 +1078,80 @@ it('wraps a long results value and exposes a copy button carrying the full resul
 
     preg_match('/^.*navigator\.clipboard\?\.\writeText.*$/m', $html, $matches);
     expect($matches[0] ?? '')->toContain($longValue);
+});
+
+it('shows failure class details for a failed run with results.failure', function (): void {
+    $f = makeVerificationPageServer();
+
+    $failureClass = RestoreTestFailureClass::Connect;
+
+    $run = VerificationRun::factory()->failed()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+        'results' => [
+            'error' => 'Restore failed: permission denied',
+            'failure' => [
+                'class' => $failureClass->value,
+                'label' => $failureClass->label(),
+                'hint' => $failureClass->hint(),
+                'retryable' => true,
+                'application' => 'Immich',
+            ],
+        ],
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_name' => 'Immich',
+        'status' => VerificationRunApplicationStatus::FAILED,
+        'health_check' => 'unhealthy',
+        'rto_seconds' => 90,
+        'error' => 'restore failed: permission denied',
+        'failure_class' => $failureClass,
+    ]);
+
+    $this->actingAs($f['user']);
+    $html = Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleRunDetails', $run->id)
+        ->html();
+
+    expect($html)->toContain('data-test="failure-class"')
+        ->and($html)->toContain($failureClass->label())
+        ->and($html)->toContain($failureClass->hint())
+        ->and($html)->toContain('data-test="failure-retryable"')
+        ->and($html)->toContain('data-test="child-failure-class"')
+        ->and($html)->toContain($failureClass->label());
+});
+
+it('shows no failure class for a legacy failed run without results.failure', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->failed()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+        'results' => ['error' => 'Restore failed: permission denied'],
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_name' => 'Immich',
+        'status' => VerificationRunApplicationStatus::FAILED,
+        'health_check' => 'unhealthy',
+        'rto_seconds' => 90,
+        'error' => 'restore failed: permission denied',
+        'failure_class' => null,
+    ]);
+
+    $this->actingAs($f['user']);
+    $html = Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleRunDetails', $run->id)
+        ->html();
+
+    expect($html)->not->toContain('data-test="failure-class"')
+        ->and($html)->toContain('data-test="failure-note"')
+        ->and($html)->toContain('data-test="child-failure-class">—</span>');
 });

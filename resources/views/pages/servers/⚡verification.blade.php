@@ -473,6 +473,7 @@ new #[Title('Verification')] class extends Component {
                                             $isFailed = $run->status === \App\Enums\VerificationRunStatus::FAILED;
                                             $error = $isFailed && isset($runResults['error']) ? $runResults['error'] : null;
                                             $hasError = is_string($error) && trim($error) !== '';
+                                            $failure = $isFailed && isset($runResults['failure']) && is_array($runResults['failure']) ? $runResults['failure'] : null;
 
                                             $resultLines = [];
                                             if (isset($runResults['health_check'])) {
@@ -490,6 +491,15 @@ new #[Title('Verification')] class extends Component {
                                         @endphp
 
                                         @if ($isFailed)
+                                            @if (is_array($failure) && isset($failure['label']) && is_string($failure['label']) && trim($failure['label']) !== '')
+                                                <div data-test="failure-class">
+                                                    <flux:badge color="red">{{ $failure['label'] }}</flux:badge>
+                                                    <flux:text class="text-sm" data-test="failure-class-hint">{{ $failure['hint'] }}</flux:text>
+                                                    @if (!empty($failure['retryable']))
+                                                        <span data-test="failure-retryable">{{ __('Retryable') }}</span>
+                                                    @endif
+                                                </div>
+                                            @endif
                                             <x-failure-note :text="$hasError ? $error : null" />
                                         @endif
 
@@ -502,6 +512,7 @@ new #[Title('Verification')] class extends Component {
                                                         <flux:table.column>{{ __('Application') }}</flux:table.column>
                                                         <flux:table.column>{{ __('Status') }}</flux:table.column>
                                                         <flux:table.column>{{ __('Health') }}</flux:table.column>
+                                                        <flux:table.column>{{ __('Class') }}</flux:table.column>
                                                         <flux:table.column align="end">{{ __('RTO') }}</flux:table.column>
                                                         <flux:table.column>{{ __('Error') }}</flux:table.column>
                                                     </flux:table.columns>
@@ -515,6 +526,7 @@ new #[Title('Verification')] class extends Component {
                                                                     </flux:badge>
                                                                 </flux:table.cell>
                                                                 <flux:table.cell>{{ $child->health_check ?? '—' }}</flux:table.cell>
+                                                                <flux:table.cell><span data-test="child-failure-class">{{ $child->failure_class?->label() ?? '—' }}</span></flux:table.cell>
                                                                 <flux:table.cell align="end">
                                                                     @if ($child->rto_seconds !== null)
                                                                         @php
