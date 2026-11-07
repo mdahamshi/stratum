@@ -23,6 +23,7 @@ use App\Models\StorageItem;
 use App\Models\User;
 use App\Services\StorageDiscovery\ApplicationNaming;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 
@@ -3034,4 +3035,48 @@ test('a non-owner cannot rename a stack', function (): void {
     $this->actingAs(User::factory()->create())
         ->get(route('servers.show', $server))
         ->assertForbidden();
+});
+
+test('rendering compose stack headers issues a constant number of compose_stacks queries', function (): void {
+    $user = User::factory()->create();
+
+    $makeServer = function (int $stackCount) use ($user): Server {
+        $server = Server::factory()->create(['user_id' => $user->id]);
+
+        for ($i = 0; $i < $stackCount; $i++) {
+            $app = Application::factory()->create([
+                'server_id' => $server->id,
+                'name' => "Stack{$i}",
+                'container_name' => "stack{$i}-web",
+                'image' => "stack{$i}:latest",
+                'slug' => "stack{$i}",
+                'compose_project' => "project{$i}",
+                'compose_working_dir' => "/opt/project{$i}",
+                'compose_service' => 'web',
+            ]);
+            StorageItem::factory()->forApplication($app, "project{$i}_data", '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+        }
+
+        return $server;
+    };
+
+    $countComposeStackQueries = function (Server $server) use ($user): int {
+        $this->actingAs($user);
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+
+        Livewire::test('pages::servers.show', ['server' => $server])->assertHasNoErrors();
+
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        return count(array_filter($queries, fn (array $query): bool => str_contains($query['query'], 'compose_stacks')));
+    };
+
+    $two = $countComposeStackQueries($makeServer(2));
+    $three = $countComposeStackQueries($makeServer(3));
+
+    expect($two)->toBe($three)
+        ->and($two)->toBeLessThanOrEqual(2);
 });

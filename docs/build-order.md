@@ -751,3 +751,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-07 task-736 Correct the nullable excluded_at docs
 - 2026-11-07 task-729 Use one delimiter-safe stack key
 - 2026-11-07 task-730 Close the stack editor on reset
+- 2026-11-07 task-731 Load ComposeStack metadata once per render

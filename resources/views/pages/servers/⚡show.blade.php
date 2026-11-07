@@ -10,8 +10,8 @@ use App\Jobs\ServerDiscoveryJob;
 use App\Models\Application;
 use App\Models\ApplicationIdentityProposal;
 use App\Models\Backup;
-use App\Models\ComposeStack;
 use App\Models\BackupRepository;
+use App\Models\ComposeStack;
 use App\Models\DiskLayoutAdvisory;
 use App\Models\DiskUsageSnapshot;
 use App\Models\HostFact;
@@ -22,6 +22,7 @@ use App\Models\StorageItem;
 use App\Models\UserClassificationCorrection;
 use App\Services\AuditLogger;
 use App\Services\Backup\BackupExclusionResolver;
+use App\Services\Backup\BackupExclusionSet;
 use App\Services\Backup\BackupSavings;
 use App\Services\DiskLayout\EscalationResolver;
 use App\Services\DiskLayout\ScriptGenerator;
@@ -83,9 +84,11 @@ new #[Title('Server')] class extends Component {
 
     // Backup exclusion modal state
     public ?string $confirmingExcludeStackKey = null; // ComposeStack::keyFor(compose_project, compose_working_dir)
+
     public ?string $confirmingIncludeStackKey = null;
 
     public ?int $confirmingExcludeApplicationId = null;
+
     public ?int $confirmingIncludeApplicationId = null;
 
     public function dismissScanBar(): void
@@ -512,9 +515,22 @@ new #[Title('Server')] class extends Component {
      * for fast O(1) lookups in the template.
      */
     #[Computed]
-    public function exclusionSet(): \App\Services\Backup\BackupExclusionSet
+    public function exclusionSet(): BackupExclusionSet
     {
         return app(BackupExclusionResolver::class)->forServer($this->server);
+    }
+
+    /**
+     * ComposeStack metadata rows for this server, keyed by ComposeStack::keyFor(...).
+     *
+     * Loaded once per render for O(1) lookups in the template (name_override etc.).
+     *
+     * @return array<string, ComposeStack>
+     */
+    #[Computed]
+    public function stackRecords(): array
+    {
+        return ComposeStack::where('server_id', $this->server->id)->get()->keyBy(fn(ComposeStack $stack): string => ComposeStack::keyFor($stack->compose_project, $stack->compose_working_dir))->all();
     }
 
     /**
@@ -1744,8 +1760,9 @@ new #[Title('Server')] class extends Component {
                                 $isStackExcluded = $firstApp && $this->exclusionSet->matchingStackExclusion($firstApp) !== null;
                                 // Get computed stack label, fall back to raw project if not found
                                 $computedLabel = $stackLabels[$key] ?? $composeProject;
-                                // Check if this stack has a name_override
-                                $stack = \App\Models\ComposeStack::where('server_id', $this->server->id)->where('compose_project', $composeProject)->where('compose_working_dir', $composeWorkingDir)->first();
+                                // Look up the stack metadata row once from the preloaded map
+                                $stackRecords = $this->stackRecords;
+                                $stack = $stackRecords[$key] ?? null;
                                 $hasOverride = $stack && $stack->name_override !== null;
                                 // Display label: override if set, otherwise computed
                                 $displayLabel = $hasOverride ? $stack->name_override : $computedLabel;
