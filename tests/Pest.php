@@ -56,6 +56,7 @@ use App\Enums\RestoreStatus;
 use App\Enums\Tier;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
+use App\Exceptions\TimeoutException;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupDestination;
@@ -117,7 +118,7 @@ function bindProbeTester(DestinationCheckResult $result, array &$calls): MockInt
  * process-global in Pest, but only once that file has been loaded — so a helper
  * that a sibling file depends on breaks whenever either file is run on its own.
  *
- * @param  array{snapshot_paths?: list<string>, snapshot_logs?: string, health_inspects?: list<array{stdout: string}>, health_timeout?: bool, free_bytes?: int|null, sweep_listing?: string, scratch_launch_stderr?: string|null}  $overrides
+ * @param  array{snapshot_paths?: list<string>, snapshot_logs?: string, health_inspects?: list<array{stdout: string}>, health_timeout?: bool, free_bytes?: int|null, sweep_listing?: string, scratch_launch_stderr?: string|null, scratch_launch_timeout?: bool}  $overrides
  */
 function jobCannedRestoreTestExecutor(
     Server $server,
@@ -145,6 +146,10 @@ function jobCannedRestoreTestExecutor(
     // for the scratch container returns non-zero with the supplied stderr.
     $scratchLaunchStderr = $overrides['scratch_launch_stderr'] ?? null;
     $scratchLaunchFailed = is_string($scratchLaunchStderr) && $scratchLaunchStderr !== '';
+
+    // Scratch-container launch timeout (optional): when set, `docker run -d`
+    // for the scratch container throws a TimeoutException.
+    $scratchLaunchTimeout = (bool) ($overrides['scratch_launch_timeout'] ?? false);
     $scratchLaunchError = $scratchLaunchFailed ? $scratchLaunchStderr : null;
     $healthCallCount = 0;
     $restorePollCount = 0;
@@ -153,7 +158,7 @@ function jobCannedRestoreTestExecutor(
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $freeBytes, $sweepListing, $scratchLaunchFailed, $scratchLaunchError, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
+        ->andReturnUsing(function ($srv, $command, $timeoutSeconds = null) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $freeBytes, $sweepListing, $scratchLaunchFailed, $scratchLaunchError, $scratchLaunchTimeout, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
             $executed[] = $command;
 
             // --- Restic snapshots container lifecycle ---
@@ -219,6 +224,10 @@ function jobCannedRestoreTestExecutor(
 
             // docker run -d --name stratum-restore-test-* (launch scratch)
             if (str_contains($command, 'docker run -d') && str_contains($command, 'stratum-restore-test-')) {
+                if ($scratchLaunchTimeout) {
+                    throw new TimeoutException('SSH command timed out: docker run -d --name test-container alpine sleep 1');
+                }
+
                 if ($scratchLaunchFailed) {
                     return new CommandResult(1, '', $scratchLaunchError ?? 'docker: Error response from daemon: launch failed');
                 }

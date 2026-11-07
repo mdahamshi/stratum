@@ -30,6 +30,19 @@ class PollOptions
 
         /** Optional closure invoked once per poll iteration after the running check. */
         public ?Closure $onPoll = null,
+
+        /**
+         * Whether to classify a launch TimeoutException as a typed `launch_timed_out`
+         * result instead of letting it propagate.
+         *
+         * This opt-in is ONLY for the verified restore test path (RestoreTestRunner via
+         * PollOptions::forHealthCheck()). All other callers (ResticWrapper,
+         * DatabaseDumpEngine, ComposeStackLauncher) must let launch timeouts bubble as
+         * exceptions so their existing error handling contracts are preserved.
+         *
+         * Default: false
+         */
+        public bool $classifyLaunchTimeout = false,
     ) {}
 
     /** Default options for backup/restic operations (heartbeats backup row). */
@@ -62,6 +75,7 @@ class PollOptions
             pollIntervalMs: $pollIntervalMs ?? Config::get('verification.poll_interval_ms'),
             checkHealth: true,
             killOnTimeout: false, // RestoreTestRunner doesn't kill on timeout, just returns timeout status
+            classifyLaunchTimeout: true, // Opt-in: classify launch timeout as typed result for restore test
         );
     }
 

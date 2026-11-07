@@ -757,3 +757,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-07 task-737 Wrap and copy long text in run details
 - 2026-11-07 task-739 Keep each run details row inside its run's keyed tbody
 - 2026-11-07 task-738 Document the long-text table rule
+- 2026-11-07 task-740 Bound the scratch launch and classify its timeout

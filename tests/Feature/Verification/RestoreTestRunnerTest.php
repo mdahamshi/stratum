@@ -246,6 +246,29 @@ it('FAILED when scratch container fails to launch', function (): void {
         ->and($child->error)->toContain('boom');
 });
 
+it('FAILED when scratch container launch times out', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed, [
+        'scratch_launch_timeout' => true,
+    ]);
+    runShippedRestoreTest($runner, $run);
+
+    $run->refresh();
+
+    $child = $run->applications()->orderBy('id')->first();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->results['health_check'])->toBe('launch_timed_out')
+        ->and($run->results['error'])->toContain('Failed applications')
+        ->and($child->health_check)->toBe('launch_timed_out')
+        ->and($child->error)->not->toBeEmpty()
+        ->and($child->error)->toStartWith('launch_timed_out:')
+        ->and($child->error)->not->toContain('SSH command timed out');
+});
+
 it('PASSED when no HEALTHCHECK and container exits 0', function (): void {
     config(['verification.health_check_timeout_seconds' => 300]);
     [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();

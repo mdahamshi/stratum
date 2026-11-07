@@ -36,7 +36,7 @@ afterEach(function (): void {
  * Build a canned ServerExecutor that returns a fixed sequence of
  * `docker inspect` responses for a given container name.
  *
- * @param  array{inspect_sequence?: list<string>, launch_result?: CommandResult, health_timeout?: bool}  $overrides
+ * @param  array{inspect_sequence?: list<string>, launch_result?: CommandResult, health_timeout?: bool, launch_timeout?: bool}  $overrides
  */
 function cannedRemoteContainerProbeExecutor(
     Server $server,
@@ -49,6 +49,7 @@ function cannedRemoteContainerProbeExecutor(
     ];
     $launchResult = $overrides['launch_result'] ?? new CommandResult(0, 'container-id');
     $healthTimeout = $overrides['health_timeout'] ?? false;
+    $launchTimeout = $overrides['launch_timeout'] ?? false;
 
     $inspectIndex = 0;
     $launchCalled = false;
@@ -56,7 +57,7 @@ function cannedRemoteContainerProbeExecutor(
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use (&$executed, &$inspectSequence, &$inspectIndex, $launchResult, &$launchCalled, $healthTimeout): CommandResult {
+        ->andReturnUsing(function ($srv, $command, $timeoutSeconds = null) use (&$executed, &$inspectSequence, &$inspectIndex, $launchResult, &$launchCalled, $healthTimeout, $launchTimeout): CommandResult {
             $executed[] = $command;
 
             // Pre-cleanup: docker rm -f
@@ -67,6 +68,10 @@ function cannedRemoteContainerProbeExecutor(
             // Launch: docker run -d
             if (str_contains($command, 'docker run -d')) {
                 $launchCalled = true;
+
+                if ($launchTimeout) {
+                    throw new TimeoutException('SSH command timed out: docker run -d --name test-container alpine sleep 1');
+                }
 
                 return $launchResult;
             }
@@ -631,4 +636,74 @@ it('carries oom_killed=true on timed_out result when state flag present', functi
 
     expect($result->timed_out)->toBeTrue()
         ->and($result->oom_killed)->toBeTrue();
+});
+
+it('returns launch_timed_out carrying the configured budget when docker run times out', function (): void {
+    config(['restore.container_launch_timeout_seconds' => 42]);
+
+    $server = Server::factory()->create();
+    $executed = [];
+    $launchTimeouts = [];
+
+    $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
+        'launch_timeout' => true,
+    ]);
+
+    // Wrap to capture the timeout passed to docker run -d
+    $capturingExecutor = Mockery::mock(ServerExecutor::class);
+    $capturingExecutor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command, $timeoutSeconds = null) use (&$executed, &$launchTimeouts): CommandResult {
+            $executed[] = $command;
+
+            if (str_contains($command, 'docker run -d')) {
+                $launchTimeouts[] = $timeoutSeconds;
+
+                throw new TimeoutException('SSH command timed out: docker run -d --name test-container alpine sleep 1');
+            }
+
+            if (str_contains($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+    $capturingExecutor->shouldReceive('disconnect')->zeroOrMoreTimes();
+
+    $probe = new RemoteContainerProbe($capturingExecutor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', new PollOptions(classifyLaunchTimeout: true));
+
+    expect($result->health_status)->toBe('launch_timed_out')
+        ->and($result->timed_out)->toBeFalse()
+        ->and($result->exit_code)->toBe(-1)
+        ->and($result->launch_error)->toBe('docker run did not return within 42s')
+        ->and($launchTimeouts)->toBe([42]);
+});
+
+it('propagates a connection-shaped launch timeout out of runAndPoll', function (): void {
+    config(['restore.container_launch_timeout_seconds' => 42]);
+
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_contains($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'docker run -d')) {
+                throw new TimeoutException('SSH connection to db.example:22 timed out');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes();
+
+    $probe = new RemoteContainerProbe($executor);
+
+    expect(fn () => $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', new PollOptions(classifyLaunchTimeout: true)))
+        ->toThrow(TimeoutException::class, 'SSH connection to db.example:22 timed out');
 });

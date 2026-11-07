@@ -88,6 +88,18 @@ return [
     'reap_threshold_seconds' => env('RESTORE_REAP_THRESHOLD_SECONDS'),
 
     /**
+     * Timeout in seconds that bounds the `docker run` create/start call only
+     * when launching a remote container via RemoteContainerProbe.
+     *
+     * This caps how long the control plane waits for the `docker run -d` SSH
+     * command itself to return; it does NOT bound the container's runtime
+     * (that is governed by the poll loop's own max-run budget). If exceeded,
+     * the launch is treated as `launch_timed_out` and the container is cleaned
+     * up best-effort.
+     */
+    'container_launch_timeout_seconds' => env('RESTORE_CONTAINER_LAUNCH_TIMEOUT_SECONDS', 120),
+
+    /**
      * Timeout in seconds for a restic ls browse operation.
      *
      * Browse is stateless (no DB row exists to heartbeat), so this is a hard

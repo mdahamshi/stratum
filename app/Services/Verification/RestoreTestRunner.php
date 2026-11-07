@@ -582,6 +582,10 @@ class RestoreTestRunner
             return "oom_killed: {$name} scratch container exceeded {$cap} - raise restore.scratch_memory_limit (or RESTORE_SCRATCH_MEMORY_LIMIT)";
         }
 
+        if ($pollResult->health_status === 'launch_timed_out') {
+            return 'launch_timed_out: '.($pollResult->launch_error ?? '');
+        }
+
         if ($pollResult->health_status === 'launch_failed') {
             return 'launch_failed: '.ResticJsonParser::tailErrorOutput($pollResult->launch_error ?? '');
         }

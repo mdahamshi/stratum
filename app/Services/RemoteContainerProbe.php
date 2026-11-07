@@ -46,8 +46,37 @@ class RemoteContainerProbe
         // Pre-cleanup: remove any leftover container with the same name
         $this->cleanupContainer($server, $containerName);
 
-        // Launch the container
-        $launchResult = $this->executor->execute($server, $launchCommand);
+        // Launch the container. The timeout bounds only the `docker run` create/start
+        // call; it does not bound the container's runtime (that is the poll loop's
+        // job). A hang here surfaces as `launch_timed_out` rather than an SSH
+        // timeout bubbling up untyped.
+        $launchTimeout = (int) Config::get('restore.container_launch_timeout_seconds', 120);
+
+        try {
+            $launchResult = $this->executor->execute($server, $launchCommand, $launchTimeout);
+        } catch (TimeoutException $e) {
+            // Only classify as launch_timed_out when the caller explicitly opts in
+            // (RestoreTestRunner via PollOptions::forHealthCheck()). All other
+            // callers must receive the exception to preserve their error contracts.
+            if (! $options->classifyLaunchTimeout) {
+                throw $e;
+            }
+
+            // A connection-shaped timeout means the SSH session/channel died; it
+            // must keep propagating so existing callers and leak regressions
+            // behave as before. Check before cleanup: an unreachable host must
+            // not pay a second ~30s connect on a doomed cleanup. Every other
+            // launch TimeoutException (including the transport's "SSH command
+            // timed out: ..." form used in production) is classified as a
+            // bounded launch timeout.
+            if (str_starts_with($e->getMessage(), 'SSH connection to ')) {
+                throw $e;
+            }
+
+            $this->cleanupContainer($server, $containerName);
+
+            return ContainerPollResult::launchTimedOut($launchTimeout);
+        }
 
         if ($launchResult->failed()) {
             // Cleanup on launch failure (container may not have been created, but best effort)
@@ -258,6 +287,18 @@ class ContainerPollResult
             health_status: 'launch_failed',
             state: ['running' => false, 'exit_code' => -1, 'health' => null, 'oom_killed' => false],
             launch_error: $stderr,
+            oom_killed: false,
+        );
+    }
+
+    public static function launchTimedOut(int $timeoutSeconds): self
+    {
+        return new self(
+            timed_out: false,
+            exit_code: -1,
+            health_status: 'launch_timed_out',
+            state: ['running' => false, 'exit_code' => -1, 'health' => null, 'oom_killed' => false],
+            launch_error: "docker run did not return within {$timeoutSeconds}s",
             oom_killed: false,
         );
     }
