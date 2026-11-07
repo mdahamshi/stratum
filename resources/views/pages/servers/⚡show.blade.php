@@ -1158,6 +1158,9 @@ new #[Title('Server')] class extends Component {
             'new_name' => $newLabel,
         ]);
 
+        $this->editingStackKey = null;
+        $this->editingStackName = '';
+
         unset($this->applications, $this->stackLabels);
 
         Flux::toast(variant: 'success', text: __('Stack name reset to default.'));

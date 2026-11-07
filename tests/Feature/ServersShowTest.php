@@ -2972,6 +2972,49 @@ test('cancelEditingStack closes the editor without saving', function (): void {
     expect(ComposeStack::where('server_id', $server->id)->where('compose_project', 'mystack')->where('compose_working_dir', '/opt/mystack')->count())->toBe(0);
 });
 
+test('resetStackName closes the inline editor and shows the computed label', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['id' => 1, 'user_id' => $user->id]);
+
+    $stack = ComposeStack::create([
+        'server_id' => $server->id,
+        'compose_project' => 'mystack',
+        'compose_working_dir' => '/opt/mystack',
+        'name_override' => 'Custom Name',
+        'excluded_at' => null,
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'MyApp',
+        'container_name' => 'myapp-web',
+        'image' => 'myapp:latest',
+        'slug' => 'myapp',
+        'compose_project' => 'mystack',
+        'compose_working_dir' => '/opt/mystack',
+        'compose_service' => 'web',
+    ]);
+    StorageItem::factory()->forApplication($app, 'myapp_data', '/data')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    // Get the computed stack label
+    $computedLabels = ApplicationNaming::resolve($server->id, ApplicationNaming::factsFor($server->applications))['stacks'];
+    $computedLabel = $computedLabels['mystack'."\0".'/opt/mystack'] ?? 'myapp';
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('startEditingStack', 'mystack', '/opt/mystack')
+        ->assertSet('editingStackKey', ComposeStack::keyFor('mystack', '/opt/mystack'))
+        ->call('resetStackName', 'mystack', '/opt/mystack')
+        ->assertHasNoErrors()
+        ->assertSet('editingStackKey', null)
+        ->assertSet('editingStackName', '')
+        ->assertSee($computedLabel)
+        ->assertDontSee('Custom Name');
+
+    expect(ComposeStack::where('server_id', $server->id)->where('compose_project', 'mystack')->where('compose_working_dir', '/opt/mystack')->count())->toBe(0);
+});
+
 test('a non-owner cannot rename a stack', function (): void {
     $owner = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $owner->id]);
