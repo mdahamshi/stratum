@@ -118,7 +118,7 @@ function bindProbeTester(DestinationCheckResult $result, array &$calls): MockInt
  * process-global in Pest, but only once that file has been loaded — so a helper
  * that a sibling file depends on breaks whenever either file is run on its own.
  *
- * @param  array{snapshot_paths?: list<string>, snapshot_logs?: string, health_inspects?: list<array{stdout: string}>, health_timeout?: bool, free_bytes?: int|null, sweep_listing?: string, scratch_launch_stderr?: string|null, scratch_launch_timeout?: bool}  $overrides
+ * @param  array{snapshot_paths?: list<string>, snapshot_logs?: string, health_inspects?: list<array{stdout: string}>, health_timeout?: bool, health_starting_timeout?: bool, free_bytes?: int|null, sweep_listing?: string, scratch_launch_stderr?: string|null, scratch_launch_timeout?: bool}  $overrides
  */
 function jobCannedRestoreTestExecutor(
     Server $server,
@@ -133,6 +133,7 @@ function jobCannedRestoreTestExecutor(
         ['stdout' => '{"Running":true,"Health":{"Status":"healthy"}}'],
     ];
     $healthTimeout = $overrides['health_timeout'] ?? false;
+    $healthStartingTimeout = $overrides['health_starting_timeout'] ?? false;
 
     // Free bytes reported by the `df -Pk` pre-restore guard. null = the probe
     // is unreadable (df fails), which the runner must treat as "cannot prove"
@@ -179,7 +180,7 @@ function jobCannedRestoreTestExecutor(
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command, $timeoutSeconds = null) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $freeBytes, $sweepListing, $scratchLaunchFailed, $scratchLaunchError, $scratchLaunchTimeout, $imageMissing, $pullFailed, $pullError, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
+        ->andReturnUsing(function ($srv, $command, $timeoutSeconds = null) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $healthStartingTimeout, $freeBytes, $sweepListing, $scratchLaunchFailed, $scratchLaunchError, $scratchLaunchTimeout, $imageMissing, $pullFailed, $pullError, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
             $executed[] = $command;
 
             // --- Restic snapshots container lifecycle ---
@@ -279,6 +280,11 @@ function jobCannedRestoreTestExecutor(
                 if ($healthTimeout) {
                     // Always running, no health check → outer timeout
                     return new CommandResult(0, '{"Running":true}');
+                }
+
+                if ($healthStartingTimeout) {
+                    // Always running, health stuck in starting → outer timeout
+                    return new CommandResult(0, '{"Running":true,"Health":{"Status":"starting"}}');
                 }
 
                 if (isset($healthInspects[$healthCallCount])) {

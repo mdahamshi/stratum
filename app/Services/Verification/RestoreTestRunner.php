@@ -553,10 +553,11 @@ class RestoreTestRunner
 
         // Still running at window end (timeout with killOnTimeout=false, or no healthcheck running)
         if ($pollResult->timed_out && $pollResult->state['running'] === true) {
-            // Check if it's a no-healthcheck running state or a timeout without kill
+            // A running container with no healthcheck passes; a HEALTHCHECK stuck
+            // in `starting` (or any non-healthy state) at window end fails.
             $hasHealthCheck = $pollResult->state['health'] !== null;
 
-            if (! $hasHealthCheck || $pollResult->state['health']['status'] === 'starting') {
+            if (! $hasHealthCheck) {
                 return true;
             }
         }
@@ -592,6 +593,16 @@ class RestoreTestRunner
             $cap = $this->resolvedMemoryCap();
 
             return "oom_killed: {$name} scratch container exceeded {$cap} - raise restore.scratch_memory_limit (or RESTORE_SCRATCH_MEMORY_LIMIT)";
+        }
+
+        if ($pollResult->timed_out === true && $pollResult->state['running'] === true && $pollResult->state['health'] !== null) {
+            $reason = 'readiness_timeout: health check did not reach healthy within '.Config::get('verification.health_check_timeout_seconds').'s';
+
+            if ($lastHealthOutput !== '') {
+                $reason .= ': '.ResticJsonParser::tailErrorOutput($lastHealthOutput);
+            }
+
+            return $reason;
         }
 
         if ($pollResult->health_status === 'launch_timed_out') {

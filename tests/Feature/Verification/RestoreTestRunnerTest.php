@@ -220,6 +220,24 @@ it('PASSED on timeout with container still running (no HEALTHCHECK)', function (
     expect($rmCmds)->toHaveCount(2);
 });
 
+it('FAILED on timeout with container health stuck in starting', function (): void {
+    config(['verification.health_check_timeout_seconds' => 1]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed, ['health_starting_timeout' => true]);
+    runShippedRestoreTest($runner, $run);
+
+    $run->refresh();
+
+    $child = $run->applications()->orderBy('id')->first();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($child->health_check)->toBe('timeout')
+        ->and($child->error)->toStartWith('readiness_timeout:')
+        ->and($child->failure_class)->toBe(RestoreTestFailureClass::Readiness);
+});
+
 it('FAILED when no HEALTHCHECK and container exits non-zero', function (): void {
     config(['verification.health_check_timeout_seconds' => 300]);
     [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
