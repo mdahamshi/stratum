@@ -27,6 +27,22 @@ The scratch container is booted with a memory cap taken from `restore.scratch_me
 
 Each application's outcome (health, RTO, error) is recorded and the run passes only when every application passes; the run's RTO is the maximum per-application RTO. A test passes on healthy, on a timeout with a running container that has no healthcheck, or on exit 0 without a healthcheck; it fails on a healthcheck that never reaches healthy within the window, unhealthy, nonzero exit, or launch failure. Each failing application's reason is on its child row and the run's `results.error` names the failed applications, and Verification History shows it on the failed run.
 
+### Failure classes
+
+Each application's verified restore test outcome is classified into one of seven failure classes when the failing stage is known; if the failing stage is unknown, no class is assigned, and the outcome is recorded without a class. The class is derived at the seam that failed, stored per application as `verification_run_apps.failure_class`, and summarized on the run as `results.failure` with class, label, hint, retryable, and application name.
+
+| Class | Label | Stage that emits it | Retryable | Remediation hint |
+|---|---|---|---|---|
+| `connect` | Infrastructure error | SSH connection / snapshot path resolution | ✅ | Check the SSH connection, credentials, and network reachability to the target host, then retry. |
+| `restore` | Restore failure | Restic restore operation | ❌ | Inspect the restic restore logs and repository integrity, then retry the restore. |
+| `image_prepare` | Image preparation error | `docker image inspect`, then bounded `docker pull` governed by `restore.image_pull_timeout_seconds` (default 600), then `docker run --pull=never` | ✅ | Verify the container image name and registry credentials, then retry. |
+| `container_create` | Docker execution error | `docker run -d` launch (create + start in one call), launch timeout bounded by `restore.container_launch_timeout_seconds` (default 120) | ✅ | Inspect Docker daemon health and available resources, then retry. |
+| `container_start` | Container startup failure | Container exiting non-zero after launch (no healthcheck or before reaching healthy). No `docker container start` command. | ❌ | Review the container logs and startup command, then fix and retry. |
+| `readiness` | Readiness failure | Health check never reaches healthy within the window, or unhealthy exit | ❌ | Check the application health endpoint and startup timing, then retry. |
+| `verification` | Restore verification failure | Scratch container runs with `--network none`; no data-assertion step is performed yet | ❌ | Review the verification steps and retry the restore test. |
+
+The `verification` class is reserved because the scratch container runs with `--network none` and there is no data-assertion step, so 'app responds but data is invalid' is not detectable yet.
+
 ## 2. Recovery Score components
 
 | Component | Weight | Pass condition | Applies to |
@@ -39,6 +55,8 @@ Each application's outcome (health, RTO, error) is recorded and the run passes o
 | Verified restore test passed | 20 | Every subject application's scratch-container boot + health check passed within the test-schedule window | all |
 
 Sums to 100 before the modifiers in §4. When a row doesn't apply — restore-safety (no Proxmox, no escalated cache path) or DB dump integrity (no detected DB) — its weight folds back into "verified restore test passed" (10 and 20 points respectively) so the denominator stays 100 without a separate scoring path.
+
+
 
 Implementation: persistable state owned by `app/Models/RecoveryScore.php` and `app/Models/VerificationRun.php`; run-kind/status tracked via `app/Enums/VerificationRunKind.php` / `app/Enums/VerificationRunStatus.php`. The scoring calculator (`app/Services/Verification/RecoveryScoreCalculator.php`) is implemented in Phase 8.
 

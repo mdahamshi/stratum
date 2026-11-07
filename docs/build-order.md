@@ -764,3 +764,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-07 task-744 Show the failure class in run details
 - 2026-11-07 task-745 Fail a health check that never reaches healthy
 - 2026-11-07 task-746 Classify connect and restore stage failures
+- 2026-11-07 task-747 Document the restore-test failure taxonomy
