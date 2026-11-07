@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\RestoreTestFailureClass;
 use App\Enums\VerificationRunApplicationStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -17,6 +18,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $health_check
  * @property int|null $rto_seconds
  * @property string|null $error
+ * @property RestoreTestFailureClass|null $failure_class
  * @property Carbon|null $started_at
  * @property Carbon|null $completed_at
  * @property Carbon|null $created_at
@@ -30,6 +32,7 @@ use Illuminate\Support\Carbon;
     'health_check',
     'rto_seconds',
     'error',
+    'failure_class',
     'started_at',
     'completed_at',
 ])]
@@ -58,6 +61,7 @@ class VerificationRunApplication extends Model
     {
         return [
             'status' => VerificationRunApplicationStatus::class,
+            'failure_class' => RestoreTestFailureClass::class,
             'rto_seconds' => 'integer',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',

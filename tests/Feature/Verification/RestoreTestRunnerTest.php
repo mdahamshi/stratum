@@ -9,6 +9,7 @@ use App\Enums\DataNature;
 use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\MountType;
 use App\Enums\ProxmoxGuestType;
+use App\Enums\RestoreTestFailureClass;
 use App\Enums\Tier;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
@@ -178,6 +179,24 @@ it('FAILED when container is unhealthy', function (): void {
     expect($rmCmds)->toHaveCount(2);
 });
 
+it('records Readiness failure_class when the scratch container is unhealthy', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed, [
+        'health_inspects' => [
+            ['stdout' => '{"Running":true,"Health":{"Status":"unhealthy","Log":[{"Output":"health check failed: connection refused"}]}}'],
+        ],
+    ]);
+    runShippedRestoreTest($runner, $run);
+
+    $run->refresh();
+    $child = $run->applications()->orderBy('id')->first();
+
+    expect($child->failure_class)->toBe(RestoreTestFailureClass::Readiness);
+});
+
 it('PASSED on timeout with container still running (no HEALTHCHECK)', function (): void {
     config(['verification.health_check_timeout_seconds' => 1]);
     [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
@@ -221,7 +240,8 @@ it('FAILED when no HEALTHCHECK and container exits non-zero', function (): void 
         ->and($run->results['error'])->toContain('Failed applications')
         ->and($child->health_check)->toBe('exited')
         ->and($child->error)->not->toBeEmpty()
-        ->and($child->error)->toContain('1');
+        ->and($child->error)->toContain('1')
+        ->and($child->failure_class)->toBe(RestoreTestFailureClass::ContainerStart);
 });
 
 it('FAILED when scratch container fails to launch', function (): void {
@@ -243,7 +263,8 @@ it('FAILED when scratch container fails to launch', function (): void {
         ->and($run->results['error'])->toContain('Failed applications')
         ->and($child->health_check)->toBe('launch_failed')
         ->and($child->error)->not->toBeEmpty()
-        ->and($child->error)->toContain('boom');
+        ->and($child->error)->toContain('boom')
+        ->and($child->failure_class)->toBe(RestoreTestFailureClass::ContainerCreate);
 });
 
 it('FAILED when scratch container launch times out', function (): void {

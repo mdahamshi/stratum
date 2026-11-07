@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Contracts\ServerExecutor;
+use App\Enums\RestoreTestFailureClass;
 use App\Exceptions\TimeoutException;
 use App\Models\Backup;
 use App\Models\Restore;
@@ -353,5 +354,43 @@ class ContainerPollResult
     public function isHealthy(): bool
     {
         return $this->health_status === 'healthy';
+    }
+
+    public function failureClass(): ?RestoreTestFailureClass
+    {
+        if ($this->health_status === 'image_failed') {
+            return RestoreTestFailureClass::ImagePrepare;
+        }
+
+        if ($this->health_status === 'launch_timed_out') {
+            return RestoreTestFailureClass::ContainerCreate;
+        }
+
+        if ($this->health_status === 'launch_failed') {
+            $launchError = (string) ($this->launch_error ?? '');
+
+            if (preg_match('/pull access denied|manifest unknown|no such image|unable to find image|unauthorized|denied/i', $launchError) === 1) {
+                return RestoreTestFailureClass::ImagePrepare;
+            }
+
+            return RestoreTestFailureClass::ContainerCreate;
+        }
+
+        if ($this->health_status === 'unhealthy') {
+            return RestoreTestFailureClass::Readiness;
+        }
+
+        if ($this->timed_out
+            && $this->state['running'] === true
+            && $this->state['health'] !== null) {
+            return RestoreTestFailureClass::Readiness;
+        }
+
+        if (in_array($this->health_status, ['exited', 'no_healthcheck'], true)
+            && $this->exit_code !== 0) {
+            return RestoreTestFailureClass::ContainerStart;
+        }
+
+        return null;
     }
 }

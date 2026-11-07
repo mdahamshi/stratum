@@ -3,9 +3,11 @@
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Enums\BackupStatus;
+use App\Enums\RestoreTestFailureClass;
 use App\Exceptions\TimeoutException;
 use App\Models\Backup;
 use App\Models\Server;
+use App\Services\ContainerPollResult;
 use App\Services\PollOptions;
 use App\Services\RemoteContainerProbe;
 use Carbon\Carbon;
@@ -811,4 +813,53 @@ it('returns image_failed and records no run when pull fails', function (): void 
 
     $runs = collect($executed)->filter(fn ($c) => str_contains($c, 'docker run -d'));
     expect($runs)->toHaveCount(0);
+});
+
+it('maps each poll result to a restore-test failure class', function (): void {
+    expect(ContainerPollResult::imageFailed('img', 'boom')->failureClass())
+        ->toBe(RestoreTestFailureClass::ImagePrepare);
+
+    expect(ContainerPollResult::launchTimedOut(42)->failureClass())
+        ->toBe(RestoreTestFailureClass::ContainerCreate);
+
+    expect(ContainerPollResult::launchFailed('pull access denied for repo')->failureClass())
+        ->toBe(RestoreTestFailureClass::ImagePrepare);
+
+    expect(ContainerPollResult::launchFailed('container name already in use')->failureClass())
+        ->toBe(RestoreTestFailureClass::ContainerCreate);
+
+    expect(ContainerPollResult::unhealthy([
+        'running' => true,
+        'exit_code' => 1,
+        'health' => ['status' => 'unhealthy', 'failing_streak' => null, 'log' => []],
+        'oom_killed' => false,
+    ])->failureClass())->toBe(RestoreTestFailureClass::Readiness);
+
+    expect(ContainerPollResult::timedOut([
+        'running' => true,
+        'exit_code' => null,
+        'health' => ['status' => 'starting', 'failing_streak' => null, 'log' => []],
+        'oom_killed' => false,
+    ])->failureClass())->toBe(RestoreTestFailureClass::Readiness);
+
+    expect(ContainerPollResult::exited([
+        'running' => false,
+        'exit_code' => 1,
+        'health' => null,
+        'oom_killed' => false,
+    ])->failureClass())->toBe(RestoreTestFailureClass::ContainerStart);
+
+    expect((new ContainerPollResult(
+        timed_out: false,
+        exit_code: 2,
+        health_status: 'no_healthcheck',
+        state: ['running' => false, 'exit_code' => 2, 'health' => null, 'oom_killed' => false],
+    ))->failureClass())->toBe(RestoreTestFailureClass::ContainerStart);
+
+    expect(ContainerPollResult::healthy([
+        'running' => true,
+        'exit_code' => 0,
+        'health' => ['status' => 'healthy', 'failing_streak' => null, 'log' => []],
+        'oom_killed' => false,
+    ])->failureClass())->toBeNull();
 });

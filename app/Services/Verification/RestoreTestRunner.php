@@ -9,6 +9,7 @@ use App\Enums\AuditResult;
 use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\LxcMountOutcome;
 use App\Enums\RestoreSafetyResult;
+use App\Enums\RestoreTestFailureClass;
 use App\Enums\RestoreTreeKind;
 use App\Enums\VerificationRunApplicationStatus;
 use App\Enums\VerificationRunKind;
@@ -315,6 +316,7 @@ class RestoreTestRunner
             'health_check' => $result['health_check'],
             'rto_seconds' => $result['rto_seconds'],
             'error' => $result['error'] ?? null,
+            'failure_class' => $result['failure_class'],
             'completed_at' => now(),
         ]);
 
@@ -327,7 +329,7 @@ class RestoreTestRunner
      * Per-application verified restore work extracted from run().
      *
      * @param  list<string>  $snapshotPaths
-     * @return array{application_id: mixed, status: VerificationRunStatus, health_check: string, rto_seconds: int, error: string|null}
+     * @return array{application_id: mixed, status: VerificationRunStatus, health_check: string, rto_seconds: int, error: string|null, failure_class: ?RestoreTestFailureClass}
      */
     public function verifyApplication(
         Server $server,
@@ -423,6 +425,7 @@ class RestoreTestRunner
                 'health_check' => $healthStatus,
                 'rto_seconds' => $rtoSeconds,
                 'error' => $error,
+                'failure_class' => $passed ? null : $pollResult->failureClass(),
             ];
         } catch (\Throwable $e) {
             $error = $e->getMessage();
