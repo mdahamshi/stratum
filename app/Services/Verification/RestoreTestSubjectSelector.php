@@ -3,7 +3,9 @@
 namespace App\Services\Verification;
 
 use App\Enums\DataNature;
+use App\Enums\RestoreTestSubjectKind;
 use App\Models\Application;
+use App\Models\ComposeStack;
 use App\Models\Server;
 use App\Models\StorageItem;
 use Illuminate\Support\Collection;
@@ -88,5 +90,186 @@ class RestoreTestSubjectSelector
         });
 
         return collect(array_map(static fn (array $entry): Application => $entry['application'], $entries));
+    }
+
+    /**
+     * @return Collection<int, RestoreTestSubject>
+     */
+    public function selectUnits(Server $server): Collection
+    {
+        $storageItems = StorageItem::where('server_id', $server->getKey())
+            ->whereNotNull('docker_volume_name')
+            ->whereHas('application')
+            ->with(['application', 'classifications' => function ($query) {
+                $query->latest('created_at');
+            }])
+            ->get();
+
+        /** @var array<int, Application> $matched */
+        $matched = [];
+        /** @var array<int, int> $largestSize */
+        $largestSize = [];
+
+        foreach ($storageItems as $item) {
+            $latestClassification = $item->classifications->first();
+
+            if ($latestClassification === null) {
+                continue;
+            }
+
+            if ($latestClassification->data_nature !== DataNature::PERSISTENT) {
+                continue;
+            }
+
+            $application = $item->application;
+
+            if ($application === null) {
+                continue;
+            }
+
+            if ($application->backup_excluded_at !== null) {
+                continue;
+            }
+
+            $applicationId = $application->getKey();
+            $size = $item->size_bytes ?? 0;
+
+            if (! array_key_exists($applicationId, $largestSize)) {
+                $matched[$applicationId] = $application;
+                $largestSize[$applicationId] = $size;
+            } elseif ($size > $largestSize[$applicationId]) {
+                $largestSize[$applicationId] = $size;
+            }
+        }
+
+        if ($matched === []) {
+            return $this->fallbackUnit($server);
+        }
+
+        $composeStacks = ComposeStack::where('server_id', $server->getKey())
+            ->get()
+            ->keyBy(fn (ComposeStack $stack): string => ComposeStack::keyFor($stack->compose_project, $stack->compose_working_dir));
+
+        /** @var array<string, array{key: string, isStack: bool, composeProject: ?string, applications: array<int, Application>, size: int, hasImage: bool, stack: ?ComposeStack}> $groups */
+        $groups = [];
+
+        foreach ($matched as $applicationId => $application) {
+            if ($application->compose_project !== null) {
+                $key = ComposeStack::keyFor($application->compose_project, $application->compose_working_dir);
+                $isStack = true;
+            } else {
+                $key = 'app-'.$applicationId;
+                $isStack = false;
+            }
+
+            if (! array_key_exists($key, $groups)) {
+                $groups[$key] = [
+                    'key' => $key,
+                    'isStack' => $isStack,
+                    'composeProject' => $application->compose_project,
+                    'applications' => [],
+                    'size' => 0,
+                    'hasImage' => false,
+                    'stack' => $isStack ? ($composeStacks->get($key) instanceof ComposeStack ? $composeStacks->get($key) : null) : null,
+                ];
+            }
+
+            $groups[$key]['applications'][] = $application;
+
+            if ($largestSize[$applicationId] > $groups[$key]['size']) {
+                $groups[$key]['size'] = $largestSize[$applicationId];
+            }
+
+            if ($application->image !== null) {
+                $groups[$key]['hasImage'] = true;
+            }
+        }
+
+        $subjects = [];
+
+        foreach ($groups as $group) {
+            if ($group['isStack']) {
+                $stack = $group['stack'];
+
+                if ($stack !== null && $stack->excluded_at !== null) {
+                    continue;
+                }
+
+                if (! $group['hasImage']) {
+                    continue;
+                }
+
+                $displayName = ($stack !== null && $stack->name_override !== null && $stack->name_override !== '')
+                    ? $stack->name_override
+                    : ($group['composeProject'] ?? '');
+
+                $subjects[] = new RestoreTestSubject(
+                    kind: RestoreTestSubjectKind::Stack,
+                    key: $group['key'],
+                    displayName: $displayName,
+                    applications: collect($group['applications']),
+                    size: $group['size'],
+                );
+            } else {
+                $application = $group['applications'][0];
+
+                $subjects[] = new RestoreTestSubject(
+                    kind: RestoreTestSubjectKind::Application,
+                    key: $group['key'],
+                    displayName: $application->displayName(),
+                    applications: collect($group['applications']),
+                    size: $group['size'],
+                );
+            }
+        }
+
+        if ($subjects === []) {
+            return $this->fallbackUnit($server);
+        }
+
+        usort($subjects, static function (RestoreTestSubject $a, RestoreTestSubject $b): int {
+            return $b->size <=> $a->size;
+        });
+
+        return collect($subjects);
+    }
+
+    /**
+     * @return Collection<int, RestoreTestSubject>
+     */
+    private function fallbackUnit(Server $server): Collection
+    {
+        $excludedStackKeys = ComposeStack::where('server_id', $server->getKey())
+            ->whereNotNull('excluded_at')
+            ->get()
+            ->map(fn (ComposeStack $stack): string => ComposeStack::keyFor($stack->compose_project, $stack->compose_working_dir))
+            ->all();
+
+        $fallback = $server->applications()
+            ->whereNotNull('image')
+            ->whereNull('backup_excluded_at')
+            ->orderBy('id')
+            ->get()
+            ->first(function (Application $application) use ($excludedStackKeys): bool {
+                if ($application->compose_project === null) {
+                    return true;
+                }
+
+                $key = ComposeStack::keyFor($application->compose_project, $application->compose_working_dir);
+
+                return ! in_array($key, $excludedStackKeys, true);
+            });
+
+        if ($fallback === null) {
+            return collect();
+        }
+
+        return collect([new RestoreTestSubject(
+            kind: RestoreTestSubjectKind::Application,
+            key: 'app-'.$fallback->getKey(),
+            displayName: $fallback->displayName(),
+            applications: collect([$fallback]),
+            size: 0,
+        )]);
     }
 }

@@ -1,9 +1,12 @@
 <?php
 
+use App\Enums\RestoreTestSubjectKind;
 use App\Models\Application;
 use App\Models\Classification;
+use App\Models\ComposeStack;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Services\Verification\RestoreTestSubject;
 use App\Services\Verification\RestoreTestSubjectSelector;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -120,4 +123,191 @@ it('counts a null size_bytes as 0 when ranking', function (): void {
     $result = (new RestoreTestSubjectSelector)->select($this->server);
 
     expect($result->pluck('id')->all())->toBe([$appB->id, $appA->id]);
+});
+
+it('groups two applications in one compose project into one Stack unit', function (): void {
+    $appA = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-a', 'compose_project' => 'myapp', 'compose_working_dir' => '/opt/myapp']);
+    $appB = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-b', 'compose_project' => 'myapp', 'compose_working_dir' => '/opt/myapp']);
+
+    $itemA = StorageItem::factory()->forApplication($appA, 'a_data', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 100]);
+    $itemB = StorageItem::factory()->forApplication($appB, 'b_data', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 200]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $itemA->id]);
+    Classification::factory()->persistent()->create(['storage_item_id' => $itemB->id]);
+
+    $result = (new RestoreTestSubjectSelector)->selectUnits($this->server);
+
+    expect($result)->toHaveCount(1);
+    $unit = $result->first();
+    expect($unit)->toBeInstanceOf(RestoreTestSubject::class);
+    expect($unit->kind)->toBe(RestoreTestSubjectKind::Stack);
+    expect($unit->key)->toBe(ComposeStack::keyFor('myapp', '/opt/myapp'));
+    expect($unit->displayName)->toBe('myapp');
+    expect($unit->applications->pluck('id')->all())->toBe([$appA->id, $appB->id]);
+    expect($unit->size)->toBe(200);
+});
+
+it('creates a standalone Application unit for an application without compose project', function (): void {
+    $app = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img', 'compose_project' => null, 'name' => 'Standalone', 'name_override' => null]);
+
+    $item = StorageItem::factory()->forApplication($app, 'data', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 50]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $item->id]);
+
+    $result = (new RestoreTestSubjectSelector)->selectUnits($this->server);
+
+    expect($result)->toHaveCount(1);
+    $unit = $result->first();
+    expect($unit->kind)->toBe(RestoreTestSubjectKind::Application);
+    expect($unit->key)->toBe('app-'.$app->id);
+    expect($unit->displayName)->toBe($app->displayName());
+    expect($unit->applications->pluck('id')->all())->toBe([$app->id]);
+    expect($unit->size)->toBe(50);
+});
+
+it('returns both a Stack unit and an Application unit for a mixed server', function (): void {
+    $stackApp = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-s', 'compose_project' => 'stackproj', 'compose_working_dir' => '/opt/stack']);
+    $standaloneApp = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-a', 'compose_project' => null]);
+
+    $stackItem = StorageItem::factory()->forApplication($stackApp, 'sdata', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 100]);
+    $standaloneItem = StorageItem::factory()->forApplication($standaloneApp, 'adata', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 50]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $stackItem->id]);
+    Classification::factory()->persistent()->create(['storage_item_id' => $standaloneItem->id]);
+
+    $result = (new RestoreTestSubjectSelector)->selectUnits($this->server);
+
+    expect($result)->toHaveCount(2);
+    expect($result->pluck('kind')->map(fn ($k) => $k->value)->all())->toContain('stack', 'application');
+});
+
+it('orders units by largest PERSISTENT item size descending', function (): void {
+    $appA = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-a', 'compose_project' => 'projA', 'compose_working_dir' => '/opt/a']);
+    $appB = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-b', 'compose_project' => null]);
+
+    $itemA = StorageItem::factory()->forApplication($appA, 'adata', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 100]);
+    $itemB = StorageItem::factory()->forApplication($appB, 'bdata', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 200]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $itemA->id]);
+    Classification::factory()->persistent()->create(['storage_item_id' => $itemB->id]);
+
+    $result = (new RestoreTestSubjectSelector)->selectUnits($this->server);
+
+    expect($result->pluck('size')->all())->toBe([200, 100]);
+});
+
+it('skips applications with a non-null backup_excluded_at', function (): void {
+    $excludedApp = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-e', 'compose_project' => null, 'backup_excluded_at' => now()]);
+    $includedApp = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-i', 'compose_project' => null]);
+
+    $excludedItem = StorageItem::factory()->forApplication($excludedApp, 'edata', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 300]);
+    $includedItem = StorageItem::factory()->forApplication($includedApp, 'idata', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 50]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $excludedItem->id]);
+    Classification::factory()->persistent()->create(['storage_item_id' => $includedItem->id]);
+
+    $result = (new RestoreTestSubjectSelector)->selectUnits($this->server);
+
+    expect($result)->toHaveCount(1);
+    expect($result->first()->applications->pluck('id')->all())->toBe([$includedApp->id]);
+});
+
+it('skips stacks whose ComposeStack.excluded_at is non-null', function (): void {
+    $app = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img', 'compose_project' => 'exproj', 'compose_working_dir' => '/opt/ex']);
+
+    $item = StorageItem::factory()->forApplication($app, 'data', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 100]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $item->id]);
+
+    ComposeStack::create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'exproj',
+        'compose_working_dir' => '/opt/ex',
+        'excluded_at' => now(),
+    ]);
+
+    $result = (new RestoreTestSubjectSelector)->selectUnits($this->server);
+
+    expect($result)->toHaveCount(0);
+});
+
+it('skips an excluded standalone application in the fallback and returns the next eligible image-bearing application', function (): void {
+    $excluded = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-excluded', 'compose_project' => null, 'backup_excluded_at' => now()]);
+    $eligible = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-eligible', 'compose_project' => null]);
+
+    $result = (new RestoreTestSubjectSelector)->selectUnits($this->server);
+
+    expect($result)->toHaveCount(1);
+    expect($result->first()->kind)->toBe(RestoreTestSubjectKind::Application);
+    expect($result->first()->applications->pluck('id')->all())->toBe([$eligible->id]);
+});
+
+it('uses ComposeStack name_override for stack display name when non-empty', function (): void {
+    $app = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img', 'compose_project' => 'proj', 'compose_working_dir' => '/opt/proj']);
+
+    $item = StorageItem::factory()->forApplication($app, 'data', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 100]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $item->id]);
+
+    ComposeStack::create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'proj',
+        'compose_working_dir' => '/opt/proj',
+        'name_override' => 'Custom Stack',
+        'excluded_at' => null,
+    ]);
+
+    $result = (new RestoreTestSubjectSelector)->selectUnits($this->server);
+
+    expect($result)->toHaveCount(1);
+    expect($result->first()->displayName)->toBe('Custom Stack');
+});
+
+it('falls back to one Application unit with the first image when no PERSISTENT unit exists', function (): void {
+    $app = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img']);
+
+    $result = (new RestoreTestSubjectSelector)->selectUnits($this->server);
+
+    expect($result)->toHaveCount(1);
+    $unit = $result->first();
+    expect($unit->kind)->toBe(RestoreTestSubjectKind::Application);
+    expect($unit->applications->pluck('id')->all())->toBe([$app->id]);
+    expect($unit->size)->toBe(0);
+});
+
+it('skips a stack unit with no application having an image', function (): void {
+    $app = Application::factory()->create(['server_id' => $this->server->id, 'image' => null, 'compose_project' => 'noimg', 'compose_working_dir' => '/opt/noimg']);
+
+    $item = StorageItem::factory()->forApplication($app, 'data', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 100]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $item->id]);
+
+    $result = (new RestoreTestSubjectSelector)->selectUnits($this->server);
+
+    // no persistent unit with image -> fallback; no image app -> empty
+    expect($result)->toHaveCount(0);
 });
