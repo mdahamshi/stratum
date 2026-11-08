@@ -228,11 +228,11 @@ Selective, and restored into a fresh location alongside the original — never i
 This is the feature nothing at this price point has. CloudCasa proves people pay for it — at Kubernetes/enterprise pricing. Nobody's brought it to the Docker/VPS tier yet.
 
 ```
-1. Spin up scratch container from the backed-up image
-2. Restore volumes + db into it
-3. Start container, wait for health check
-4. Tear down
-5. Report: ✓ verified, RTO 4m12s
+1. Select the compose project unit (one project when it contains at least one application with PERSISTENT data, otherwise one standalone application)
+2. Restore persistent volumes + captured compose files + .env into a scratch target; use DB dumps only as a fallback
+3. Launch the stack with a unique project slug, no container_name or published ports, an internal network, scratch named volumes, and per-service caps
+4. Wait for every service with a healthcheck to reach healthy; fail if any service exits non-zero
+5. Report: ✓ verified, RTO measured per run
 ```
 
 Recovery Score — makes this legible to a non-technical client instantly:

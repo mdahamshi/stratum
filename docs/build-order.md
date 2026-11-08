@@ -774,3 +774,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-08 task-754 Install restic from its official image instead of GitHub
 - 2026-11-08 task-755 Stop the copy button from toggling the verification run row
 - 2026-11-08 task-756 Remove the run-id copy button from verification history
+- 2026-11-08 task-757 Document the stack-level verified restore decision
