@@ -25,6 +25,7 @@ final class ComposeCommandBuilder
      *     env: array{destination: string}|null,
      *     volumes: list<array{key: string, destination: string}>,
      *     databases: list<array{service: string, engine: string, dump_source: string, dump_mount: string}>,
+     *     verification?: bool,
      * }  $project  One element of DeploymentPlanner::build()['projects']
      * @param  string  $args  The docker compose subcommand and its arguments (e.g. "up -d db", "exec -T db pg_isready -U user -d db").
      * @param  bool  $detached  If true, run the helper container in detached mode with --name.
@@ -33,7 +34,7 @@ final class ComposeCommandBuilder
      *
      * @throws RuntimeException If $detached is true but $containerName is empty.
      */
-    public function build(array $project, string $args, bool $detached = false, string $containerName = ''): string
+    public function build(array $project, string $args, bool $detached = false, string $containerName = '', bool $verification = false): string
     {
         if ($detached && $containerName === '') {
             throw new RuntimeException('containerName is required when detached mode is enabled');
@@ -46,6 +47,7 @@ final class ComposeCommandBuilder
         $env = $project['env'];
         $volumes = $project['volumes'];
         $databases = $project['databases'];
+        $verification = $verification || (bool) ($project['verification'] ?? false);
 
         // Base docker run command
         $helperImage = config('deploy.compose_helper_image');
@@ -68,7 +70,7 @@ final class ComposeCommandBuilder
         }
 
         // Override file if project has volumes or databases
-        if ($volumes !== [] || $databases !== []) {
+        if ($volumes !== [] || $databases !== [] || $verification) {
             $overridePath = $deployPath.'/docker-compose.override.yml';
             $cmd .= '-f '.ShellQuote::quote($overridePath).' ';
         }

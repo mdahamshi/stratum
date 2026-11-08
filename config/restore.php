@@ -194,4 +194,14 @@ return [
      * how long that wait may take before a `DbBoot` failure is raised.
      */
     'stack_db_timeout_seconds' => (int) env('RESTORE_STACK_DB_TIMEOUT_SECONDS', 300),
+
+    /**
+     * Timeout in seconds that bounds booting a restored stack's services during
+     * a verified restore test.
+     *
+     * The stack is brought up and its services are polled for readiness; this
+     * caps how long that wait may take before a `StackReadiness` failure is
+     * raised.
+     */
+    'stack_up_timeout_seconds' => (int) env('RESTORE_STACK_UP_TIMEOUT_SECONDS', 300),
 ];

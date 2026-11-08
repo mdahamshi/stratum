@@ -781,3 +781,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-08 task-761 Add stack failure classes to the restore-test taxonomy
 - 2026-11-08 task-762 Render the verification compose project into the scratch target
 - 2026-11-08 task-763 Boot a stack's database from the restored volume
+- 2026-11-08 task-764 Boot a verification stack and poll its health

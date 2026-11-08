@@ -1,0 +1,353 @@
+<?php
+
+namespace App\Services\Verification;
+
+use App\Contracts\ServerExecutor;
+use App\Enums\RestoreTestFailureClass;
+use App\Enums\VerificationRunStatus;
+use App\Exceptions\RestoreTestStageException;
+use App\Models\Server;
+use App\Services\Deploy\ComposeCommandBuilder;
+use App\Services\Deploy\ComposeStackLauncher;
+use Illuminate\Support\Facades\Config;
+
+/**
+ * Boots a restored compose stack for a verified restore test and polls it until
+ * it is ready (or fails).
+ *
+ * Responsibilities:
+ *  - pull project images via ComposeStackLauncher::pull()
+ *  - start the project via ComposeStackLauncher::up()
+ *  - poll `docker compose ... ps --format json` until every service with a
+ *    healthcheck is healthy, no service has exited non-zero (exit-0 one-shots
+ *    are allowed), and at least one application service (matched by the unit's
+ *    compose_service values) is healthy or running
+ *  - tear the stack down with `down -v --remove-orphans` in finally
+ *
+ * Returns the structured result array; throws RestoreTestStageException on
+ * launch failure.
+ */
+final class StackRestoreTester
+{
+    public function __construct(
+        protected ServerExecutor $executor,
+        protected ComposeCommandBuilder $compose,
+        protected ComposeStackLauncher $launcher,
+    ) {}
+
+    /**
+     * @param  array{
+     *     slug: string,
+     *     deploy_path: string,
+     *     compose_dir: string,
+     *     files: list<array{destination: string}>,
+     *     env: array{destination: string}|null,
+     *     volumes: list<mixed>,
+     *     databases: list<mixed>,
+     *     verification?: bool,
+     * }  $project
+     * @return array{status: VerificationRunStatus, health_check: string, rto_seconds: int, services: array<string, array{state: ?string, health: ?string, exit: int, exit_code: int}>, error: ?string, failure_class: ?RestoreTestFailureClass}
+     *
+     * @throws RestoreTestStageException On launch failure.
+     */
+    public function run(Server $server, array $project, RestoreTestSubject $subject): array
+    {
+        $startedAt = microtime(true);
+        $slug = (string) $project['slug'];
+        $appServices = $this->applicationServices($subject);
+
+        $services = [];
+        $failureClass = null;
+        $failingService = null;
+        $errorMessage = null;
+        $healthCheck = 'healthy';
+        $passed = false;
+
+        try {
+            try {
+                $this->launcher->pull($server, $project);
+            } catch (\Throwable $e) {
+                throw new RestoreTestStageException(
+                    RestoreTestFailureClass::ImagePrepare,
+                    new \RuntimeException("image pull failed for project {$slug}: ".$e->getMessage(), 0, $e),
+                );
+            }
+
+            try {
+                $this->launcher->up($server, $project);
+            } catch (\Throwable $e) {
+                throw new RestoreTestStageException(
+                    RestoreTestFailureClass::ComposeUp,
+                    new \RuntimeException("compose up failed for project {$slug}: ".$e->getMessage(), 0, $e),
+                );
+            }
+
+            $timeout = (int) Config::get('restore.stack_up_timeout_seconds', 300);
+            $intervalMs = (int) Config::get('verification.poll_interval_ms', 1000);
+            $deadline = microtime(true) + max(0, $timeout);
+
+            while (true) {
+                $psCmd = $this->compose->build($project, 'ps --format json');
+                $result = $this->executor->execute($server, $psCmd, 60);
+
+                if ($result->failed()) {
+                    // Treat a failed ps as a readiness failure on the stack.
+                    $errorMessage = trim($result->stderr) !== '' ? trim($result->stderr) : 'docker compose ps failed';
+                    $failureClass = RestoreTestFailureClass::StackReadiness;
+                    $failingService = $appServices[0] ?? $slug;
+                    $healthCheck = 'unhealthy';
+                    break;
+                }
+
+                $parsed = $this->parsePs($result->stdout);
+                $services = $this->normaliseServices($parsed);
+
+                // Immediate non-zero exit check.
+                $exitedNonZero = null;
+                foreach ($services as $name => $state) {
+                    $stateValue = strtolower((string) ($state['state'] ?? ''));
+                    $exitCode = (int) $state['exit'];
+                    if (str_contains($stateValue, 'exit') && $exitCode !== 0) {
+                        $exitedNonZero = $name;
+                        break;
+                    }
+                    if ($stateValue === 'exited' && $exitCode !== 0) {
+                        $exitedNonZero = $name;
+                        break;
+                    }
+                }
+
+                if ($exitedNonZero !== null) {
+                    $failureClass = RestoreTestFailureClass::ServiceExited;
+                    $failingService = $exitedNonZero;
+                    $healthCheck = 'exited';
+                    $errorMessage = "service {$exitedNonZero} exited with code ".($services[$exitedNonZero]['exit'] ?? -1);
+                    break;
+                }
+
+                // Immediate unhealthy check.
+                $unhealthyService = null;
+                foreach ($services as $name => $state) {
+                    $health = $state['health'];
+                    if ($health !== null && strtolower((string) $health) === 'unhealthy') {
+                        $unhealthyService = $name;
+                        break;
+                    }
+                }
+
+                if ($unhealthyService !== null) {
+                    $failureClass = RestoreTestFailureClass::StackReadiness;
+                    $failingService = $unhealthyService;
+                    $healthCheck = 'unhealthy';
+                    $errorMessage = "service {$unhealthyService} is unhealthy";
+                    break;
+                }
+
+                // Success condition.
+                $allHealthchecksHealthy = true;
+                foreach ($services as $state) {
+                    $health = $state['health'];
+                    if ($health !== null && strtolower((string) $health) !== 'healthy') {
+                        $allHealthchecksHealthy = false;
+                        break;
+                    }
+                }
+
+                $appReady = false;
+                $readyAppService = null;
+                foreach ($appServices as $appService) {
+                    if (! isset($services[$appService])) {
+                        continue;
+                    }
+                    $stateValue = strtolower((string) ($services[$appService]['state'] ?? ''));
+                    $health = $services[$appService]['health'];
+                    $isHealthy = $health !== null && strtolower((string) $health) === 'healthy';
+                    $isRunning = str_contains($stateValue, 'running');
+                    if ($isHealthy || $isRunning) {
+                        $appReady = true;
+                        $readyAppService = $appService;
+                        break;
+                    }
+                }
+
+                if ($allHealthchecksHealthy && $appReady) {
+                    $passed = true;
+                    $healthCheck = 'healthy';
+                    break;
+                }
+
+                if (microtime(true) >= $deadline) {
+                    // Timeout: name the first not-ready service.
+                    $timeoutService = null;
+                    foreach ($services as $name => $state) {
+                        $health = $state['health'];
+                        if ($health !== null && strtolower((string) $health) !== 'healthy') {
+                            $timeoutService = $name;
+                            break;
+                        }
+                    }
+                    if ($timeoutService === null) {
+                        foreach ($appServices as $appService) {
+                            if (isset($services[$appService])) {
+                                $stateValue = strtolower((string) ($services[$appService]['state'] ?? ''));
+                                $health = $services[$appService]['health'];
+                                $isHealthy = $health !== null && strtolower((string) $health) === 'healthy';
+                                $isRunning = str_contains($stateValue, 'running');
+                                if (! ($isHealthy || $isRunning)) {
+                                    $timeoutService = $appService;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if ($timeoutService === null) {
+                        $timeoutService = $appServices[0] ?? (array_key_first($services) ?: $slug);
+                    }
+
+                    $failureClass = RestoreTestFailureClass::StackReadiness;
+                    $failingService = $timeoutService;
+                    $healthCheck = 'timeout';
+                    $errorMessage = "service {$timeoutService} did not become ready within {$timeout}s";
+                    break;
+                }
+
+                usleep($intervalMs * 1000);
+            }
+        } finally {
+            $downCmd = $this->compose->build($project, 'down -v --remove-orphans');
+            try {
+                $this->executor->execute($server, $downCmd, 300);
+            } catch (\Throwable) {
+                // Best effort.
+            }
+        }
+
+        $rtoSeconds = (int) round(microtime(true) - $startedAt);
+
+        if ($failureClass !== null) {
+            $errorMessage = $errorMessage ?? "stack readiness failed for {$failingService}";
+
+            return [
+                'status' => VerificationRunStatus::FAILED,
+                'health_check' => $healthCheck,
+                'rto_seconds' => $rtoSeconds,
+                'services' => $services,
+                'error' => $errorMessage,
+                'failure_class' => $failureClass,
+            ];
+        }
+
+        if (! $passed) {
+            $fallbackService = $appServices[0] ?? (array_key_first($services) ?: $slug);
+
+            return [
+                'status' => VerificationRunStatus::FAILED,
+                'health_check' => 'unhealthy',
+                'rto_seconds' => $rtoSeconds,
+                'services' => $services,
+                'error' => "stack did not become ready (service: {$fallbackService})",
+                'failure_class' => RestoreTestFailureClass::StackReadiness,
+            ];
+        }
+
+        return [
+            'status' => VerificationRunStatus::PASSED,
+            'health_check' => $healthCheck,
+            'rto_seconds' => $rtoSeconds,
+            'services' => $services,
+            'error' => null,
+            'failure_class' => null,
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function applicationServices(RestoreTestSubject $subject): array
+    {
+        $services = [];
+        foreach ($subject->applications as $application) {
+            $service = $application->compose_service ?? null;
+            if (is_string($service) && $service !== '') {
+                $services[] = $service;
+            }
+        }
+
+        return array_values(array_unique($services));
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function parsePs(string $stdout): array
+    {
+        $stdout = trim($stdout);
+        if ($stdout === '') {
+            return [];
+        }
+
+        // JSON array.
+        $decoded = json_decode($stdout, true);
+        if (is_array($decoded) && array_is_list($decoded)) {
+            return $decoded;
+        }
+        if (is_array($decoded) && ! array_is_list($decoded)) {
+            // Single object / associative array.
+            return [$decoded];
+        }
+
+        // Line-delimited objects.
+        $rows = [];
+        foreach ((preg_split('/\r?\n/', $stdout) ?: []) as $line) {
+            $line = trim($line);
+            if ($line === '') {
+                continue;
+            }
+            $obj = json_decode($line, true);
+            if (is_array($obj)) {
+                $rows[] = $obj;
+            }
+        }
+
+        // If the whole stdout was a non-list associative array not caught above.
+        if ($rows === [] && is_array($decoded)) {
+            $rows[] = $decoded;
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $parsed
+     * @return array<string, array{state: ?string, health: ?string, exit: int, exit_code: int}>
+     */
+    private function normaliseServices(array $parsed): array
+    {
+        $services = [];
+        foreach ($parsed as $row) {
+            $name = $row['Service'] ?? $row['service'] ?? $row['Name'] ?? $row['name'] ?? null;
+            if (! is_string($name) || $name === '') {
+                continue;
+            }
+
+            $state = $row['State'] ?? $row['state'] ?? null;
+            $health = $row['Health'] ?? $row['health'] ?? null;
+            if (is_string($health) && trim($health) === '') {
+                $health = null;
+            }
+            $exit = $row['ExitCode'] ?? $row['exit_code'] ?? $row['Exit'] ?? $row['exit'] ?? 0;
+            if (! is_numeric($exit)) {
+                $exit = 0;
+            }
+
+            $services[$name] = [
+                'state' => is_string($state) ? $state : (is_null($state) ? null : (string) $state),
+                'health' => is_string($health) ? $health : (is_null($health) ? null : (string) $health),
+                'exit' => (int) $exit,
+                'exit_code' => (int) $exit,
+            ];
+        }
+
+        return $services;
+    }
+}
