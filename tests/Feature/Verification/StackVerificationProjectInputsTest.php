@@ -475,9 +475,9 @@ it('handles multi-document YAML in compose files', function (): void {
 it('resolves volume key via prefix match (project_key)', function (): void {
     [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
 
-    // Docker volume name is "postgres-data_my-stack" but compose declares "postgres-data"
-    // The prefix match logic looks for "key_" prefix
-    $dbApp->storageItems()->update(['docker_volume_name' => 'postgres-data_my-stack']);
+    // Docker volume name follows Compose convention: project_key = "my-stack_postgres-data"
+    // Compose declares "postgres-data" key
+    $dbApp->storageItems()->update(['docker_volume_name' => 'my-stack_postgres-data']);
 
     $executed = [];
     $executor = makeInputsExecutor($server, $executed);
@@ -487,10 +487,71 @@ it('resolves volume key via prefix match (project_key)', function (): void {
 
     $volumesByKey = collect($result['volumes'])->keyBy('key');
     expect($volumesByKey)->toHaveKey('postgres-data')
-        ->and($volumesByKey['postgres-data']['source'])->toBe('/restored/var/lib/docker/volumes/postgres-data_my-stack/_data');
+        ->and($volumesByKey['postgres-data']['source'])->toBe('/restored/var/lib/docker/volumes/my-stack_postgres-data/_data');
     // web-cache should still resolve via direct match
     expect($volumesByKey)->toHaveKey('web-cache')
         ->and($volumesByKey['web-cache']['source'])->toBe('/restored/var/lib/docker/volumes/web-cache/_data');
+});
+
+it('resolves volume key via project-prefixed match (project_key)', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // Compose project is "my-stack", declared volume key is "open-webui"
+    // Docker volume name follows Compose convention: project_key = "my-stack_open-webui"
+    // Add a new storage item to webApp for the open-webui volume
+    $openWebuiStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $webApp->id,
+        'name' => 'open-webui',
+        'mount_path' => '/app/data',
+        'host_path' => '/var/lib/docker/volumes/my-stack_open-webui/_data',
+        'docker_volume_name' => 'my-stack_open-webui',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 256 * 1024 * 1024,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $openWebuiStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 90,
+    ]);
+
+    // Update compose to declare "open-webui" volume IN ADDITION to existing volumes
+    $composeWithOpenWebui = "version: '3.8'\n"
+        ."services:\n"
+        ."  db:\n"
+        ."    image: postgres:15\n"
+        ."    volumes:\n"
+        ."      - postgres-data:/var/lib/postgresql/data\n"
+        ."  web:\n"
+        ."    image: nginx:latest\n"
+        ."    volumes:\n"
+        ."      - web-cache:/var/cache/nginx\n"
+        ."      - open-webui:/app/data\n"
+        ."volumes:\n"
+        ."  postgres-data: null\n"
+        ."  web-cache: null\n"
+        ."  open-webui: null\n";
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed, [
+        '/restored/opt/stack/docker-compose.yml' => $composeWithOpenWebui,
+    ]);
+
+    $inputs = new StackVerificationProjectInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    $volumesByKey = collect($result['volumes'])->keyBy('key');
+    expect($volumesByKey)->toHaveKey('open-webui')
+        ->and($volumesByKey['open-webui']['source'])->toBe('/restored/var/lib/docker/volumes/my-stack_open-webui/_data')
+        ->and($volumesByKey['open-webui']['destination'])->toBe('/restored/verification/volumes/open-webui');
+    // web-cache should still resolve via direct match
+    expect($volumesByKey)->toHaveKey('web-cache')
+        ->and($volumesByKey['web-cache']['source'])->toBe('/restored/var/lib/docker/volumes/web-cache/_data');
+    // postgres-data should still resolve via direct match
+    expect($volumesByKey)->toHaveKey('postgres-data')
+        ->and($volumesByKey['postgres-data']['source'])->toBe('/restored/var/lib/docker/volumes/postgres-data/_data');
 });
 
 it('resolves volume key via name match', function (): void {
@@ -529,4 +590,70 @@ it('resolves volume key via name match', function (): void {
         ->and($volumesByKey['postgres-data']['source'])->toBe('/restored/var/lib/docker/volumes/custom-volume-name/_data');
     expect($volumesByKey)->toHaveKey('web-cache')
         ->and($volumesByKey['web-cache']['source'])->toBe('/restored/var/lib/docker/volumes/web-cache/_data');
+});
+
+it('resolves volume key via project-prefixed match with random project name (e6qutscmfwqblrleknuox7vm_open-webui)', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // Use a random-looking compose project name as specified in the task
+    $projectName = 'e6qutscmfwqblrleknuox7vm';
+
+    // Update both apps to use this project
+    $dbApp->update(['compose_project' => $projectName]);
+    $webApp->update(['compose_project' => $projectName]);
+
+    // Add a new storage item to webApp for the open-webui volume with project-prefixed name
+    $openWebuiStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $webApp->id,
+        'name' => 'open-webui',
+        'mount_path' => '/app/data',
+        'host_path' => "/var/lib/docker/volumes/{$projectName}_open-webui/_data",
+        'docker_volume_name' => "{$projectName}_open-webui",
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 256 * 1024 * 1024,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $openWebuiStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 90,
+    ]);
+
+    // Update compose to declare "open-webui" volume IN ADDITION to existing volumes
+    $composeWithOpenWebui = "version: '3.8'\n"
+        ."services:\n"
+        ."  db:\n"
+        ."    image: postgres:15\n"
+        ."    volumes:\n"
+        ."      - postgres-data:/var/lib/postgresql/data\n"
+        ."  web:\n"
+        ."    image: nginx:latest\n"
+        ."    volumes:\n"
+        ."      - web-cache:/var/cache/nginx\n"
+        ."      - open-webui:/app/data\n"
+        ."volumes:\n"
+        ."  postgres-data: null\n"
+        ."  web-cache: null\n"
+        ."  open-webui: null\n";
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed, [
+        '/restored/opt/stack/docker-compose.yml' => $composeWithOpenWebui,
+    ]);
+
+    $inputs = new StackVerificationProjectInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    $volumesByKey = collect($result['volumes'])->keyBy('key');
+    // The project-prefixed volume should resolve to the declared key "open-webui"
+    expect($volumesByKey)->toHaveKey('open-webui')
+        ->and($volumesByKey['open-webui']['source'])->toBe("/restored/var/lib/docker/volumes/{$projectName}_open-webui/_data")
+        ->and($volumesByKey['open-webui']['destination'])->toBe('/restored/verification/volumes/open-webui');
+    // Existing volumes should still resolve via direct match
+    expect($volumesByKey)->toHaveKey('web-cache')
+        ->and($volumesByKey['web-cache']['source'])->toBe('/restored/var/lib/docker/volumes/web-cache/_data');
+    expect($volumesByKey)->toHaveKey('postgres-data')
+        ->and($volumesByKey['postgres-data']['source'])->toBe('/restored/var/lib/docker/volumes/postgres-data/_data');
 });

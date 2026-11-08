@@ -92,7 +92,7 @@ class StackVerificationProjectInputs
         }
 
         // 6. Build volumes from docker_volume_name storage items
-        $volumes = $this->buildVolumes($subjectApplications, $storageItems, $restoredRoot, $composeYaml, $manifestComposeFiles);
+        $volumes = $this->buildVolumes($subjectApplications, $storageItems, $restoredRoot, $composeYaml, $manifestComposeFiles, $projectName);
 
         // 7. Find .env path
         $envPath = $this->findEnvPath($manifestComposeFiles, $restoredRoot);
@@ -276,6 +276,7 @@ class StackVerificationProjectInputs
         string $restoredRoot,
         array $composeYaml,
         array $manifestComposeFiles,
+        string $projectName,
     ): array {
         // Parse declared volumes from compose files
         $declaredVolumes = $this->parseDeclaredVolumes($composeYaml, $manifestComposeFiles, $restoredRoot);
@@ -302,7 +303,7 @@ class StackVerificationProjectInputs
                 }
 
                 $dockerVolumeName = $item->docker_volume_name;
-                $key = $this->resolveVolumeKey($dockerVolumeName, $declaredVolumes);
+                $key = $this->resolveVolumeKey($dockerVolumeName, $projectName, $declaredVolumes);
 
                 if ($key === null) {
                     throw new InvalidArgumentException("volume {$dockerVolumeName} is not declared in the compose files");
@@ -412,22 +413,23 @@ class StackVerificationProjectInputs
      *
      * @param  array<string, array{external: bool, name?: string}>  $declaredVolumes
      */
-    private function resolveVolumeKey(string $dockerVolumeName, array $declaredVolumes): ?string
+    private function resolveVolumeKey(string $dockerVolumeName, string $project, array $declaredVolumes): ?string
     {
-        // Direct match
+        // Direct match: docker_volume_name === key
         if (isset($declaredVolumes[$dockerVolumeName])) {
             return $dockerVolumeName;
         }
 
-        // Try to find a prefix match (project_key)
-        foreach ($declaredVolumes as $key => $config) {
-            $prefix = $key.'_';
-            if (str_starts_with($dockerVolumeName, $prefix)) {
+        // Prefix match: docker_volume_name === project_key
+        $prefix = $project.'_';
+        if (str_starts_with($dockerVolumeName, $prefix)) {
+            $key = substr($dockerVolumeName, strlen($prefix));
+            if (isset($declaredVolumes[$key])) {
                 return $key;
             }
         }
 
-        // Name match
+        // Name match: declared volume has name: <docker_volume_name>
         foreach ($declaredVolumes as $key => $config) {
             if (isset($config['name']) && $config['name'] === $dockerVolumeName) {
                 return $key;
