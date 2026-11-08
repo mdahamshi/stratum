@@ -8,6 +8,7 @@ use App\Enums\Tier;
 use App\Enums\VerificationRunApplicationStatus;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
+use App\Models\Application;
 use App\Models\BackupPlan;
 use App\Models\Classification;
 use App\Models\DiskLayoutAdvisory;
@@ -1012,12 +1013,15 @@ it('wraps a long application error and exposes a copy button carrying the full e
     expect($html)->toContain('whitespace-pre-wrap break-all font-mono text-sm')
         ->and($html)->toContain('overflow-y-auto');
 
-    preg_match('/^.*aria-label="'.preg_quote(__('Copy'), '/').'"[^>]*>.*$/m', $html, $matches);
-    // fallback: match the line carrying the copy button
-    if (empty($matches[0])) {
-        preg_match('/^.*navigator\.clipboard\?\.\writeText.*$/m', $html, $matches);
+    preg_match_all('/navigator\.clipboard\?\.writeText\((.*?)\);/s', $html, $matches);
+    $matched = '';
+    foreach ($matches[0] as $candidate) {
+        if (str_contains($candidate, $error)) {
+            $matched = $candidate;
+            break;
+        }
     }
-    expect($matches[0] ?? '')->toContain($error);
+    expect($matched)->toContain($error);
 });
 
 it('renders the placeholder and no copy button for a null application error', function (): void {
@@ -1047,7 +1051,7 @@ it('renders the placeholder and no copy button for a null application error', fu
         ->html();
 
     expect($html)->toContain('—')
-        ->and($html)->not->toContain('navigator.clipboard?.writeText(');
+        ->and(substr_count($html, 'navigator.clipboard?.writeText('))->toBe(1);
 });
 
 it('wraps a long results value and exposes a copy button carrying the full results text', function (): void {
@@ -1076,8 +1080,15 @@ it('wraps a long results value and exposes a copy button carrying the full resul
 
     $resultLines = 'health_check: '.$longValue;
 
-    preg_match('/^.*navigator\.clipboard\?\.\writeText.*$/m', $html, $matches);
-    expect($matches[0] ?? '')->toContain($longValue);
+    preg_match_all('/navigator\.clipboard\?\.writeText\((.*?)\);/s', $html, $matches);
+    $matched = '';
+    foreach ($matches[0] as $candidate) {
+        if (str_contains($candidate, $longValue)) {
+            $matched = $candidate;
+            break;
+        }
+    }
+    expect($matched)->toContain($longValue);
 });
 
 it('shows failure class details for a failed run with results.failure', function (): void {
@@ -1200,4 +1211,70 @@ it('shows no failure class for a legacy failed run without results.failure', fun
     expect($html)->not->toContain('data-test="failure-class"')
         ->and($html)->toContain('data-test="failure-note"')
         ->and($html)->toContain('data-test="child-failure-class">—</span>');
+});
+
+it('shows run and application ids in verification history', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'rto_seconds' => 300,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+    ]);
+
+    $application = Application::factory()->create(['server_id' => $f['server']->id]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_id' => $application->id,
+        'application_name' => 'Jellyfin',
+        'status' => VerificationRunApplicationStatus::PASSED,
+        'health_check' => 'healthy',
+        'rto_seconds' => 120,
+        'error' => null,
+    ]);
+
+    $this->actingAs($f['user']);
+    $html = Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleRunDetails', $run->id)
+        ->html();
+
+    expect($html)->toContain('data-test="run-id-'.$run->id.'"')
+        ->and($html)->toContain('#'.$run->id)
+        ->and($html)->toContain('data-test="child-application-id-'.$application->id.'"')
+        ->and($html)->toContain('app #'.$application->id)
+        ->and($html)->toContain('colspan="7"');
+});
+
+it('renders missing application id marker without error', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'rto_seconds' => 300,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_id' => null,
+        'application_name' => 'Jellyfin',
+        'status' => VerificationRunApplicationStatus::PASSED,
+        'health_check' => 'healthy',
+        'rto_seconds' => 120,
+        'error' => null,
+    ]);
+
+    $this->actingAs($f['user']);
+    $html = Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleRunDetails', $run->id)
+        ->html();
+
+    expect($html)->toContain('data-test="child-application-id-missing"');
 });

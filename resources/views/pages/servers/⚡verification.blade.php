@@ -423,6 +423,7 @@ new #[Title('Verification')] class extends Component {
             <x-table-scroll :label="__('Verification history')">
                 <flux:table class="min-w-[48rem] lg:min-w-full">
                     <flux:table.columns>
+                        <flux:table.column>{{ __('Run') }}</flux:table.column>
                         <flux:table.column>{{ __('Kind') }}</flux:table.column>
                         <flux:table.column>{{ __('Status') }}</flux:table.column>
                         <flux:table.column align="end">{{ __('RTO') }}</flux:table.column>
@@ -434,6 +435,9 @@ new #[Title('Verification')] class extends Component {
                     @foreach ($this->runs as $run)
                         <flux:table.rows wire:key="run-{{ $run->id }}">
                             <flux:table.row :key="$run->id" wire:click="toggleRunDetails({{ $run->id }})" :data-test="$this->runId === $run->id ? 'run-highlight-'.$run->id : null" x-init="{{ $this->runId === $run->id ? '$el.scrollIntoView({ behavior: \'smooth\', block: \'nearest\' })' : '' }}" :class="$this->runId === $run->id ? 'ring-2 ring-access-blue dark:ring-access-blue' : ''">
+                                <flux:table.cell>
+                                    <div data-test="run-id-{{ $run->id }}"><x-copyable-text :text="'#' . $run->id" :copy-text="(string) $run->id" max-height="max-h-none" /></div>
+                                </flux:table.cell>
                                 <flux:table.cell>{{ $run->kind->label() }}</flux:table.cell>
                                 <flux:table.cell>
                                     <flux:badge :color="$run->status->badgeColor()">{{ $run->status->label() }}
@@ -466,7 +470,7 @@ new #[Title('Verification')] class extends Component {
 
                             {{-- Expandable Details Row --}}
                             <tr wire:key="run-details-{{ $run->id }}" wire:show="$wire.expandedRunId === {{ $run->id }}" class="bg-zinc-50 dark:bg-zinc-800/50" {!! $expandedRunId === $run->id ? 'data-test="run-details-' . $run->id . '"' : '' !!}>
-                                <td colspan="6" class="px-4 py-4">
+                                <td colspan="7" class="px-4 py-4">
                                     <div class="space-y-4 dark:text-zinc-300">
                                         @php
                                             $runResults = is_array($run->results) ? $run->results : [];
@@ -520,7 +524,13 @@ new #[Title('Verification')] class extends Component {
                                                     <flux:table.rows>
                                                         @foreach ($run->applications->sortBy('id') as $child)
                                                             <flux:table.row :key="$child->id">
-                                                                <flux:table.cell>{{ $child->application_name }}</flux:table.cell>
+                                                                <flux:table.cell>{{ $child->application_name }}
+                                                                    @if ($child->application_id !== null)
+                                                                        <span class="block font-mono text-xs text-zinc-400" data-test="child-application-id-{{ $child->application_id }}">app #{{ $child->application_id }}</span>
+                                                                    @else
+                                                                        <span class="block font-mono text-xs text-zinc-400" data-test="child-application-id-missing">—</span>
+                                                                    @endif
+                                                                </flux:table.cell>
                                                                 <flux:table.cell>
                                                                     <flux:badge :color="$child->status->badgeColor()">{{ $child->status->label() }}
                                                                     </flux:badge>
