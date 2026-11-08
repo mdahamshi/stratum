@@ -635,11 +635,23 @@ class RestoreTestRunner
                 $serviceResult = $servicesResult[$serviceName] ?? null;
 
                 if ($serviceResult !== null) {
-                    // Per-service state from the tester result: a service passes if it's healthy or running
+                    // Per-service state from the tester result:
+                    // - When health is non-null: pass ONLY when healthy
+                    // - When health is null: pass when state is running OR exit code is 0
                     $serviceHealth = $serviceResult['health'] ?? null;
                     $serviceState = $serviceResult['state'] ?? null;
-                    $childPassed = ($serviceHealth !== null && strtolower((string) $serviceHealth) === 'healthy')
-                        || (str_contains(strtolower((string) $serviceState), 'running'));
+                    // StackRestoreTester::normaliseServices always provides exit_code as int
+                    $serviceExitCode = (int) $serviceResult['exit_code'];
+
+                    if ($serviceHealth !== null) {
+                        // Health check exists: pass only when healthy
+                        $childPassed = strtolower((string) $serviceHealth) === 'healthy';
+                    } else {
+                        // No health check: pass when running or exit code 0
+                        $childPassed = (str_contains(strtolower((string) $serviceState), 'running'))
+                            || $serviceExitCode === 0;
+                    }
+
                     // Determine per-service health_check: prefer service's health, then derive from state
                     $childHealthCheck = $serviceHealth;
                     if ($childHealthCheck === null && $serviceState !== null) {
