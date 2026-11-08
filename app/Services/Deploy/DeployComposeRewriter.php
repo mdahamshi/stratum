@@ -30,50 +30,203 @@ class DeployComposeRewriter
      */
     public function rewrite(string $yaml, string $sourcePath): string
     {
-        $sourceBasename = basename($sourcePath);
-        try {
-            $data = Yaml::parse($yaml, Yaml::PARSE_CUSTOM_TAGS);
-        } catch (ParseException $e) {
-            throw new RuntimeException("cannot parse compose file for deploy rewriting: {$sourceBasename}", 0, $e);
-        }
+        return $this->rewriteInternal($yaml, $sourcePath, $this->workingDir, $this->bindMap);
+    }
 
+    /**
+     * Rewrite the compose YAML for same-host verification.
+     *
+     * @param  array<string, mixed>  $options
+     *
+     * @throws RuntimeException If the YAML cannot be parsed or dumped, or a
+     *                          build-only service has no image available.
+     */
+    public function rewriteForVerification(string $yaml, string $sourcePath, array $options): string
+    {
+        $workingDir = array_key_exists('working_dir', $options) && is_string($options['working_dir'])
+            ? $options['working_dir']
+            : $this->workingDir;
+        $bindMap = array_key_exists('bind_map', $options) && is_array($options['bind_map'])
+            ? $options['bind_map']
+            : $this->bindMap;
+
+        $network = array_key_exists('network', $options) && is_string($options['network']) && $options['network'] !== ''
+            ? $options['network']
+            : 'default';
+        $memLimit = $options['mem_limit'] ?? null;
+        $cpus = $options['cpus'] ?? null;
+        $images = array_key_exists('images', $options) && is_array($options['images'])
+            ? $options['images']
+            : [];
+
+        $data = $this->parseCompose($yaml, $sourcePath);
         if (! is_array($data) || ! isset($data['services']) || ! is_array($data['services'])) {
             return $yaml;
         }
 
-        // Sort bind map keys by length descending (longest match first)
-        $sortedKeys = $this->sortedBindMapKeys();
+        $sortedKeys = $this->sortedBindMapKeysFor($bindMap);
 
         foreach ($data['services'] as $name => $service) {
-            if (! is_array($service) || ! isset($service['volumes']) || ! is_array($service['volumes'])) {
+            if (! is_array($service)) {
                 continue;
             }
-            foreach ($service['volumes'] as $i => $volume) {
-                if (is_string($volume)) {
-                    // Short syntax: "src:dst:mode"
-                    $parts = explode(':', $volume, 3);
-                    if (count($parts) >= 2) {
-                        $resolvedSource = $this->resolveSource($parts[0]);
-                        if ($resolvedSource !== false) {
-                            $parts[0] = $resolvedSource;
-                            $data['services'][$name]['volumes'][$i] = implode(':', $parts);
-                        }
-                    }
 
-                    continue;
+            $hadBuild = array_key_exists('build', $service);
+            $existingImage = isset($service['image']) && is_string($service['image']) ? $service['image'] : null;
+
+            // Strip deploy/verification-specific keys.
+            unset($data['services'][$name]['container_name']);
+            unset($data['services'][$name]['ports']);
+            unset($data['services'][$name]['build']);
+            unset($data['services'][$name]['network_mode']);
+
+            if ($hadBuild) {
+                $overrideImage = $images[$name] ?? null;
+                $image = is_string($overrideImage) && $overrideImage !== '' ? $overrideImage : $existingImage;
+                if (! is_string($image) || $image === '') {
+                    throw new RuntimeException("no image available for service {$name}: build-only service {$name} has no image");
                 }
-                if (is_array($volume) && isset($volume['type']) && $volume['type'] === 'bind') {
-                    $source = $volume['source'] ?? null;
-                    if (is_string($source)) {
-                        $resolvedSource = $this->resolveSource($source);
-                        if ($resolvedSource !== false) {
-                            $data['services'][$name]['volumes'][$i]['source'] = $resolvedSource;
-                        }
-                    }
+                $data['services'][$name]['image'] = $image;
+            }
+
+            // Force the internal network.
+            $data['services'][$name]['networks'] = [$network];
+
+            // Rewrite bind sources through the bind map.
+            $data['services'][$name] = $this->rewriteServiceBinds($data['services'][$name], $workingDir, $bindMap, $sortedKeys);
+
+            // Per-service caps.
+            if ($memLimit !== null) {
+                $data['services'][$name]['mem_limit'] = $memLimit;
+            }
+            if ($cpus !== null) {
+                $data['services'][$name]['cpus'] = $cpus;
+            }
+        }
+
+        return $this->dumpCompose($data, $sourcePath);
+    }
+
+    /**
+     * Emit the override compose YAML used for verification.
+     *
+     * @param  array<string, mixed>  $options
+     */
+    public static function verificationOverrideYaml(array $options): string
+    {
+        $network = array_key_exists('network', $options) && is_string($options['network']) && $options['network'] !== ''
+            ? $options['network']
+            : 'default';
+
+        $data = [];
+        $data['networks'] = [$network => ['internal' => true]];
+
+        // DB dump mounts.
+        $serviceMounts = self::normalizeDatabaseMounts($options['database_mounts'] ?? null);
+        if ($serviceMounts !== []) {
+            $data['services'] = [];
+            foreach ($serviceMounts as $service => $mounts) {
+                $data['services'][$service] = ['volumes' => $mounts];
+            }
+        }
+
+        // Scratch named volumes.
+        $volumes = array_key_exists('volumes', $options) && is_array($options['volumes'])
+            ? $options['volumes']
+            : [];
+        if ($volumes !== []) {
+            $data['volumes'] = [];
+            foreach ($volumes as $key => $externalName) {
+                $data['volumes'][$key] = [
+                    'external' => true,
+                    'name' => $externalName,
+                ];
+            }
+        }
+
+        try {
+            return Yaml::dump($data, 4, 2);
+        } catch (DumpException $e) {
+            throw new RuntimeException('cannot dump verification override yaml', 0, $e);
+        }
+    }
+
+    /**
+     * @return array<string, list<string>>
+     */
+    private static function normalizeDatabaseMounts(mixed $raw): array
+    {
+        if (! is_array($raw) || $raw === []) {
+            return [];
+        }
+
+        $result = [];
+        foreach ($raw as $service => $value) {
+            $serviceName = (string) $service;
+            if ($serviceName === '') {
+                continue;
+            }
+
+            if (is_string($value)) {
+                $result[$serviceName] = [$value];
+
+                continue;
+            }
+
+            if (is_array($value)) {
+                $mounts = array_values(array_filter($value, 'is_string'));
+                if ($mounts !== []) {
+                    $result[$serviceName] = $mounts;
                 }
             }
         }
 
+        return $result;
+    }
+
+    /**
+     * Internal shared implementation for rewrite().
+     *
+     * @param  array<string, string>  $bindMap
+     */
+    private function rewriteInternal(string $yaml, string $sourcePath, string $workingDir, array $bindMap): string
+    {
+        $data = $this->parseCompose($yaml, $sourcePath);
+        if (! is_array($data) || ! isset($data['services']) || ! is_array($data['services'])) {
+            return $yaml;
+        }
+
+        $sortedKeys = $this->sortedBindMapKeysFor($bindMap);
+
+        foreach ($data['services'] as $name => $service) {
+            if (! is_array($service)) {
+                continue;
+            }
+            $data['services'][$name] = $this->rewriteServiceBinds($service, $workingDir, $bindMap, $sortedKeys);
+        }
+
+        return $this->dumpCompose($data, $sourcePath);
+    }
+
+    /**
+     * @return array<string, mixed>|mixed
+     */
+    private function parseCompose(string $yaml, string $sourcePath): mixed
+    {
+        $sourceBasename = basename($sourcePath);
+        try {
+            return Yaml::parse($yaml, Yaml::PARSE_CUSTOM_TAGS);
+        } catch (ParseException $e) {
+            throw new RuntimeException("cannot parse compose file for deploy rewriting: {$sourceBasename}", 0, $e);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function dumpCompose(array $data, string $sourcePath): string
+    {
+        $sourceBasename = basename($sourcePath);
         try {
             return Yaml::dump($data, 4, 2);
         } catch (DumpException $e) {
@@ -82,59 +235,110 @@ class DeployComposeRewriter
     }
 
     /**
-     * Resolve a source path against the working_dir and bind map.
-     *
-     * Returns the rewritten destination path, or false if no match (for named volumes and unmatched absolute paths).
-     *
-     * @throws RuntimeException If a path-like relative source (starting with . or .. or containing /) does not match any bind map key.
+     * @param  array<string, mixed>  $service
+     * @param  array<string, string>  $bindMap
+     * @param  array<int, string>  $sortedKeys
+     * @return array<string, mixed>
      */
-    private function resolveSource(string $source): string|false
+    private function rewriteServiceBinds(array $service, string $workingDir, array $bindMap, array $sortedKeys): array
     {
-        // Classify source before any path work
+        if (! isset($service['volumes']) || ! is_array($service['volumes'])) {
+            return $service;
+        }
+
+        foreach ($service['volumes'] as $i => $volume) {
+            if (is_string($volume)) {
+                $parts = explode(':', $volume, 3);
+                if (count($parts) >= 2) {
+                    $resolvedSource = $this->resolveSourceFor($parts[0], $workingDir, $bindMap, $sortedKeys);
+                    if ($resolvedSource !== false) {
+                        $parts[0] = $resolvedSource;
+                        $service['volumes'][$i] = implode(':', $parts);
+                    }
+                }
+
+                continue;
+            }
+            if (is_array($volume) && isset($volume['type']) && $volume['type'] === 'bind') {
+                $source = $volume['source'] ?? null;
+                if (is_string($source)) {
+                    $resolvedSource = $this->resolveSourceFor($source, $workingDir, $bindMap, $sortedKeys);
+                    if ($resolvedSource !== false) {
+                        $service['volumes'][$i]['source'] = $resolvedSource;
+                    }
+                }
+            }
+        }
+
+        return $service;
+    }
+
+    /**
+     * @param  array<string, string>  $bindMap
+     * @return array<int, string>
+     */
+    private function sortedBindMapKeysFor(array $bindMap): array
+    {
+        $keys = array_keys($bindMap);
+        usort($keys, fn (string $a, string $b): int => strlen($b) <=> strlen($a));
+
+        return $keys;
+    }
+
+    /**
+     * @param  array<string, string>  $bindMap
+     * @param  array<int, string>  $sortedKeys
+     */
+    private function resolveSourceFor(string $source, string $workingDir, array $bindMap, array $sortedKeys): string|false
+    {
         $isAbsolutePath = str_starts_with($source, '/');
         $isNamedVolume = ! $isAbsolutePath && ! str_contains($source, '/') && ! str_starts_with($source, '.') && ! str_starts_with($source, '..');
         $isPathLikeRelative = ! $isAbsolutePath && ! $isNamedVolume;
 
-        // Named volume - return false immediately (byte-identical, never normalized, never matched, never thrown for)
         if ($isNamedVolume) {
             return false;
         }
 
         $normalizedSource = $source;
 
-        // Resolve relative source against working_dir (for path-like relative sources)
         if (! $isAbsolutePath) {
-            if ($this->workingDir === '') {
-                // No working dir to resolve against - path-like relative can't be resolved
+            if ($workingDir === '') {
                 throw new RuntimeException("unmatched relative bind source \"{$source}\" for project: working_dir is empty");
             }
 
-            // Normalize the relative path: handle '.' and '..' segments
-            // Join workingDir with the relative source, then normalize path segments
-            $normalizedSource = $this->normalizePath($this->workingDir, $source);
+            $normalizedSource = $this->normalizePath($workingDir, $source);
         }
 
-        // Match against bind map (longest key wins)
-        foreach ($this->sortedBindMapKeys() as $key) {
+        foreach ($sortedKeys as $key) {
             $key = rtrim($key, '/');
             if ($key === '' || ($normalizedSource !== $key && ! str_starts_with($normalizedSource, $key.'/'))) {
                 continue;
             }
 
-            $bindDestination = $this->bindMap[$key];
+            $bindDestination = $bindMap[$key] ?? $bindMap[$key.'/'] ?? null;
+            // bind map keys may include trailing slash in original; find original
+            if ($bindDestination === null) {
+                foreach ($bindMap as $origKey => $dest) {
+                    if (rtrim($origKey, '/') === $key) {
+                        $bindDestination = $dest;
+                        break;
+                    }
+                }
+            }
+            if ($bindDestination === null) {
+                continue;
+            }
+
             $suffix = substr($normalizedSource, strlen($key));
             $suffix = ltrim($suffix, '/');
 
             return rtrim($bindDestination, '/').($suffix !== '' ? '/'.$suffix : '');
         }
 
-        // No bind map match
         if ($isPathLikeRelative) {
-            // Fail-closed: path-like relative source that doesn't match any bind map key
             throw new RuntimeException("unmatched relative bind source \"{$source}\" for project");
         }
 
-        // Unmatched absolute path - leave byte-identical
         return false;
     }
 
@@ -171,16 +375,5 @@ class DeployComposeRewriter
 
         // Reconstruct the normalized absolute path
         return '/'.implode('/', $baseSegments);
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    private function sortedBindMapKeys(): array
-    {
-        $keys = array_keys($this->bindMap);
-        usort($keys, fn (string $a, string $b): int => strlen($b) <=> strlen($a));
-
-        return $keys;
     }
 }

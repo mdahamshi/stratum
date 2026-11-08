@@ -777,3 +777,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-08 task-757 Document the stack-level verified restore decision
 - 2026-11-08 task-758 Persist per-stack verification results
 - 2026-11-08 task-759 Group restore-test subjects into stack units
+- 2026-11-08 task-760 Rewrite compose projects for same-host verification

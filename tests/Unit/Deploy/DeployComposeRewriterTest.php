@@ -1,0 +1,154 @@
+<?php
+
+use App\Services\Deploy\DeployComposeRewriter;
+use Symfony\Component\Yaml\Yaml;
+
+it('strips container_name, ports, and build in verification mode', function (): void {
+    $yaml = "services:\n  web:\n    container_name: web\n    image: nginx\n    ports:\n      - '80:80'\n    build: .\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => ['web' => 'nginx:latest'],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+        'network' => 'verify-net',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['services']['web'])->not->toHaveKey('container_name')
+        ->and($parsed['services']['web'])->not->toHaveKey('ports')
+        ->and($parsed['services']['web'])->not->toHaveKey('build');
+});
+
+it('throws for a build-only service with no image in verification mode', function (): void {
+    $yaml = "services:\n  web:\n    build: .\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+
+    expect(fn () => $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+    ]))->toThrow(RuntimeException::class);
+});
+
+it('preserves healthcheck and depends_on in verification mode', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    depends_on:\n      - db\n    healthcheck:\n      test: ['CMD', 'true']\n    environment:\n      FOO: bar\n    env_file:\n      - .env\n    secrets:\n      - mysecret\n    configs:\n      - myconfig\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['services']['web']['depends_on'])->toBe(['db'])
+        ->and($parsed['services']['web']['healthcheck']['test'])->toBe(['CMD', 'true'])
+        ->and($parsed['services']['web']['environment'])->toBe(['FOO' => 'bar'])
+        ->and($parsed['services']['web']['env_file'])->toBe(['.env'])
+        ->and($parsed['services']['web']['secrets'])->toBe(['mysecret'])
+        ->and($parsed['services']['web']['configs'])->toBe(['myconfig']);
+});
+
+it('rewrites bind sources in verification mode', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - ./data:/app/data\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', ['/srv/app/data' => '/scratch/data']);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => ['/srv/app/data' => '/scratch/data'],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['services']['web']['volumes'][0])->toBe('/scratch/data:/app/data');
+});
+
+it('emits an internal network override', function (): void {
+    $result = DeployComposeRewriter::verificationOverrideYaml([
+        'network' => 'verify-net',
+        'volumes' => ['db_data' => 'scratch-db_data'],
+        'database_mounts' => ['db' => '/dumps:/stratum-dumps:ro'],
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['networks']['verify-net']['internal'])->toBeTrue()
+        ->and($parsed['volumes']['db_data']['external'])->toBeTrue()
+        ->and($parsed['volumes']['db_data']['name'])->toBe('scratch-db_data')
+        ->and($parsed['services']['db']['volumes'][0])->toBe('/dumps:/stratum-dumps:ro');
+});
+
+it('adds mem_limit and cpus to every service in verification mode', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n  db:\n    image: postgres\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'mem_limit' => '256m',
+        'cpus' => '1.0',
+        'network' => 'default',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['services']['web']['mem_limit'])->toBe('256m')
+        ->and($parsed['services']['web']['cpus'])->toBe('1.0')
+        ->and($parsed['services']['web']['networks'])->toBe(['default'])
+        ->and($parsed['services']['db']['mem_limit'])->toBe('256m')
+        ->and($parsed['services']['db']['cpus'])->toBe('1.0');
+});
+
+it('leaves deploy-mode output byte-identical', function (): void {
+    $yaml = "services:\n  web:\n    volumes:\n      - ./data:/app/data\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', ['/srv/app/data' => '/mnt/deploy/data/data/app']);
+
+    $expected = "services:\n  web:\n    volumes:\n      - '/mnt/deploy/data/data/app:/app/data'\n";
+    $result = $rewriter->rewrite($yaml, '/path/docker-compose.yml');
+
+    expect($result)->toBe($expected);
+});
+
+it('strips network_mode in verification mode', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    network_mode: host\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+        'network' => 'verify-net',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['services']['web'])->not->toHaveKey('network_mode')
+        ->and($parsed['services']['web']['networks'])->toBe(['verify-net']);
+});
+
+it('uses existing image for a build+image service when no override image is provided', function (): void {
+    $yaml = "services:\n  web:\n    build: .\n    image: myapp:local\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['services']['web']['image'])->toBe('myapp:local')
+        ->and($parsed['services']['web'])->not->toHaveKey('build');
+});
+
+it('accepts the simplified database_mounts shape in verification override', function (): void {
+    $result = DeployComposeRewriter::verificationOverrideYaml([
+        'network' => 'default',
+        'database_mounts' => [
+            'db' => '/dumps:/stratum-dumps:ro',
+            'cache' => ['/dumps/a:/a:ro', '/dumps/b:/b:ro'],
+        ],
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['services']['db']['volumes'])->toBe(['/dumps:/stratum-dumps:ro'])
+        ->and($parsed['services']['cache']['volumes'])->toBe(['/dumps/a:/a:ro', '/dumps/b:/b:ro']);
+});
