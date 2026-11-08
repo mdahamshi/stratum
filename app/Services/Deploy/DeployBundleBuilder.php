@@ -38,10 +38,11 @@ class DeployBundleBuilder
      *     volumes: list<array{key: string, source: string, destination: string}>,
      *     databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>,
      * }  $project  One element of DeploymentPlanner::build()['projects']
+     * @param  array<string, mixed>|null  $verificationOptions  When set, rewrite for same-host verification and write the verification override instead of the deploy override.
      *
      * @throws RuntimeException If any command fails or compose rewriting fails.
      */
-    public function stage(Server $target, array $project): void
+    public function stage(Server $target, array $project, ?array $verificationOptions = null): void
     {
         $this->projectName = $project['project'];
         $composeDir = $project['compose_dir'];
@@ -68,7 +69,9 @@ class DeployBundleBuilder
 
             // Rewrite the compose file
             $rewriter = new DeployComposeRewriter($project['working_dir'], $bindMap);
-            $rewritten = $rewriter->rewrite($yaml, $source);
+            $rewritten = $verificationOptions !== null
+                ? $rewriter->rewriteForVerification($yaml, $source, $verificationOptions)
+                : $rewriter->rewrite($yaml, $source);
 
             // Write the rewritten compose file using base64 encoding
             $encoded = base64_encode($rewritten);
@@ -100,9 +103,17 @@ class DeployBundleBuilder
             $this->executeChecked($target, $cmd);
         }
 
-        // 6. Write docker-compose.override.yml if there are volumes or databases
-        if ($project['volumes'] !== [] || $project['databases'] !== []) {
+        // 6. Write docker-compose.override.yml. Verification always writes its
+        //    own override (internal network + scratch mounts); deploy keeps the
+        //    original volumes/databases condition.
+        $override = null;
+        if ($verificationOptions !== null) {
+            $override = DeployComposeRewriter::verificationOverrideYaml($verificationOptions);
+        } elseif ($project['volumes'] !== [] || $project['databases'] !== []) {
             $override = $this->buildOverrideYaml($project);
+        }
+
+        if ($override !== null) {
             $encoded = base64_encode($override);
             $quotedEncoded = ShellQuote::quote($encoded);
             $overridePath = $deployPath.'/docker-compose.override.yml';

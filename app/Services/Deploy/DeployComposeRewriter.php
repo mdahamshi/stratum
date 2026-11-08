@@ -130,16 +130,19 @@ class DeployComposeRewriter
             }
         }
 
-        // Scratch named volumes.
+        // Scratch named volumes (bind-backed to staged destinations, same as deploy).
         $volumes = array_key_exists('volumes', $options) && is_array($options['volumes'])
             ? $options['volumes']
             : [];
         if ($volumes !== []) {
             $data['volumes'] = [];
-            foreach ($volumes as $key => $externalName) {
+            foreach ($volumes as $key => $destination) {
                 $data['volumes'][$key] = [
-                    'external' => true,
-                    'name' => $externalName,
+                    'driver_opts' => [
+                        'type' => 'none',
+                        'o' => 'bind',
+                        'device' => $destination,
+                    ],
                 ];
             }
         }

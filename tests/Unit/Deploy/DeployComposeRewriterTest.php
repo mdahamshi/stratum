@@ -68,14 +68,17 @@ it('rewrites bind sources in verification mode', function (): void {
 it('emits an internal network override', function (): void {
     $result = DeployComposeRewriter::verificationOverrideYaml([
         'network' => 'verify-net',
-        'volumes' => ['db_data' => 'scratch-db_data'],
+        'volumes' => ['db_data' => '/mnt/scratch/volumes/db_data'],
         'database_mounts' => ['db' => '/dumps:/stratum-dumps:ro'],
     ]);
     $parsed = Yaml::parse($result);
 
     expect($parsed['networks']['verify-net']['internal'])->toBeTrue()
-        ->and($parsed['volumes']['db_data']['external'])->toBeTrue()
-        ->and($parsed['volumes']['db_data']['name'])->toBe('scratch-db_data')
+        ->and($parsed['volumes']['db_data']['driver_opts'])->toBe([
+            'type' => 'none',
+            'o' => 'bind',
+            'device' => '/mnt/scratch/volumes/db_data',
+        ])
         ->and($parsed['services']['db']['volumes'][0])->toBe('/dumps:/stratum-dumps:ro');
 });
 

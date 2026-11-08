@@ -1,0 +1,176 @@
+<?php
+
+namespace App\Services\Verification;
+
+use App\Enums\RestoreTestSubjectKind;
+use App\Models\Server;
+use App\Services\Deploy\DeployBundleBuilder;
+use Illuminate\Support\Str;
+use RuntimeException;
+
+/**
+ * Renders one Stack verification unit into a scratch compose project.
+ *
+ * The project is shaped like one element of DeploymentPlanner::build()['projects']
+ * so the existing DeployBundleBuilder can stage it, but the compose files are
+ * rewritten for same-host verification and the verification override (internal
+ * network, scratch volumes, DB dump mounts) replaces the deploy override.
+ *
+ * Staging only writes files. It never starts a container.
+ */
+final class StackVerificationProjectBuilder
+{
+    public function __construct(
+        private readonly DeployBundleBuilder $bundle,
+    ) {}
+
+    /**
+     * Build and stage the verification project for a Stack subject.
+     *
+     * @param  array<string, string>  $composeYaml  Map of absolute restored compose-file path => YAML contents
+     * @param  array<string, string>  $bindMap  Map of original host path => restored scratch path
+     * @param  array<string, string>  $images  Map of compose service name => image for build-only services
+     * @param  list<array{key: string, source: string, destination: string, ...}>  $volumes
+     * @param  list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string, ...}>  $databases
+     * @return array{
+     *     project: string,
+     *     working_dir: string,
+     *     slug: string,
+     *     deploy_path: string,
+     *     compose_dir: string,
+     *     files: list<array{source: string, destination: string}>,
+     *     env: array{source: string, destination: string}|null,
+     *     services: list<array{name: string, image: string, engine: string|null}>,
+     *     binds: list<array{host_path: string, source: string, destination: string, move: bool}>,
+     *     volumes: list<array{key: string, source: string, destination: string, ...}>,
+     *     databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string, ...}>,
+     *     error: string|null,
+     * }
+     *
+     * @throws RuntimeException When the subject is not a Stack unit.
+     */
+    public function build(
+        Server $server,
+        RestoreTestSubject $subject,
+        int $runId,
+        string $restoredRoot,
+        array $composeYaml,
+        array $bindMap,
+        array $images,
+        array $volumes,
+        ?string $envPath,
+        array $databases,
+    ): array {
+        if ($subject->kind !== RestoreTestSubjectKind::Stack) {
+            throw new RuntimeException('stack verification project requires a Stack subject');
+        }
+
+        $projectName = $this->resolveProjectName($subject);
+        $workingDir = $this->resolveWorkingDir($subject);
+        $slug = 'stratum-verify-'.$server->getKey().'-'.$runId.'-'.Str::slug($projectName);
+        $deployPath = rtrim($restoredRoot, '/').'/verification';
+        $composeDir = $deployPath.'/compose';
+
+        $files = [];
+        foreach (array_keys($composeYaml) as $source) {
+            if (basename($source) === '.env') {
+                continue;
+            }
+
+            $files[] = [
+                'source' => $source,
+                'destination' => $composeDir.'/'.basename($source),
+            ];
+        }
+
+        $env = ($envPath !== null && $envPath !== '')
+            ? ['source' => $envPath, 'destination' => $composeDir.'/.env']
+            : null;
+
+        $services = [];
+        foreach ($images as $name => $image) {
+            $services[] = ['name' => $name, 'image' => $image, 'engine' => null];
+        }
+
+        $project = [
+            'project' => $projectName,
+            'working_dir' => $workingDir,
+            'slug' => $slug,
+            'deploy_path' => $deployPath,
+            'compose_dir' => $composeDir,
+            'files' => $files,
+            'env' => $env,
+            'services' => $services,
+            'binds' => [],
+            'volumes' => $volumes,
+            'databases' => $databases,
+            'verification' => true,
+            'error' => null,
+        ];
+
+        $this->bundle->stage($server, $project, [
+            'working_dir' => $workingDir,
+            'bind_map' => $bindMap,
+            'images' => $images,
+            'network' => $slug.'-net',
+            'volumes' => $this->verificationVolumeNames($volumes),
+            'database_mounts' => $this->verificationDatabaseMounts($databases),
+        ]);
+
+        return $project;
+    }
+
+    private function resolveProjectName(RestoreTestSubject $subject): string
+    {
+        foreach ($subject->applications as $application) {
+            if ($application->compose_project !== null && $application->compose_project !== '') {
+                return $application->compose_project;
+            }
+        }
+
+        if ($subject->displayName !== '') {
+            return $subject->displayName;
+        }
+
+        return str_replace("\0", '-', $subject->key);
+    }
+
+    private function resolveWorkingDir(RestoreTestSubject $subject): string
+    {
+        foreach ($subject->applications as $application) {
+            if ($application->compose_working_dir !== null && $application->compose_working_dir !== '') {
+                return $application->compose_working_dir;
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * @param  list<array{key: string, source: string, destination: string, ...}>  $volumes
+     * @return array<string, string>
+     */
+    private function verificationVolumeNames(array $volumes): array
+    {
+        $names = [];
+        foreach ($volumes as $volume) {
+            $names[$volume['key']] = $volume['destination'];
+        }
+
+        return $names;
+    }
+
+    /**
+     * @param  list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string, ...}>  $databases
+     * @return array<string, list<string>>
+     */
+    private function verificationDatabaseMounts(array $databases): array
+    {
+        $mounts = [];
+        foreach ($databases as $database) {
+            $mounts[$database['service']][] = dirname($database['dump_source']).':'.$database['dump_mount'].':ro';
+        }
+
+        return $mounts;
+    }
+}

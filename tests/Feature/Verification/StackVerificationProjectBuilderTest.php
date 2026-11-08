@@ -1,0 +1,304 @@
+<?php
+
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
+use App\Enums\RestoreTestSubjectKind;
+use App\Models\Application;
+use App\Models\Server;
+use App\Services\Deploy\DeployBundleBuilder;
+use App\Services\Verification\RestoreTestSubject;
+use App\Services\Verification\StackVerificationProjectBuilder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Symfony\Component\Yaml\Yaml;
+
+uses(RefreshDatabase::class);
+
+/**
+ * In-memory executor: `cat` reads from the virtual file map, base64 writes and
+ * `cp -p` update it, and every command is recorded so tests can assert that no
+ * container is ever started.
+ */
+final class StackVerificationFakeExecutor implements ServerExecutor
+{
+    /** @var array<string, string> */
+    public array $files = [];
+
+    /** @var list<string> */
+    public array $commands = [];
+
+    /**
+     * @param  array<string, string>  $files
+     */
+    public function __construct(array $files = [])
+    {
+        $this->files = $files;
+    }
+
+    public function execute(Server $server, string $command, ?int $timeoutSeconds = null): CommandResult
+    {
+        $this->commands[] = $command;
+
+        if (preg_match("/^cat '([^']*)'$/", $command, $matches) === 1) {
+            $path = $matches[1];
+
+            return array_key_exists($path, $this->files)
+                ? new CommandResult(0, $this->files[$path])
+                : new CommandResult(1, '', "cat: {$path}: No such file or directory");
+        }
+
+        if (preg_match("/^printf %s '([^']*)' \\| base64 -d > '([^']*)'$/", $command, $matches) === 1) {
+            $this->files[$matches[2]] = (string) base64_decode($matches[1], true);
+
+            return new CommandResult(0);
+        }
+
+        if (preg_match("/^cp -p '([^']*)' '([^']*)'$/", $command, $matches) === 1) {
+            if (! array_key_exists($matches[1], $this->files)) {
+                return new CommandResult(1, '', "cp: {$matches[1]}: No such file or directory");
+            }
+
+            $this->files[$matches[2]] = $this->files[$matches[1]];
+
+            return new CommandResult(0);
+        }
+
+        // mkdir -p, conditional moves, and rm/mkdir destinations all succeed.
+        return new CommandResult(0);
+    }
+
+    public function disconnect(Server $server): void {}
+}
+
+function makeVerificationStackSubject(string $project = 'myapp', string $workingDir = '/srv/myapp'): RestoreTestSubject
+{
+    return new RestoreTestSubject(
+        kind: RestoreTestSubjectKind::Stack,
+        key: $project."\0".$workingDir,
+        displayName: $project,
+        applications: collect([
+            Application::factory()->make([
+                'compose_project' => $project,
+                'compose_working_dir' => $workingDir,
+            ]),
+        ]),
+        size: 1024,
+    );
+}
+
+it('stages the rewritten compose file and the verification override under the scratch verification dir', function (): void {
+    $composePath = '/mnt/restore/run-1/srv/myapp/docker-compose.yml';
+    $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - ./data:/app/data\n";
+
+    $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+
+    $project = $builder->build(
+        Server::factory()->make(['id' => 7]),
+        makeVerificationStackSubject(),
+        42,
+        '/mnt/restore/run-1/',
+        [$composePath => $yaml],
+        ['/srv/myapp/data' => '/mnt/restore/run-1/srv/myapp/data'],
+        ['web' => 'nginx:latest'],
+        [],
+        null,
+        [],
+    );
+
+    $composeDir = '/mnt/restore/run-1/verification/compose';
+
+    expect($project['slug'])->toBe('stratum-verify-7-42-myapp')
+        ->and($project['deploy_path'])->toBe('/mnt/restore/run-1/verification')
+        ->and($project['compose_dir'])->toBe($composeDir)
+        ->and($project['files'])->toBe([
+            ['source' => $composePath, 'destination' => $composeDir.'/docker-compose.yml'],
+        ])
+        ->and($project['env'])->toBeNull()
+        ->and($project['volumes'])->toBe([])
+        ->and($project['databases'])->toBe([]);
+
+    $stagedPath = $composeDir.'/docker-compose.yml';
+    expect($executor->files)->toHaveKey($stagedPath);
+    $staged = Yaml::parse($executor->files[$stagedPath]);
+
+    expect($staged['services']['web']['volumes'][0])
+        ->toBe('/mnt/restore/run-1/srv/myapp/data:/app/data');
+
+    $network = $staged['services']['web']['networks'][0];
+    $overridePath = '/mnt/restore/run-1/verification/docker-compose.override.yml';
+    expect($executor->files)->toHaveKey($overridePath);
+    $override = Yaml::parse($executor->files[$overridePath]);
+
+    expect($override['networks'][$network]['internal'])->toBeTrue();
+
+    expect(collect($executor->commands)->contains(fn (string $command): bool => str_contains($command, 'docker ')))
+        ->toBeFalse('verification staging must not start containers');
+});
+
+it('copies the restored .env and carries volumes and databases into the project and override', function (): void {
+    $composePath = '/mnt/restore/run-1/srv/myapp/docker-compose.yml';
+    $envPath = '/mnt/restore/run-1/srv/myapp/.env';
+    $yaml = "services:\n  web:\n    image: nginx\n  db:\n    image: postgres:16\n";
+
+    $executor = new StackVerificationFakeExecutor([
+        $composePath => $yaml,
+        $envPath => "APP_KEY=base64:abc\n",
+    ]);
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+
+    $volumes = [[
+        'key' => 'db_data',
+        'source' => '/mnt/restore/run-1/srv/myapp/dbdata',
+        'destination' => '/mnt/restore/run-1/verification/volumes/db-data',
+    ]];
+    $databases = [[
+        'service' => 'db',
+        'engine' => 'postgres',
+        'database' => 'mydb',
+        'user' => 'myuser',
+        'password' => 'secret',
+        'dump_source' => '/mnt/restore/run-1/dumps/db.sql',
+        'dump_mount' => '/stratum-dumps',
+    ]];
+
+    $project = $builder->build(
+        Server::factory()->make(['id' => 7]),
+        makeVerificationStackSubject(),
+        42,
+        '/mnt/restore/run-1',
+        [$composePath => $yaml],
+        [],
+        [],
+        $volumes,
+        $envPath,
+        $databases,
+    );
+
+    $composeDir = '/mnt/restore/run-1/verification/compose';
+
+    expect($project['env'])->toBe([
+        'source' => $envPath,
+        'destination' => $composeDir.'/.env',
+    ])
+        ->and($project['volumes'])->toBe($volumes)
+        ->and($project['databases'])->toBe($databases)
+        ->and($project['verification'])->toBeTrue();
+
+    expect($executor->files)->toHaveKey($composeDir.'/.env')
+        ->and($executor->files[$composeDir.'/.env'])->toBe("APP_KEY=base64:abc\n");
+
+    $overridePath = '/mnt/restore/run-1/verification/docker-compose.override.yml';
+    expect($executor->files)->toHaveKey($overridePath);
+    $override = Yaml::parse($executor->files[$overridePath]);
+
+    expect($override['services']['db']['volumes'])
+        ->toBe(['/mnt/restore/run-1/dumps:/stratum-dumps:ro'])
+        ->and($override['volumes']['db_data']['driver_opts'])->toBe([
+            'type' => 'none',
+            'o' => 'bind',
+            'device' => '/mnt/restore/run-1/verification/volumes/db-data',
+        ]);
+});
+
+it('includes the server id and run id in the slug so each run is unique', function (): void {
+    $composePath = '/mnt/restore/run/docker-compose.yml';
+    $yaml = "services:\n  web:\n    image: nginx\n";
+
+    $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+    $server = Server::factory()->make(['id' => 7]);
+    $subject = makeVerificationStackSubject();
+
+    $first = $builder->build($server, $subject, 1, '/mnt/restore/run', [$composePath => $yaml], [], [], [], null, []);
+    $second = $builder->build($server, $subject, 2, '/mnt/restore/run', [$composePath => $yaml], [], [], [], null, []);
+
+    expect($first['slug'])->toBe('stratum-verify-7-1-myapp')
+        ->and($second['slug'])->toBe('stratum-verify-7-2-myapp')
+        ->and($first['slug'])->not->toBe($second['slug']);
+});
+
+it('throws when the subject is not a Stack unit', function (): void {
+    $executor = new StackVerificationFakeExecutor;
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+
+    $subject = new RestoreTestSubject(
+        kind: RestoreTestSubjectKind::Application,
+        key: 'app-1',
+        displayName: 'standalone',
+        applications: collect(),
+        size: 0,
+    );
+
+    expect(fn () => $builder->build(
+        Server::factory()->make(['id' => 1]),
+        $subject,
+        1,
+        '/mnt/restore/run',
+        [],
+        [],
+        [],
+        [],
+        null,
+        [],
+    ))->toThrow(RuntimeException::class);
+
+    expect($executor->commands)->toBe([]);
+});
+
+it('keeps deploy staging unchanged when no verification options are passed', function (): void {
+    $composePath = '/mnt/restore/deploy/docker-compose.yml';
+    $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - ./data:/app/data\n";
+
+    $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
+    $deployPath = '/mnt/deploy/stratum-1-demo';
+    $composeDir = $deployPath.'/compose';
+
+    $project = [
+        'project' => 'demo',
+        'working_dir' => '/srv/app',
+        'slug' => 'stratum-1-demo',
+        'deploy_path' => $deployPath,
+        'compose_dir' => $composeDir,
+        'files' => [['source' => $composePath, 'destination' => $composeDir.'/docker-compose.yml']],
+        'env' => null,
+        'services' => [],
+        'binds' => [[
+            'host_path' => '/srv/app/data',
+            'source' => '/mnt/restore/deploy/srv/app/data',
+            'destination' => $deployPath.'/data/srv/app/data',
+            'move' => true,
+        ]],
+        'volumes' => [[
+            'key' => 'db_data',
+            'source' => '/mnt/restore/deploy/volumes/db_data',
+            'destination' => $deployPath.'/volumes/db-data',
+        ]],
+        'databases' => [[
+            'service' => 'db',
+            'engine' => 'postgres',
+            'database' => 'mydb',
+            'user' => 'myuser',
+            'password' => 'secret',
+            'dump_source' => '/mnt/restore/deploy/dumps/db.sql',
+            'dump_mount' => '/stratum-dumps',
+        ]],
+        'error' => null,
+    ];
+
+    (new DeployBundleBuilder($executor))->stage(Server::factory()->make(['id' => 1]), $project);
+
+    $stagedPath = $composeDir.'/docker-compose.yml';
+    expect($executor->files)->toHaveKey($stagedPath);
+    $staged = Yaml::parse($executor->files[$stagedPath]);
+
+    expect($staged['services']['web']['volumes'][0])
+        ->toBe($deployPath.'/data/srv/app/data:/app/data')
+        ->and($staged['services']['web'])->not->toHaveKey('networks');
+
+    $overridePath = $deployPath.'/docker-compose.override.yml';
+    expect($executor->files)->toHaveKey($overridePath);
+    $override = Yaml::parse($executor->files[$overridePath]);
+
+    expect($override['volumes']['db_data']['driver_opts']['device'])->toBe($deployPath.'/volumes/db-data')
+        ->and($override)->not->toHaveKey('networks');
+});
