@@ -275,7 +275,10 @@ new #[Title('Verification')] class extends Component {
     {
         return $this->server
             ->verificationRuns()
-            ->with(['applications' => fn($query) => $query->orderBy('id')])
+            ->with([
+                'applications' => fn($query) => $query->orderBy('id'),
+                'stacks.applications' => fn($query) => $query->orderBy('id'),
+            ])
             ->latest('created_at')
             ->get();
     }
@@ -507,53 +510,112 @@ new #[Title('Verification')] class extends Component {
                                             <x-failure-note :text="$hasError ? $error : null" />
                                         @endif
 
-                                        @if ($run->applications->isNotEmpty())
+                                        @php
+                                            // Split applications into those belonging to stacks and standalone
+                                            $stackedApps = $run->applications->whereNotNull('verification_run_stack_id')->groupBy('verification_run_stack_id');
+                                            $standaloneApps = $run->applications->whereNull('verification_run_stack_id')->sortBy('id');
+                                            $stacks = $run->stacks->keyBy('id')->sortBy('id');
+                                        @endphp
+
+                                        @if ($stacks->isNotEmpty() || $standaloneApps->isNotEmpty())
                                             <div class="p-4 rounded-lg bg-white dark:bg-zinc-900 ring-1 ring-zinc-200 dark:ring-zinc-700">
                                                 <flux:text class="text-xs uppercase tracking-wide text-zinc-400 mb-2">
                                                     {{ __('Applications') }}</flux:text>
-                                                <flux:table class="min-w-full">
-                                                    <flux:table.columns>
-                                                        <flux:table.column>{{ __('Application') }}</flux:table.column>
-                                                        <flux:table.column>{{ __('Status') }}</flux:table.column>
-                                                        <flux:table.column>{{ __('Health') }}</flux:table.column>
-                                                        <flux:table.column>{{ __('Class') }}</flux:table.column>
-                                                        <flux:table.column align="end">{{ __('RTO') }}</flux:table.column>
-                                                        <flux:table.column>{{ __('Error') }}</flux:table.column>
-                                                    </flux:table.columns>
+                                                <div class="overflow-x-auto">
+                                                    <flux:table class="min-w-full">
+                                                        <flux:table.columns>
+                                                            <flux:table.column>{{ __('Application') }}</flux:table.column>
+                                                            <flux:table.column>{{ __('Status') }}</flux:table.column>
+                                                            <flux:table.column>{{ __('Health') }}</flux:table.column>
+                                                            <flux:table.column>{{ __('Class') }}</flux:table.column>
+                                                            <flux:table.column align="end">{{ __('RTO') }}</flux:table.column>
+                                                            <flux:table.column>{{ __('Error') }}</flux:table.column>
+                                                        </flux:table.columns>
 
-                                                    <flux:table.rows>
-                                                        @foreach ($run->applications->sortBy('id') as $child)
-                                                            <flux:table.row :key="$child->id">
-                                                                <flux:table.cell>{{ $child->application_name }}
-                                                                    @if ($child->application_id !== null)
-                                                                        <span class="block font-mono text-xs text-zinc-400" data-test="child-application-id-{{ $child->application_id }}">app #{{ $child->application_id }}</span>
-                                                                    @else
-                                                                        <span class="block font-mono text-xs text-zinc-400" data-test="child-application-id-missing">—</span>
-                                                                    @endif
-                                                                </flux:table.cell>
-                                                                <flux:table.cell>
-                                                                    <flux:badge :color="$child->status->badgeColor()">{{ $child->status->label() }}
-                                                                    </flux:badge>
-                                                                </flux:table.cell>
-                                                                <flux:table.cell>{{ $child->health_check ?? '—' }}</flux:table.cell>
-                                                                <flux:table.cell><span data-test="child-failure-class">{{ $child->failure_class?->label() ?? '—' }}</span></flux:table.cell>
-                                                                <flux:table.cell align="end">
-                                                                    @if ($child->rto_seconds !== null)
-                                                                        @php
-                                                                            $minutes = (int) floor($child->rto_seconds / 60);
-                                                                            $seconds = $child->rto_seconds % 60;
-                                                                            $rtoFormatted = $minutes . 'm' . str_pad($seconds, 2, '0', STR_PAD_LEFT) . 's';
-                                                                        @endphp
-                                                                        {{ $rtoFormatted }}
-                                                                    @else
-                                                                        <span class="text-zinc-400">—</span>
-                                                                    @endif
-                                                                </flux:table.cell>
-                                                                <flux:table.cell><x-copyable-text :text="$child->error" /></flux:table.cell>
-                                                            </flux:table.row>
+                                                        @foreach ($stacks as $stack)
+                                                            @php
+                                                                $stackApps = $stackedApps->get($stack->id, collect());
+                                                                $stackMinutes = $stack->rto_seconds !== null ? (int) floor($stack->rto_seconds / 60) : null;
+                                                                $stackSeconds = $stack->rto_seconds !== null ? $stack->rto_seconds % 60 : null;
+                                                                $stackRtoFormatted = $stackMinutes !== null ? $stackMinutes . 'm' . str_pad($stackSeconds, 2, '0', STR_PAD_LEFT) . 's' : '—';
+                                                                $stackFailureClass = $stack->failure_class;
+                                                            @endphp
+                                                            <flux:table.rows wire:key="stack-tbody-{{ $stack->id }}">
+                                                                {{-- Stack summary row --}}
+                                                                <flux:table.row wire:key="stack-{{ $stack->id }}" data-test="run-stack-{{ $stack->id }}" class="bg-zinc-50 dark:bg-zinc-800/50 font-medium">
+                                                                    <flux:table.cell>{{ $stack->display_name }}</flux:table.cell>
+                                                                    <flux:table.cell>
+                                                                        <flux:badge :color="$stack->status->badgeColor()">{{ $stack->status->label() }}</flux:badge>
+                                                                    </flux:table.cell>
+                                                                    <flux:table.cell>{{ $stack->health_check ?? '—' }}</flux:table.cell>
+                                                                    <flux:table.cell>
+                                                                        @if ($stackFailureClass)
+                                                                            <span data-test="stack-failure-class">{{ $stackFailureClass->label() }}</span>
+                                                                            <flux:text class="text-sm text-zinc-500 dark:text-zinc-400" data-test="stack-failure-hint">{{ $stackFailureClass->hint() }}</flux:text>
+                                                                        @else
+                                                                            —
+                                                                        @endif
+                                                                    </flux:table.cell>
+                                                                    <flux:table.cell align="end">{{ $stackRtoFormatted }}</flux:table.cell>
+                                                                    <flux:table.cell><x-copyable-text :text="$stack->error" /></flux:table.cell>
+                                                                </flux:table.row>
+                                                                {{-- Stack's service rows --}}
+                                                                @foreach ($stackApps as $child)
+                                                                    @php
+                                                                        $childMinutes = $child->rto_seconds !== null ? (int) floor($child->rto_seconds / 60) : null;
+                                                                        $childSeconds = $child->rto_seconds !== null ? $child->rto_seconds % 60 : null;
+                                                                        $childRtoFormatted = $childMinutes !== null ? $childMinutes . 'm' . str_pad($childSeconds, 2, '0', STR_PAD_LEFT) . 's' : '—';
+                                                                    @endphp
+                                                                    <flux:table.row wire:key="stack-{{ $stack->id }}-child-{{ $child->id }}" class="border-t border-zinc-200 dark:border-zinc-700">
+                                                                        <flux:table.cell>{{ $child->application_name }}
+                                                                            @if ($child->application_id !== null)
+                                                                                <span class="block font-mono text-xs text-zinc-400" data-test="child-application-id-{{ $child->application_id }}">app #{{ $child->application_id }}</span>
+                                                                            @else
+                                                                                <span class="block font-mono text-xs text-zinc-400" data-test="child-application-id-missing">—</span>
+                                                                            @endif
+                                                                        </flux:table.cell>
+                                                                        <flux:table.cell>
+                                                                            <flux:badge :color="$child->status->badgeColor()">{{ $child->status->label() }}</flux:badge>
+                                                                        </flux:table.cell>
+                                                                        <flux:table.cell>{{ $child->health_check ?? '—' }}</flux:table.cell>
+                                                                        <flux:table.cell><span data-test="child-failure-class">{{ $child->failure_class?->label() ?? '—' }}</span></flux:table.cell>
+                                                                        <flux:table.cell align="end">{{ $childRtoFormatted }}</flux:table.cell>
+                                                                        <flux:table.cell><x-copyable-text :text="$child->error" /></flux:table.cell>
+                                                                    </flux:table.row>
+                                                                @endforeach
+                                                            </flux:table.rows>
                                                         @endforeach
-                                                    </flux:table.rows>
-                                                </flux:table>
+
+                                                        {{-- Standalone children --}}
+                                                        @if ($standaloneApps->isNotEmpty())
+                                                            <flux:table.rows wire:key="standalone-tbody">
+                                                                @foreach ($standaloneApps as $child)
+                                                                    @php
+                                                                        $childMinutes = $child->rto_seconds !== null ? (int) floor($child->rto_seconds / 60) : null;
+                                                                        $childSeconds = $child->rto_seconds !== null ? $child->rto_seconds % 60 : null;
+                                                                        $childRtoFormatted = $childMinutes !== null ? $childMinutes . 'm' . str_pad($childSeconds, 2, '0', STR_PAD_LEFT) . 's' : '—';
+                                                                    @endphp
+                                                                    <flux:table.row wire:key="standalone-child-{{ $child->id }}" class="border-t border-zinc-200 dark:border-zinc-700">
+                                                                        <flux:table.cell>{{ $child->application_name }}
+                                                                            @if ($child->application_id !== null)
+                                                                                <span class="block font-mono text-xs text-zinc-400" data-test="child-application-id-{{ $child->application_id }}">app #{{ $child->application_id }}</span>
+                                                                            @else
+                                                                                <span class="block font-mono text-xs text-zinc-400" data-test="child-application-id-missing">—</span>
+                                                                            @endif
+                                                                        </flux:table.cell>
+                                                                        <flux:table.cell>
+                                                                            <flux:badge :color="$child->status->badgeColor()">{{ $child->status->label() }}</flux:badge>
+                                                                        </flux:table.cell>
+                                                                        <flux:table.cell>{{ $child->health_check ?? '—' }}</flux:table.cell>
+                                                                        <flux:table.cell><span data-test="child-failure-class">{{ $child->failure_class?->label() ?? '—' }}</span></flux:table.cell>
+                                                                        <flux:table.cell align="end">{{ $childRtoFormatted }}</flux:table.cell>
+                                                                        <flux:table.cell><x-copyable-text :text="$child->error" /></flux:table.cell>
+                                                                    </flux:table.row>
+                                                                @endforeach
+                                                            </flux:table.rows>
+                                                        @endif
+                                                    </flux:table>
+                                                </div>
                                             </div>
                                         @endif
 

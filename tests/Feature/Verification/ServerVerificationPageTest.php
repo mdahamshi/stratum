@@ -19,6 +19,7 @@ use App\Models\StorageItem;
 use App\Models\User;
 use App\Models\VerificationRun;
 use App\Models\VerificationRunApplication;
+use App\Models\VerificationRunStack;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
@@ -1278,4 +1279,95 @@ it('renders missing application id marker without error', function (): void {
         ->html();
 
     expect($html)->toContain('data-test="child-application-id-missing"');
+});
+
+it('renders stack summary row with display name, status, health, RTO, failure class/hint, and error with data-test hooks', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'rto_seconds' => 300,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+        'results' => ['health_check' => 'healthy'],
+    ]);
+
+    $stack = VerificationRunStack::create([
+        'verification_run_id' => $run->id,
+        'stack_key' => 'jellyfin-stack',
+        'display_name' => 'Jellyfin Stack',
+        'status' => VerificationRunApplicationStatus::FAILED,
+        'health_check' => 'unhealthy',
+        'rto_seconds' => 180,
+        'error' => 'stack restore failed: permission denied',
+        'failure_class' => RestoreTestFailureClass::Connect,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+    ]);
+
+    // Two services belonging to the stack
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'verification_run_stack_id' => $stack->id,
+        'application_name' => 'Jellyfin',
+        'status' => VerificationRunApplicationStatus::FAILED,
+        'health_check' => 'unhealthy',
+        'rto_seconds' => 120,
+        'error' => 'restore failed: permission denied',
+        'failure_class' => RestoreTestFailureClass::Connect,
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'verification_run_stack_id' => $stack->id,
+        'application_name' => 'PostgreSQL',
+        'status' => VerificationRunApplicationStatus::PASSED,
+        'health_check' => 'healthy',
+        'rto_seconds' => 60,
+        'error' => null,
+        'failure_class' => null,
+    ]);
+
+    // Standalone child (no stack)
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_name' => 'StandaloneApp',
+        'status' => VerificationRunApplicationStatus::PASSED,
+        'health_check' => 'healthy',
+        'rto_seconds' => 90,
+        'error' => null,
+    ]);
+
+    $this->actingAs($f['user']);
+    $html = Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleRunDetails', $run->id)
+        ->html();
+
+    // Stack row exists with correct data-test
+    expect($html)->toContain('data-test="run-stack-'.$stack->id.'"')
+        ->and($html)->toContain('Jellyfin Stack')
+        ->and($html)->toContain('Failed')
+        ->and($html)->toContain('unhealthy')
+        ->and($html)->toContain('3m00s')
+        ->and($html)->toContain('stack restore failed: permission denied');
+
+    // Stack failure class and hint with data-test hooks
+    expect($html)->toContain('data-test="stack-failure-class"')
+        ->and($html)->toContain(RestoreTestFailureClass::Connect->label())
+        ->and($html)->toContain('data-test="stack-failure-hint"')
+        ->and($html)->toContain(RestoreTestFailureClass::Connect->hint());
+
+    // Nested service rows under the stack (keyed tbody)
+    expect($html)->toContain('wire:key="stack-tbody-'.$stack->id.'"')
+        ->and($html)->toContain('Jellyfin')
+        ->and($html)->toContain('PostgreSQL')
+        ->and($html)->toContain('data-test="child-failure-class"')
+        ->and($html)->toContain(RestoreTestFailureClass::Connect->label());
+
+    // Standalone child still renders in the existing table (keyed tbody)
+    expect($html)->toContain('wire:key="standalone-tbody"')
+        ->and($html)->toContain('StandaloneApp')
+        ->and($html)->toContain('1m30s');
 });
