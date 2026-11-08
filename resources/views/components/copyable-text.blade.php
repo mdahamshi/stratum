@@ -27,7 +27,7 @@
     </div>
 
     @if ($hasCopy)
-        <flux:button variant="ghost" size="xs" class="shrink-0" x-data="{ copied: false }" x-on:click="navigator.clipboard?.writeText(@js($copyValue)); copied = true; setTimeout(() => copied = false, 2000)" aria-label="{{ __('Copy') }}">
+        <flux:button variant="ghost" size="xs" class="shrink-0" x-data="{ copied: false }" x-on:click.stop="navigator.clipboard?.writeText(@js($copyValue)); copied = true; setTimeout(() => copied = false, 2000)" aria-label="{{ __('Copy') }}">
             <flux:icon.clipboard-document variant="mini" x-show="!copied" class="size-4" />
             <flux:icon.clipboard-document-check variant="mini" x-show="copied" class="size-4 text-green-600" />
         </flux:button>

@@ -772,3 +772,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-07 task-752 Rule: UI assertions target behavior, not styling
 - 2026-11-08 task-753 Show run and application ids on the verification page
 - 2026-11-08 task-754 Install restic from its official image instead of GitHub
+- 2026-11-08 task-755 Stop the copy button from toggling the verification run row

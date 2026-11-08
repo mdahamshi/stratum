@@ -1246,7 +1246,8 @@ it('shows run and application ids in verification history', function (): void {
         ->and($html)->toContain('#'.$run->id)
         ->and($html)->toContain('data-test="child-application-id-'.$application->id.'"')
         ->and($html)->toContain('app #'.$application->id)
-        ->and($html)->toContain('colspan="7"');
+        ->and($html)->toContain('colspan="7"')
+        ->and($html)->toContain('x-on:click.stop');
 });
 
 it('renders missing application id marker without error', function (): void {
