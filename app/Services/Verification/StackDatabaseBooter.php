@@ -15,11 +15,11 @@ use RuntimeException;
 /**
  * Boots a stack's database services from a restored volume.
  *
- * When the data volume was restored, the database container is started against
- * the restored data and polled for readiness (no dump import is performed).
- * Otherwise the importer runs its full import flow.
+ * For each database service:
+ * - When its volume was restored: start the service against the restored data and wait for readiness (no dump import).
+ * - When its volume was NOT restored: run the full import flow (start service, wait for ready, import dump).
  */
-final class StackDatabaseBooter
+class StackDatabaseBooter
 {
     private readonly DatabaseImporter $importer;
 
@@ -33,21 +33,27 @@ final class StackDatabaseBooter
 
     /**
      * @param  array{slug: string, deploy_path: string, compose_dir: string, files: list<array{destination: string}>, env: array{destination: string}|null, volumes: list<array{key: string, destination: string}>, databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>}  $project
+     * @param  array<string, bool>  $volumeRestoredByService  Maps service name to whether its data volume was restored
      */
-    public function boot(Server $server, array $project, bool $volumeRestored): void
+    public function boot(Server $server, array $project, array $volumeRestoredByService): void
     {
-        if (! $volumeRestored) {
-            $this->importer->import($server, $project);
-
-            return;
-        }
-
         $timeout = (int) config('restore.stack_db_timeout_seconds', 300);
         $upTimeout = (int) config('deploy.up_timeout_seconds', 900);
 
         foreach ($project['databases'] as $db) {
             $service = (string) $db['service'];
+            $volumeRestored = $volumeRestoredByService[$service] ?? false;
 
+            if (! $volumeRestored) {
+                // Volume not restored: run full import for this service
+                $projectForService = $project;
+                $projectForService['databases'] = [$db];
+                $this->importer->import($server, $projectForService);
+
+                continue;
+            }
+
+            // Volume restored: start the service and wait for readiness (no dump import)
             try {
                 $cmd = $this->compose->build($project, 'up -d '.ShellQuote::quote($service));
                 $result = $this->executor->execute($server, $cmd, $upTimeout);

@@ -8,8 +8,10 @@ use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\LxcMountOutcome;
+use App\Enums\MountType;
 use App\Enums\RestoreSafetyResult;
 use App\Enums\RestoreTestFailureClass;
+use App\Enums\RestoreTestSubjectKind;
 use App\Enums\RestoreTreeKind;
 use App\Enums\VerificationRunApplicationStatus;
 use App\Enums\VerificationRunKind;
@@ -24,12 +26,16 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\VerificationRun;
 use App\Models\VerificationRunApplication;
+use App\Models\VerificationRunStack;
 use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
 use App\Services\Backup\ResticJsonParser;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\ContainerPollResult;
+use App\Services\Deploy\ComposeCommandBuilder;
+use App\Services\Deploy\ComposeStackLauncher;
+use App\Services\Deploy\DeployBundleBuilder;
 use App\Services\PollOptions;
 use App\Services\RemoteContainerProbe;
 use App\Services\Restore\RestoreTreeRetention;
@@ -81,8 +87,31 @@ class RestoreTestRunner
         protected RestoreTestSubjectSelector $subjectSelector,
         protected ?RemoteContainerProbe $probe = null,
         protected ExecutionAlerts $alerts = new ExecutionAlerts,
+        protected ?StackVerificationProjectBuilder $stackProjectBuilder = null,
+        protected ?StackDatabaseBooter $stackDatabaseBooter = null,
+        protected ?StackRestoreTester $stackRestoreTester = null,
+        protected ?StackVerificationProjectInputs $stackProjectInputs = null,
     ) {
         $this->probe = $probe ?? new RemoteContainerProbe($executor);
+
+        if ($this->stackProjectBuilder === null) {
+            $this->stackProjectBuilder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+        }
+
+        $compose = new ComposeCommandBuilder;
+
+        if ($this->stackDatabaseBooter === null) {
+            $this->stackDatabaseBooter = new StackDatabaseBooter($executor, $compose);
+        }
+
+        if ($this->stackRestoreTester === null) {
+            $launcher = new ComposeStackLauncher($executor, $compose, $this->probe);
+            $this->stackRestoreTester = new StackRestoreTester($executor, $compose, $launcher);
+        }
+
+        if ($this->stackProjectInputs === null) {
+            $this->stackProjectInputs = new StackVerificationProjectInputs($executor);
+        }
     }
 
     /**
@@ -111,7 +140,7 @@ class RestoreTestRunner
         $server = $run->server;
 
         $backup = $this->scoreCalculator->latestCompletedBackup($server, true);
-        $subjects = $this->subjectSelector->select($server);
+        $subjects = $this->subjectSelector->selectUnits($server);
 
         if ($backup === null) {
             $this->fail($run, 'No completed restorable backup found');
@@ -119,7 +148,13 @@ class RestoreTestRunner
             return;
         }
 
-        if ($subjects->isEmpty() || $subjects->contains(fn (Application $application): bool => $application->image === null)) {
+        if ($subjects->isEmpty() || $subjects->contains(function (RestoreTestSubject $subject): bool {
+            if ($subject->applications->isEmpty()) {
+                return true;
+            }
+
+            return $subject->applications->contains(fn (Application $application): bool => $application->image === null);
+        })) {
             $this->fail($run, 'No application with image found on server');
 
             return;
@@ -150,13 +185,34 @@ class RestoreTestRunner
             ]),
         ]);
 
-        foreach ($subjects as $application) {
-            VerificationRunApplication::create([
-                'verification_run_id' => $run->getKey(),
-                'application_id' => $application->getKey(),
-                'application_name' => $application->displayName(),
-                'status' => VerificationRunApplicationStatus::PENDING,
-            ]);
+        foreach ($subjects as $subject) {
+            if ($subject->kind === RestoreTestSubjectKind::Stack) {
+                $stack = VerificationRunStack::create([
+                    'verification_run_id' => $run->getKey(),
+                    'stack_key' => hash('sha256', $subject->key),
+                    'display_name' => $subject->displayName,
+                    'status' => VerificationRunApplicationStatus::PENDING,
+                ]);
+
+                foreach ($subject->applications as $application) {
+                    VerificationRunApplication::create([
+                        'verification_run_id' => $run->getKey(),
+                        'verification_run_stack_id' => $stack->getKey(),
+                        'application_id' => $application->getKey(),
+                        'application_name' => $application->displayName(),
+                        'status' => VerificationRunApplicationStatus::PENDING,
+                    ]);
+                }
+            } else {
+                $application = $subject->applications->first();
+
+                VerificationRunApplication::create([
+                    'verification_run_id' => $run->getKey(),
+                    'application_id' => $application?->getKey(),
+                    'application_name' => $application !== null ? $application->displayName() : $subject->displayName,
+                    'status' => VerificationRunApplicationStatus::PENDING,
+                ]);
+            }
         }
     }
 
@@ -302,6 +358,10 @@ class RestoreTestRunner
 
         $child->update(['started_at' => now()]);
 
+        if ($child->verification_run_stack_id !== null) {
+            return $this->verifyStack($run, $child, $server, $backup, $snapshotPaths);
+        }
+
         if ($child->application === null) {
             $child->update([
                 'status' => VerificationRunApplicationStatus::FAILED,
@@ -347,6 +407,271 @@ class RestoreTestRunner
             'failure_class' => $result['failure_class'],
             'completed_at' => now(),
         ]);
+
+        $this->syncFailureSummary($run);
+
+        return $run->applications()
+            ->where('status', VerificationRunApplicationStatus::PENDING)
+            ->exists();
+    }
+
+    /**
+     * Process one Stack unit (identified by a child row carrying a
+     * verification_run_stack_id) end to end.
+     *
+     * @param  list<string>  $snapshotPaths
+     */
+    private function verifyStack(
+        VerificationRun $run,
+        VerificationRunApplication $child,
+        Server $server,
+        Backup $backup,
+        array $snapshotPaths,
+    ): bool {
+        $stack = $child->stack;
+
+        if ($stack === null) {
+            $stack = VerificationRunStack::find($child->verification_run_stack_id);
+        }
+
+        $children = $stack !== null
+            ? $stack->applications()->orderBy('id')->get()
+            : collect([$child]);
+
+        if ($stack !== null) {
+            $stack->update(['started_at' => now()]);
+        }
+
+        foreach ($children as $childRow) {
+            $childRow->update(['started_at' => now()]);
+        }
+
+        $subjectApplications = $children
+            ->map(fn (VerificationRunApplication $row): ?Application => $row->application)
+            ->filter()
+            ->values();
+
+        $subject = new RestoreTestSubject(
+            kind: RestoreTestSubjectKind::Stack,
+            key: ($stack !== null ? $stack->stack_key : null) ?? $child->application_name,
+            displayName: ($stack !== null ? $stack->display_name : null) ?? $child->application_name,
+            applications: $subjectApplications->isEmpty() ? collect() : $subjectApplications,
+            size: 0,
+        );
+
+        $target = $this->buildScratchTarget($server, $run).'/stack-'.($stack?->getKey() ?? $child->getKey());
+
+        $applicationIds = $children->pluck('application_id')->filter()->values()->all();
+        $storageItems = $applicationIds === []
+            ? collect()
+            : StorageItem::whereIn('application_id', $applicationIds)->whereNotNull('host_path')->get();
+
+        // Build includes from storage items that are in the snapshot
+        $includes = [];
+        foreach ($storageItems as $storageItem) {
+            if (in_array($storageItem->host_path, $snapshotPaths, true)) {
+                $includes[] = $storageItem->host_path;
+            }
+        }
+        $includes = array_values(array_unique($includes));
+
+        // Also include compose files and .env from manifest
+        $manifestComposeFiles = $backup->manifest['compose_files'] ?? [];
+        foreach ($manifestComposeFiles as $entry) {
+            $status = $entry['status'] ?? 'ok';
+            if ($status === 'failed') {
+                continue;
+            }
+            foreach ($entry['files'] ?? [] as $manifestPath) {
+                $manifestPath = (string) $manifestPath;
+                $restoredPath = $target.'/'.ltrim($manifestPath, '/');
+                if (! in_array($restoredPath, $includes, true)) {
+                    $includes[] = $restoredPath;
+                }
+            }
+        }
+
+        // Also include db dump paths for services whose volumes are NOT restored
+        $manifestDbDumps = $backup->manifest['db_dumps'] ?? [];
+        $restoredVolumePaths = [];
+        foreach ($storageItems as $item) {
+            if ($item->mount_type === MountType::VOLUME && $item->docker_volume_name) {
+                $restoredVolumePaths[] = $target.'/var/lib/docker/volumes/'.$item->docker_volume_name.'/_data';
+            }
+        }
+        foreach ($manifestDbDumps as $dbDump) {
+            if (($dbDump['status'] ?? '') !== 'ok') {
+                continue;
+            }
+            $dumpPath = $target.'/'.ltrim($dbDump['dump_path'], '/');
+            // Only include dump if the corresponding DB volume is not restored
+            // We'll check this per-service later, but for now include all dumps
+            // to ensure they're available if needed
+            if (! in_array($dumpPath, $includes, true)) {
+                $includes[] = $dumpPath;
+            }
+        }
+
+        $includes = array_values(array_unique($includes));
+
+        $env = $this->resticRepository->build($backup->repository)['env'];
+
+        $passed = false;
+        $result = null;
+
+        try {
+            try {
+                $this->resticWrapper->restore($server, $backup->snapshot_id, $target, $env, $includes, null, function () use ($run): void {
+                    $run->touch();
+                });
+            } catch (\Throwable $e) {
+                throw new RestoreTestStageException(RestoreTestFailureClass::Restore, $e);
+            }
+
+            // Build project inputs using the shared service
+            $inputs = $this->stackProjectInputs->build(
+                $server,
+                $backup,
+                $target,
+                $run->getKey(),
+                $subjectApplications,
+            );
+
+            $project = $this->stackProjectBuilder->build(
+                $server,
+                $subject,
+                $run->getKey(),
+                $target,
+                $inputs['composeYaml'],
+                $inputs['bindMap'],
+                $inputs['images'],
+                $inputs['volumes'],
+                $inputs['envPath'],
+                $inputs['databases'],
+            );
+
+            // Determine volumeRestored per DB service
+            // A DB service has its volume restored if its docker volume path is in the snapshot
+            $volumeRestoredPerService = [];
+            foreach ($inputs['databases'] as $db) {
+                $service = $db['service'];
+                $volumeRestored = false;
+                foreach ($db['volume_keys'] as $volumeKey) {
+                    // The original docker volume path on the server is /var/lib/docker/volumes/{key}/_data
+                    // The snapshot paths contain the original server paths, not the restored paths
+                    $originalVolumePath = '/var/lib/docker/volumes/'.$volumeKey.'/_data';
+                    if (in_array($originalVolumePath, $snapshotPaths, true)) {
+                        $volumeRestored = true;
+                        break;
+                    }
+                }
+                $volumeRestoredPerService[$service] = $volumeRestored;
+            }
+
+            $this->stackDatabaseBooter->boot($server, $project, $volumeRestoredPerService);
+
+            $result = $this->stackRestoreTester->run($server, $project, $subject);
+
+            $passed = $result['status'] === VerificationRunStatus::PASSED;
+
+            // Persist stack row
+            if ($stack !== null) {
+                $stack->update([
+                    'status' => $passed ? VerificationRunApplicationStatus::PASSED : VerificationRunApplicationStatus::FAILED,
+                    'health_check' => $result['health_check'],
+                    'rto_seconds' => $result['rto_seconds'],
+                    'error' => $result['error'] ?? null,
+                    'failure_class' => $result['failure_class'],
+                    'completed_at' => now(),
+                ]);
+            }
+
+            // Persist child rows with per-service outcomes
+            $servicesResult = $result['services'];
+            foreach ($children as $childRow) {
+                $app = $childRow->application;
+                $serviceName = $app !== null ? ($app->compose_service ?? '') : '';
+                $serviceResult = $servicesResult[$serviceName] ?? null;
+
+                if ($serviceResult !== null) {
+                    // Per-service state from the tester result: a service passes if it's healthy or running
+                    $serviceHealth = $serviceResult['health'] ?? null;
+                    $serviceState = $serviceResult['state'] ?? null;
+                    $childPassed = ($serviceHealth !== null && strtolower((string) $serviceHealth) === 'healthy')
+                        || (str_contains(strtolower((string) $serviceState), 'running'));
+                    // Determine per-service health_check: prefer service's health, then derive from state
+                    $childHealthCheck = $serviceHealth;
+                    if ($childHealthCheck === null && $serviceState !== null) {
+                        $stateLower = strtolower((string) $serviceState);
+                        if (str_contains($stateLower, 'exited')) {
+                            $childHealthCheck = 'exited';
+                        } elseif (str_contains($stateLower, 'running')) {
+                            $childHealthCheck = 'running';
+                        }
+                    }
+                    $childHealthCheck ??= $result['health_check'];
+                    // If the stack failed, the failing service gets the failure class/error
+                    $childFailureClass = null;
+                    $childError = null;
+                    if (! $passed) {
+                        $failingService = null;
+                        if (is_string($result['error']) && preg_match('/service[:\\s]+([^\\s,]+)/i', $result['error'], $matches)) {
+                            $failingService = trim($matches[1], ':,');
+                        }
+                        if ($failingService === $serviceName) {
+                            $childFailureClass = $result['failure_class'];
+                            $childError = $result['error'];
+                        }
+                    }
+
+                    $childRow->update([
+                        'status' => $childPassed ? VerificationRunApplicationStatus::PASSED : VerificationRunApplicationStatus::FAILED,
+                        'health_check' => $childHealthCheck,
+                        'rto_seconds' => $result['rto_seconds'],
+                        'error' => $childError,
+                        'failure_class' => $childFailureClass,
+                        'completed_at' => now(),
+                    ]);
+                } else {
+                    // Fallback: no per-service result, use aggregate
+                    $childRow->update([
+                        'status' => $passed ? VerificationRunApplicationStatus::PASSED : VerificationRunApplicationStatus::FAILED,
+                        'health_check' => $result['health_check'],
+                        'rto_seconds' => $result['rto_seconds'],
+                        'error' => $passed ? null : ($result['error'] ?? null),
+                        'failure_class' => $passed ? null : $result['failure_class'],
+                        'completed_at' => now(),
+                    ]);
+                }
+            }
+        } catch (\Throwable $e) {
+            $failureClass = $e instanceof RestoreTestStageException ? $e->failureClass : null;
+
+            if ($stack !== null) {
+                $stack->update([
+                    'status' => VerificationRunApplicationStatus::FAILED,
+                    'error' => $e->getMessage(),
+                    'failure_class' => $failureClass,
+                    'completed_at' => now(),
+                ]);
+            }
+
+            foreach ($children as $childRow) {
+                $childRow->update([
+                    'status' => VerificationRunApplicationStatus::FAILED,
+                    'error' => $e->getMessage(),
+                    'failure_class' => $failureClass,
+                    'completed_at' => now(),
+                ]);
+            }
+
+            $this->syncFailureSummary($run);
+
+            throw $e;
+        } finally {
+            // Cleanup: remove scratch tree on pass, retain on fail per retention config
+            $this->retention->tearDown($server, $target, RestoreTreeKind::SCRATCH_TEST, $passed);
+        }
 
         $this->syncFailureSummary($run);
 
@@ -860,6 +1185,13 @@ class RestoreTestRunner
      */
     private function syncFailureSummary(VerificationRun $run): void
     {
+        $stacks = $run->stacks()->orderBy('id')->get();
+
+        $failedStack = $stacks->first(
+            fn (VerificationRunStack $stack): bool => $stack->status === VerificationRunApplicationStatus::FAILED
+                && $stack->failure_class !== null
+        );
+
         $children = $run->applications()->orderBy('id')->get();
 
         $classified = $children->first(
@@ -869,7 +1201,36 @@ class RestoreTestRunner
 
         $results = $run->results ?? [];
 
-        if ($classified === null) {
+        if ($failedStack !== null) {
+            $failureClass = $failedStack->failure_class;
+
+            // Derive the failing service name from the stack's recorded error
+            // (StackRestoreTester embeds "service <name>" in its error text) or
+            // fall back to the first failed child row.
+            $service = null;
+            if (is_string($failedStack->error) && preg_match('/service[:\\s]+([^\\s,]+)/i', $failedStack->error, $matches) === 1) {
+                $service = trim($matches[1], ':,');
+            }
+
+            if ($service === null) {
+                $failedChild = $failedStack->applications()
+                    ->where('status', VerificationRunApplicationStatus::FAILED)
+                    ->orderBy('id')
+                    ->first();
+                $service = $failedChild?->application_name;
+            }
+
+            $computed = [
+                'class' => $failureClass->value,
+                'label' => $failureClass->label(),
+                'hint' => $failureClass->hint(),
+                'retryable' => $failureClass->isRetryable(),
+                'stack' => $failedStack->display_name,
+                'service' => $service,
+                'application' => $service,
+            ];
+            $results['failure'] = $computed;
+        } elseif ($classified === null) {
             $computed = null;
             unset($results['failure']);
         } else {

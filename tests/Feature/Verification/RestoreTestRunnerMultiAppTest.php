@@ -5,6 +5,9 @@ use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\DataNature;
+use App\Enums\MountType;
+use App\Enums\RestoreTestFailureClass;
+use App\Enums\RestoreTestSubjectKind;
 use App\Enums\Tier;
 use App\Enums\VerificationRunApplicationStatus;
 use App\Enums\VerificationRunKind;
@@ -14,18 +17,27 @@ use App\Models\Application;
 use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\Classification;
+use App\Models\ComposeStack;
 use App\Models\DiskLayoutAdvisory;
+use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\VerificationRun;
 use App\Models\VerificationRunApplication;
+use App\Models\VerificationRunStack;
+use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreTreeRetention;
 use App\Services\Verification\RestoreSafetyChecker;
 use App\Services\Verification\RestoreTestRunner;
+use App\Services\Verification\RestoreTestSubject;
 use App\Services\Verification\RestoreTestSubjectSelector;
 use App\Services\Verification\ScratchRetentionSweeper;
+use App\Services\Verification\StackDatabaseBooter;
+use App\Services\Verification\StackRestoreTester;
+use App\Services\Verification\StackVerificationProjectBuilder;
+use App\Services\Verification\StackVerificationProjectInputs;
 
 beforeEach(function (): void {
     config([
@@ -114,7 +126,7 @@ it('prepare fails the run when the selector returns no application', function ()
     $executor = jobCannedRestoreTestExecutor($server, $executed);
 
     $selector = Mockery::mock(RestoreTestSubjectSelector::class);
-    $selector->shouldReceive('select')->once()->andReturn(collect());
+    $selector->shouldReceive('selectUnits')->once()->andReturn(collect());
 
     $runner = new RestoreTestRunner(
         $executor,
@@ -740,4 +752,794 @@ it('finalize preserves backup_id, disk_space, and restore_safety in results on a
         ->and($run->results['restore_safety'])->toBe('pass')
         ->and($run->results['health_check'])->toBe('unhealthy')
         ->and(array_key_exists('error', $run->results ?? []))->toBeTrue();
+});
+
+/*
+|--------------------------------------------------------------------------
+| Stack verification (multi-app) — task-765
+|--------------------------------------------------------------------------
+*/
+
+it('a two-service stack unit is prepared as one stack + two children, booted once, and persisted with per-service outcomes', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    // Remove the storage item created by the fixture for this application
+    StorageItem::where('application_id', $application->id)->delete();
+
+    // Create a second application in the same compose project (stack)
+    $secondApplication = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/nginx:latest',
+        'name' => 'web',
+        'container_name' => 'web',
+        'compose_project' => 'my-stack',
+        'compose_working_dir' => '/opt/stack',
+        'compose_service' => 'web',
+        'runtime_env' => ['NGINX_PORT=80'],
+    ]);
+
+    $firstApplication = $application;
+    $firstApplication->update([
+        'name' => 'db',
+        'container_name' => 'db',
+        'compose_project' => 'my-stack',
+        'compose_working_dir' => '/opt/stack',
+        'compose_service' => 'db',
+        'runtime_env' => ['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data'],
+    ]);
+
+    // Create ComposeStack record
+    ComposeStack::factory()->create([
+        'server_id' => $server->id,
+        'compose_project' => 'my-stack',
+        'compose_working_dir' => '/opt/stack',
+        'name_override' => 'My Stack',
+    ]);
+
+    // Storage items for both apps
+    $dbStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $firstApplication->id,
+        'name' => 'postgres-data',
+        'mount_path' => '/var/lib/postgresql/data',
+        'host_path' => '/var/lib/docker/volumes/postgres-data/_data',
+        'docker_volume_name' => 'postgres-data',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 1024 * 1024 * 1024,
+    ]);
+
+    $webStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $secondApplication->id,
+        'name' => 'nginx-cache',
+        'mount_path' => '/var/cache/nginx',
+        'host_path' => '/var/lib/docker/volumes/nginx-cache/_data',
+        'docker_volume_name' => 'nginx-cache',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 512 * 1024 * 1024,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $dbStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $webStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 90,
+    ]);
+
+    // Update backup manifest with compose files and db_dumps
+    $backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'my-stack',
+                    'working_dir' => '/opt/stack',
+                    'files' => ['/opt/stack/docker-compose.yml', '/opt/stack/.env'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [
+                [
+                    'compose_project' => 'my-stack',
+                    'service' => 'db',
+                    'container_name' => 'db',
+                    'dump_path' => '/var/tmp/stratum/dumps/my-stack/db.sql.gz',
+                    'status' => 'ok',
+                ],
+            ],
+            'snapshot' => ['snapshot_id' => 'abc123', 'paths' => [
+                '/var/lib/docker/volumes/postgres-data/_data',
+                '/var/lib/docker/volumes/nginx-cache/_data',
+                '/opt/stack/docker-compose.yml',
+                '/opt/stack/.env',
+                '/var/tmp/stratum/dumps/my-stack/db.sql.gz',
+            ]],
+        ],
+    ]);
+
+    // Mock selector to return a Stack subject with both applications
+    $stackKey = "my-stack\0/opt/stack";
+    $mockSelector = Mockery::mock(RestoreTestSubjectSelector::class);
+    $mockSelector->shouldReceive('selectUnits')
+        ->with(Mockery::type(Server::class))
+        ->andReturn(collect([
+            new RestoreTestSubject(
+                kind: RestoreTestSubjectKind::Stack,
+                key: $stackKey,
+                displayName: 'My Stack',
+                applications: collect([$firstApplication, $secondApplication]),
+                size: 1024 * 1024 * 1024,
+            ),
+        ]));
+
+    // Create fake services
+    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilder::class);
+    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooter::class);
+    $fakeDatabaseBooter->shouldReceive('boot')
+        ->once()
+        ->with(
+            Mockery::type(Server::class),
+            Mockery::type('array'),
+            ['db' => true]
+        )
+        ->andReturn(null);
+    $fakeRestoreTester = Mockery::mock(StackRestoreTester::class);
+
+    $fakeProjectBuilder->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'slug' => 'stratum-verify-'.$server->getKey().'-'.$run->getKey().'-my-stack',
+            'deploy_path' => '/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/verification',
+            'compose_dir' => '/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/verification/compose',
+            'services' => [
+                ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+                ['name' => 'web', 'image' => 'nginx:latest', 'engine' => null],
+            ],
+            'volumes' => [
+                ['key' => 'postgres-data', 'source' => '/restored/postgres-data', 'destination' => '/var/lib/postgresql/data'],
+                ['key' => 'nginx-cache', 'source' => '/restored/nginx-cache', 'destination' => '/var/cache/nginx'],
+            ],
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'postgres',
+                    'user' => 'postgres',
+                    'password' => 'secret',
+                    'dump_source' => '/restored/dumps/my-stack/db.sql.gz',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+            'env' => ['source' => '/restored/.env', 'destination' => '/deploy/compose/.env'],
+        ]);
+
+    $fakeRestoreTester->shouldReceive('run')
+        ->once()
+        ->andReturn([
+            'status' => VerificationRunStatus::PASSED,
+            'health_check' => 'healthy',
+            'rto_seconds' => 45,
+            'services' => [
+                'db' => ['state' => 'running', 'health' => 'healthy', 'exit' => 0, 'exit_code' => 0],
+                'web' => ['state' => 'running', 'health' => 'healthy', 'exit' => 0, 'exit_code' => 0],
+            ],
+            'error' => null,
+            'failure_class' => null,
+        ]);
+
+    // Mock StackVerificationProjectInputs
+    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputs::class);
+    $fakeProjectInputs->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'composeYaml' => [
+                '/restored/opt/stack/docker-compose.yml' => 'version: "3"',
+                '/restored/opt/stack/.env' => 'VAR=value',
+            ],
+            'bindMap' => [],
+            'images' => [
+                'db' => 'postgres:15',
+                'web' => 'nginx:latest',
+            ],
+            'volumes' => [
+                ['key' => 'postgres-data', 'source' => '/restored/postgres-data', 'destination' => '/var/lib/postgresql/data'],
+                ['key' => 'nginx-cache', 'source' => '/restored/nginx-cache', 'destination' => '/var/cache/nginx'],
+            ],
+            'envPath' => '/restored/opt/stack/.env',
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'postgres',
+                    'user' => 'postgres',
+                    'password' => 'secret',
+                    'dump_source' => '/restored/dumps/my-stack/db.sql.gz',
+                    'dump_mount' => '/stratum-dumps',
+                    'volume_keys' => ['postgres-data'],
+                    'volume_declarations' => ['postgres-data' => ['external' => false]],
+                ],
+            ],
+            'projectName' => 'my-stack',
+            'workingDir' => '/opt/stack',
+        ]);
+
+    $executed = [];
+    $executor = jobCannedRestoreTestExecutor($server, $executed, [
+        'snapshot_paths' => [
+            '/var/lib/docker/volumes/postgres-data/_data',
+            '/var/lib/docker/volumes/nginx-cache/_data',
+            '/opt/stack/docker-compose.yml',
+            '/opt/stack/.env',
+            '/var/tmp/stratum/dumps/my-stack/db.sql.gz',
+        ],
+    ]);
+
+    $runner = new RestoreTestRunner(
+        $executor,
+        new ResticRepository,
+        new ResticWrapper($executor),
+        new RestoreSafetyChecker,
+        new ScratchRetentionSweeper($executor),
+        new RestoreTreeRetention($executor),
+        app(AuditLogger::class),
+        makeCalculator(),
+        $mockSelector,
+        null,
+        new ExecutionAlerts,
+        $fakeProjectBuilder,
+        $fakeDatabaseBooter,
+        $fakeRestoreTester,
+        $fakeProjectInputs,
+    );
+
+    runShippedRestoreTest($runner, $run);
+
+    $run->refresh();
+
+    // One stack row created
+    $stack = VerificationRunStack::where('verification_run_id', $run->id)->first();
+    expect($stack)->not->toBeNull()
+        ->and($stack->stack_key)->toBe(hash('sha256', "my-stack\0/opt/stack"))
+        ->and($stack->display_name)->toBe('My Stack')
+        ->and($stack->status)->toBe(VerificationRunApplicationStatus::PASSED)
+        ->and($stack->health_check)->toBe('healthy')
+        ->and($stack->rto_seconds)->toBe(45);
+
+    // Two child applications linked to the stack
+    $children = VerificationRunApplication::where('verification_run_id', $run->id)
+        ->where('verification_run_stack_id', $stack->id)
+        ->orderBy('id')
+        ->get();
+
+    expect($children)->toHaveCount(2);
+
+    // db child
+    $dbChild = $children->firstWhere('application_name', 'db');
+    expect($dbChild)->not->toBeNull()
+        ->and($dbChild->status)->toBe(VerificationRunApplicationStatus::PASSED)
+        ->and($dbChild->health_check)->toBe('healthy')
+        ->and($dbChild->rto_seconds)->toBe(45)
+        ->and($dbChild->failure_class)->toBeNull();
+
+    // web child
+    $webChild = $children->firstWhere('application_name', 'web');
+    expect($webChild)->not->toBeNull()
+        ->and($webChild->status)->toBe(VerificationRunApplicationStatus::PASSED)
+        ->and($webChild->health_check)->toBe('healthy')
+        ->and($webChild->rto_seconds)->toBe(45)
+        ->and($webChild->failure_class)->toBeNull();
+
+    // Run-level results
+    expect($run->status)->toBe(VerificationRunStatus::PASSED)
+        ->and($run->results['health_check'])->toBe('healthy')
+        ->and(array_key_exists('error', $run->results ?? []))->toBeFalse()
+        ->and($run->results['failure'] ?? null)->toBeNull();
+});
+
+it('a standalone app still uses the existing container path', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    // Remove the storage item created by the fixture for this application
+    StorageItem::where('application_id', $application->id)->delete();
+
+    // Ensure this app is NOT part of a stack
+    $application->update([
+        'compose_project' => null,
+        'compose_working_dir' => null,
+        'compose_service' => null,
+    ]);
+
+    // Create a storage item for the standalone app with a unique mount_path
+    $standaloneStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'name' => 'jellyfin-data',
+        'mount_path' => '/config',
+        'host_path' => '/var/lib/docker/volumes/jellyfin-data/_data',
+        'docker_volume_name' => 'jellyfin-data',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 1024 * 1024 * 1024,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $standaloneStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+    ]);
+
+    // Create another app that IS in a stack
+    $stackApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/nginx:latest',
+        'name' => 'stack-web',
+        'container_name' => 'stack-web',
+        'compose_project' => 'other-stack',
+        'compose_working_dir' => '/opt/other',
+        'compose_service' => 'web',
+        'runtime_env' => ['NGINX_PORT=80'],
+    ]);
+
+    $stackStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $stackApp->id,
+        'name' => 'nginx-data',
+        'mount_path' => '/var/cache/nginx',
+        'host_path' => '/var/lib/docker/volumes/nginx-data/_data',
+        'docker_volume_name' => 'nginx-data',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 512 * 1024 * 1024,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $stackStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 90,
+    ]);
+
+    ComposeStack::factory()->create([
+        'server_id' => $server->id,
+        'compose_project' => 'other-stack',
+        'compose_working_dir' => '/opt/other',
+    ]);
+
+    // Mock selector to return one Stack subject and one Application subject
+    $stackKey = "other-stack\0/opt/other";
+    $mockSelector = Mockery::mock(RestoreTestSubjectSelector::class);
+    $mockSelector->shouldReceive('selectUnits')
+        ->with(Mockery::type(Server::class))
+        ->andReturn(collect([
+            new RestoreTestSubject(
+                kind: RestoreTestSubjectKind::Stack,
+                key: $stackKey,
+                displayName: 'other-stack',
+                applications: collect([$stackApp]),
+                size: 512 * 1024 * 1024,
+            ),
+            new RestoreTestSubject(
+                kind: RestoreTestSubjectKind::Application,
+                key: 'app-'.$application->getKey(),
+                displayName: $application->displayName(),
+                applications: collect([$application]),
+                size: 1024 * 1024 * 1024,
+            ),
+        ]));
+
+    // Create fake services for the stack path
+    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilder::class);
+    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooter::class);
+    $fakeDatabaseBooter->shouldReceive('boot')
+        ->once()
+        ->with(
+            Mockery::type(Server::class),
+            Mockery::type('array'),
+            []
+        )
+        ->andReturn(null);
+    $fakeRestoreTester = Mockery::mock(StackRestoreTester::class);
+
+    $fakeProjectBuilder->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'slug' => 'stratum-verify-'.$server->getKey().'-'.$run->getKey().'-other-stack',
+            'deploy_path' => '/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/verification',
+            'compose_dir' => '/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/verification/compose',
+            'services' => [
+                ['name' => 'web', 'image' => 'nginx:latest', 'engine' => null],
+            ],
+            'volumes' => [
+                ['key' => 'nginx-data', 'source' => '/restored/nginx-data', 'destination' => '/var/cache/nginx'],
+            ],
+            'databases' => [],
+            'env' => ['source' => '/restored/.env', 'destination' => '/deploy/compose/.env'],
+        ]);
+
+    $fakeRestoreTester->shouldReceive('run')
+        ->once()
+        ->andReturn([
+            'status' => VerificationRunStatus::PASSED,
+            'health_check' => 'healthy',
+            'rto_seconds' => 30,
+            'services' => [
+                'web' => ['state' => 'running', 'health' => 'healthy', 'exit' => 0, 'exit_code' => 0],
+            ],
+            'error' => null,
+            'failure_class' => null,
+        ]);
+
+    $executed = [];
+    $executor = jobCannedRestoreTestExecutor($server, $executed, [
+        'snapshot_paths' => [
+            '/var/lib/docker/volumes/jellyfin-data/_data',
+            '/var/lib/docker/volumes/nginx-data/_data',
+        ],
+    ]);
+
+    // Mock StackVerificationProjectInputs
+    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputs::class);
+    $fakeProjectInputs->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'composeYaml' => [
+                '/restored/opt/other/docker-compose.yml' => 'version: "3"',
+                '/restored/opt/other/.env' => 'VAR=value',
+            ],
+            'bindMap' => [],
+            'images' => [
+                'web' => 'nginx:latest',
+            ],
+            'volumes' => [
+                ['key' => 'nginx-data', 'source' => '/restored/nginx-data', 'destination' => '/var/cache/nginx'],
+            ],
+            'envPath' => '/restored/opt/other/.env',
+            'databases' => [],
+            'projectName' => 'other-stack',
+            'workingDir' => '/opt/other',
+        ]);
+
+    $runner = new RestoreTestRunner(
+        $executor,
+        new ResticRepository,
+        new ResticWrapper($executor),
+        new RestoreSafetyChecker,
+        new ScratchRetentionSweeper($executor),
+        new RestoreTreeRetention($executor),
+        app(AuditLogger::class),
+        makeCalculator(),
+        $mockSelector,
+        null,
+        new ExecutionAlerts,
+        $fakeProjectBuilder,
+        $fakeDatabaseBooter,
+        $fakeRestoreTester,
+        $fakeProjectInputs,
+    );
+
+    runShippedRestoreTest($runner, $run);
+
+    $run->refresh();
+
+    // Should have one stack row for the stack app
+    $stack = VerificationRunStack::where('verification_run_id', $run->id)->first();
+    expect($stack)->not->toBeNull()
+        ->and($stack->stack_key)->toBe(hash('sha256', "other-stack\0/opt/other"));
+
+    // Two children: one with stack_id (stack app), one without (standalone)
+    $children = VerificationRunApplication::where('verification_run_id', $run->id)->orderBy('id')->get();
+    expect($children)->toHaveCount(2);
+
+    $standaloneChild = $children->firstWhere('verification_run_stack_id', null);
+    expect($standaloneChild)->not->toBeNull()
+        ->and($standaloneChild->application_name)->toBe($application->name);
+
+    $stackChild = $children->firstWhere('verification_run_stack_id', $stack->id);
+    expect($stackChild)->not->toBeNull()
+        ->and($stackChild->application_name)->toBe('stack-web');
+
+    // Both should pass
+    expect($standaloneChild->status)->toBe(VerificationRunApplicationStatus::PASSED)
+        ->and($stackChild->status)->toBe(VerificationRunApplicationStatus::PASSED);
+
+    expect($run->status)->toBe(VerificationRunStatus::PASSED);
+});
+
+it('a failing stack marks the run failed with the stack failure class and service name in results.failure', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    // Remove the storage item created by the fixture for this application
+    StorageItem::where('application_id', $application->id)->delete();
+
+    // Create a two-service stack
+    $secondApplication = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/nginx:latest',
+        'name' => 'web',
+        'container_name' => 'web',
+        'compose_project' => 'fail-stack',
+        'compose_working_dir' => '/opt/fail-stack',
+        'compose_service' => 'web',
+        'runtime_env' => ['NGINX_PORT=80'],
+    ]);
+
+    $firstApplication = $application;
+    $firstApplication->update([
+        'name' => 'db',
+        'container_name' => 'db',
+        'compose_project' => 'fail-stack',
+        'compose_working_dir' => '/opt/fail-stack',
+        'compose_service' => 'db',
+        'runtime_env' => ['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data'],
+    ]);
+
+    ComposeStack::factory()->create([
+        'server_id' => $server->id,
+        'compose_project' => 'fail-stack',
+        'compose_working_dir' => '/opt/fail-stack',
+        'name_override' => 'Fail Stack',
+    ]);
+
+    $dbStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $firstApplication->id,
+        'name' => 'postgres-data',
+        'mount_path' => '/var/lib/postgresql/data',
+        'host_path' => '/var/lib/docker/volumes/postgres-data/_data',
+        'docker_volume_name' => 'postgres-data',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 1024 * 1024 * 1024,
+    ]);
+
+    $webStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $secondApplication->id,
+        'name' => 'nginx-cache',
+        'mount_path' => '/var/cache/nginx',
+        'host_path' => '/var/lib/docker/volumes/nginx-cache/_data',
+        'docker_volume_name' => 'nginx-cache',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 512 * 1024 * 1024,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $dbStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $webStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 90,
+    ]);
+
+    $backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'fail-stack',
+                    'working_dir' => '/opt/fail-stack',
+                    'files' => ['/opt/fail-stack/docker-compose.yml', '/opt/fail-stack/.env'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [
+                [
+                    'compose_project' => 'fail-stack',
+                    'service' => 'db',
+                    'container_name' => 'db',
+                    'dump_path' => '/var/tmp/stratum/dumps/fail-stack/db.sql.gz',
+                    'status' => 'ok',
+                ],
+            ],
+            'snapshot' => ['snapshot_id' => 'abc123', 'paths' => [
+                '/var/lib/docker/volumes/postgres-data/_data',
+                '/var/lib/docker/volumes/nginx-cache/_data',
+                '/opt/fail-stack/docker-compose.yml',
+                '/opt/fail-stack/.env',
+                '/var/tmp/stratum/dumps/fail-stack/db.sql.gz',
+            ]],
+        ],
+    ]);
+
+    // Mock selector to return a Stack subject with both applications
+    $stackKey = "fail-stack\0/opt/fail-stack";
+    $mockSelector = Mockery::mock(RestoreTestSubjectSelector::class);
+    $mockSelector->shouldReceive('selectUnits')
+        ->with(Mockery::type(Server::class))
+        ->andReturn(collect([
+            new RestoreTestSubject(
+                kind: RestoreTestSubjectKind::Stack,
+                key: $stackKey,
+                displayName: 'Fail Stack',
+                applications: collect([$firstApplication, $secondApplication]),
+                size: 1024 * 1024 * 1024,
+            ),
+        ]));
+
+    // Create fake services with a FAILING result
+    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilder::class);
+    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooter::class);
+    $fakeDatabaseBooter->shouldReceive('boot')
+        ->once()
+        ->with(
+            Mockery::type(Server::class),
+            Mockery::type('array'),
+            ['db' => true]
+        )
+        ->andReturn(null);
+    $fakeRestoreTester = Mockery::mock(StackRestoreTester::class);
+
+    $fakeProjectBuilder->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'slug' => 'stratum-verify-'.$server->getKey().'-'.$run->getKey().'-fail-stack',
+            'deploy_path' => '/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/verification',
+            'compose_dir' => '/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/verification/compose',
+            'services' => [
+                ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+                ['name' => 'web', 'image' => 'nginx:latest', 'engine' => null],
+            ],
+            'volumes' => [
+                ['key' => 'postgres-data', 'source' => '/restored/postgres-data', 'destination' => '/var/lib/postgresql/data'],
+                ['key' => 'nginx-cache', 'source' => '/restored/nginx-cache', 'destination' => '/var/cache/nginx'],
+            ],
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'postgres',
+                    'user' => 'postgres',
+                    'password' => 'secret',
+                    'dump_source' => '/restored/dumps/fail-stack/db.sql.gz',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+            'env' => ['source' => '/restored/.env', 'destination' => '/deploy/compose/.env'],
+        ]);
+
+    $fakeRestoreTester->shouldReceive('run')
+        ->once()
+        ->andReturn([
+            'status' => VerificationRunStatus::FAILED,
+            'health_check' => 'unhealthy',
+            'rto_seconds' => 30,
+            'services' => [
+                'db' => ['state' => 'running', 'health' => 'healthy', 'exit' => 0, 'exit_code' => 0],
+                'web' => ['state' => 'exited', 'health' => null, 'exit' => 1, 'exit_code' => 1],
+            ],
+            'error' => 'service web exited with code 1',
+            'failure_class' => RestoreTestFailureClass::ServiceExited,
+        ]);
+
+    // Mock StackVerificationProjectInputs
+    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputs::class);
+    $fakeProjectInputs->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'composeYaml' => [
+                '/restored/opt/fail-stack/docker-compose.yml' => 'version: "3"',
+                '/restored/opt/fail-stack/.env' => 'VAR=value',
+            ],
+            'bindMap' => [],
+            'images' => [
+                'db' => 'postgres:15',
+                'web' => 'nginx:latest',
+            ],
+            'volumes' => [
+                ['key' => 'postgres-data', 'source' => '/restored/postgres-data', 'destination' => '/var/lib/postgresql/data'],
+                ['key' => 'nginx-cache', 'source' => '/restored/nginx-cache', 'destination' => '/var/cache/nginx'],
+            ],
+            'envPath' => '/restored/opt/fail-stack/.env',
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'postgres',
+                    'user' => 'postgres',
+                    'password' => 'secret',
+                    'dump_source' => '/restored/dumps/fail-stack/db.sql.gz',
+                    'dump_mount' => '/stratum-dumps',
+                    'volume_keys' => ['postgres-data'],
+                    'volume_declarations' => ['postgres-data' => ['external' => false]],
+                ],
+            ],
+            'projectName' => 'fail-stack',
+            'workingDir' => '/opt/fail-stack',
+        ]);
+
+    $executed = [];
+    $executor = jobCannedRestoreTestExecutor($server, $executed, [
+        'snapshot_paths' => [
+            '/var/lib/docker/volumes/postgres-data/_data',
+            '/var/lib/docker/volumes/nginx-cache/_data',
+            '/opt/fail-stack/docker-compose.yml',
+            '/opt/fail-stack/.env',
+            '/var/tmp/stratum/dumps/fail-stack/db.sql.gz',
+        ],
+    ]);
+
+    $runner = new RestoreTestRunner(
+        $executor,
+        new ResticRepository,
+        new ResticWrapper($executor),
+        new RestoreSafetyChecker,
+        new ScratchRetentionSweeper($executor),
+        new RestoreTreeRetention($executor),
+        app(AuditLogger::class),
+        makeCalculator(),
+        $mockSelector,
+        null,
+        new ExecutionAlerts,
+        $fakeProjectBuilder,
+        $fakeDatabaseBooter,
+        $fakeRestoreTester,
+        $fakeProjectInputs,
+    );
+
+    runShippedRestoreTest($runner, $run);
+
+    $run->refresh();
+
+    // Stack row should be FAILED
+    $stack = VerificationRunStack::where('verification_run_id', $run->id)->first();
+    expect($stack)->not->toBeNull()
+        ->and($stack->stack_key)->toBe(hash('sha256', "fail-stack\0/opt/fail-stack"))
+        ->and($stack->status)->toBe(VerificationRunApplicationStatus::FAILED)
+        ->and($stack->failure_class)->toBe(RestoreTestFailureClass::ServiceExited)
+        ->and($stack->error)->toContain('service web exited');
+
+    // Children: db passes, web fails with its own state
+    $children = VerificationRunApplication::where('verification_run_id', $run->id)
+        ->where('verification_run_stack_id', $stack->id)
+        ->orderBy('id')
+        ->get();
+
+    expect($children)->toHaveCount(2);
+
+    $dbChild = $children->firstWhere('application_name', 'db');
+    expect($dbChild)->not->toBeNull()
+        ->and($dbChild->status)->toBe(VerificationRunApplicationStatus::PASSED)
+        ->and($dbChild->health_check)->toBe('healthy')
+        ->and($dbChild->failure_class)->toBeNull();
+
+    $webChild = $children->firstWhere('application_name', 'web');
+    expect($webChild)->not->toBeNull()
+        ->and($webChild->status)->toBe(VerificationRunApplicationStatus::FAILED)
+        ->and($webChild->health_check)->toBe('exited')
+        ->and($webChild->failure_class)->toBe(RestoreTestFailureClass::ServiceExited)
+        ->and($webChild->error)->toContain('service web exited');
+
+    // Run-level failure summary should reference the stack failure class and service name
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->results['failure']['class'])->toBe('service_exited')
+        ->and($run->results['failure']['stack'])->toBe('Fail Stack')
+        ->and($run->results['failure']['service'])->toBe('web')
+        ->and($run->results['error'])->toContain('web');
 });

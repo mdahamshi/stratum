@@ -18,7 +18,7 @@ use RuntimeException;
  *
  * Staging only writes files. It never starts a container.
  */
-final class StackVerificationProjectBuilder
+class StackVerificationProjectBuilder
 {
     public function __construct(
         private readonly DeployBundleBuilder $bundle,

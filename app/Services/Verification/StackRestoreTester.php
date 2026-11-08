@@ -27,7 +27,7 @@ use Illuminate\Support\Facades\Config;
  * Returns the structured result array; throws RestoreTestStageException on
  * launch failure.
  */
-final class StackRestoreTester
+class StackRestoreTester
 {
     public function __construct(
         protected ServerExecutor $executor,

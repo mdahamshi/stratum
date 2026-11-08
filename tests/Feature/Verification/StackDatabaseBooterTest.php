@@ -75,7 +75,7 @@ it('volume path starts the DB service and waits for readiness', function (): voi
         ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
         ->andReturn(new CommandResult(0, '', ''));
 
-    $this->booter->boot($server, $project, true);
+    $this->booter->boot($server, $project, ['db' => true]);
 });
 
 it('throws DbBoot on timeout when readiness never succeeds', function (): void {
@@ -100,7 +100,7 @@ it('throws DbBoot on timeout when readiness never succeeds', function (): void {
         ->andReturn(new CommandResult(1, '', ''));
 
     try {
-        $this->booter->boot($server, $project, true);
+        $this->booter->boot($server, $project, ['db' => true]);
         $this->fail('expected RestoreTestStageException');
     } catch (RestoreTestStageException $e) {
         expect($e->failureClass)->toBe(RestoreTestFailureClass::DbBoot);
@@ -120,7 +120,7 @@ it('throws DbBoot when starting the DB service fails', function (): void {
         ->andReturn(new CommandResult(1, '', 'boom'));
 
     try {
-        $this->booter->boot($server, $project, true);
+        $this->booter->boot($server, $project, ['db' => true]);
         $this->fail('expected RestoreTestStageException');
     } catch (RestoreTestStageException $e) {
         expect($e->failureClass)->toBe(RestoreTestFailureClass::DbBoot);
@@ -160,5 +160,5 @@ it('fallback calls the importer once when volumeRestored is false', function ():
         ->with(Mockery::type(Server::class), $importCmd, Mockery::any())
         ->andReturn(new CommandResult(0, '', ''));
 
-    $this->booter->boot($server, $project, false);
+    $this->booter->boot($server, $project, ['db' => false]);
 });

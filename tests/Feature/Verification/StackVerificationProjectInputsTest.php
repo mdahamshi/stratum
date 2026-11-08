@@ -1,0 +1,532 @@
+<?php
+
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
+use App\Enums\BackupStatus;
+use App\Enums\DataNature;
+use App\Enums\MountType;
+use App\Enums\Tier;
+use App\Models\Application;
+use App\Models\Backup;
+use App\Models\BackupDestination;
+use App\Models\BackupRepository;
+use App\Models\Classification;
+use App\Models\ComposeStack;
+use App\Models\Server;
+use App\Models\StorageItem;
+use App\Services\Verification\StackVerificationProjectInputs;
+
+beforeEach(function (): void {
+    config([
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+});
+
+/**
+ * Creates a mock ServerExecutor that simulates a restored fixture tree for StackVerificationProjectInputs.
+ *
+ * The fixture tree contains:
+ * - /restored/opt/stack/docker-compose.yml
+ * - /restored/opt/stack/.env
+ * - /restored/var/lib/docker/volumes/postgres-data/_data (directory)
+ * - /restored/var/lib/docker/volumes/redis-data/_data (directory)
+ * - /restored/var/tmp/stratum/dumps/my-stack/db.sql.gz
+ *
+ * @param  array<string, string>  $fileContents  Map of absolute restored path => file contents
+ */
+function makeInputsExecutor(Server $server, array &$executed, array $fileContents = []): ServerExecutor
+{
+    $defaultCompose = "version: '3.8'\n"
+        ."services:\n"
+        ."  db:\n"
+        ."    image: postgres:15\n"
+        ."    volumes:\n"
+        ."      - postgres-data:/var/lib/postgresql/data\n"
+        ."  web:\n"
+        ."    image: nginx:latest\n"
+        ."    volumes:\n"
+        ."      - web-cache:/var/cache/nginx\n"
+        ."volumes:\n"
+        ."  postgres-data: null\n"
+        ."  web-cache: null\n";
+
+    $defaultFiles = [
+        '/restored/opt/stack/docker-compose.yml' => $defaultCompose,
+        '/restored/opt/stack/.env' => "POSTGRES_PASSWORD=secret\nNGINX_PORT=80\n",
+        '/restored/var/tmp/stratum/dumps/my-stack/db.sql.gz' => 'dummy dump content',
+    ];
+
+    $allFiles = array_merge($defaultFiles, $fileContents);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, $allFiles): CommandResult {
+            $executed[] = $command;
+
+            // cat commands for reading restored compose files and .env
+            // Command format: cat '/path/to/file' 2>/dev/null || true
+            if (str_starts_with($command, 'cat ')) {
+                // Extract the quoted path from the cat command
+                $path = null;
+                if (preg_match('/^cat\s+[\'"]([^\'"]+)[\'"]/', $command, $matches)) {
+                    $path = $matches[1];
+                } else {
+                    // Fallback: try to extract path after 'cat '
+                    $path = trim(substr($command, 4));
+                    $path = trim($path, "'\" \t");
+                    // Remove any trailing shell redirections
+                    $path = preg_replace('/\s+2>.*$/', '', $path);
+                }
+                if ($path !== null && isset($allFiles[$path])) {
+                    return new CommandResult(0, $allFiles[$path]);
+                }
+
+                return new CommandResult(1, '', 'No such file');
+            }
+
+            // df -Pk for any disk space checks
+            if (str_contains($command, 'df -Pk')) {
+                return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 104857600      22% /\n");
+            }
+
+            throw new RuntimeException("Unexpected command in Inputs test: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->zeroOrMoreTimes()
+        ->with(Mockery::type(Server::class));
+
+    return $executor;
+}
+
+/**
+ * Creates the standard fixture stack: server, backup, two applications (db + web), storage items, classifications.
+ *
+ * @return array{server: Server, backup: Backup, dbApp: Application, webApp: Application}
+ */
+function createInputsStackFixtures(): array
+{
+    $server = Server::factory()->create();
+
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'path_prefix' => 'test/repo',
+    ]);
+
+    $repository = BackupRepository::create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'path' => 'test/repo',
+        'repository_password' => 'password123',
+        'keep_daily' => 7,
+        'keep_weekly' => 4,
+        'keep_monthly' => 12,
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'repository_id' => $repository->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'abc123',
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'my-stack',
+                    'working_dir' => '/opt/stack',
+                    'files' => ['/opt/stack/docker-compose.yml', '/opt/stack/.env'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [
+                [
+                    'compose_project' => 'my-stack',
+                    'service' => 'db',
+                    'container_name' => 'db',
+                    'dump_path' => '/var/tmp/stratum/dumps/my-stack/db.sql.gz',
+                    'status' => 'ok',
+                ],
+            ],
+            'snapshot' => [
+                'snapshot_id' => 'abc123',
+                'paths' => [
+                    '/var/lib/docker/volumes/postgres-data/_data',
+                    '/var/lib/docker/volumes/web-cache/_data',
+                    '/opt/stack/docker-compose.yml',
+                    '/opt/stack/.env',
+                    '/var/tmp/stratum/dumps/my-stack/db.sql.gz',
+                ],
+            ],
+        ],
+    ]);
+
+    $dbApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'postgres:15',
+        'name' => 'db',
+        'container_name' => 'db',
+        'compose_project' => 'my-stack',
+        'compose_working_dir' => '/opt/stack',
+        'compose_service' => 'db',
+        'runtime_env' => ['POSTGRES_PASSWORD=secret', 'POSTGRES_DB=myapp', 'PGDATA=/var/lib/postgresql/data'],
+    ]);
+
+    $webApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'nginx:latest',
+        'name' => 'web',
+        'container_name' => 'web',
+        'compose_project' => 'my-stack',
+        'compose_working_dir' => '/opt/stack',
+        'compose_service' => 'web',
+        'runtime_env' => ['NGINX_PORT=80'],
+    ]);
+
+    // Storage items for both services
+    $dbStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $dbApp->id,
+        'name' => 'postgres-data',
+        'mount_path' => '/var/lib/postgresql/data',
+        'host_path' => '/var/lib/docker/volumes/postgres-data/_data',
+        'docker_volume_name' => 'postgres-data',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 1024 * 1024 * 1024,
+    ]);
+
+    $webStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $webApp->id,
+        'name' => 'web-cache',
+        'mount_path' => '/var/cache/nginx',
+        'host_path' => '/var/lib/docker/volumes/web-cache/_data',
+        'docker_volume_name' => 'web-cache',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 512 * 1024 * 1024,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $dbStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $webStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 90,
+    ]);
+
+    ComposeStack::factory()->create([
+        'server_id' => $server->id,
+        'compose_project' => 'my-stack',
+        'compose_working_dir' => '/opt/stack',
+        'name_override' => 'My Stack',
+    ]);
+
+    return [$server, $backup, $dbApp, $webApp];
+}
+
+it('builds composeYaml map from restored compose files', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = new StackVerificationProjectInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    expect($result['composeYaml'])
+        ->toBeArray()
+        ->toHaveKey('/restored/opt/stack/docker-compose.yml')
+        ->and($result['composeYaml']['/restored/opt/stack/docker-compose.yml'])->toContain('postgres:15')
+        ->and($result['composeYaml']['/restored/opt/stack/docker-compose.yml'])->toContain('nginx:latest')
+        ->and($result['composeYaml'])->toHaveKey('/restored/opt/stack/.env')
+        ->and($result['composeYaml']['/restored/opt/stack/.env'])->toContain('POSTGRES_PASSWORD=secret');
+});
+
+it('builds bindMap from bind mount storage items', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // Add a bind mount storage item for the db app
+    $bindStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $dbApp->id,
+        'name' => 'config-bind',
+        'mount_path' => '/etc/postgresql',
+        'host_path' => '/etc/postgresql',
+        'mount_type' => MountType::BIND,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $bindStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+    ]);
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = new StackVerificationProjectInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    expect($result['bindMap'])
+        ->toBeArray()
+        ->toHaveKey('/etc/postgresql')
+        ->and($result['bindMap']['/etc/postgresql'])->toBe('/restored/etc/postgresql');
+});
+
+it('builds images map from applications', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = new StackVerificationProjectInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    expect($result['images'])
+        ->toBeArray()
+        ->toHaveKey('db')
+        ->toHaveKey('web')
+        ->and($result['images']['db'])->toBe('postgres:15')
+        ->and($result['images']['web'])->toBe('nginx:latest');
+});
+
+it('builds volumes with key, source, destination from docker volume storage items', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = new StackVerificationProjectInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    expect($result['volumes'])->toBeArray()->toHaveCount(2);
+
+    $volumesByKey = collect($result['volumes'])->keyBy('key');
+
+    expect($volumesByKey)->toHaveKey('postgres-data')
+        ->and($volumesByKey['postgres-data']['source'])->toBe('/restored/var/lib/docker/volumes/postgres-data/_data')
+        ->and($volumesByKey['postgres-data']['destination'])->toBe('/restored/verification/volumes/postgres-data');
+
+    expect($volumesByKey)->toHaveKey('web-cache')
+        ->and($volumesByKey['web-cache']['source'])->toBe('/restored/var/lib/docker/volumes/web-cache/_data')
+        ->and($volumesByKey['web-cache']['destination'])->toBe('/restored/verification/volumes/web-cache');
+});
+
+it('finds envPath from manifest', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = new StackVerificationProjectInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    expect($result['envPath'])->toBe('/restored/opt/stack/.env');
+});
+
+it('builds databases with service, engine, credentials, dump_source, volume_keys, volume_declarations', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = new StackVerificationProjectInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    expect($result['databases'])->toBeArray()->toHaveCount(1);
+
+    $db = $result['databases'][0];
+
+    expect($db['service'])->toBe('db')
+        ->and($db['engine'])->toBe('postgres')
+        ->and($db['database'])->toBe('myapp')
+        ->and($db['user'])->toBe('postgres')
+        ->and($db['password'])->toBe('secret')
+        ->and($db['dump_source'])->toBe('/restored/var/tmp/stratum/dumps/my-stack/db.sql.gz')
+        ->and($db['dump_mount'])->toBe('/stratum-dumps')
+        ->and($db['volume_keys'])->toBe(['postgres-data'])
+        ->and($db['volume_declarations'])->toHaveKey('postgres-data')
+        ->and($db['volume_declarations']['postgres-data']['external'])->toBeFalse();
+});
+
+it('returns projectName and workingDir from applications', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = new StackVerificationProjectInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    expect($result['projectName'])->toBe('my-stack')
+        ->and($result['workingDir'])->toBe('/opt/stack');
+});
+
+it('throws when a docker volume is external', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // Override compose file to declare postgres-data as external
+    $externalCompose = "version: '3.8'\n"
+        ."services:\n"
+        ."  db:\n"
+        ."    image: postgres:15\n"
+        ."    volumes:\n"
+        ."      - postgres-data:/var/lib/postgresql/data\n"
+        ."volumes:\n"
+        ."  postgres-data:\n"
+        ."    external: true\n";
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed, [
+        '/restored/opt/stack/docker-compose.yml' => $externalCompose,
+    ]);
+
+    $inputs = new StackVerificationProjectInputs($executor);
+
+    expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp])))
+        ->toThrow(InvalidArgumentException::class, 'volume postgres-data is external; verification cannot remap it');
+});
+
+it('skips services without database engine', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // web (nginx) has no database engine, so it should not appear in databases
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = new StackVerificationProjectInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    expect($result['databases'])->toHaveCount(1)
+        ->and($result['databases'][0]['service'])->toBe('db');
+});
+
+it('handles missing .env gracefully (returns null)', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // Remove .env from manifest and file system
+    $backup->update([
+        'manifest' => array_merge($backup->manifest, [
+            'compose_files' => [
+                [
+                    'project' => 'my-stack',
+                    'working_dir' => '/opt/stack',
+                    'files' => ['/opt/stack/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+        ]),
+    ]);
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed, [
+        // No .env file in the restored tree
+    ]);
+
+    $inputs = new StackVerificationProjectInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    expect($result['envPath'])->toBeNull();
+});
+
+it('handles multi-document YAML in compose files', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $multiDocCompose = "version: '3.8'\n"
+        ."services:\n"
+        ."  db:\n"
+        ."    image: postgres:15\n"
+        ."    volumes:\n"
+        ."      - postgres-data:/var/lib/postgresql/data\n"
+        ."  web:\n"
+        ."    image: nginx:latest\n"
+        ."    volumes:\n"
+        ."      - web-cache:/var/cache/nginx\n"
+        ."---\n"
+        ."version: '3.8'\n"
+        ."volumes:\n"
+        ."  postgres-data: null\n"
+        ."  web-cache: null\n";
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed, [
+        '/restored/opt/stack/docker-compose.yml' => $multiDocCompose,
+    ]);
+
+    $inputs = new StackVerificationProjectInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    expect($result['volumes'])->toHaveCount(2);
+    $volumesByKey = collect($result['volumes'])->keyBy('key');
+    expect($volumesByKey)->toHaveKey('postgres-data');
+    expect($volumesByKey)->toHaveKey('web-cache');
+});
+
+it('resolves volume key via prefix match (project_key)', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // Docker volume name is "postgres-data_my-stack" but compose declares "postgres-data"
+    // The prefix match logic looks for "key_" prefix
+    $dbApp->storageItems()->update(['docker_volume_name' => 'postgres-data_my-stack']);
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = new StackVerificationProjectInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    $volumesByKey = collect($result['volumes'])->keyBy('key');
+    expect($volumesByKey)->toHaveKey('postgres-data')
+        ->and($volumesByKey['postgres-data']['source'])->toBe('/restored/var/lib/docker/volumes/postgres-data_my-stack/_data');
+    // web-cache should still resolve via direct match
+    expect($volumesByKey)->toHaveKey('web-cache')
+        ->and($volumesByKey['web-cache']['source'])->toBe('/restored/var/lib/docker/volumes/web-cache/_data');
+});
+
+it('resolves volume key via name match', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // Compose declares volume with explicit name
+    $nameMatchCompose = "version: '3.8'\n"
+        ."services:\n"
+        ."  db:\n"
+        ."    image: postgres:15\n"
+        ."    volumes:\n"
+        ."      - postgres-data:/var/lib/postgresql/data\n"
+        ."  web:\n"
+        ."    image: nginx:latest\n"
+        ."    volumes:\n"
+        ."      - web-cache:/var/cache/nginx\n"
+        ."volumes:\n"
+        ."  postgres-data:\n"
+        ."    name: custom-volume-name\n"
+        ."  web-cache: null\n";
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed, [
+        '/restored/opt/stack/docker-compose.yml' => $nameMatchCompose,
+    ]);
+
+    // Docker volume name matches the explicit name for postgres-data
+    $dbApp->storageItems()->update(['docker_volume_name' => 'custom-volume-name']);
+    // web-cache uses direct match (docker_volume_name = web-cache)
+
+    $inputs = new StackVerificationProjectInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    $volumesByKey = collect($result['volumes'])->keyBy('key');
+    expect($volumesByKey)->toHaveKey('postgres-data')
+        ->and($volumesByKey['postgres-data']['source'])->toBe('/restored/var/lib/docker/volumes/custom-volume-name/_data');
+    expect($volumesByKey)->toHaveKey('web-cache')
+        ->and($volumesByKey['web-cache']['source'])->toBe('/restored/var/lib/docker/volumes/web-cache/_data');
+});
