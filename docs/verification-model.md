@@ -40,6 +40,11 @@ Each application's verified restore test outcome is classified into one of seven
 | `container_start` | Container startup failure | Container exiting non-zero after launch (no healthcheck or before reaching healthy). No `docker container start` command. | ❌ | Review the container logs and startup command, then fix and retry. |
 | `readiness` | Readiness failure | Health check never reaches healthy within the window, or container exits before healthcheck passes (readiness_exit) | ❌ | Check the image HEALTHCHECK command and the application startup timing, then retry. |
 | `verification` | Restore verification failure | Scratch container runs with `--network none`; no data-assertion step is performed yet | ❌ | Review the verification steps and retry the restore test. |
+| `compose_stage` | Compose staging error | Verification compose rendering and staging | ✅ | Inspect the captured compose files and the scratch staging path, then retry. |
+| `compose_up` | Stack startup failure | `docker compose up -d` launch | ✅ | Inspect the stack launch logs and Docker daemon health, then retry. |
+| `db_boot` | Database startup failure | Database service start and readiness | ❌ | Inspect the database service logs and the restored data volume, then retry. |
+| `stack_readiness` | Stack readiness failure | A stack service healthcheck | ❌ | Review the unhealthy service logs and its healthcheck, then retry. |
+| `service_exited` | Service exited | A stack service exiting non-zero | ❌ | Review the exited service logs and its startup command, then fix and retry. |
 
 The `verification` class is reserved because the scratch container runs with `--network none` and there is no data-assertion step, so 'app responds but data is invalid' is not detectable yet.
 

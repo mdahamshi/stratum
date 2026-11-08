@@ -11,6 +11,11 @@ enum RestoreTestFailureClass: string
     case ContainerStart = 'container_start';
     case Readiness = 'readiness';
     case Verification = 'verification';
+    case ComposeStage = 'compose_stage';
+    case ComposeUp = 'compose_up';
+    case DbBoot = 'db_boot';
+    case StackReadiness = 'stack_readiness';
+    case ServiceExited = 'service_exited';
 
     public function label(): string
     {
@@ -22,6 +27,11 @@ enum RestoreTestFailureClass: string
             self::ContainerStart => 'Container startup failure',
             self::Readiness => 'Readiness failure',
             self::Verification => 'Restore verification failure',
+            self::ComposeStage => 'Compose staging error',
+            self::ComposeUp => 'Stack startup failure',
+            self::DbBoot => 'Database startup failure',
+            self::StackReadiness => 'Stack readiness failure',
+            self::ServiceExited => 'Service exited',
         };
     }
 
@@ -35,13 +45,18 @@ enum RestoreTestFailureClass: string
             self::ContainerStart => 'Review the container logs and startup command, then fix and retry.',
             self::Readiness => 'Check the image HEALTHCHECK command and the application startup timing, then retry.',
             self::Verification => 'Review the verification steps and retry the restore test.',
+            self::ComposeStage => 'Inspect the captured compose files and the scratch staging path, then retry.',
+            self::ComposeUp => 'Inspect the stack launch logs and Docker daemon health, then retry.',
+            self::DbBoot => 'Inspect the database service logs and the restored data volume, then retry.',
+            self::StackReadiness => 'Review the unhealthy service logs and its healthcheck, then retry.',
+            self::ServiceExited => 'Review the exited service logs and its startup command, then fix and retry.',
         };
     }
 
     public function isRetryable(): bool
     {
         return match ($this) {
-            self::Connect, self::ImagePrepare, self::ContainerCreate => true,
+            self::Connect, self::ImagePrepare, self::ContainerCreate, self::ComposeStage, self::ComposeUp => true,
             default => false,
         };
     }
