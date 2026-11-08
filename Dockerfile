@@ -38,21 +38,10 @@ FROM docker.io/serversideup/php:8.5-fpm-nginx@sha256:081662b7f29b5d246062eeeffd7
 
 USER root
 
-# Install restic 0.19.1 (linux/amd64) with inline SHA256SUMS verification
-ARG RESTIC_VERSION=0.19.1
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl \
-    bzip2 \
-    && rm -rf /var/lib/apt/lists/* \
-    && curl -fsSL "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_amd64.bz2" -o /tmp/restic.bz2 \
-    && curl -fsSL "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/SHA256SUMS" -o /tmp/SHA256SUMS \
-    && sha256sum /tmp/restic.bz2 | grep -q "$(grep "restic_${RESTIC_VERSION}_linux_amd64.bz2" /tmp/SHA256SUMS | awk '{print $1}')" \
-    && bunzip2 -c /tmp/restic.bz2 > /usr/local/bin/restic \
-    && chmod +x /usr/local/bin/restic \
-    && restic version | grep -q "restic ${RESTIC_VERSION}" \
-    && rm -f /tmp/restic.bz2 /tmp/SHA256SUMS
+COPY --from=restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510 /usr/bin/restic /usr/local/bin/restic
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
     libzip-dev \
     && rm -rf /var/lib/apt/lists/*
 

@@ -84,7 +84,7 @@ path. Browse restic reads pass `--no-lock` and poll with a dedicated browse `Pol
 The 2026-10-14 Deferred bullet 'Lower per-click overhead (persistent container / native
 restic)' is not reopened — it rejected target-host approaches; control-plane mode runs
 restic on the control plane, where the packaged image ships its own restic 0.19.1
-(`Dockerfile` installs it with inline SHA256SUMS verification), runtime selection is
+(the `Dockerfile` copies it from the digest-pinned official `restic/restic:0.19.1` image), runtime selection is
 configuration, and `target` mode stays exactly as built in 19b; the 'revisit only as Go-agent
 evidence' clause stands. Point readers to `docs/build-order.md` Accepted-work ledger rows
 for the full task list (task-140, task-141, task-142, task-143, task-144, task-145, task-146, task-147, task-148, task-149 - runtime + browse UX polish + test-rot repair + cache fix; one sentence, no per-task narrative).
