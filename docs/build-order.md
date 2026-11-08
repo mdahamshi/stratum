@@ -789,3 +789,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-769 Restore the stack slice from snapshot paths
 - 2026-11-09 task-770 Run the restore-safety check for stack units
 - 2026-11-09 task-771 Record per-service outcomes in a failed stack
+- 2026-11-09 task-772 Extract the shared stack project-building from DeploymentPlanner

@@ -12,6 +12,7 @@ use App\Models\StorageItem;
 use App\Models\User;
 use App\Services\Backup\DatabaseContainerDetector;
 use App\Services\Deploy\DeploymentPlanner;
+use App\Services\Deploy\StackProjectPlanBuilder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -29,6 +30,8 @@ beforeEach(function (): void {
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap123',
     ]);
+
+    $this->stackProjectPlanBuilder = new StackProjectPlanBuilder;
 });
 
 it('builds two projects from manifest.compose_files with slug, working_dir, deploy_path, compose_dir, file and .env destinations', function (): void {
@@ -68,7 +71,7 @@ it('builds two projects from manifest.compose_files with slug, working_dir, depl
         '/var/tmp/stratum/restores/1/1/1/opt/api/docker-compose.override.yml' => "services:\n  api:\n    environment:\n      DEBUG: 'true'\n",
     ];
 
-    $planner = new DeploymentPlanner;
+    $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
     $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
     expect($plan['deploy_root'])->toBe('/mnt/deploy');
@@ -145,7 +148,7 @@ it('maps a bind host_path under deploy_path/data with original host_path preserv
         '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - /data/web-content:/var/www/html\n",
     ];
 
-    $planner = new DeploymentPlanner;
+    $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
     $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
     $project = $plan['projects'][0];
@@ -199,7 +202,7 @@ it('resolves named volume app_db_data to key db_data with source under target_pa
         '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - db_data:/var/lib/data\nvolumes:\n  db_data:\n    name: web-app_db_data\n",
     ];
 
-    $planner = new DeploymentPlanner;
+    $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
     $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
     $project = $plan['projects'][0];
@@ -274,7 +277,7 @@ it('excludes postgres service volume from volumes while its dump resolves and cr
         '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - db_data:/var/lib/postgresql/data\n      - /data/init-scripts:/docker-entrypoint-initdb.d\nvolumes:\n  db_data:\n    name: web-app_db_data\n",
     ];
 
-    $planner = new DeploymentPlanner;
+    $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
     $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
     $project = $plan['projects'][0];
@@ -344,7 +347,7 @@ it('throws exception when db dump is skipped', function (): void {
         '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  db:\n    image: postgres:16-alpine\n",
     ];
 
-    $planner = new DeploymentPlanner;
+    $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
     $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
     // Should return plan with error instead of throwing
@@ -423,7 +426,7 @@ it('postgres bind with mount_path at PGDATA yields move=false while init bind yi
         '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - /data/pgdata:/custom/data/path\n      - /data/init-scripts:/docker-entrypoint-initdb.d\n",
     ];
 
-    $planner = new DeploymentPlanner;
+    $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
     $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
     $project = $plan['projects'][0];
@@ -500,7 +503,7 @@ it('postgres with empty PGDATA falls back to default: data-dir bind move=false, 
         '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - /data/pgdata:/var/lib/postgresql/data\n      - /data/init-scripts:/docker-entrypoint-initdb.d\n",
     ];
 
-    $planner = new DeploymentPlanner;
+    $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
     $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
     $project = $plan['projects'][0];
@@ -584,7 +587,7 @@ it('shared host_path between database and non-database app yields single entry w
         '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - /data/shared:/var/lib/postgresql/data\n  web:\n    image: nginx:latest\n    volumes:\n      - /data/shared:/var/www/shared\n",
     ];
 
-    $planner = new DeploymentPlanner;
+    $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
     $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
     $project = $plan['projects'][0];
@@ -601,7 +604,7 @@ it('throws when target_path is null or empty', function (): void {
         'target_path' => null,
     ]);
 
-    $planner = new DeploymentPlanner;
+    $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
 
     expect(fn () => $planner->build($restore, '/mnt/deploy', []))
         ->toThrow(InvalidArgumentException::class, 'restore has no target path');
@@ -652,7 +655,7 @@ it('throws when volume is not declared in compose files', function (): void {
         '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - db_data:/var/lib/data\nvolumes:\n  db_data:\n    name: web-app_db_data\n",
     ];
 
-    $planner = new DeploymentPlanner;
+    $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
     $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
     // Should return plan with error instead of throwing
@@ -703,7 +706,7 @@ it('throws when volume is external', function (): void {
         '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - external_volume:/var/lib/data\nvolumes:\n  external_volume:\n    external: true\n",
     ];
 
-    $planner = new DeploymentPlanner;
+    $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
     $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
     // Should return plan with error instead of throwing
@@ -746,7 +749,7 @@ it('skips manifest entries with status failed', function (): void {
         '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n",
     ];
 
-    $planner = new DeploymentPlanner;
+    $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
     $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
     expect($plan['projects'])->toHaveCount(1);
@@ -780,7 +783,7 @@ it('project with compose manifest but no Application rows still plans with empty
         '/var/tmp/stratum/restores/1/1/1/opt/orphan/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n",
     ];
 
-    $planner = new DeploymentPlanner;
+    $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
     $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
     expect($plan['projects'])->toHaveCount(1);
@@ -850,7 +853,7 @@ it('isolates volumes per project: web-app volume maps while api-service external
         '/var/tmp/stratum/restores/1/1/1/opt/api/docker-compose.yml' => "services:\n  api:\n    image: nginx:latest\n    volumes:\n      - db_data:/var/lib/data\nvolumes:\n  db_data:\n    name: api_db_data\n    external: true\n",
     ];
 
-    $planner = new DeploymentPlanner;
+    $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
     $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
     // web-app should be planned successfully with volumes and binds
@@ -932,7 +935,7 @@ it('reports undeclared volume error per project while valid project still plans'
         '/var/tmp/stratum/restores/1/1/1/opt/api/docker-compose.yml' => "services:\n  api:\n    image: nginx:latest\n    volumes:\n      - undeclared_volume:/var/lib/data\nvolumes:\n  undeclared_volume:\n    name: different_name\n",
     ];
 
-    $planner = new DeploymentPlanner;
+    $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
     $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
     // web-app should be planned successfully
@@ -1015,7 +1018,7 @@ it('reports missing database dump error per project while valid project still pl
         '/var/tmp/stratum/restores/1/1/1/opt/api/docker-compose.yml' => "services:\n  api:\n    image: nginx:latest\n  db:\n    image: postgres:16-alpine\n",
     ];
 
-    $planner = new DeploymentPlanner;
+    $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
     $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
     // web-app should be planned successfully with database
@@ -1111,7 +1114,7 @@ it('reports underivable credentials error per project while valid project still 
         '/var/tmp/stratum/restores/1/1/1/opt/api/docker-compose.yml' => "services:\n  api:\n    image: nginx:latest\n  db:\n    image: postgres:16-alpine\n",
     ];
 
-    $planner = new DeploymentPlanner;
+    $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
     $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
     // web-app should be planned successfully with database
@@ -1164,7 +1167,7 @@ describe('DeploymentPlanner::build - restore-scoped identity and slug collision'
             '/var/tmp/stratum/restores/1/2/2/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n",
         ];
 
-        $planner = new DeploymentPlanner;
+        $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
         $plan1 = $planner->build($restore1, '/mnt/deploy', $composeYaml);
         $plan2 = $planner->build($restore2, '/mnt/deploy', $composeYaml);
 
@@ -1219,7 +1222,7 @@ describe('DeploymentPlanner::build - restore-scoped identity and slug collision'
             '/var/tmp/stratum/restores/1/1/1/opt/app2/docker-compose.yml' => "services:\n  api:\n    image: my-api:latest\n",
         ];
 
-        $planner = new DeploymentPlanner;
+        $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
 
         // Should throw a named exception (e.g., InvalidArgumentException with specific message)
         // or deterministically disambiguate (e.g., append index)
@@ -1269,7 +1272,7 @@ describe('DeploymentPlanner::build - restore-scoped identity and slug collision'
             '/var/tmp/stratum/restores/1/1/1/opt/app3/docker-compose.yml' => "services:\n  db:\n    image: postgres:latest\n",
         ];
 
-        $planner = new DeploymentPlanner;
+        $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
         $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
         expect($plan['projects'])->toHaveCount(3);
@@ -1324,7 +1327,7 @@ describe('DeploymentPlanner::build - restore-scoped identity and slug collision'
             '/var/tmp/stratum/restores/1/1/1/opt/app2/docker-compose.yml' => "services:\n  api:\n    image: my-api:latest\n",
         ];
 
-        $planner = new DeploymentPlanner;
+        $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
         $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
         expect($plan['projects'])->toHaveCount(2);
@@ -1372,7 +1375,7 @@ describe('DeploymentPlanner::build - restore-scoped identity and slug collision'
             '/var/tmp/stratum/restores/1/1/1/opt/my-app/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n",
         ];
 
-        $planner = new DeploymentPlanner;
+        $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
         $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
         expect($plan['projects'])->toHaveCount(1);
@@ -1425,7 +1428,7 @@ describe('DeploymentPlanner::parseDeclaredVolumes - multi-document merging', fun
             '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - ext_vol:/var/lib/data\nvolumes:\n  ext_vol:\n    # first document - no external\n---\nservices:\n  api:\n    image: my-api\nvolumes:\n  ext_vol:\n    external: true\n    name: my_external_volume\n",
         ];
 
-        $planner = new DeploymentPlanner;
+        $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
         $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
         $project = $plan['projects'][0];
@@ -1476,7 +1479,7 @@ describe('DeploymentPlanner::parseDeclaredVolumes - multi-document merging', fun
             '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - ext_vol:/var/lib/data\nvolumes:\n  ext_vol:\n    # first document - no name\n---\nservices:\n  api:\n    image: my-api\nvolumes:\n  ext_vol:\n    name: my_named_volume\n",
         ];
 
-        $planner = new DeploymentPlanner;
+        $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
         $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
         $project = $plan['projects'][0];
@@ -1527,7 +1530,7 @@ describe('DeploymentPlanner::parseDeclaredVolumes - multi-document merging', fun
             '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - ext_vol:/var/lib/data\nvolumes:\n  ext_vol:\n    external: true\n    name: my_external_volume\n---\nservices:\n  api:\n    image: my-api\nvolumes:\n  ext_vol:\n    # second document - no external, no name\n",
         ];
 
-        $planner = new DeploymentPlanner;
+        $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
         $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
         $project = $plan['projects'][0];
@@ -1578,7 +1581,7 @@ describe('DeploymentPlanner::parseDeclaredVolumes - multi-document merging', fun
             '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - ext_vol:/var/lib/data\nvolumes:\n  ext_vol:\n    name: my_named_volume\n---\nservices:\n  api:\n    image: my-api\nvolumes:\n  ext_vol:\n    # second document - no name\n",
         ];
 
-        $planner = new DeploymentPlanner;
+        $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
         $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
         $project = $plan['projects'][0];
@@ -1648,7 +1651,7 @@ describe('DeploymentPlanner::build - unlabelled compose entries resolve data', f
             '/var/tmp/stratum/restores/1/1/1/srv/app/docker-compose.yml' => "services:\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - db_data:/var/lib/postgresql/data\nvolumes:\n  db_data:\n    name: unknown_db_data\n",
         ];
 
-        $planner = new DeploymentPlanner;
+        $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
         $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
         expect($plan['projects'])->toHaveCount(1);
@@ -1739,7 +1742,7 @@ describe('DeploymentPlanner::build - unlabelled compose entries resolve data', f
             '/var/tmp/stratum/restores/1/1/1/opt/unknown-app/docker-compose.yml' => "services:\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - db_data:/var/lib/postgresql/data\nvolumes:\n  db_data:\n    name: unknown_db_data\n",
         ];
 
-        $planner = new DeploymentPlanner;
+        $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
         $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
         expect($plan['projects'])->toHaveCount(1);
@@ -1800,7 +1803,7 @@ describe('DeploymentPlanner::build - unlabelled compose entries resolve data', f
             '/var/tmp/stratum/restores/1/1/1/opt/unresolvable/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n",
         ];
 
-        $planner = new DeploymentPlanner;
+        $planner = new DeploymentPlanner($this->stackProjectPlanBuilder);
         $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
         expect($plan['projects'])->toHaveCount(1);
