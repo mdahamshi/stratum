@@ -84,7 +84,7 @@ final class DatabaseImporter
         $this->startService($target, $project, $service);
 
         // 3. Wait for readiness
-        $this->waitForReady($target, $project, $service, $engine, $user, $database, $password);
+        $this->waitForReady($target, $project, $db);
 
         // 4. Empty-target guard
         $this->assertTargetEmpty($target, $project, $service, $engine, $database, $user, $password);
@@ -106,15 +106,7 @@ final class DatabaseImporter
     /**
      * Start the database service via docker compose up -d.
      *
-     * @param  array{
-     *     slug: string,
-     *     deploy_path: string,
-     *     compose_dir: string,
-     *     files: list<array{destination: string}>,
-     *     env: array{destination: string}|null,
-     *     volumes: list<array{key: string, destination: string}>,
-     *     databases: list<array{service: string, engine: string, dump_source: string, dump_mount: string}>,
-     * }  $project
+     * @param  array{slug: string, deploy_path: string, compose_dir: string, files: list<array{destination: string}>, env: array{destination: string}|null, volumes: list<array{key: string, destination: string}>, databases: list<array{service: string, engine: string, dump_source: string, dump_mount: string}>}  $project
      */
     private function startService(Server $target, array $project, string $service): void
     {
@@ -131,31 +123,28 @@ final class DatabaseImporter
     /**
      * Poll until the database service is ready or timeout expires.
      *
-     * @param  array{
-     *     slug: string,
-     *     deploy_path: string,
-     *     compose_dir: string,
-     *     files: list<array{destination: string}>,
-     *     env: array{destination: string}|null,
-     *     volumes: list<array{key: string, destination: string}>,
-     *     databases: list<array{service: string, engine: string, dump_source: string, dump_mount: string}>,
-     * }  $project
+     * Extracted as a reusable public method so callers (e.g. StackDatabaseBooter)
+     * can wait for a restored database service without re-implementing the
+     * pg_isready/mysqladmin ping loop. The timeout may be passed explicitly;
+     * when omitted it falls back to `deploy.db_ready_timeout_seconds`.
+     *
+     * @param  array{slug: string, deploy_path: string, compose_dir: string, files: list<array{destination: string}>, env: array{destination: string}|null, volumes: list<array{key: string, destination: string}>, databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>}  $project
+     * @param  array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}  $database
      */
-    private function waitForReady(
-        Server $target,
-        array $project,
-        string $service,
-        string $engine,
-        string $user,
-        string $database,
-        string $password,
-    ): void {
-        $timeout = config('deploy.db_ready_timeout_seconds', 120);
-        $intervalMs = config('deploy.db_poll_interval_ms', 2000);
+    public function waitForReady(Server $target, array $project, array $database, ?int $timeoutSeconds = null): void
+    {
+        $service = (string) $database['service'];
+        $engine = (string) $database['engine'];
+        $user = (string) $database['user'];
+        $dbName = (string) $database['database'];
+        $password = (string) $database['password'];
+
+        $timeout = $timeoutSeconds !== null ? (int) $timeoutSeconds : (int) config('deploy.db_ready_timeout_seconds', 120);
+        $intervalMs = (int) config('deploy.db_poll_interval_ms', 2000);
         $start = time();
 
         while (true) {
-            $ready = $this->checkReady($target, $project, $service, $engine, $user, $database, $password);
+            $ready = $this->checkReady($target, $project, $database);
 
             if ($ready) {
                 return;
@@ -173,29 +162,21 @@ final class DatabaseImporter
     /**
      * Check if the database service is ready.
      *
-     * @param  array{
-     *     slug: string,
-     *     deploy_path: string,
-     *     compose_dir: string,
-     *     files: list<array{destination: string}>,
-     *     env: array{destination: string}|null,
-     *     volumes: list<array{key: string, destination: string}>,
-     *     databases: list<array{service: string, engine: string, dump_source: string, dump_mount: string}>,
-     * }  $project
+     * @param  array{slug: string, deploy_path: string, compose_dir: string, files: list<array{destination: string}>, env: array{destination: string}|null, volumes: list<array{key: string, destination: string}>, databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>}  $project
+     * @param  array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}  $database
      * @return bool True if ready, false otherwise.
      */
-    private function checkReady(
-        Server $target,
-        array $project,
-        string $service,
-        string $engine,
-        string $user,
-        string $database,
-        string $password,
-    ): bool {
+    private function checkReady(Server $target, array $project, array $database): bool
+    {
+        $service = (string) $database['service'];
+        $engine = (string) $database['engine'];
+        $user = (string) $database['user'];
+        $dbName = (string) $database['database'];
+        $password = (string) $database['password'];
+
         // Use if/else to avoid PHPStan match.alwaysTrue false positive
         if ($engine === 'postgres') {
-            $cmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote($service).' pg_isready -U '.ShellQuote::quote($user).' -d '.ShellQuote::quote($database));
+            $cmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote($service).' pg_isready -U '.ShellQuote::quote($user).' -d '.ShellQuote::quote($dbName));
         } elseif (in_array($engine, ['mysql', 'mariadb'], true)) {
             $inner = 'MYSQL_PWD='.ShellQuote::quote($password).' mysqladmin ping -u '.ShellQuote::quote($user).' --silent';
             $cmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote($service).' sh -c '.ShellQuote::quote($inner));

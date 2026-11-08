@@ -1,0 +1,164 @@
+<?php
+
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
+use App\Enums\RestoreTestFailureClass;
+use App\Exceptions\RestoreTestStageException;
+use App\Models\Server;
+use App\Services\Deploy\ComposeCommandBuilder;
+use App\Services\Verification\StackDatabaseBooter;
+use App\Support\ShellQuote;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    $this->executor = Mockery::mock(ServerExecutor::class);
+    $this->compose = new ComposeCommandBuilder;
+    $this->booter = new StackDatabaseBooter($this->executor, $this->compose);
+});
+
+afterEach(function (): void {
+    Mockery::close();
+});
+
+function mockServerForBooter(string $id = '1'): Server
+{
+    return Server::factory()->make(['id' => $id]);
+}
+
+function buildBooterProject(array $overrides = []): array
+{
+    return array_merge([
+        'project' => 'test-project',
+        'working_dir' => '/srv/app',
+        'slug' => 'stratum-1-test-project',
+        'deploy_path' => '/mnt/deploy/stratum-1-test-project',
+        'compose_dir' => '/mnt/deploy/stratum-1-test-project/compose',
+        'files' => [
+            ['destination' => '/mnt/deploy/stratum-1-test-project/compose/docker-compose.yml'],
+        ],
+        'env' => [
+            'destination' => '/mnt/deploy/stratum-1-test-project/compose/.env',
+        ],
+        'volumes' => [],
+        'databases' => [
+            [
+                'service' => 'db',
+                'engine' => 'postgres',
+                'database' => 'mydb',
+                'user' => 'myuser',
+                'password' => 'secret',
+                'dump_source' => '/restore/dumps/db.dump',
+                'dump_mount' => '/stratum-dumps',
+            ],
+        ],
+    ], $overrides);
+}
+
+it('volume path starts the DB service and waits for readiness', function (): void {
+    $server = mockServerForBooter();
+    $project = buildBooterProject();
+
+    $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+    $readyCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' pg_isready -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb'));
+
+    $this->executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+        ->andReturn(new CommandResult(0, '', ''));
+
+    $this->executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
+        ->andReturn(new CommandResult(0, '', ''));
+
+    $this->booter->boot($server, $project, true);
+});
+
+it('throws DbBoot on timeout when readiness never succeeds', function (): void {
+    config(['restore.stack_db_timeout_seconds' => 0]);
+
+    $server = mockServerForBooter();
+    $project = buildBooterProject();
+
+    $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+    $readyCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' pg_isready -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb'));
+
+    $this->executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+        ->andReturn(new CommandResult(0, '', ''));
+
+    $this->executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
+        ->andReturn(new CommandResult(1, '', ''));
+
+    try {
+        $this->booter->boot($server, $project, true);
+        $this->fail('expected RestoreTestStageException');
+    } catch (RestoreTestStageException $e) {
+        expect($e->failureClass)->toBe(RestoreTestFailureClass::DbBoot);
+    }
+});
+
+it('throws DbBoot when starting the DB service fails', function (): void {
+    $server = mockServerForBooter();
+    $project = buildBooterProject();
+
+    $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+
+    $this->executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+        ->andReturn(new CommandResult(1, '', 'boom'));
+
+    try {
+        $this->booter->boot($server, $project, true);
+        $this->fail('expected RestoreTestStageException');
+    } catch (RestoreTestStageException $e) {
+        expect($e->failureClass)->toBe(RestoreTestFailureClass::DbBoot);
+    }
+});
+
+it('fallback calls the importer once when volumeRestored is false', function (): void {
+    $server = mockServerForBooter();
+    $project = buildBooterProject();
+
+    $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+    $readyCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' pg_isready -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb'));
+    $emptyGuardCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' psql -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb').' -tAc '.ShellQuote::quote("select count(*) from information_schema.tables where table_schema not in ('pg_catalog','information_schema')"));
+    $importCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' pg_restore -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb').' --no-owner --no-privileges '.ShellQuote::quote('/stratum-dumps/db.dump'));
+
+    $this->executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+        ->andReturn(new CommandResult(0, '', ''));
+
+    $this->executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
+        ->andReturn(new CommandResult(0, '', ''));
+
+    $this->executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), $emptyGuardCmd, Mockery::any())
+        ->andReturn(new CommandResult(0, '0', ''));
+
+    $this->executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), $importCmd, Mockery::any())
+        ->andReturn(new CommandResult(0, '', ''));
+
+    $this->booter->boot($server, $project, false);
+});

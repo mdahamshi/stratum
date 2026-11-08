@@ -184,4 +184,14 @@ return [
      * fall-through convention.
      */
     'browse_runtime' => env('RESTORE_BROWSE_RUNTIME', 'control_plane'),
+
+    /**
+     * Timeout in seconds that bounds booting a stack's database services from
+     * a restored volume during a verified restore test.
+     *
+     * When a data volume was restored, the database container is started against
+     * the restored data (no dump import) and polled for readiness; this caps
+     * how long that wait may take before a `DbBoot` failure is raised.
+     */
+    'stack_db_timeout_seconds' => (int) env('RESTORE_STACK_DB_TIMEOUT_SECONDS', 300),
 ];
