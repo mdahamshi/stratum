@@ -12,6 +12,7 @@ use Illuminate\Support\Carbon;
 /**
  * @property int $id
  * @property int $verification_run_id
+ * @property int|null $verification_run_stack_id
  * @property int|null $application_id
  * @property string $application_name
  * @property VerificationRunApplicationStatus $status
@@ -26,6 +27,7 @@ use Illuminate\Support\Carbon;
  */
 #[Fillable([
     'verification_run_id',
+    'verification_run_stack_id',
     'application_id',
     'application_name',
     'status',
@@ -50,6 +52,12 @@ class VerificationRunApplication extends Model
     public function application(): BelongsTo
     {
         return $this->belongsTo(Application::class);
+    }
+
+    /** @return BelongsTo<VerificationRunStack, $this> */
+    public function stack(): BelongsTo
+    {
+        return $this->belongsTo(VerificationRunStack::class, 'verification_run_stack_id');
     }
 
     /**

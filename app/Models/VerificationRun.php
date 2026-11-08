@@ -56,6 +56,12 @@ class VerificationRun extends Model
         return $this->hasMany(VerificationRunApplication::class);
     }
 
+    /** @return HasMany<VerificationRunStack, $this> */
+    public function stacks(): HasMany
+    {
+        return $this->hasMany(VerificationRunStack::class);
+    }
+
     /**
      * Get the attributes that should be cast.
      *
