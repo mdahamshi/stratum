@@ -361,8 +361,12 @@ class RestoreTestRunner
 
         $child->update(['started_at' => now()]);
 
+        // Determine if this is the first child of the run (by id) - for restore-safety once-per-run
+        $firstChildId = $run->applications()->orderBy('id')->value('id');
+        $checkRestoreSafety = $child->id === $firstChildId;
+
         if ($child->verification_run_stack_id !== null) {
-            return $this->verifyStack($run, $child, $server, $backup, $snapshotPaths);
+            return $this->verifyStack($run, $child, $server, $backup, $snapshotPaths, $checkRestoreSafety);
         }
 
         if ($child->application === null) {
@@ -430,6 +434,7 @@ class RestoreTestRunner
         Server $server,
         Backup $backup,
         array $snapshotPaths,
+        bool $checkRestoreSafety,
     ): bool {
         $stack = $child->stack;
 
@@ -604,6 +609,11 @@ class RestoreTestRunner
             $result = $this->stackRestoreTester->run($server, $project, $subject);
 
             $passed = $result['status'] === VerificationRunStatus::PASSED;
+
+            // Run restore-safety check for the first unit of the run (once per run)
+            if ($checkRestoreSafety) {
+                $this->handleRestoreSafety($run, $server, $backup, $snapshotPaths, $passed);
+            }
 
             // Persist stack row
             if ($stack !== null) {

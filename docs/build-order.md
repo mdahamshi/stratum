@@ -787,3 +787,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-08 task-767 Capture per-service logs on restore-test failure
 - 2026-11-08 task-768 Document the stack-level verified restore test
 - 2026-11-09 task-769 Restore the stack slice from snapshot paths
+- 2026-11-09 task-770 Run the restore-safety check for stack units
