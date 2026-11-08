@@ -785,3 +785,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-08 task-765 Dispatch stack and standalone units in the restore test runner
 - 2026-11-08 task-766 Show stack results in verification run details
 - 2026-11-08 task-767 Capture per-service logs on restore-test failure
+- 2026-11-08 task-768 Document the stack-level verified restore test

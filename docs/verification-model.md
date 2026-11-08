@@ -7,29 +7,29 @@ This is the second differentiator. Nothing at this price point does verified res
 Keep these separate internally even though they roll into one score — a backup that checksums clean but has never been booted is not the same risk profile as one that's actually been restored and health-checked:
 
 - **Integrity check** — does the backup data survive a checksum/hash pass (cheap, can run often).
-- **Verified restore test** — spin up a scratch container from the application image, restore the snapshot into a scratch target, start it, wait for health check, tear down (expensive, runs on a schedule or on-demand):
+- **Verified restore test** — the unit is **one compose project** when it contains at least one application with `PERSISTENT` data; otherwise it is **one standalone application** (no compose project). A compose project is defined by a shared `com.docker.compose.project` label across its services, grouped by `(compose_project, compose_working_dir)`. The test restores the unit's persistent volumes plus the captured compose files and `.env`, using DB dumps only as a fallback when the restored DB volume is absent or excluded. The stack launches in a fully isolated scratch environment with:
+  - A **unique project slug** `stratum-verify-<server id>-<run id>-<project slug>`
+  - **No** `container_name` overrides — let Docker Compose generate names
+  - **No** published ports (`ports:` entries are omitted)
+  - An **internal-only network** — a generated internal network with no egress
+  - **Scratch named volumes** — volumes named with a run-specific prefix, auto-cleaned on teardown
+  - **Per-service resource caps** — memory and CPU limits per service
 
-```
-1. Spin up a scratch container from the application's current image (images are not captured in the backup; the snapshot supplies the data)
-2. Restore the snapshot (volumes + dump files) into a scratch target and mount the app's volumes
-3. Start container, wait for health check
-4. Tear down
-5. Report: ✓ verified, RTO 4m12s
-```
+The database strategy: when the compose project contains applications with `PERSISTENT` data that include database services, the test restores the database from its persistent volume snapshot first. The database service boots inside the scratch target with its data directory mounted from the restored volume, then waits for its compose healthcheck. If the restored DB volume is absent or excluded, the test falls back to restoring SQL dump files captured during discovery.
 
-A logical DB dump rides the snapshot as a file; this test does not import it into a running database.
+The run passes **only when every service with a healthcheck is healthy** and **no service exits non-zero**. A service without a healthcheck passes while running and fails on a non-zero exit. The test waits for each healthcheck to reach `healthy` within a configurable window. At least one application service must be healthy/running.
 
-Tear down covers the scratch **data**, not just the container: a verified restore test materialises a second full copy of the snapshot on the host, so leaving it behind would leak a complete backup per run. A passing test deletes its tree; a failing one keeps it briefly (`restore.scratch_failed_retention_days`, default 7) so the failure stays inspectable, and a retention sweep reaps whatever ages out. The scratch container is booted with no network and hard memory/CPU caps — it exists to prove the data boots, never to serve traffic or be able to take the host down with it. Before a single byte is written, the free space on the scratch base dir's filesystem is checked against the snapshot size plus a configured floor, so an impossible restore fails immediately with the numbers instead of dying halfway through a full disk.
+Tear down covers the scratch **data**, not just the containers: a verified restore test materialises a full copy of the snapshot on the host, so leaving it behind would leak a complete backup per run. A passing test deletes its tree (scratch volumes and network); a failing one keeps it briefly (`restore.scratch_failed_retention_days`, default 7) so the failure stays inspectable, and a retention sweep reaps whatever ages out. The test operates on an internal network with per-service resource caps — it exists to prove the data boots, never to serve traffic or be able to take the host down with it. Before a single byte is written, the free space on the scratch base dir's filesystem is checked against the snapshot size plus a configured floor, so an impossible restore fails immediately with the numbers instead of dying halfway through a full disk.
 
-The verified restore test selects every application that owns at least one PERSISTENT docker-volume storage item, ordered by that application's largest PERSISTENT item's size descending (null counts as 0), and verifies them one at a time in one run, one scratch container at a time; when no PERSISTENT application exists, it falls back to the first application with an image.
+The verified restore test selects every subject unit (compose project with at least one PERSISTENT application, otherwise standalone application with an image), ordered by the unit's largest PERSISTENT item's size descending (null counts as 0), and verifies them one at a time in one run, one scratch target at a time.
 
-The scratch container is booted with a memory cap taken from `restore.scratch_memory_limit` (default `1g`, env `RESTORE_SCRATCH_MEMORY_LIMIT`), with no per-application override, while the container still has no network and a CPU cap. The scratch container boots with the owning application's runtime environment captured at discovery time, refreshed by each discovery scan AND each backup run (best-effort), and mounts each of the owning application's storage items that have a non-null `host_path` present in the restored tree, mapping the host-side path to its container-side `mount_path`.
-
-Each application's outcome (health, RTO, error) is recorded and the run passes only when every application passes; the run's RTO is the maximum per-application RTO. A test passes on healthy, on a timeout with a running container that has no healthcheck, or on exit 0 without a healthcheck; it fails on a healthcheck that never reaches healthy within the window, unhealthy, nonzero exit, or launch failure. Each failing application's reason is on its child row and the run's `results.error` names the failed applications, and Verification History shows it on the failed run.
+Each unit's outcome (health, RTO, error) is recorded in `verification_run_stacks`; each service's outcome is recorded in `verification_run_apps` linked by `verification_run_stack_id`. The run's RTO is the maximum per-service RTO across the unit. A run passes only when every service with a healthcheck is healthy and no service exits non-zero; it fails on any unhealthy service, non-zero exit, or launch failure. Failed services retain their error messages and failure classes on their child rows.
 
 ### Failure classes
 
-Each application's verified restore test outcome is classified into one of seven failure classes when the failing stage is known; if the failing stage is unknown, no class is assigned, and the outcome is recorded without a class. The class is derived at the seam that failed, stored per application as `verification_run_apps.failure_class`, and summarized on the run as `results.failure` with class, label, hint, retryable, and application name.
+The failure taxonomy has two tracks:
+
+**Standalone application track** (existing seven classes, for units without a compose project):
 
 | Class | Label | Stage that emits it | Retryable | Remediation hint |
 |---|---|---|---|---|
@@ -40,13 +40,18 @@ Each application's verified restore test outcome is classified into one of seven
 | `container_start` | Container startup failure | Container exiting non-zero after launch (no healthcheck or before reaching healthy). No `docker container start` command. | ❌ | Review the container logs and startup command, then fix and retry. |
 | `readiness` | Readiness failure | Health check never reaches healthy within the window, or container exits before healthcheck passes (readiness_exit) | ❌ | Check the image HEALTHCHECK command and the application startup timing, then retry. |
 | `verification` | Restore verification failure | Scratch container runs with `--network none`; no data-assertion step is performed yet | ❌ | Review the verification steps and retry the restore test. |
-| `compose_stage` | Compose staging error | Verification compose rendering and staging | ✅ | Inspect the captured compose files and the scratch staging path, then retry. |
-| `compose_up` | Stack startup failure | `docker compose up -d` launch | ✅ | Inspect the stack launch logs and Docker daemon health, then retry. |
-| `db_boot` | Database startup failure | Database service start and readiness | ❌ | Inspect the database service logs and the restored data volume, then retry. |
-| `stack_readiness` | Stack readiness failure | A stack service healthcheck | ❌ | Review the unhealthy service logs and its healthcheck, then retry. |
-| `service_exited` | Service exited | A stack service exiting non-zero | ❌ | Review the exited service logs and its startup command, then fix and retry. |
 
-The `verification` class is reserved because the scratch container runs with `--network none` and there is no data-assertion step, so 'app responds but data is invalid' is not detectable yet.
+**Stack track** (five classes added by ADR 0007, for compose project units):
+
+| Class | Label | Stage that emits it | Retryable | Remediation hint |
+|---|---|---|---|---|
+| `compose_stage` | Compose staging error | `docker compose up` preparation / config resolution | ✅ | Inspect the captured compose files and the scratch staging path, then retry. |
+| `compose_up` | Stack startup failure | Services failing to start after `docker compose up` | ✅ | Inspect the stack launch logs and Docker daemon health, then retry. |
+| `db_boot` | Database startup failure | Database service not reaching healthy state within the window | ❌ | Inspect the database service logs and the restored data volume, then retry. |
+| `stack_readiness` | Stack readiness failure | Health check never reaches `healthy` within the window | ❌ | Review the unhealthy service logs and its healthcheck, then retry. |
+| `service_exited` | Service exited | At least one service exited with non-zero code | ❌ | Review the exited service logs and its startup command, then fix and retry. |
+
+Each service in the run is assigned exactly one failure class from the applicable track (or no class if the run passes). The class is derived at the seam that failed, stored per service as `verification_run_apps.failure_class`, and summarized on the run. The `verification` class is reserved because the standalone scratch container runs with `--network none` and there is no data-assertion step, so 'app responds but data is invalid' is not detectable yet.
 
 ## 2. Recovery Score components
 
@@ -57,7 +62,7 @@ The `verification` class is reserved because the scratch container runs with `--
 | Persistent volumes backed up | 20 | All `PERSISTENT` paths with `policy = required` present in snapshot (`PERSISTENT` is `REQUIRED` at any tier — see `backup-model.md` §1) | all |
 | Derived data correctly excluded | 10 | No `DERIVED`-classified bytes present in the snapshot (`REGENERATABLE` bytes are allowed to be present — they default to included, see `backup-model.md` §1) | all |
 | Restore-safety procedure verified | 10 | See §3 | Proxmox guests with a DERIVED/REGENERATABLE path escalated to the Disk Layout Advisor |
-| Verified restore test passed | 20 | Every subject application's scratch-container boot + health check passed within the test-schedule window | all |
+| Verified restore test passed | 20 | Every subject unit's stack boot and service health checks passed within the test-schedule window | all |
 
 Sums to 100 before the modifiers in §4. When a row doesn't apply — restore-safety (no Proxmox, no escalated cache path) or DB dump integrity (no detected DB) — its weight folds back into "verified restore test passed" (10 and 20 points respectively) so the denominator stays 100 without a separate scoring path.
 
@@ -73,12 +78,12 @@ Pass condition, branching on `host.proxmox_guest_type` (from `architecture.md`):
 
 ```
 IF host.proxmox_guest_type == vm:
-    no excluded path leaked into the restored tree AND the scratch container's
-    health check passed
+    no excluded path leaked into the restored tree AND the stack's application
+    service health check passed
 IF host.proxmox_guest_type == lxc:
     no excluded path leaked into the restored tree AND the mount outcome is
     SURVIVED (mount present) or RECREATED_PER_PROCEDURE (mount absent but the
-    container booted healthy); mount absent + unhealthy = SILENTLY_WIPED
+    stack's application service booted healthy); mount absent + unhealthy = SILENTLY_WIPED
 ```
 
 This check only runs as part of a verified restore test on a host that has an escalated cache path — it isn't a standing daily check, since it exercises the same expensive scratch-restore machinery as the main verified restore test.
@@ -121,4 +126,4 @@ These weights are a starting point, not a locked spec — refine against real be
 
 ## 6. Cadence
 
-Runs on-demand or weekly on schedule per server; one run covers every subject application sequentially.
+Runs on-demand or weekly on schedule per server; one run covers every subject unit sequentially.
