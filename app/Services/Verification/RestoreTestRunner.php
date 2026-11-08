@@ -478,7 +478,7 @@ class RestoreTestRunner
         }
         $includes = array_values(array_unique($includes));
 
-        // Also include compose files and .env from manifest
+        // Also include compose files and .env from manifest (snapshot paths only)
         $manifestComposeFiles = $backup->manifest['compose_files'] ?? [];
         foreach ($manifestComposeFiles as $entry) {
             $status = $entry['status'] ?? 'ok';
@@ -487,31 +487,59 @@ class RestoreTestRunner
             }
             foreach ($entry['files'] ?? [] as $manifestPath) {
                 $manifestPath = (string) $manifestPath;
-                $restoredPath = $target.'/'.ltrim($manifestPath, '/');
-                if (! in_array($restoredPath, $includes, true)) {
-                    $includes[] = $restoredPath;
+                // Only include if the manifest path exists in the snapshot
+                if (in_array($manifestPath, $snapshotPaths, true)) {
+                    if (! in_array($manifestPath, $includes, true)) {
+                        $includes[] = $manifestPath;
+                    }
                 }
             }
         }
 
         // Also include db dump paths for services whose volumes are NOT restored
         $manifestDbDumps = $backup->manifest['db_dumps'] ?? [];
-        $restoredVolumePaths = [];
-        foreach ($storageItems as $item) {
-            if ($item->mount_type === MountType::VOLUME && $item->docker_volume_name) {
-                $restoredVolumePaths[] = $target.'/var/lib/docker/volumes/'.$item->docker_volume_name.'/_data';
-            }
-        }
         foreach ($manifestDbDumps as $dbDump) {
             if (($dbDump['status'] ?? '') !== 'ok') {
                 continue;
             }
-            $dumpPath = $target.'/'.ltrim($dbDump['dump_path'], '/');
-            // Only include dump if the corresponding DB volume is not restored
-            // We'll check this per-service later, but for now include all dumps
-            // to ensure they're available if needed
-            if (! in_array($dumpPath, $includes, true)) {
-                $includes[] = $dumpPath;
+            $dumpPath = $dbDump['dump_path'] ?? '';
+            if ($dumpPath === '') {
+                continue;
+            }
+            // Only include if the dump path exists in the snapshot
+            if (! in_array($dumpPath, $snapshotPaths, true)) {
+                continue;
+            }
+            $service = $dbDump['service'] ?? '';
+            if ($service === '') {
+                continue;
+            }
+            // Find the subject application whose compose_service matches the dump's service
+            $subjectApp = $subjectApplications->first(
+                fn (Application $app): bool => ($app->compose_service ?? '') === $service
+            );
+            if ($subjectApp === null) {
+                continue;
+            }
+            // Check if any of this application's docker-volume storage items' paths are in snapshotPaths
+            $appStorageItems = $storageItems->filter(
+                fn (StorageItem $item): bool => $item->application_id === $subjectApp->getKey()
+                    && $item->mount_type === MountType::VOLUME
+                    && $item->docker_volume_name !== null
+            );
+            $volumeRestored = false;
+            foreach ($appStorageItems as $item) {
+                $volumePath = '/var/lib/docker/volumes/'.$item->docker_volume_name.'/_data';
+                if (in_array($volumePath, $snapshotPaths, true)) {
+                    $volumeRestored = true;
+                    break;
+                }
+            }
+            // Only include dump when the service's data volume is NOT restored (absent from snapshot)
+            if (! $volumeRestored) {
+                if (! in_array($dumpPath, $includes, true)) {
+                    $includes[] = $dumpPath;
+                }
             }
         }
 
