@@ -1011,7 +1011,8 @@ it('wraps a long application error and exposes a copy button carrying the full e
         ->html();
 
     expect($html)->toContain('whitespace-pre-wrap break-all font-mono text-sm')
-        ->and($html)->toContain('overflow-y-auto');
+        ->and($html)->toContain('overflow-y-auto')
+        ->and($html)->toContain('x-on:click.stop');
 
     preg_match_all('/navigator\.clipboard\?\.writeText\((.*?)\);/s', $html, $matches);
     $matched = '';
@@ -1051,7 +1052,7 @@ it('renders the placeholder and no copy button for a null application error', fu
         ->html();
 
     expect($html)->toContain('—')
-        ->and(substr_count($html, 'navigator.clipboard?.writeText('))->toBe(1);
+        ->and($html)->not->toContain('navigator.clipboard?.writeText(');
 });
 
 it('wraps a long results value and exposes a copy button carrying the full results text', function (): void {
@@ -1246,8 +1247,7 @@ it('shows run and application ids in verification history', function (): void {
         ->and($html)->toContain('#'.$run->id)
         ->and($html)->toContain('data-test="child-application-id-'.$application->id.'"')
         ->and($html)->toContain('app #'.$application->id)
-        ->and($html)->toContain('colspan="7"')
-        ->and($html)->toContain('x-on:click.stop');
+        ->and($html)->toContain('colspan="7"');
 });
 
 it('renders missing application id marker without error', function (): void {

@@ -436,7 +436,7 @@ new #[Title('Verification')] class extends Component {
                         <flux:table.rows wire:key="run-{{ $run->id }}">
                             <flux:table.row :key="$run->id" wire:click="toggleRunDetails({{ $run->id }})" :data-test="$this->runId === $run->id ? 'run-highlight-'.$run->id : null" x-init="{{ $this->runId === $run->id ? '$el.scrollIntoView({ behavior: \'smooth\', block: \'nearest\' })' : '' }}" :class="$this->runId === $run->id ? 'ring-2 ring-access-blue dark:ring-access-blue' : ''">
                                 <flux:table.cell>
-                                    <div data-test="run-id-{{ $run->id }}"><x-copyable-text :text="'#' . $run->id" :copy-text="(string) $run->id" max-height="max-h-none" /></div>
+                                    <span class="font-mono text-sm text-zinc-400" data-test="run-id-{{ $run->id }}">#{{ $run->id }}</span>
                                 </flux:table.cell>
                                 <flux:table.cell>{{ $run->kind->label() }}</flux:table.cell>
                                 <flux:table.cell>
