@@ -75,6 +75,8 @@ use Illuminate\Support\Facades\Config;
  */
 class RestoreTestRunner
 {
+    protected VerificationLogCapture $logCapture;
+
     public function __construct(
         protected ServerExecutor $executor,
         protected ResticRepository $resticRepository,
@@ -93,6 +95,7 @@ class RestoreTestRunner
         protected ?StackVerificationProjectInputs $stackProjectInputs = null,
     ) {
         $this->probe = $probe ?? new RemoteContainerProbe($executor);
+        $this->logCapture = new VerificationLogCapture($executor);
 
         if ($this->stackProjectBuilder === null) {
             $this->stackProjectBuilder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
@@ -781,6 +784,12 @@ class RestoreTestRunner
                     $pollResult,
                     $application,
                 );
+
+                // Capture container logs for debugging
+                $logTail = $this->logCapture->captureContainer($server, $scratchContainer);
+                if ($logTail !== '') {
+                    $error .= "\n\n--- Container logs (last 200 lines, redacted) ---\n".$logTail;
+                }
             }
 
             if ($checkRestoreSafety) {

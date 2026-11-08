@@ -28,8 +28,24 @@ class StackRestoreTesterRecordingExecutor implements ServerExecutor
     /** @var list<CommandResult> */
     public array $responses = [];
 
+    /** @var list<CommandResult> */
+    public array $logResponses = [];
+
     public function execute(Server $server, string $command, ?int $timeoutSeconds = null): CommandResult
     {
+        // Handle docker compose logs commands for log capture
+        if (str_contains($command, 'logs --tail 200')) {
+            $response = array_shift($this->logResponses) ?? new CommandResult(0, '', '');
+            $this->executed[] = [
+                'server' => $server,
+                'command' => $command,
+                'timeout' => $timeoutSeconds,
+                'result' => $response,
+            ];
+
+            return $response;
+        }
+
         $response = array_shift($this->responses) ?? new CommandResult(0, '', '');
 
         $this->executed[] = [
@@ -357,4 +373,171 @@ it('includes docker-compose.override.yml in ps command for verification project 
     }
     expect($psCommand)->not->toBeNull();
     expect((string) $psCommand)->toContain('docker-compose.override.yml');
+});
+
+it('appends captured service logs to error for unhealthy service', function (): void {
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $project = stackTesterProject();
+    $subject = stackTesterSubject();
+
+    mockPullAndUp($probe);
+
+    $psJson = (string) json_encode([
+        ['Service' => 'web', 'State' => 'running', 'Health' => 'unhealthy', 'ExitCode' => 0],
+    ]);
+    $executor->responses = [
+        new CommandResult(0, $psJson, ''),
+    ];
+    // Provide log response for the failing service
+    $executor->logResponses = [
+        new CommandResult(0, "ERROR: connection refused\n  at /app/src/Server.php:42\n", ''),
+    ];
+
+    $result = $tester->run($server, $project, $subject);
+
+    expect($result['status'])->toBe(VerificationRunStatus::FAILED)
+        ->and($result['failure_class'])->toBe(RestoreTestFailureClass::StackReadiness)
+        ->and($result['error'])->toContain('web')
+        ->and($result['error'])->toContain('--- Service logs')
+        ->and($result['error'])->toContain('connection refused');
+
+    // Verify logs command was executed
+    $logsCommands = array_filter($executor->executed, fn ($c) => str_contains($c['command'], 'logs --tail 200'));
+    expect($logsCommands)->toHaveCount(1);
+});
+
+it('appends captured service logs to error for exited service', function (): void {
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $project = stackTesterProject();
+    $subject = stackTesterSubject();
+
+    mockPullAndUp($probe);
+
+    $psJson = (string) json_encode([
+        ['Service' => 'web', 'State' => 'exited', 'Health' => null, 'ExitCode' => 1],
+    ]);
+    $executor->responses = [
+        new CommandResult(0, $psJson, ''),
+    ];
+    $executor->logResponses = [
+        new CommandResult(0, "panic: runtime error\n  at main.go:10\n", ''),
+    ];
+
+    $result = $tester->run($server, $project, $subject);
+
+    expect($result['status'])->toBe(VerificationRunStatus::FAILED)
+        ->and($result['failure_class'])->toBe(RestoreTestFailureClass::ServiceExited)
+        ->and($result['error'])->toContain('web')
+        ->and($result['error'])->toContain('--- Service logs')
+        ->and($result['error'])->toContain('panic: runtime error');
+
+    $logsCommands = array_filter($executor->executed, fn ($c) => str_contains($c['command'], 'logs --tail 200'));
+    expect($logsCommands)->toHaveCount(1);
+});
+
+it('appends captured service logs to error on timeout', function (): void {
+    Config::set('restore.stack_up_timeout_seconds', 0);
+
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $project = stackTesterProject();
+    $subject = stackTesterSubject();
+
+    mockPullAndUp($probe);
+
+    $psJson = (string) json_encode([
+        ['Service' => 'web', 'State' => 'running', 'Health' => 'starting', 'ExitCode' => 0],
+    ]);
+    $executor->responses = [
+        new CommandResult(0, $psJson, ''),
+    ];
+    $executor->logResponses = [
+        new CommandResult(0, "waiting for database...\n  retrying in 5s\n", ''),
+    ];
+
+    $result = $tester->run($server, $project, $subject);
+
+    expect($result['status'])->toBe(VerificationRunStatus::FAILED)
+        ->and($result['failure_class'])->toBe(RestoreTestFailureClass::StackReadiness)
+        ->and($result['error'])->toContain('web')
+        ->and($result['error'])->toContain('--- Service logs')
+        ->and($result['error'])->toContain('waiting for database');
+
+    $logsCommands = array_filter($executor->executed, fn ($c) => str_contains($c['command'], 'logs --tail 200'));
+    expect($logsCommands)->toHaveCount(1);
+});
+
+it('captures logs for multiple failing services', function (): void {
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $project = stackTesterProject();
+    $subject = stackTesterSubject('web'); // web service
+    // Add a second service to the subject
+    $subject = new RestoreTestSubject(
+        kind: RestoreTestSubjectKind::Stack,
+        key: 'myapp'."\0".'/srv/myapp',
+        displayName: 'myapp',
+        applications: collect([
+            Application::factory()->make(['compose_service' => 'web']),
+            Application::factory()->make(['compose_service' => 'db']),
+        ]),
+        size: 1024,
+    );
+
+    mockPullAndUp($probe);
+
+    // Both services unhealthy
+    $psJson = (string) json_encode([
+        ['Service' => 'web', 'State' => 'running', 'Health' => 'unhealthy', 'ExitCode' => 0],
+        ['Service' => 'db', 'State' => 'running', 'Health' => 'unhealthy', 'ExitCode' => 0],
+    ]);
+    $executor->responses = [
+        new CommandResult(0, $psJson, ''),
+    ];
+    // Log responses for both services (in order they're captured)
+    $executor->logResponses = [
+        new CommandResult(0, "web error log\n", ''),
+        new CommandResult(0, "db error log\n", ''),
+    ];
+
+    $result = $tester->run($server, $project, $subject);
+
+    expect($result['status'])->toBe(VerificationRunStatus::FAILED)
+        ->and($result['error'])->toContain('--- Service logs')
+        ->and($result['error'])->toContain('web error log')
+        ->and($result['error'])->toContain('db error log')
+        ->and($result['error'])->toContain('=== Service: web ===')
+        ->and($result['error'])->toContain('=== Service: db ===');
+
+    $logsCommands = array_filter($executor->executed, fn ($c) => str_contains($c['command'], 'logs --tail 200'));
+    expect($logsCommands)->toHaveCount(2);
+});
+
+it('redacts secrets in captured service logs', function (): void {
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $project = stackTesterProject();
+    $subject = stackTesterSubject();
+
+    mockPullAndUp($probe);
+
+    $psJson = (string) json_encode([
+        ['Service' => 'web', 'State' => 'running', 'Health' => 'unhealthy', 'ExitCode' => 0],
+    ]);
+    $executor->responses = [
+        new CommandResult(0, $psJson, ''),
+    ];
+    // Log output with secrets
+    $executor->logResponses = [
+        new CommandResult(0, "PASSWORD=secret123\nDATABASE_URL=postgres://user:pass@db:5432/app\n", ''),
+    ];
+
+    $result = $tester->run($server, $project, $subject);
+
+    expect($result['error'])->not->toContain('secret123')
+        ->and($result['error'])->not->toContain('pass@db')
+        ->and($result['error'])->toContain('PASSWORD=***')
+        ->and($result['error'])->toContain('postgres://***:***@db:5432/app');
 });

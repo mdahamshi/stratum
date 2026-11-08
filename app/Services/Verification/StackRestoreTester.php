@@ -29,11 +29,15 @@ use Illuminate\Support\Facades\Config;
  */
 class StackRestoreTester
 {
+    protected VerificationLogCapture $logCapture;
+
     public function __construct(
         protected ServerExecutor $executor,
         protected ComposeCommandBuilder $compose,
         protected ComposeStackLauncher $launcher,
-    ) {}
+    ) {
+        $this->logCapture = new VerificationLogCapture($executor);
+    }
 
     /**
      * @param  array{
@@ -213,6 +217,12 @@ class StackRestoreTester
 
                 usleep($intervalMs * 1000);
             }
+
+            // Capture logs for all failing services before teardown
+            $logTails = $this->captureFailingServiceLogs($server, $project, $services, $failingService, $failureClass);
+            if ($logTails !== '') {
+                $errorMessage = ($errorMessage ?? '')."\n\n--- Service logs (last 200 lines, redacted) ---\n".$logTails;
+            }
         } finally {
             $downCmd = $this->compose->build($project, 'down -v --remove-orphans');
             try {
@@ -349,5 +359,73 @@ class StackRestoreTester
         }
 
         return $services;
+    }
+
+    /**
+     * Capture logs for all services that are in a failed state.
+     *
+     * @param  array{
+     *     slug: string,
+     *     deploy_path: string,
+     *     compose_dir: string,
+     *     files: list<array{destination: string}>,
+     *     env: array{destination: string}|null,
+     *     volumes: list<mixed>,
+     *     databases: list<mixed>,
+     *     verification?: bool,
+     * }  $project
+     * @param  array<string, array{state: ?string, health: ?string, exit: int, exit_code: int}>  $services
+     * @return string Combined log tails for all failing services, separated by newlines.
+     */
+    private function captureFailingServiceLogs(
+        Server $server,
+        array $project,
+        array $services,
+        ?string $failingService,
+        ?RestoreTestFailureClass $failureClass
+    ): string {
+        $failingServices = [];
+
+        // Identify all failing services based on their state
+        foreach ($services as $name => $state) {
+            $stateValue = strtolower((string) ($state['state'] ?? ''));
+            $health = $state['health'];
+            $exitCode = (int) $state['exit'];
+
+            $isFailed = false;
+
+            // Non-zero exit
+            if ((str_contains($stateValue, 'exit') || $stateValue === 'exited') && $exitCode !== 0) {
+                $isFailed = true;
+            }
+            // Unhealthy
+            elseif ($health !== null && strtolower((string) $health) === 'unhealthy') {
+                $isFailed = true;
+            }
+            // Not ready (health not healthy) - for timeout case
+            elseif ($failureClass === RestoreTestFailureClass::StackReadiness && $health !== null && strtolower((string) $health) !== 'healthy') {
+                $isFailed = true;
+            }
+
+            if ($isFailed) {
+                $failingServices[] = $name;
+            }
+        }
+
+        // If no specific failing services identified but we have a failingService, use that
+        if ($failingServices === [] && $failingService !== null) {
+            $failingServices = [$failingService];
+        }
+
+        // Capture logs for each failing service
+        $logTails = [];
+        foreach ($failingServices as $serviceName) {
+            $logTail = $this->logCapture->captureService($server, $project, $serviceName);
+            if ($logTail !== '') {
+                $logTails[] = "=== Service: {$serviceName} ===\n".$logTail;
+            }
+        }
+
+        return implode("\n\n", $logTails);
     }
 }

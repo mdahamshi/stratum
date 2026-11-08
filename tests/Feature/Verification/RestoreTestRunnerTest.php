@@ -180,6 +180,43 @@ it('FAILED when container is unhealthy', function (): void {
     expect($rmCmds)->toHaveCount(2);
 });
 
+it('appends captured container logs to error on single-container failure', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed, [
+        'health_inspects' => [
+            ['stdout' => '{"Running":true,"Health":{"Status":"unhealthy","Log":[{"Output":"health check failed: connection refused"}]}}'],
+        ],
+        'scratch_logs' => "ERROR: database connection failed\n  at /app/src/Database.php:42\n  Caused by: PASSWORD=secret123\n  Connecting to postgres://admin:password123@db.example.com:5432/mydb\n",
+    ]);
+    runShippedRestoreTest($runner, $run);
+
+    $run->refresh();
+
+    $child = $run->applications()->orderBy('id')->first();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($child->health_check)->toBe('unhealthy')
+        ->and($child->error)->not->toBeEmpty()
+        ->and($child->error)->toContain('--- Container logs (last 200 lines, redacted) ---')
+        ->and($child->error)->toContain('ERROR: database connection failed')
+        // Secrets should be redacted in captured logs
+        ->and($child->error)->not->toContain('secret123')
+        ->and($child->error)->not->toContain('password123')
+        ->and($child->error)->toContain('PASSWORD=***')
+        ->and($child->error)->toContain('postgres://***:***@db.example.com');
+
+    // Verify the log capture command was executed
+    $logCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker logs --tail 200') && str_contains($c, 'stratum-restore-test-'));
+    expect($logCmds)->toHaveCount(1);
+
+    // Container still removed
+    $rmCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'stratum-restore-test-'));
+    expect($rmCmds)->toHaveCount(2);
+});
+
 it('records Readiness failure_class when the scratch container is unhealthy', function (): void {
     config(['verification.health_check_timeout_seconds' => 300]);
     [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();

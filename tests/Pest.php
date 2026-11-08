@@ -119,7 +119,7 @@ function bindProbeTester(DestinationCheckResult $result, array &$calls): MockInt
  * process-global in Pest, but only once that file has been loaded — so a helper
  * that a sibling file depends on breaks whenever either file is run on its own.
  *
- * @param  array{snapshot_paths?: list<string>, snapshot_logs?: string, health_inspects?: list<array{stdout: string}>, health_timeout?: bool, health_starting_timeout?: bool, free_bytes?: int|null, sweep_listing?: string, scratch_launch_stderr?: string|null, scratch_launch_timeout?: bool}  $overrides
+ * @param  array{snapshot_paths?: list<string>, snapshot_logs?: string, health_inspects?: list<array{stdout: string}>, health_timeout?: bool, health_starting_timeout?: bool, free_bytes?: int|null, sweep_listing?: string, scratch_launch_stderr?: string|null, scratch_launch_timeout?: bool, scratch_logs?: string}  $overrides
  */
 function jobCannedRestoreTestExecutor(
     Server $server,
@@ -162,6 +162,10 @@ function jobCannedRestoreTestExecutor(
     // snapshots container launch throws a ConnectionException.
     $snapshotConnectionFailure = (bool) ($overrides['snapshot_connection_failure'] ?? false);
 
+    // Scratch-container logs for captureContainer (optional): when set,
+    // `docker logs --tail 200` for the scratch container returns this output.
+    $scratchLogs = $overrides['scratch_logs'] ?? '';
+
     // Image preflight overrides for the scratch container image.
     $imageMissing = false;
     $pullFailed = false;
@@ -189,7 +193,7 @@ function jobCannedRestoreTestExecutor(
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command, $timeoutSeconds = null) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $healthStartingTimeout, $freeBytes, $sweepListing, $scratchLaunchFailed, $scratchLaunchError, $scratchLaunchTimeout, $scratchLaunchConnectionFailure, $snapshotConnectionFailure, $imageMissing, $pullFailed, $pullError, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
+        ->andReturnUsing(function ($srv, $command, $timeoutSeconds = null) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $healthStartingTimeout, $freeBytes, $sweepListing, $scratchLaunchFailed, $scratchLaunchError, $scratchLaunchTimeout, $scratchLaunchConnectionFailure, $snapshotConnectionFailure, $imageMissing, $pullFailed, $pullError, $scratchLogs, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
             $executed[] = $command;
 
             // --- Restic snapshots container lifecycle ---
@@ -315,6 +319,11 @@ function jobCannedRestoreTestExecutor(
                 $healthCallCount++;
 
                 return new CommandResult(0, '{"Running":true,"Health":{"Status":"healthy"}}');
+            }
+
+            // docker logs --tail 200 for scratch container (log capture on failure)
+            if (str_contains($command, 'docker logs --tail 200') && str_contains($command, 'stratum-restore-test-')) {
+                return new CommandResult(0, $scratchLogs);
             }
 
             // --- Scratch tree housekeeping ---
