@@ -790,3 +790,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-770 Run the restore-safety check for stack units
 - 2026-11-09 task-771 Record per-service outcomes in a failed stack
 - 2026-11-09 task-772 Extract the shared stack project-building from DeploymentPlanner
+- 2026-11-09 task-775 Use the server page's stack name in verification stacks

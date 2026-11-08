@@ -126,8 +126,40 @@ it('counts a null size_bytes as 0 when ranking', function (): void {
 });
 
 it('groups two applications in one compose project into one Stack unit', function (): void {
-    $appA = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-a', 'compose_project' => 'myapp', 'compose_working_dir' => '/opt/myapp']);
-    $appB = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-b', 'compose_project' => 'myapp', 'compose_working_dir' => '/opt/myapp']);
+    // Set up applications with metadata that produces a predictable computed label
+    $appA = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'image' => 'myapp-web:latest',
+        'slug' => 'myapp',
+        'container_name' => 'myapp-web',
+        'compose_project' => 'myapp',
+        'compose_working_dir' => '/opt/myapp',
+        'metadata' => [
+            'labels' => [
+                'com.docker.compose.project' => 'myapp',
+                'com.docker.compose.project.working_dir' => '/opt/myapp',
+                'com.docker.compose.service' => 'web',
+                'org.opencontainers.image.title' => 'My App',
+            ],
+        ],
+    ]);
+
+    $appB = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'image' => 'postgres:16',
+        'slug' => 'postgres',
+        'container_name' => 'myapp-db',
+        'compose_project' => 'myapp',
+        'compose_working_dir' => '/opt/myapp',
+        'metadata' => [
+            'labels' => [
+                'com.docker.compose.project' => 'myapp',
+                'com.docker.compose.project.working_dir' => '/opt/myapp',
+                'com.docker.compose.service' => 'db',
+                'org.opencontainers.image.title' => 'PostgreSQL',
+            ],
+        ],
+    ]);
 
     $itemA = StorageItem::factory()->forApplication($appA, 'a_data', '/data')
         ->asDockerVolume()
@@ -146,7 +178,9 @@ it('groups two applications in one compose project into one Stack unit', functio
     expect($unit)->toBeInstanceOf(RestoreTestSubject::class);
     expect($unit->kind)->toBe(RestoreTestSubjectKind::Stack);
     expect($unit->key)->toBe(ComposeStack::keyFor('myapp', '/opt/myapp'));
-    expect($unit->displayName)->toBe('myapp');
+    // displayName should be the computed label (e.g. 'my-app-pickle'), not the raw compose project
+    expect($unit->displayName)->not->toBe('myapp');
+    expect($unit->displayName)->toContain('my-app');
     expect($unit->applications->pluck('id')->all())->toBe([$appA->id, $appB->id]);
     expect($unit->size)->toBe(200);
 });
@@ -310,4 +344,68 @@ it('skips a stack unit with no application having an image', function (): void {
 
     // no persistent unit with image -> fallback; no image app -> empty
     expect($result)->toHaveCount(0);
+});
+
+it('uses computed stack label from ApplicationNaming instead of raw compose project UUID', function (): void {
+    // Coolify-style: compose project is a UUID, services produce a readable label
+    $uuidProject = 'e6qutscmfwqblrleknuox7vm';
+    $workingDir = '/opt/coolify/apps/open-webui';
+
+    // Create two applications in the same compose project with labels
+    // that will produce 'open-webui' as the stack base
+    $appA = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'image' => 'ghcr.io/open-webui/open-webui:main',
+        'slug' => 'open-webui',
+        'container_name' => 'open-webui-web',
+        'compose_project' => $uuidProject,
+        'compose_working_dir' => $workingDir,
+        'metadata' => [
+            'labels' => [
+                'com.docker.compose.project' => $uuidProject,
+                'com.docker.compose.project.working_dir' => $workingDir,
+                'com.docker.compose.service' => 'open-webui',
+                'org.opencontainers.image.title' => 'Open WebUI',
+            ],
+        ],
+    ]);
+
+    $appB = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'image' => 'postgres:16',
+        'slug' => 'postgres',
+        'container_name' => 'open-webui-db',
+        'compose_project' => $uuidProject,
+        'compose_working_dir' => $workingDir,
+        'metadata' => [
+            'labels' => [
+                'com.docker.compose.project' => $uuidProject,
+                'com.docker.compose.project.working_dir' => $workingDir,
+                'com.docker.compose.service' => 'db',
+                'org.opencontainers.image.title' => 'PostgreSQL',
+            ],
+        ],
+    ]);
+
+    $itemA = StorageItem::factory()->forApplication($appA, 'data', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 100]);
+    $itemB = StorageItem::factory()->forApplication($appB, 'data', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 200]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $itemA->id]);
+    Classification::factory()->persistent()->create(['storage_item_id' => $itemB->id]);
+
+    $result = (new RestoreTestSubjectSelector)->selectUnits($this->server);
+
+    expect($result)->toHaveCount(1);
+    $unit = $result->first();
+    expect($unit->kind)->toBe(RestoreTestSubjectKind::Stack);
+    expect($unit->key)->toBe(ComposeStack::keyFor($uuidProject, $workingDir));
+    // The displayName should be the computed label (e.g. 'open-webui-pickle'), NOT the raw UUID
+    expect($unit->displayName)->not->toBe($uuidProject);
+    expect($unit->displayName)->toContain('open-webui');
+    expect($unit->applications->pluck('id')->all())->toBe([$appA->id, $appB->id]);
+    expect($unit->size)->toBe(200);
 });

@@ -8,6 +8,7 @@ use App\Models\Application;
 use App\Models\ComposeStack;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Services\StorageDiscovery\ApplicationNaming;
 use Illuminate\Support\Collection;
 
 /**
@@ -199,9 +200,14 @@ class RestoreTestSubjectSelector
                     continue;
                 }
 
+                // Get the computed stack label from ApplicationNaming (same as server Applications page)
+                $stackApplications = collect($group['applications']);
+                $computedLabels = ApplicationNaming::projectLabels($server->getKey(), ApplicationNaming::factsFor($stackApplications));
+                $computedLabel = $computedLabels[$group['composeProject']] ?? '';
+
                 $displayName = ($stack !== null && $stack->name_override !== null && $stack->name_override !== '')
                     ? $stack->name_override
-                    : ($group['composeProject'] ?? '');
+                    : ($computedLabel ?: ($group['composeProject'] ?? ''));
 
                 $subjects[] = new RestoreTestSubject(
                     kind: RestoreTestSubjectKind::Stack,
