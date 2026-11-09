@@ -803,3 +803,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-786 Route every root-written host tree through RootTree
 - 2026-11-09 task-780 Assert restore-safety runs once across two stack units
 - 2026-11-09 task-787 Scope stack verification compose files to the subject project
+- 2026-11-09 task-788 Wait the full readiness window before failing an unhealthy stack service

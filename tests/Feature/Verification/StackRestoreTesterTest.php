@@ -194,6 +194,8 @@ it('returns PASSED for a healthy stack with per-service health and RTO', functio
 });
 
 it('returns FAILED with StackReadiness for an unhealthy service', function (): void {
+    Config::set('restore.stack_up_timeout_seconds', 0);
+
     [$executor, , $probe, , $tester] = makeTester();
     $server = stackTesterServer();
     $project = stackTesterProject();
@@ -376,6 +378,8 @@ it('includes docker-compose.override.yml in ps command for verification project 
 });
 
 it('appends captured service logs to error for unhealthy service', function (): void {
+    Config::set('restore.stack_up_timeout_seconds', 0);
+
     [$executor, , $probe, , $tester] = makeTester();
     $server = stackTesterServer();
     $project = stackTesterProject();
@@ -470,6 +474,8 @@ it('appends captured service logs to error on timeout', function (): void {
 });
 
 it('captures logs for multiple failing services', function (): void {
+    Config::set('restore.stack_up_timeout_seconds', 0);
+
     [$executor, , $probe, , $tester] = makeTester();
     $server = stackTesterServer();
     $project = stackTesterProject();
@@ -516,6 +522,8 @@ it('captures logs for multiple failing services', function (): void {
 });
 
 it('redacts secrets in captured service logs', function (): void {
+    Config::set('restore.stack_up_timeout_seconds', 0);
+
     [$executor, , $probe, , $tester] = makeTester();
     $server = stackTesterServer();
     $project = stackTesterProject();
@@ -540,4 +548,55 @@ it('redacts secrets in captured service logs', function (): void {
         ->and($result['error'])->not->toContain('pass@db')
         ->and($result['error'])->toContain('PASSWORD=***')
         ->and($result['error'])->toContain('postgres://***:***@db:5432/app');
+});
+
+it('passes when a service is unhealthy for early polls then healthy before the deadline', function (): void {
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $project = stackTesterProject();
+    $subject = stackTesterSubject();
+
+    mockPullAndUp($probe);
+
+    $unhealthyJson = (string) json_encode([
+        ['Service' => 'web', 'State' => 'running', 'Health' => 'unhealthy', 'ExitCode' => 0],
+    ]);
+    $healthyJson = (string) json_encode([
+        ['Service' => 'web', 'State' => 'running', 'Health' => 'healthy', 'ExitCode' => 0],
+    ]);
+    $executor->responses = [
+        new CommandResult(0, $unhealthyJson, ''),
+        new CommandResult(0, $healthyJson, ''),
+    ];
+
+    $result = $tester->run($server, $project, $subject);
+
+    expect($result['status'])->toBe(VerificationRunStatus::PASSED)
+        ->and($result['health_check'])->toBe('healthy')
+        ->and($result['error'])->toBeNull();
+});
+
+it('returns FAILED with unhealthy when a service is unhealthy until the deadline', function (): void {
+    Config::set('restore.stack_up_timeout_seconds', 0);
+
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $project = stackTesterProject();
+    $subject = stackTesterSubject();
+
+    mockPullAndUp($probe);
+
+    $psJson = (string) json_encode([
+        ['Service' => 'web', 'State' => 'running', 'Health' => 'unhealthy', 'ExitCode' => 0],
+    ]);
+    $executor->responses = [
+        new CommandResult(0, $psJson, ''),
+    ];
+
+    $result = $tester->run($server, $project, $subject);
+
+    expect($result['status'])->toBe(VerificationRunStatus::FAILED)
+        ->and($result['failure_class'])->toBe(RestoreTestFailureClass::StackReadiness)
+        ->and($result['health_check'])->toBe('unhealthy')
+        ->and($result['error'])->toContain('service web is unhealthy');
 });

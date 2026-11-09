@@ -130,24 +130,6 @@ final class StackRestoreTester implements StackRestoreTesterInterface
                     break;
                 }
 
-                // Immediate unhealthy check.
-                $unhealthyService = null;
-                foreach ($services as $name => $state) {
-                    $health = $state['health'];
-                    if ($health !== null && strtolower((string) $health) === 'unhealthy') {
-                        $unhealthyService = $name;
-                        break;
-                    }
-                }
-
-                if ($unhealthyService !== null) {
-                    $failureClass = RestoreTestFailureClass::StackReadiness;
-                    $failingService = $unhealthyService;
-                    $healthCheck = 'unhealthy';
-                    $errorMessage = "service {$unhealthyService} is unhealthy";
-                    break;
-                }
-
                 // Success condition.
                 $allHealthchecksHealthy = true;
                 foreach ($services as $state) {
@@ -182,6 +164,25 @@ final class StackRestoreTester implements StackRestoreTesterInterface
                 }
 
                 if (microtime(true) >= $deadline) {
+                    // If a service is still unhealthy at the deadline, fail as unhealthy
+                    // (Docker may report unhealthy transiently while starting).
+                    $unhealthyAtDeadline = null;
+                    foreach ($services as $name => $state) {
+                        $health = $state['health'];
+                        if ($health !== null && strtolower((string) $health) === 'unhealthy') {
+                            $unhealthyAtDeadline = $name;
+                            break;
+                        }
+                    }
+
+                    if ($unhealthyAtDeadline !== null) {
+                        $failureClass = RestoreTestFailureClass::StackReadiness;
+                        $failingService = $unhealthyAtDeadline;
+                        $healthCheck = 'unhealthy';
+                        $errorMessage = "service {$unhealthyAtDeadline} is unhealthy";
+                        break;
+                    }
+
                     // Timeout: name the first not-ready service.
                     $timeoutService = null;
                     foreach ($services as $name => $state) {
