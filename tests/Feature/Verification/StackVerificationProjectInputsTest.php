@@ -1076,3 +1076,115 @@ it('marks restored true when the volume host_path is in snapshot paths and false
     expect($volumesByKey['postgres-data']['restored'])->toBeTrue()
         ->and($volumesByKey['web-cache']['restored'])->toBeFalse();
 });
+
+it('drops an unrestored bind mount: absent from bindMap, listed in droppedBinds, and logged', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // /etc/localtime is a bind mount no snapshot root covers.
+    $bindStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $dbApp->id,
+        'name' => 'localtime-bind',
+        'mount_path' => '/etc/localtime',
+        'host_path' => '/etc/localtime',
+        'mount_type' => MountType::BIND,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $bindStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 90,
+    ]);
+
+    Log::spy();
+    $capturedContext = null;
+    Log::shouldReceive('warning')
+        ->with('verification bind inputs dropped', Mockery::on(function ($context) use (&$capturedContext): bool {
+            $capturedContext = $context;
+
+            return true;
+        }));
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = makeInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), [
+        '/var/lib/docker/volumes/postgres-data/_data',
+    ]);
+
+    expect($capturedContext)->toBe(['host_paths' => ['/etc/localtime']])
+        ->and($result['bindMap'])->not->toHaveKey('/etc/localtime')
+        ->and($result['droppedBinds'])->toBe(['/etc/localtime']);
+});
+
+it('keeps a bind whose host_path is under a snapshot root in bindMap', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $bindStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $dbApp->id,
+        'name' => 'nginx-conf-bind',
+        'mount_path' => '/etc/nginx/conf.d',
+        'host_path' => '/etc/nginx/conf.d',
+        'mount_type' => MountType::BIND,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $bindStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 90,
+    ]);
+
+    Log::spy();
+    Log::shouldReceive('warning')->never()->with('verification bind inputs dropped', Mockery::any());
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = makeInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), [
+        '/etc',
+    ]);
+
+    expect($result['bindMap'])
+        ->toHaveKey('/etc/nginx/conf.d')
+        ->and($result['bindMap']['/etc/nginx/conf.d'])->toBe('/restored/etc/nginx/conf.d')
+        ->and($result['droppedBinds'])->toBe([]);
+});
+
+it('keeps the legacy bindMap when snapshotPaths is null', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $bindStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $dbApp->id,
+        'name' => 'localtime-bind',
+        'mount_path' => '/etc/localtime',
+        'host_path' => '/etc/localtime',
+        'mount_type' => MountType::BIND,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $bindStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 90,
+    ]);
+
+    Log::spy();
+    Log::shouldReceive('warning')->never()->with('verification bind inputs dropped', Mockery::any());
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = makeInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    expect($result['bindMap'])
+        ->toHaveKey('/etc/localtime')
+        ->and($result['bindMap']['/etc/localtime'])->toBe('/restored/etc/localtime')
+        ->and($result['droppedBinds'])->toBe([]);
+});

@@ -656,6 +656,7 @@ class RestoreTestRunner
                     $inputs['volumes'],
                     $inputs['envPath'],
                     $inputs['databases'],
+                    $inputs['droppedBinds'] ?? [],
                 );
             } catch (\Throwable $e) {
                 if (! $e instanceof RestoreTestStageException) {

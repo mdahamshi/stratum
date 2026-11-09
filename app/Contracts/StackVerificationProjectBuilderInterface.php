@@ -18,6 +18,7 @@ interface StackVerificationProjectBuilderInterface
      * @param  array<string, string>  $images  Map of compose service name => image for build-only services
      * @param  list<array{key: string, source: string, destination: string, ...}>  $volumes
      * @param  list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string, ...}>  $databases
+     * @param  list<string>  $droppedBinds
      * @return array{
      *     project: string,
      *     working_dir: string,
@@ -44,5 +45,6 @@ interface StackVerificationProjectBuilderInterface
         array $volumes,
         ?string $envPath,
         array $databases,
+        array $droppedBinds = [],
     ): array;
 }

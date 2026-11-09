@@ -38,6 +38,7 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
      * @return array{
      *     composeYaml: array<string, string>,
      *     bindMap: array<string, string>,
+     *     droppedBinds?: list<string>,
      *     images: array<string, string>,
      *     volumes: list<array{key: string, source: string, destination: string, restored?: bool}>,
      *     envPath: string|null,
@@ -178,7 +179,12 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         }
 
         // 7. Transform plan output to verification runner shapes
-        $bindMap = $this->transformBinds($plan['binds'], $restoredRoot);
+        $bindTransform = $this->transformBinds($plan['binds'], $restoredRoot, $snapshotPaths);
+        $bindMap = $bindTransform['bindMap'];
+        $droppedBinds = $bindTransform['droppedBinds'];
+        if ($droppedBinds !== []) {
+            Log::warning('verification bind inputs dropped', ['host_paths' => $droppedBinds]);
+        }
         $images = $this->transformImages($plan['services']);
         $volumes = $plan['volumes']; // Already in correct shape
 
@@ -219,6 +225,7 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         return [
             'composeYaml' => $composeYaml,
             'bindMap' => $bindMap,
+            'droppedBinds' => $droppedBinds,
             'images' => $images,
             'volumes' => $volumes,
             'envPath' => $envPath,
@@ -433,19 +440,48 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
     /**
      * Transform binds from plan format to verification runner format.
      *
+     * Partitions binds into those whose host_path is restored (mapped into
+     * bindMap) and those that are not (collected, deduplicated, in droppedBinds).
+     *
      * @param  list<array{host_path: string, source: string, destination: string, move: bool}>  $binds
-     * @return array<string, string> host_path => restored scratch path
+     * @param  list<string>|null  $snapshotPaths
+     * @return array{bindMap: array<string, string>, droppedBinds: list<string>}
      */
-    private function transformBinds(array $binds, string $restoredRoot): array
+    private function transformBinds(array $binds, string $restoredRoot, ?array $snapshotPaths = null): array
     {
         $bindMap = [];
+        $droppedBinds = [];
+        $seen = [];
+
         foreach ($binds as $bind) {
             $hostPath = $bind['host_path'];
-            // The plan builder uses $targetPath.$hostPath as source, which equals $restoredRoot.$hostPath
-            $bindMap[$hostPath] = $restoredRoot.$hostPath;
+
+            $restored = $snapshotPaths === null;
+            if (! $restored) {
+                foreach ($snapshotPaths as $root) {
+                    $normalizedRoot = rtrim((string) $root, '/');
+                    if ($normalizedRoot === '') {
+                        continue;
+                    }
+                    if ($hostPath === $normalizedRoot || str_starts_with($hostPath, $normalizedRoot.'/')) {
+                        $restored = true;
+                        break;
+                    }
+                }
+            }
+
+            if ($restored) {
+                // The plan builder uses $targetPath.$hostPath as source, which equals $restoredRoot.$hostPath
+                $bindMap[$hostPath] = $restoredRoot.$hostPath;
+            } else {
+                if (! isset($seen[$hostPath])) {
+                    $seen[$hostPath] = true;
+                    $droppedBinds[] = $hostPath;
+                }
+            }
         }
 
-        return $bindMap;
+        return ['bindMap' => $bindMap, 'droppedBinds' => $droppedBinds];
     }
 
     /**

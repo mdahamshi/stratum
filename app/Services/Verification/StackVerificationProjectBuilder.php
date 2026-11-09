@@ -33,6 +33,7 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
      * @param  array<string, string>  $images  Map of compose service name => image for build-only services
      * @param  list<array{key: string, source: string, destination: string, ...}>  $volumes
      * @param  list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string, ...}>  $databases
+     * @param  list<string>  $droppedBinds
      * @return array{
      *     project: string,
      *     working_dir: string,
@@ -61,6 +62,7 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
         array $volumes,
         ?string $envPath,
         array $databases,
+        array $droppedBinds = [],
     ): array {
         if ($subject->kind !== RestoreTestSubjectKind::Stack) {
             throw new RuntimeException('stack verification project requires a Stack subject');
@@ -125,6 +127,7 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
         $this->bundle->stage($server, $project, [
             'working_dir' => $workingDir,
             'bind_map' => $bindMap,
+            'dropped_binds' => $droppedBinds,
             'images' => $images,
             'network' => $slug.'-net',
             'volumes' => $this->verificationVolumeNames($volumes),

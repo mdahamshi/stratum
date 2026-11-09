@@ -839,3 +839,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-819 Store long plan-item reasons without truncation
 - 2026-11-09 task-820 Keep score detail panels open across verification polling
 - 2026-11-09 task-821 Extract the restored-volume rule into one module
+- 2026-11-09 task-835 Drop unrestored binds from stack verification

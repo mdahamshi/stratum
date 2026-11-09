@@ -531,3 +531,33 @@ it('stages a non-restored volume as name-only and a restored volume with bind dr
         ->and($override['volumes']['restored_vol']['name'])->toBe($project['slug'].'_restored_vol')
         ->and($override['volumes']['restored_vol']['driver_opts']['device'])->toBe('/mnt/restore/run-1/srv/myapp/restored');
 });
+
+it('drops unrestored bind mounts in the staged verification compose while restoring rewritten binds', function (): void {
+    $composePath = '/mnt/restore/run-1/srv/myapp/docker-compose.yml';
+    $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - /etc/localtime:/etc/localtime:ro\n      - ./data:/app/data\n";
+
+    $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+
+    $project = $builder->build(
+        Server::factory()->make(['id' => 7]),
+        makeVerificationStackSubject(),
+        42,
+        '/mnt/restore/run-1',
+        [$composePath => $yaml],
+        ['/etc/localtime' => '/mnt/restore/run-1/etc/localtime', '/srv/myapp/data' => '/mnt/restore/run-1/srv/myapp/data'],
+        ['web' => 'nginx:latest'],
+        [],
+        null,
+        [],
+        ['/etc/localtime'],
+    );
+
+    $stagedPath = '/mnt/restore/run-1/verification/compose/docker-compose.yml';
+    expect($executor->files)->toHaveKey($stagedPath);
+    $staged = Yaml::parse($executor->files[$stagedPath]);
+
+    expect($staged['services']['web']['volumes'])->toBe([
+        '/mnt/restore/run-1/srv/myapp/data:/app/data',
+    ]);
+});

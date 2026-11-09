@@ -59,6 +59,11 @@ class DeployComposeRewriter
             ? $options['images']
             : [];
 
+        $rawDroppedBinds = array_key_exists('dropped_binds', $options) && is_array($options['dropped_binds'])
+            ? $options['dropped_binds']
+            : [];
+        $droppedBinds = array_values(array_filter($rawDroppedBinds, 'is_string'));
+
         $data = $this->parseCompose($yaml, $sourcePath);
         if (! is_array($data) || ! isset($data['services']) || ! is_array($data['services'])) {
             return $yaml;
@@ -93,7 +98,7 @@ class DeployComposeRewriter
             $data['services'][$name]['networks'] = [$network];
 
             // Rewrite bind sources through the bind map.
-            $data['services'][$name] = $this->rewriteServiceBinds($data['services'][$name], $workingDir, $bindMap, $sortedKeys);
+            $data['services'][$name] = $this->rewriteServiceBinds($data['services'][$name], $workingDir, $bindMap, $sortedKeys, $droppedBinds);
 
             // Per-service caps.
             if ($memLimit !== null) {
@@ -269,13 +274,37 @@ class DeployComposeRewriter
      * @param  array<string, mixed>  $service
      * @param  array<string, string>  $bindMap
      * @param  array<int, string>  $sortedKeys
+     * @param  list<string>  $droppedBinds
      * @return array<string, mixed>
      */
-    private function rewriteServiceBinds(array $service, string $workingDir, array $bindMap, array $sortedKeys): array
+    private function rewriteServiceBinds(array $service, string $workingDir, array $bindMap, array $sortedKeys, array $droppedBinds = []): array
     {
         if (! isset($service['volumes']) || ! is_array($service['volumes'])) {
             return $service;
         }
+
+        // Remove volume entries whose resolved source is a dropped (unrestored) bind,
+        // before the bind-map rewrite. Rebuild with sequential keys.
+        $filtered = [];
+        foreach ($service['volumes'] as $volume) {
+            if (is_string($volume)) {
+                $parts = explode(':', $volume, 3);
+                if (count($parts) >= 2 && $this->isDroppedSource($parts[0], $workingDir, $droppedBinds)) {
+                    continue;
+                }
+                $filtered[] = $volume;
+
+                continue;
+            }
+            if (is_array($volume) && isset($volume['type']) && $volume['type'] === 'bind') {
+                $source = $volume['source'] ?? null;
+                if (is_string($source) && $this->isDroppedSource($source, $workingDir, $droppedBinds)) {
+                    continue;
+                }
+            }
+            $filtered[] = $volume;
+        }
+        $service['volumes'] = $filtered;
 
         foreach ($service['volumes'] as $i => $volume) {
             if (is_string($volume)) {
@@ -368,6 +397,47 @@ class DeployComposeRewriter
 
         if ($isPathLikeRelative) {
             throw new RuntimeException("unmatched relative bind source \"{$source}\" for project");
+        }
+
+        return false;
+    }
+
+    /**
+     * Determine whether a volume source resolves to a dropped (unrestored) bind path.
+     *
+     * @param  list<string>  $droppedBinds
+     */
+    private function isDroppedSource(string $source, string $workingDir, array $droppedBinds): bool
+    {
+        if ($droppedBinds === []) {
+            return false;
+        }
+
+        $isAbsolutePath = str_starts_with($source, '/');
+        $isNamedVolume = ! $isAbsolutePath && ! str_contains($source, '/') && ! str_starts_with($source, '.') && ! str_starts_with($source, '..');
+        if ($isNamedVolume) {
+            return false;
+        }
+
+        $normalizedSource = $source;
+        if (! $isAbsolutePath) {
+            if ($workingDir === '') {
+                return false;
+            }
+            $normalizedSource = $this->normalizePath($workingDir, $source);
+        }
+
+        foreach ($droppedBinds as $dropped) {
+            $dropped = rtrim((string) $dropped, '/');
+            if ($dropped === '') {
+                continue;
+            }
+            if ($normalizedSource === $dropped) {
+                return true;
+            }
+            if (str_starts_with($normalizedSource, $dropped.'/')) {
+                return true;
+            }
         }
 
         return false;
