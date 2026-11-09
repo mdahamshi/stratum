@@ -2057,6 +2057,19 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
         'runtime_env' => ['NGINX_PORT=80'],
     ]);
 
+    // A third service whose data volume is NOT in $snapshotPaths, so its db
+    // dump must be restored from the backup.
+    $thirdApplication = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/redis:latest',
+        'name' => 'cache',
+        'container_name' => 'cache',
+        'compose_project' => 'include-stack',
+        'compose_working_dir' => '/opt/include-stack',
+        'compose_service' => 'cache',
+        'runtime_env' => ['REDIS_PASSWORD=secret'],
+    ]);
+
     $firstApplication = $application;
     $firstApplication->update([
         'name' => 'db',
@@ -2140,6 +2153,13 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
                     'dump_path' => '/var/tmp/stratum/dumps/include-stack/db.sql.gz',
                     'status' => 'ok',
                 ],
+                [
+                    'compose_project' => 'include-stack',
+                    'service' => 'cache',
+                    'container_name' => 'cache',
+                    'dump_path' => '/var/tmp/stratum/dumps/include-stack/cache.sql.gz',
+                    'status' => 'ok',
+                ],
             ],
             'snapshot' => ['snapshot_id' => 'abc123', 'paths' => $snapshotPaths],
         ],
@@ -2155,7 +2175,7 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
                 kind: RestoreTestSubjectKind::Stack,
                 key: $stackKey,
                 displayName: 'Include Stack',
-                applications: collect([$firstApplication, $secondApplication]),
+                applications: collect([$firstApplication, $secondApplication, $thirdApplication]),
                 size: 1024 * 1024 * 1024,
             ),
         ]));
@@ -2305,6 +2325,10 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
 
     // 2. DB dump should NOT be included because the db volume IS in snapshot paths
     expect($includes)->not->toContain('/var/tmp/stratum/dumps/include-stack/db.sql.gz');
+
+    // 2b. A db_dumps entry whose service's data volume is absent from
+    // $snapshotPaths MUST have its dump_path included.
+    expect($includes)->toContain('/var/tmp/stratum/dumps/include-stack/cache.sql.gz');
 
     // 3. Docker volume paths should be included (from storage items)
     expect($includes)->toContain('/var/lib/docker/volumes/postgres-data/_data')
