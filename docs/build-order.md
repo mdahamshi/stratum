@@ -831,3 +831,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-805 Model production snapshot roots in the stack runner fixtures
 - 2026-11-09 task-810 Pin the snapshot-root containment boundaries
 - 2026-11-09 task-811 Pin the absent DB volume fallback to the dump
+- 2026-11-09 task-812 Pin the stack prepare target and parent mount

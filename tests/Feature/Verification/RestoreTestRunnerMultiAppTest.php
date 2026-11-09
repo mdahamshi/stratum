@@ -1013,8 +1013,12 @@ it('a two-service stack unit is prepared as one stack + two children, booted onc
     $run->refresh();
 
     // The scratch-target preparation (chown) runs before the restic restore.
+    $stackId = VerificationRunStack::where('verification_run_id', $run->id)->value('id');
+    $stackTarget = '/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-'.$stackId;
+    $stackParent = dirname($stackTarget);
     $prepIndex = array_search(true, array_map(
-        fn (string $command): bool => str_contains($command, 'chown'),
+        fn (string $command): bool => str_contains($command, $stackTarget)
+            && str_contains($command, "-v '{$stackParent}':'{$stackParent}'"),
         $executed,
     ), true);
     $restoreIndex = array_search(true, array_map(
