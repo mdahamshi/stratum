@@ -349,6 +349,20 @@ function jobCannedRestoreTestExecutor(
                 return new CommandResult(0, '');
             }
 
+            // SSH user id probes used to chown the scratch top levels.
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            // Best-effort root-container preparation of the scratch target.
+            if (str_contains($command, 'docker run --rm') && str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 

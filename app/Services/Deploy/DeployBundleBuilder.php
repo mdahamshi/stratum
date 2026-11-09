@@ -97,8 +97,14 @@ class DeployBundleBuilder
             }
         }
 
-        // 5. Move volume data (same conditional logic as move=true binds)
+        // 5. Move volume data (same conditional logic as move=true binds).
+        // When destination === source (verification volumes whose restored source
+        // path is mounted directly) there is nothing to move — skip.
         foreach ($project['volumes'] as $volume) {
+            if ($volume['destination'] === $volume['source']) {
+                continue;
+            }
+
             $cmd = 'if [ -e '.ShellQuote::quote($volume['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($volume['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($volume['destination'])).' && mv '.ShellQuote::quote($volume['source']).' '.ShellQuote::quote($volume['destination']).'; else true; fi';
             $this->executeChecked($target, $cmd);
         }

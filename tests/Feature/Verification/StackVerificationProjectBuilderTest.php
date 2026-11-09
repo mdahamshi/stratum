@@ -151,6 +151,12 @@ it('copies the restored .env and carries volumes and databases into the project 
         'source' => '/mnt/restore/run-1/srv/myapp/dbdata',
         'destination' => '/mnt/restore/run-1/verification/volumes/db-data',
     ]];
+
+    $expectedVolumes = [[
+        'key' => 'db_data',
+        'source' => '/mnt/restore/run-1/srv/myapp/dbdata',
+        'destination' => '/mnt/restore/run-1/srv/myapp/dbdata',
+    ]];
     $databases = [[
         'service' => 'db',
         'engine' => 'postgres',
@@ -180,7 +186,7 @@ it('copies the restored .env and carries volumes and databases into the project 
         'source' => $envPath,
         'destination' => $composeDir.'/.env',
     ])
-        ->and($project['volumes'])->toBe($volumes)
+        ->and($project['volumes'])->toBe($expectedVolumes)
         ->and($project['databases'])->toBe($databases)
         ->and($project['verification'])->toBeTrue();
 
@@ -196,8 +202,10 @@ it('copies the restored .env and carries volumes and databases into the project 
         ->and($override['volumes']['db_data']['driver_opts'])->toBe([
             'type' => 'none',
             'o' => 'bind',
-            'device' => '/mnt/restore/run-1/verification/volumes/db-data',
+            'device' => '/mnt/restore/run-1/srv/myapp/dbdata',
         ]);
+
+    expect(collect($executor->commands)->contains(fn (string $command): bool => str_contains($command, ' mv ')))->toBeFalse();
 });
 
 it('includes the server id and run id in the slug so each run is unique', function (): void {

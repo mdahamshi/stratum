@@ -93,6 +93,19 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
             $services[] = ['name' => $name, 'image' => $image, 'engine' => null];
         }
 
+        // Map each volume's destination to its source so DeployBundleBuilder::stage()
+        // step 5 sees destination === source and skips moving root-owned restored
+        // volume data; verificationVolumeNames() then mounts the restored source
+        // path directly.
+        $volumes = array_map(
+            static function (array $volume): array {
+                $volume['destination'] = $volume['source'];
+
+                return $volume;
+            },
+            $volumes,
+        );
+
         $project = [
             'project' => $projectName,
             'working_dir' => $workingDir,

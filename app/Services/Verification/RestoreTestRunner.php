@@ -562,6 +562,26 @@ class RestoreTestRunner
         $passed = false;
         $result = null;
 
+        $scratchRoot = $this->buildScratchRoot($server);
+        $runDir = $this->buildScratchTarget($server, $run);
+
+        try {
+            $uid = trim($this->executor->execute($server, 'id -u')->stdout);
+            $gid = trim($this->executor->execute($server, 'id -g')->stdout);
+
+            $scratchRootQuoted = ShellQuote::quote($scratchRoot);
+            $runDirQuoted = ShellQuote::quote($runDir);
+            $targetQuoted = ShellQuote::quote($target);
+            $imageQuoted = ShellQuote::quote((string) config('backup.restic_image'));
+
+            $inner = "mkdir -p {$targetQuoted} && chown {$uid}:{$gid} {$scratchRootQuoted} {$runDirQuoted} {$targetQuoted}";
+            $preparationCommand = "docker run --rm -v {$scratchRootQuoted}:{$scratchRootQuoted} --entrypoint sh {$imageQuoted} -c ".ShellQuote::quote($inner);
+
+            $this->executor->execute($server, $preparationCommand);
+        } catch (\Throwable) {
+            // Best-effort.
+        }
+
         try {
             try {
                 $this->resticWrapper->restore($server, $backup->snapshot_id, $target, $env, $includes, null, function () use ($run): void {

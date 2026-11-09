@@ -1010,6 +1010,21 @@ it('a two-service stack unit is prepared as one stack + two children, booted onc
 
     $run->refresh();
 
+    // The scratch-target preparation (chown) runs before the restic restore.
+    $prepIndex = array_search(true, array_map(
+        fn (string $command): bool => str_contains($command, 'chown'),
+        $executed,
+    ), true);
+    $restoreIndex = array_search(true, array_map(
+        fn (string $command): bool => str_contains($command, 'restic/restic')
+            && str_contains($command, 'restore')
+            && str_contains($command, '--target'),
+        $executed,
+    ), true);
+    expect($prepIndex)->not->toBeFalse()
+        ->and($restoreIndex)->not->toBeFalse()
+        ->and($prepIndex)->toBeLessThan($restoreIndex);
+
     // One stack row created
     $stack = VerificationRunStack::where('verification_run_id', $run->id)->first();
     expect($stack)->not->toBeNull()
