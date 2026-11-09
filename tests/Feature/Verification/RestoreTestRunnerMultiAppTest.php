@@ -4326,3 +4326,258 @@ it('scopes stack restore includes to the subject project', function (): void {
     expect($restoreCmd)->toContain("--include '/var/tmp/stratum/1/1/compose/stack/docker-compose.yml'")
         ->and($restoreCmd)->not->toContain("--include '/var/tmp/stratum/1/1/compose/foreign/docker-compose.yml'");
 });
+
+it('pins the absent DB volume fallback to the dump (task-811)', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    // Remove the storage item created by the fixture for this application
+    StorageItem::where('application_id', $application->id)->delete();
+
+    // Create a second application in the same compose project (stack)
+    $secondApplication = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/nginx:latest',
+        'name' => 'web',
+        'container_name' => 'web',
+        'compose_project' => 'my-stack',
+        'compose_working_dir' => '/opt/stack',
+        'compose_service' => 'web',
+        'runtime_env' => ['NGINX_PORT=80'],
+    ]);
+
+    $firstApplication = $application;
+    $firstApplication->update([
+        'name' => 'db',
+        'container_name' => 'db',
+        'compose_project' => 'my-stack',
+        'compose_working_dir' => '/opt/stack',
+        'compose_service' => 'db',
+        'runtime_env' => ['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data'],
+    ]);
+
+    // Create ComposeStack record
+    ComposeStack::factory()->create([
+        'server_id' => $server->id,
+        'compose_project' => 'my-stack',
+        'compose_working_dir' => '/opt/stack',
+        'name_override' => 'My Stack',
+    ]);
+
+    // Storage items for both apps
+    $dbStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $firstApplication->id,
+        'name' => 'postgres-data',
+        'mount_path' => '/var/lib/postgresql/data',
+        'host_path' => '/var/lib/docker/volumes/postgres-data/_data',
+        'docker_volume_name' => 'postgres-data',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 1024 * 1024 * 1024,
+    ]);
+
+    $webStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $secondApplication->id,
+        'name' => 'nginx-cache',
+        'mount_path' => '/var/cache/nginx',
+        'host_path' => '/var/lib/docker/volumes/nginx-cache/_data',
+        'docker_volume_name' => 'nginx-cache',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 512 * 1024 * 1024,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $dbStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $webStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 90,
+    ]);
+
+    // Update backup manifest with compose files and db_dumps.
+    // The DB volume _data path is deliberately ABSENT from the snapshot paths.
+    $backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'my-stack',
+                    'working_dir' => '/opt/stack',
+                    'files' => ['/var/tmp/stratum/1/1/compose/stack/docker-compose.yml', '/var/tmp/stratum/1/1/compose/stack/.env'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [
+                [
+                    'compose_project' => 'my-stack',
+                    'service' => 'db',
+                    'container_name' => 'db',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/my-stack/db.sql.gz',
+                    'status' => 'ok',
+                ],
+            ],
+            'snapshot' => ['snapshot_id' => 'abc123', 'paths' => [
+                '/var/tmp/stratum/1/1/compose',
+                '/var/tmp/stratum/1/1/dumps',
+                '/var/lib/docker/volumes/nginx-cache/_data',
+            ]],
+        ],
+    ]);
+
+    // Mock selector to return a Stack subject with both applications
+    $stackKey = "my-stack\0/opt/stack";
+    $mockSelector = Mockery::mock(RestoreTestSubjectSelector::class);
+    $mockSelector->shouldReceive('selectUnits')
+        ->with(Mockery::type(Server::class))
+        ->andReturn(collect([
+            new RestoreTestSubject(
+                kind: RestoreTestSubjectKind::Stack,
+                key: $stackKey,
+                displayName: 'My Stack',
+                applications: collect([$firstApplication, $secondApplication]),
+                size: 1024 * 1024 * 1024,
+            ),
+        ]));
+
+    // Create fake services
+    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilderInterface::class);
+    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooterInterface::class);
+    $fakeDatabaseBooter->shouldReceive('boot')
+        ->once()
+        ->with(
+            Mockery::type(Server::class),
+            Mockery::type('array'),
+            ['db' => false]
+        )
+        ->andReturn(null);
+    $fakeRestoreTester = Mockery::mock(StackRestoreTesterInterface::class);
+
+    $fakeProjectBuilder->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'slug' => 'stratum-verify-'.$server->getKey().'-'.$run->getKey().'-my-stack',
+            'deploy_path' => '/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/verification',
+            'compose_dir' => '/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/verification/compose',
+            'services' => [
+                ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+                ['name' => 'web', 'image' => 'nginx:latest', 'engine' => null],
+            ],
+            'volumes' => [
+                ['key' => 'postgres-data', 'source' => '/restored/postgres-data', 'destination' => '/var/lib/postgresql/data'],
+                ['key' => 'nginx-cache', 'source' => '/restored/nginx-cache', 'destination' => '/var/cache/nginx'],
+            ],
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'postgres',
+                    'user' => 'postgres',
+                    'password' => 'secret',
+                    'dump_source' => '/restored/dumps/my-stack/db.sql.gz',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+            'env' => ['source' => '/restored/.env', 'destination' => '/deploy/compose/.env'],
+        ]);
+
+    $fakeRestoreTester->shouldReceive('run')
+        ->once()
+        ->andReturn([
+            'status' => VerificationRunStatus::PASSED,
+            'health_check' => 'healthy',
+            'rto_seconds' => 45,
+            'services' => [
+                'db' => ['state' => 'running', 'health' => 'healthy', 'exit' => 0, 'exit_code' => 0],
+                'web' => ['state' => 'running', 'health' => 'healthy', 'exit' => 0, 'exit_code' => 0],
+            ],
+            'error' => null,
+            'failure_class' => null,
+        ]);
+
+    // Mock StackVerificationProjectInputs
+    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputsInterface::class);
+    $fakeProjectInputs->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'composeYaml' => [
+                '/restored/opt/stack/docker-compose.yml' => 'version: "3"',
+                '/restored/opt/stack/.env' => 'VAR=value',
+            ],
+            'bindMap' => [],
+            'images' => [
+                'db' => 'postgres:15',
+                'web' => 'nginx:latest',
+            ],
+            'volumes' => [
+                ['key' => 'postgres-data', 'source' => '/restored/postgres-data', 'destination' => '/var/lib/postgresql/data'],
+                ['key' => 'nginx-cache', 'source' => '/restored/nginx-cache', 'destination' => '/var/cache/nginx'],
+            ],
+            'envPath' => '/restored/opt/stack/.env',
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'postgres',
+                    'user' => 'postgres',
+                    'password' => 'secret',
+                    'dump_source' => '/restored/dumps/my-stack/db.sql.gz',
+                    'dump_mount' => '/stratum-dumps',
+                    'volume_keys' => ['postgres-data'],
+                    'volume_declarations' => ['postgres-data' => ['external' => false]],
+                ],
+            ],
+            'projectName' => 'my-stack',
+            'workingDir' => '/opt/stack',
+        ]);
+
+    $executed = [];
+    $executor = jobCannedRestoreTestExecutor($server, $executed, [
+        'snapshot_paths' => [
+            '/var/tmp/stratum/1/1/compose',
+            '/var/tmp/stratum/1/1/dumps',
+            '/var/lib/docker/volumes/nginx-cache/_data',
+        ],
+    ]);
+
+    $runner = new RestoreTestRunner(
+        $executor,
+        new ResticRepository,
+        new ResticWrapper($executor),
+        new RestoreSafetyChecker,
+        new ScratchRetentionSweeper($executor),
+        new RestoreTreeRetention($executor),
+        app(AuditLogger::class),
+        makeCalculator(),
+        $mockSelector,
+        null,
+        new ExecutionAlerts,
+        $fakeProjectBuilder,
+        $fakeDatabaseBooter,
+        $fakeRestoreTester,
+        $fakeProjectInputs,
+    );
+
+    runShippedRestoreTest($runner, $run);
+
+    $run->refresh();
+
+    $restoreCmd = collect($executed)->first(function (string $command): bool {
+        return str_contains($command, 'restic/restic')
+            && str_contains($command, 'restore')
+            && str_contains($command, '--target');
+    });
+
+    expect($restoreCmd)->not->toBeNull()
+        ->and($restoreCmd)->toContain('/var/tmp/stratum/1/1/dumps/my-stack/db.sql.gz');
+});
