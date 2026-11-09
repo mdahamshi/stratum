@@ -778,7 +778,7 @@ it('removes the scratch target after a PASSED run', function (): void {
 
     // Exactly one removal, and it is this run's own scratch tree
     expect($removals)->toHaveCount(1)
-        ->and($removals->first())->toBe("docker run --rm -v '" . dirname($target) . "':'" . dirname($target) . "' --entrypoint rm 'restic/restic:0.19.1' -rf '{$target}'");
+        ->and($removals->first())->toBe("docker run --rm -v '".dirname($target)."':'".dirname($target)."' --entrypoint rm 'restic/restic:0.19.1' -rf '{$target}'");
 });
 
 it('retains the scratch target on FAILED per retention config', function (): void {
@@ -823,7 +823,7 @@ it('removes the scratch target on FAILED when retention is zero', function (): v
 
     $target = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}/{$application->getKey()}";
     expect(collect($executed)->filter(fn ($c) => str_contains($c, '--entrypoint rm'))->values()->all())
-        ->toBe(["docker run --rm -v '" . dirname($target) . "':'" . dirname($target) . "' --entrypoint rm 'restic/restic:0.19.1' -rf '{$target}'"]);
+        ->toBe(["docker run --rm -v '".dirname($target)."':'".dirname($target)."' --entrypoint rm 'restic/restic:0.19.1' -rf '{$target}'"]);
 });
 
 it('removes the scratch target on health timeout when retention is zero', function (): void {
@@ -845,7 +845,7 @@ it('removes the scratch target on health timeout when retention is zero', functi
 
     $target = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}/{$application->getKey()}";
     expect(collect($executed)->filter(fn ($c) => str_contains($c, '--entrypoint rm'))->values()->all())
-        ->toBe(["docker run --rm -v '" . dirname($target) . "':'" . dirname($target) . "' --entrypoint rm 'restic/restic:0.19.1' -rf '{$target}'"]);
+        ->toBe(["docker run --rm -v '".dirname($target)."':'".dirname($target)."' --entrypoint rm 'restic/restic:0.19.1' -rf '{$target}'"]);
 });
 
 it('sweeps expired scratch trees left by earlier runs', function (): void {
@@ -866,7 +866,7 @@ it('sweeps expired scratch trees left by earlier runs', function (): void {
         ->and($find)->toStartWith("find '/var/tmp/stratum/restores/scratch-test/{$server->getKey()}'")
         ->and($find)->toContain('-mtime +'.config('restore.scratch_failed_retention_days'))
         ->and(collect($executed)->filter(fn ($c) => str_contains($c, '--entrypoint rm'))->all())
-        ->toContain("docker run --rm -v '" . dirname($expired) . "':'" . dirname($expired) . "' --entrypoint rm 'restic/restic:0.19.1' -rf '{$expired}'");
+        ->toContain("docker run --rm -v '".dirname($expired)."':'".dirname($expired)."' --entrypoint rm 'restic/restic:0.19.1' -rf '{$expired}'");
 });
 
 /*

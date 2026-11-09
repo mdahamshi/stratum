@@ -81,6 +81,19 @@ function cannedRestoreExecutor(
                 }
             }
 
+            // RootTree prepare (uid/gid probes + root-container boundary)
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
+
             // restic cache dir creation before an ls probe
             if (str_starts_with($command, 'mkdir -p ')) {
                 return new CommandResult(0, '');
@@ -89,6 +102,19 @@ function cannedRestoreExecutor(
             // docker rm -f cleanup
             if (str_starts_with($command, 'docker rm -f')) {
                 return $config['docker_rm'];
+            }
+
+            // RootTree prepare (uid/gid probes + root-container boundary)
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
             }
 
             // rm -rf of a restored tree (retention teardown)
@@ -230,6 +256,19 @@ function cannedCrossHostRestoreExecutor(
             // docker rm -f cleanup
             if (str_starts_with($command, 'docker rm -f')) {
                 return $config['docker_rm'];
+            }
+
+            // RootTree prepare (uid/gid probes + root-container boundary)
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
             }
 
             // rm -rf of a restored tree (retention teardown)
@@ -500,7 +539,7 @@ it('removes the partial target tree after a FAILED restore', function (): void {
     // down, because a partial tree is never the data the user asked for.
     expect($restore->status)->toBe(RestoreStatus::FAILED)
         ->and(collect($executed)->filter(fn ($c) => str_contains($c, '--entrypoint rm'))->values()->all())
-        ->toBe(["docker run --rm -v '" . dirname($target) . "':'" . dirname($target) . "' --entrypoint rm 'restic/restic:0.19.1' -rf '{$target}'"]);
+        ->toBe(["docker run --rm -v '".dirname($target)."':'".dirname($target)."' --entrypoint rm 'restic/restic:0.19.1' -rf '{$target}'"]);
 });
 
 it('leaves the target tree in place after a COMPLETED restore', function (): void {
@@ -620,7 +659,7 @@ it('restore timeout: kills container and marks FAILED', function (): void {
         // A restore killed mid-flight leaves a partial tree behind: the finally
         // removes it too, not just the container.
         ->and(collect($executed)->filter(fn ($c) => str_contains($c, '--entrypoint rm'))->values()->all())
-        ->toBe(["docker run --rm -v '" . dirname($target) . "':'" . dirname($target) . "' --entrypoint rm 'restic/restic:0.19.1' -rf '{$target}'"]);
+        ->toBe(["docker run --rm -v '".dirname($target)."':'".dirname($target)."' --entrypoint rm 'restic/restic:0.19.1' -rf '{$target}'"]);
 });
 
 describe('Cross-host restore (target_server_id set)', function (): void {
@@ -786,7 +825,7 @@ describe('Cross-host restore (target_server_id set)', function (): void {
 
         // 3. Partial-target-tree `rm -rf` teardown executes on TARGET host and never on SOURCE host
         $teardownCommands = collect($targetExecuted)->filter(fn ($c) => str_contains($c, '--entrypoint rm'))->values()->all();
-        expect($teardownCommands)->toBe(["docker run --rm -v '" . dirname($expectedTarget) . "':'" . dirname($expectedTarget) . "' --entrypoint rm 'restic/restic:0.19.1' -rf '{$expectedTarget}'"]);
+        expect($teardownCommands)->toBe(["docker run --rm -v '".dirname($expectedTarget)."':'".dirname($expectedTarget)."' --entrypoint rm 'restic/restic:0.19.1' -rf '{$expectedTarget}'"]);
         expect(collect($sourceExecuted)->filter(fn ($c) => str_contains($c, '--entrypoint rm'))->count())->toBe(0);
     });
 

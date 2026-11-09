@@ -83,6 +83,8 @@ Violating them isn't a style issue — it breaks the domain model.
 10. **Disk Layout Advisor output is a reviewable script, never an auto-executed action.**
     Don't wire up live Proxmox API execution — v1 scope is generate + document only.
 
+11. **Root-written host trees: prepare boundaries, preserve data ownership, remove via a root container.** Any tree a root container writes (restic restores/backups) has SSH-user-writable boundary directories and snapshot-owned data. Prepare boundaries with the shared `RootTree` service (`mkdir -p` + non-recursive `chown` through a root container); never `chown` recursively, never run restic as the SSH user, and remove root-written trees through `RootTree`. The service owns the protocol. This covers backup, restore, and verification trees.
+
 ## Things explicitly out of scope — don't build these unprompted
 
 From `roadmap.md` "Deliberately deferred":

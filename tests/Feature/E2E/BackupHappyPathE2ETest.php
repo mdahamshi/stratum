@@ -101,15 +101,19 @@ it('S1 asserts the exact command sequence for a run with one database', function
 
     // 0. Pre-create the dumps staging directory as the SSH user (docker creates
     //    nonexistent bind-mount sources as root, which broke the non-root compose
-    //    mkdir and cleanup rm -rf). This command is now first.
-    expect($commands[0])->toBe("mkdir -p '{$staging}'");
+    //    mkdir and cleanup rm -rf). Routed through RootTree: uid/gid probes
+    //    followed by the root-container preparation command.
+    expect($commands[0])->toBe('id -u')
+        ->and($commands[1])->toBe('id -g')
+        ->and($commands[2])->toStartWith('docker run --rm')
+        ->and($commands[2])->toContain('--entrypoint sh');
 
     // 1. Detection: the ID list first, then ONE inspect per line of JSON.
     //    Splitting the JSON on whitespace instead would fragment it (see the
     //    comment on BackupRunner::detectDatabases).
-    expect($commands[1])->toBe('docker ps -q')
-        ->and($commands[2])->toStartWith("docker inspect --format '{{json .}}' ")
-        ->and($commands[2])->toEndWith(WireFixtures::containerId('app:pg-main'));
+    expect($commands[3])->toBe('docker ps -q')
+        ->and($commands[4])->toStartWith("docker inspect --format '{{json .}}' ")
+        ->and($commands[4])->toEndWith(WireFixtures::containerId('app:pg-main'));
 
     // 2. The dump sidecar: named after the TARGET CONTAINER (not the image
     //    slug — two postgres containers share slug `postgres`), pre-cleaned,
@@ -361,11 +365,13 @@ it('S5 quotes database credentials so shell metacharacters cannot execute', func
     ));
 
     // This scenario has NO compose apps. The dumps staging dir is pre-created
-    // (mkdir -p), then compose staging creates the base mkdir -p (no project mkdir).
-    // Cleanup runs for both staging and compose dirs (2 rm -rf).
-    // Plus the dump file verification (test -f).
-    expect($shellShaped)->toHaveCount(5)
-        ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'mkdir -p ')))->toHaveCount(2)
+    // via RootTree (id -u, id -g, then a docker run), then compose staging
+    // creates the base mkdir -p (no project mkdir). Cleanup runs for both
+    // staging and compose dirs (2 rm -rf). Plus the dump file verification
+    // (test -f).
+    expect($shellShaped)->toHaveCount(6)
+        ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'id -')))->toHaveCount(2)
+        ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'mkdir -p ')))->toHaveCount(1)
         ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'test -f ')))->toHaveCount(1)
         ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'rm -rf ')))->toHaveCount(2);
 });

@@ -68,6 +68,19 @@ function cannedFailingBackupExecutor(Server $server, array &$executed): array
         ->andReturnUsing(function ($srv, $command) use ($defaults, &$executed): CommandResult {
             $executed[] = $command;
 
+            // RootTree prepare (uid/gid probes + root-container boundary)
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
+
             if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $defaults['docker_ps']);
             }
@@ -313,9 +326,9 @@ it('leaves a CANCELED row CANCELED when the run is canceled mid-run, with no fai
     $executor = Mockery::mock(ServerExecutor::class);
     $executor->shouldReceive('execute')->andReturnUsing(function ($srv, $command) use (&$executed, $backup) {
         $executed[] = $command;
-        // The first SSH command (staging mkdir) runs right after adoption:
+        // The first SSH command (RootTree's uid probe) runs right after adoption:
         // simulate the operator canceling mid-run, then the run failing.
-        if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
+        if ($command === 'id -u') {
             $backup->update(['status' => BackupStatus::CANCELED]);
             throw new RuntimeException('simulated failure after operator cancel');
         }

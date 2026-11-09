@@ -112,6 +112,19 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
+            // RootTree prepare (uid/gid probes + root-container boundary)
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
+
             // docker ps -q
             if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
@@ -439,6 +452,19 @@ JSON,
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
+
+            // RootTree prepare (uid/gid probes + root-container boundary)
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
 
             // docker ps -q
             if (str_starts_with($command, 'docker ps -q')) {
@@ -956,24 +982,24 @@ JSON,
 
     expect($backup->status)->toBe(BackupStatus::COMPLETED);
 
-    // Find the index of the mkdir -p command for the dumps staging dir
-    $mkdirIndex = null;
+    // Find the index of the RootTree preparation command for the dumps staging dir
+    $prepIndex = null;
     $dumpRunIndex = null;
     foreach ($executed as $index => $command) {
-        if ($mkdirIndex === null && str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
-            $mkdirIndex = $index;
+        if ($prepIndex === null && str_contains($command, '--entrypoint sh') && str_contains($command, '/dumps')) {
+            $prepIndex = $index;
         }
         if ($dumpRunIndex === null && str_starts_with($command, 'docker run -d --name stratum-dump-')) {
             $dumpRunIndex = $index;
         }
     }
 
-    // Assert mkdir was called
-    expect($mkdirIndex)->not->toBeNull();
+    // Assert preparation was called
+    expect($prepIndex)->not->toBeNull();
     // Assert dump container was launched
     expect($dumpRunIndex)->not->toBeNull();
-    // Assert mkdir comes before the first dump container launch
-    expect($mkdirIndex)->toBeLessThan($dumpRunIndex);
+    // Assert preparation comes before the first dump container launch
+    expect($prepIndex)->toBeLessThan($dumpRunIndex);
 });
 
 it('two same-image postgres containers produce two distinct dump files, both ok', function (): void {
@@ -2097,6 +2123,19 @@ JSON,
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed, &$backupPhase, &$resticPoll, &$forgetPoll, &$snapshotsPoll): CommandResult {
             $executed[] = $command;
+
+            // RootTree prepare (uid/gid probes + root-container boundary)
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
 
             // docker ps -q
             if (str_starts_with($command, 'docker ps -q')) {
@@ -3839,7 +3878,9 @@ it('LogicException thrown when included path is a path-boundary descendant', fun
         $caught = $e;
     }
 
-    // The guard must fire before any host work: no discovery, no container launch, no restic.
+    // The guard must fire before any host work: no discovery, no container launch, no restic —
+    // and the RootTree staging-tree preparation (a docker run --entrypoint sh) counts as host
+    // work too. The preparation must not run before the plan-boundary guard.
     // (Do NOT assert $executed is empty — the finally staging cleanup emits one rm -rf.)
     $hostWork = collect($executed)->filter(
         fn ($c) => str_starts_with($c, 'docker ps')
@@ -4761,6 +4802,19 @@ JSON,
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
+
+            // RootTree prepare (uid/gid probes + root-container boundary)
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
 
             // docker ps -q
             if (str_starts_with($command, 'docker ps -q')) {

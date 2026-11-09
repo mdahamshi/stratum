@@ -288,6 +288,19 @@ final class WireHost
             return $this->rmRf(unquote($m['path']));
         }
 
+        if ($normalised === 'id -u') {
+            return new CommandResult(0, "1000\n");
+        }
+
+        if ($normalised === 'id -g') {
+            return new CommandResult(0, "1000\n");
+        }
+
+        if (str_contains($normalised, '--entrypoint sh')) {
+            // RootTree boundary preparation is a no-op on the virtual wire host
+            return new CommandResult(0, '');
+        }
+
         if (preg_match("/^mkdir -p (?<path>'.+')$/", $normalised, $m) === 1) {
             // mkdir -p is a no-op for the wire host - directories are virtual
             return new CommandResult(0, '');

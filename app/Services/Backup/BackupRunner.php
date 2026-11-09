@@ -18,6 +18,7 @@ use App\Models\Server;
 use App\Notifications\BackupCompletedWithSkipsNotification;
 use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
+use App\Services\Shared\RootTree;
 use App\Services\StorageDiscovery\ContainerMountParser;
 use App\Support\ShellQuote;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -60,6 +61,7 @@ class BackupRunner
         protected ?StaleInFlightBackupReaper $reaper = null,
         protected ExecutionAlerts $alerts = new ExecutionAlerts,
         protected ?BackupRepositoryProvisioner $provisioner = null,
+        protected ?RootTree $rootTree = null,
     ) {}
 
     /**
@@ -126,13 +128,17 @@ class BackupRunner
             $stagingDir = $this->buildStagingDir($server->getKey(), $backup->getKey());
             $composeStagingDir = $this->buildComposeStagingDir($server->getKey(), $backup->getKey());
 
+            // Get included paths from plan items (includes path-boundary guard)
+            $includedPaths = $this->getIncludedPaths($plan);
+
             // Pre-create the staging tree as the SSH user. Docker creates nonexistent
             // bind-mount sources as root, which left the staging tree root-owned and
             // broke the non-root compose mkdir and the cleanup rm -rf (user-reported 2026-10-24).
-            $this->executor->execute($server, 'mkdir -p '.ShellQuote::quote($stagingDir));
-
-            // Get included paths from plan items (includes path-boundary guard)
-            $includedPaths = $this->getIncludedPaths($plan);
+            // Routed through RootTree so the boundary directory is prepared (mkdir -p +
+            // non-recursive chown) via a root container — never chown recursively.
+            // The guard above fires first: no host container launches before the plan
+            // boundary check.
+            $this->rootTree()->prepare($server, $stagingDir);
 
             // Refresh captured runtime envs (best-effort, never throws)
             $this->refreshCapturedRuntimeEnvs($server);
@@ -382,6 +388,16 @@ class BackupRunner
     private function provisioner(): BackupRepositoryProvisioner
     {
         return $this->provisioner ??= app(BackupRepositoryProvisioner::class);
+    }
+
+    /**
+     * The RootTree service, resolved once. The constructor parameter is optional
+     * so hand-built runners keep their existing shape; production resolves it
+     * from the container (or falls back to one bound to this runner's executor).
+     */
+    private function rootTree(): RootTree
+    {
+        return $this->rootTree ??= new RootTree($this->executor);
     }
 
     /**

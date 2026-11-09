@@ -472,7 +472,7 @@ it('S19 tears down the partial tree of a FAILED restore on the executing host', 
         // The partial tree is a full-snapshot disk leak, and it is not the data
         // the user asked for, so it is removed.
         ->and($target)->not->toBeNull()
-        ->and($fixture->wire->commands())->toContain("docker run --rm -v '" . dirname($target) . "':'" . dirname($target) . "' --entrypoint rm 'restic/restic:0.19.1' -rf '{$target}'");
+        ->and($fixture->wire->commands())->toContain("docker run --rm -v '".dirname($target)."':'".dirname($target)."' --entrypoint rm 'restic/restic:0.19.1' -rf '{$target}'");
 });
 
 /**
