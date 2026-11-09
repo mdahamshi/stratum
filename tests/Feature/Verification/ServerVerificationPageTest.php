@@ -1371,3 +1371,94 @@ it('renders stack summary row with display name, status, health, RTO, failure cl
         ->and($html)->toContain('StandaloneApp')
         ->and($html)->toContain('1m30s');
 });
+
+it('shows stale-plan callout when a newer unfinalized plan exists', function (): void {
+    $f = makeVerificationPageServer();
+
+    $finalizedPlan = BackupPlan::factory()->create([
+        'server_id' => $f['server']->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+    ]);
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+    ]);
+
+    RecoveryScore::factory()->create([
+        'server_id' => $f['server']->id,
+        'verification_run_id' => $run->id,
+        'calculated_at' => now(),
+    ]);
+
+    // Newer unfinalized plan (higher id)
+    BackupPlan::factory()->create([
+        'server_id' => $f['server']->id,
+        'finalized_at' => null,
+        'blocked_reason' => null,
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.verification', $f['server']))
+        ->assertOk()
+        ->assertSeeHtml('data-test="verification-plan-stale"')
+        ->assertSee('A newer backup plan exists')
+        ->assertSee('Review and finalize the plan, then run verification to refresh the score.');
+});
+
+it('shows stale-plan callout when score predates latest finalized plan', function (): void {
+    $f = makeVerificationPageServer();
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $f['server']->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+    ]);
+
+    RecoveryScore::factory()->create([
+        'server_id' => $f['server']->id,
+        'verification_run_id' => $run->id,
+        'calculated_at' => now()->subDay(),
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.verification', $f['server']))
+        ->assertOk()
+        ->assertSeeHtml('data-test="verification-plan-stale"')
+        ->assertSee('Run verification to refresh the score.');
+});
+
+it('does not show stale-plan callout when latest plan matches score', function (): void {
+    $f = makeVerificationPageServer();
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $f['server']->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+    ]);
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+    ]);
+
+    RecoveryScore::factory()->create([
+        'server_id' => $f['server']->id,
+        'verification_run_id' => $run->id,
+        'calculated_at' => now(),
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.verification', $f['server']))
+        ->assertOk()
+        ->assertDontSeeHtml('data-test="verification-plan-stale"');
+});

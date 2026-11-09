@@ -314,6 +314,51 @@ new #[Title('Verification')] class extends Component {
     }
 
     /**
+     * The server's latest backup plan by id, regardless of state (any state).
+     */
+    #[Computed]
+    public function latestPlanAnyState(): ?BackupPlan
+    {
+        return $this->server->backupPlans()->latest('id')->first();
+    }
+
+    /**
+     * Whether the verification score is stale relative to the current plan.
+     */
+    #[Computed]
+    public function planNeedsAttention(): bool
+    {
+        $plan = $this->latestPlanAnyState;
+
+        if (!$plan instanceof BackupPlan) {
+            return false;
+        }
+
+        $latestFinalized = $this->latestPlan;
+
+        // Unfinalized or blocked plan.
+        if ($plan->finalized_at === null || $plan->blocked_reason !== null) {
+            return true;
+        }
+
+        // A different (newer) plan than the latest finalized one.
+        if (!$latestFinalized instanceof BackupPlan || $plan->id !== $latestFinalized->id) {
+            return true;
+        }
+
+        // Score predates the latest finalized plan.
+        $score = $this->score;
+
+        if ($score instanceof RecoveryScore && $score->calculated_at !== null && $latestFinalized->finalized_at !== null) {
+            if ($score->calculated_at->lt($latestFinalized->finalized_at)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Latest report for the server.
      */
     #[Computed]
@@ -359,6 +404,25 @@ new #[Title('Verification')] class extends Component {
             </x-ops.in-flight>
         @endif
     </div>
+
+    {{-- Stale plan callout (above score card) --}}
+    @if ($this->planNeedsAttention())
+        <div class="mt-8">
+            <flux:callout variant="warning" icon="exclamation-triangle" data-test="verification-plan-stale">
+                <flux:callout.text>
+                    {{ __('A newer backup plan exists — this score uses the plan finalized on :date.', ['date' => \App\Support\LocalTime::format($this->latestPlan?->finalized_at ?? $this->latestPlanAnyState?->finalized_at)]) }}
+                    @if ($this->latestPlanAnyState?->finalized_at !== null && $this->latestPlanAnyState?->id === $this->latestPlan?->id && $this->score?->calculated_at !== null && $this->latestPlan?->finalized_at !== null && $this->score->calculated_at->lt($this->latestPlan->finalized_at))
+                        {{ __('Run verification to refresh the score.') }}
+                    @else
+                        {{ __('Review and finalize the plan, then run verification to refresh the score.') }}
+                    @endif
+                </flux:callout.text>
+                <flux:link :href="route('plans.index')" wire:navigate data-test="verification-plan-stale-link">
+                    {{ __('Go to plans') }}
+                </flux:link>
+            </flux:callout>
+        </div>
+    @endif
 
     {{-- Recovery Score Card --}}
     <div class="mt-8">
