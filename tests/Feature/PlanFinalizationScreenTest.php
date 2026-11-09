@@ -11,6 +11,7 @@ use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\Classification;
+use App\Models\RecoveryScore;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
@@ -1459,4 +1460,37 @@ test('the plan page polls only while a backup is in flight', function (): void {
     $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
     expect($html)->toContain('wire:poll.3s')
         ->and($html)->toContain('data-test="in-flight-backup"');
+});
+
+test('finalizing through the plan page creates a new RecoveryScore row for the server', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $before = RecoveryScore::where('server_id', $this->server->id)->count();
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
+        ->call('finalize', $plan->id)
+        ->assertDispatched('toast', text: 'Plan finalized', variant: 'success');
+
+    $after = RecoveryScore::where('server_id', $this->server->id)->count();
+    expect($after)->toBe($before + 1);
+
+    $score = RecoveryScore::where('server_id', $this->server->id)->latest('id')->first();
+    expect($score->server_id)->toBe($this->server->id)
+        ->and($score->calculated_at)->not->toBeNull();
 });

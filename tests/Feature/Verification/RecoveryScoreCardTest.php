@@ -247,3 +247,27 @@ it('renders all six component labels', function (): void {
     $view->assertSee('Restore-safety procedure verified');
     $view->assertSee('Verified restore test passed');
 });
+
+it('renders the calculated-at line when calculated_at is set', function (): void {
+    ['score' => $score, 'plan' => $plan] = buildFixture94($this->server);
+
+    $view = $this->blade('<x-recovery-score-card :score="$score" :plan="$plan" />', [
+        'score' => $score,
+        'plan' => $plan,
+    ]);
+
+    $view->assertSee('Calculated');
+    $view->assertSee($score->calculated_at->diffForHumans());
+});
+
+it('does not render the calculated-at line when calculated_at is null', function (): void {
+    ['score' => $score, 'plan' => $plan] = buildFixture94($this->server);
+    $score->update(['calculated_at' => null]);
+
+    $view = $this->blade('<x-recovery-score-card :score="$score" :plan="$plan" />', [
+        'score' => $score->fresh(),
+        'plan' => $plan,
+    ]);
+
+    $view->assertDontSee('Calculated');
+});

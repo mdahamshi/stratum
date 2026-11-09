@@ -818,3 +818,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-798 Launch non-restored verification volumes empty and run-scoped
 - 2026-11-09 task-799 Fail clearly when a stack database has no restored volume and no dump
 - 2026-11-09 task-800 Use the storage item host path for LXC mount survival
+- 2026-11-09 task-813 Recalculate the recovery score when a plan is finalized

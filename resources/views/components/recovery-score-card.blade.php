@@ -82,6 +82,12 @@
         </div>
     @endif
 
+    @if ($score->calculated_at !== null)
+        <div class="mt-4 text-center text-xs text-zinc-400 dark:text-zinc-500">
+            {{ __('Calculated :time', ['time' => $score->calculated_at->diffForHumans()]) }}
+        </div>
+    @endif
+
     {{-- Report Actions --}}
     @if ($server !== null)
         <div class="mt-6 pt-4 border-t border-zinc-200 dark:border-zinc-700">

@@ -23,6 +23,7 @@ use App\Services\PathSignatureBuilder;
 use App\Services\PlanDiffService;
 use App\Services\PlanFinalization;
 use App\Services\PlanItemChange;
+use App\Services\Verification\RecoveryScoreCalculator;
 use App\Support\BackupQueueHealth;
 use App\Support\ByteSize;
 use App\Support\CronSchedule;
@@ -269,13 +270,15 @@ new #[Title('Backup plan')] class extends Component {
         return $this->isStackExclusion($reason) || $this->isApplicationExclusion($reason);
     }
 
-    public function finalize(int $planId, AuditLogger $audit): void
+    public function finalize(int $planId, AuditLogger $audit, RecoveryScoreCalculator $calculator): void
     {
         $plan = BackupPlan::findOrFail($planId);
         $this->authorize('update', $plan);
 
         try {
             app(PlanFinalization::class)->finalize($plan);
+
+            $calculator->calculate($this->server);
 
             $audit->record(AuditAction::PLAN_FINALIZE, AuditResult::SUCCESS, BackupPlan::class, $plan->id, $plan->server->name, ['server_id' => $plan->server_id]);
 
