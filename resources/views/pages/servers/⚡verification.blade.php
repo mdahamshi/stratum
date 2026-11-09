@@ -266,6 +266,21 @@ new #[Title('Verification')] class extends Component {
     }
 
     /**
+     * Failure details for the current score, keyed by component column.
+     *
+     * @return array<string, list<string>>
+     */
+    #[Computed]
+    public function scoreFailureDetails(): array
+    {
+        if ($this->score === null) {
+            return [];
+        }
+
+        return app(RecoveryScoreCalculator::class)->failureDetails($this->server);
+    }
+
+    /**
      * Verification runs for the server, newest first.
      *
      * @return Collection<int, VerificationRun>
@@ -427,7 +442,7 @@ new #[Title('Verification')] class extends Component {
     {{-- Recovery Score Card --}}
     <div class="mt-8">
         @if ($this->score)
-            <x-recovery-score-card :score="$this->score" :plan="$this->latestPlan" :latestReport="$this->latestReport" :server="$this->server" />
+            <x-recovery-score-card :score="$this->score" :plan="$this->latestPlan" :latestReport="$this->latestReport" :server="$this->server" :details="$this->scoreFailureDetails" />
         @else
             <flux:card class="p-6 text-center" data-test="empty-score">
                 <flux:icon.information-circle variant="mini" class="mx-auto text-zinc-400 mb-2" />

@@ -1,4 +1,4 @@
-@props(['score', 'plan' => null, 'latestReport' => null, 'server' => null])
+@props(['score', 'plan' => null, 'latestReport' => null, 'server' => null, 'details' => []])
 
 @php
     $components = [['label' => __('Backup completed'), 'column' => 'backup_completed_score'], ['label' => __('DB dump integrity'), 'column' => 'db_dump_integrity_score'], ['label' => __('Persistent volumes backed up'), 'column' => 'persistent_volumes_score'], ['label' => __('Derived data correctly excluded'), 'column' => 'derived_excluded_score'], ['label' => __('Restore-safety procedure verified'), 'column' => 'restore_safety_score'], ['label' => __('Verified restore test passed'), 'column' => 'verified_restore_score']];
@@ -56,6 +56,21 @@
                     @endif
                 </div>
             </div>
+            @if ($state === 'fail')
+                @php
+                    $detailLines = $details[$component['column']] ?? [];
+                @endphp
+                @if (is_array($detailLines) && count($detailLines) > 0)
+                    <details class="mt-1 ml-2">
+                        <summary>{{ __('Details') }}</summary>
+                        <ul class="mt-1 list-disc pl-5 text-sm text-zinc-600 dark:text-zinc-400">
+                            @foreach ($detailLines as $line)
+                                <li>{{ $line }}</li>
+                            @endforeach
+                        </ul>
+                    </details>
+                @endif
+            @endif
         @endforeach
     </div>
 

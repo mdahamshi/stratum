@@ -271,3 +271,48 @@ it('does not render the calculated-at line when calculated_at is null', function
 
     $view->assertDontSee('Calculated');
 });
+
+it('renders a Details summary and each detail line for a failing component with details', function (): void {
+    ['score' => $score, 'plan' => $plan] = buildFixture41($this->server);
+
+    $details = ['db_dump_integrity_score' => ['first detail line', 'second detail line']];
+
+    $view = $this->blade('<x-recovery-score-card :score="$score" :plan="$plan" :details="$details" />', [
+        'score' => $score,
+        'plan' => $plan,
+        'details' => $details,
+    ]);
+
+    $view->assertSee('Details');
+    $view->assertSee('first detail line');
+    $view->assertSee('second detail line');
+});
+
+it('renders no Details summary for a passing component', function (): void {
+    ['score' => $score, 'plan' => $plan] = buildFixture41($this->server);
+
+    $details = ['backup_completed_score' => ['should not render']];
+
+    $view = $this->blade('<x-recovery-score-card :score="$score" :plan="$plan" :details="$details" />', [
+        'score' => $score,
+        'plan' => $plan,
+        'details' => $details,
+    ]);
+
+    $view->assertDontSee('should not render');
+    $view->assertDontSee('Details');
+});
+
+it('renders no Details summary when the details list is empty', function (): void {
+    ['score' => $score, 'plan' => $plan] = buildFixture41($this->server);
+
+    $details = ['db_dump_integrity_score' => []];
+
+    $view = $this->blade('<x-recovery-score-card :score="$score" :plan="$plan" :details="$details" />', [
+        'score' => $score,
+        'plan' => $plan,
+        'details' => $details,
+    ]);
+
+    $view->assertDontSee('Details');
+});

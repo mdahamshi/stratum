@@ -1462,3 +1462,29 @@ it('does not show stale-plan callout when latest plan matches score', function (
         ->assertOk()
         ->assertDontSeeHtml('data-test="verification-plan-stale"');
 });
+
+it('passes the calculator details to the card for a failing score', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'rto_seconds' => 272,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+    ]);
+
+    RecoveryScore::factory()->create([
+        'server_id' => $f['server']->id,
+        'verification_run_id' => $run->id,
+        'backup_completed_score' => 0,
+        'total' => 70,
+    ]);
+
+    $this->actingAs($f['user'])
+        ->get(route('servers.verification', $f['server']))
+        ->assertOk()
+        ->assertSee('No completed backup yet.')
+        ->assertSee('Details');
+});
