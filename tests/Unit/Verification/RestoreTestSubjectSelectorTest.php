@@ -470,3 +470,35 @@ it('computes stack displayName from the full server application set when a non-p
     $expectedLabel = ApplicationNaming::projectLabels($this->server->getKey(), ApplicationNaming::factsFor($this->server->applications))[$composeProject];
     expect($unit->displayName)->toBe($expectedLabel);
 });
+
+it('expands a Stack subject to include a non-PERSISTENT non-archived service in the same compose project', function (): void {
+    $persistentApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'image' => 'ghcr.io/example/app:latest',
+        'compose_project' => 'myapp',
+        'compose_working_dir' => '/opt/myapp',
+        'compose_service' => 'app',
+    ]);
+
+    $nonPersistentApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'image' => 'ghcr.io/example/worker:latest',
+        'compose_project' => 'myapp',
+        'compose_working_dir' => '/opt/myapp',
+        'compose_service' => 'worker',
+    ]);
+
+    $item = StorageItem::factory()->forApplication($persistentApp, 'data', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 100]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $item->id]);
+
+    $result = (new RestoreTestSubjectSelector)->selectUnits($this->server);
+
+    expect($result)->toHaveCount(1);
+    $unit = $result->first();
+    expect($unit)->toBeInstanceOf(RestoreTestSubject::class);
+    expect($unit->kind)->toBe(RestoreTestSubjectKind::Stack);
+    expect($unit->applications->pluck('id')->all())->toBe([$persistentApp->id, $nonPersistentApp->id]);
+});

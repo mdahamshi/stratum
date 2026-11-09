@@ -207,6 +207,31 @@ class RestoreTestSubjectSelector
                     continue;
                 }
 
+                // Expand the Stack group to every non-archived server application
+                // sharing the same (compose_project, compose_working_dir). The
+                // matched PERSISTENT applications still drive size/ranking; only
+                // the subject's application set grows here.
+                $expandedApplications = $server->applications
+                    ->filter(function (Application $application) use ($group): bool {
+                        if ($application->archived_at !== null) {
+                            return false;
+                        }
+
+                        if ($application->compose_project !== $group['composeProject']) {
+                            return false;
+                        }
+
+                        return ComposeStack::keyFor(
+                            (string) $application->compose_project,
+                            $application->compose_working_dir,
+                        ) === $group['key'];
+                    })
+                    ->values();
+
+                if ($expandedApplications->isEmpty()) {
+                    $expandedApplications = collect($group['applications']);
+                }
+
                 // Get the computed stack label from ApplicationNaming (same as server Applications page),
                 // computed from the server's full application set (not just the matched subset).
                 $computedLabel = $fullApplicationLabels[$group['composeProject']] ?? '';
@@ -219,7 +244,7 @@ class RestoreTestSubjectSelector
                     kind: RestoreTestSubjectKind::Stack,
                     key: $group['key'],
                     displayName: $displayName,
-                    applications: collect($group['applications']),
+                    applications: collect($expandedApplications->all()),
                     size: $group['size'],
                 );
             } else {

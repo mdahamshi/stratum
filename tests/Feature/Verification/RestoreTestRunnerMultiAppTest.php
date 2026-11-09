@@ -1,5 +1,7 @@
 <?php
 
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
 use App\Contracts\StackDatabaseBooterInterface;
 use App\Contracts\StackRestoreTesterInterface;
 use App\Contracts\StackVerificationProjectBuilderInterface;
@@ -34,12 +36,14 @@ use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
+use App\Services\Deploy\StackProjectPlanBuilder;
 use App\Services\Restore\RestoreTreeRetention;
 use App\Services\Verification\RestoreSafetyChecker;
 use App\Services\Verification\RestoreTestRunner;
 use App\Services\Verification\RestoreTestSubject;
 use App\Services\Verification\RestoreTestSubjectSelector;
 use App\Services\Verification\ScratchRetentionSweeper;
+use App\Services\Verification\StackVerificationProjectInputs;
 
 beforeEach(function (): void {
     config([
@@ -3348,4 +3352,332 @@ it('a FAILED stack marks the unhealthy healthchecked child FAILED and a no-healt
         ->and($run->results['failure']['stack'])->toBe('NoHC Fail Stack')
         ->and($run->results['failure']['service'])->toBe('db')
         ->and($run->results['error'])->toContain('db');
+});
+
+it('expands a stack subject to a non-persistent service, verifies both children, and rewrites the non-persistent service bind to its restored path', function (): void {
+    config([
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    // db: PERSISTENT volume owner that drives the stack group and the boot flag
+    $firstApplication = $application;
+    StorageItem::where('application_id', $firstApplication->id)->delete();
+    $firstApplication->update([
+        'name' => 'db',
+        'container_name' => 'db',
+        'image' => 'postgres:15',
+        'compose_project' => 'my-stack',
+        'compose_working_dir' => '/opt/stack',
+        'compose_service' => 'db',
+        'runtime_env' => ['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data'],
+    ]);
+
+    $dbStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $firstApplication->id,
+        'name' => 'jellyfin-db',
+        'mount_path' => '/var/lib/postgresql/data',
+        'host_path' => '/var/lib/docker/volumes/jellyfin-db/_data',
+        'docker_volume_name' => 'jellyfin-db',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 1024 * 1024 * 1024,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $dbStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+    ]);
+
+    // web: non-PERSISTENT (no classification), non-archived service in the same
+    // compose project — expanded into the stack subject by the selector.
+    $secondApplication = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/nginx:latest',
+        'name' => 'web',
+        'container_name' => 'web',
+        'compose_project' => 'my-stack',
+        'compose_working_dir' => '/opt/stack',
+        'compose_service' => 'web',
+    ]);
+
+    // web's live bind mount: verification must rewrite it to the restored path.
+    $webBind = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $secondApplication->id,
+        'name' => 'web-config',
+        'mount_path' => '/etc/nginx',
+        'host_path' => '/etc/nginx',
+        'docker_volume_name' => null,
+        'mount_type' => MountType::BIND,
+        'size_bytes' => 0,
+    ]);
+
+    ComposeStack::factory()->create([
+        'server_id' => $server->id,
+        'compose_project' => 'my-stack',
+        'compose_working_dir' => '/opt/stack',
+        'name_override' => 'My Stack',
+        'excluded_at' => null,
+    ]);
+
+    $backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'my-stack',
+                    'working_dir' => '/opt/stack',
+                    'files' => ['/opt/stack/docker-compose.yml', '/opt/stack/.env'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [
+                [
+                    'compose_project' => 'my-stack',
+                    'service' => 'db',
+                    'container_name' => 'db',
+                    'dump_path' => '/var/tmp/stratum/dumps/my-stack/db.sql.gz',
+                    'status' => 'ok',
+                ],
+            ],
+            'snapshot' => [
+                'snapshot_id' => 'abc123',
+                'paths' => [
+                    '/var/lib/docker/volumes/jellyfin-db/_data',
+                    '/opt/stack/docker-compose.yml',
+                    '/opt/stack/.env',
+                ],
+            ],
+        ],
+    ]);
+
+    // The real selector runs here: the stack group expands from the single
+    // PERSISTENT db application to every non-archived app in the project.
+    $selector = new RestoreTestSubjectSelector;
+
+    // Canned executor for the whole stack path: scratch-space probe, sweep,
+    // RootTree prepare, restic snapshots + restore, and restored file reads
+    // for the real StackVerificationProjectInputs.
+    $executed = [];
+    $snapshotPaths = [
+        '/var/lib/docker/volumes/jellyfin-db/_data',
+        '/opt/stack/docker-compose.yml',
+        '/opt/stack/.env',
+    ];
+    $composeYamlContent = "version: '3.8'\nservices:\n  db:\n    image: postgres:15\n    volumes:\n      - jellyfin-db:/var/lib/postgresql/data\n  web:\n    image: nginx:latest\nvolumes:\n  jellyfin-db: null\n";
+    $envContent = "POSTGRES_PASSWORD=secret\nNGINX_PORT=80\n";
+    $snapPollCount = 0;
+    $restorePollCount = 0;
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command, $timeoutSeconds = null) use (
+            &$executed,
+            $snapshotPaths,
+            $composeYamlContent,
+            $envContent,
+            &$snapPollCount,
+            &$restorePollCount,
+        ): CommandResult {
+            $executed[] = $command;
+
+            if (str_contains($command, 'df -Pk')) {
+                return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 104857600      22% /\n");
+            }
+
+            if (str_starts_with($command, 'find ')) {
+                return new CommandResult(0, '');
+            }
+
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, 'docker run --rm') && str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_starts_with($command, 'cat ')) {
+                if (str_contains($command, 'docker-compose.yml')) {
+                    return new CommandResult(0, $composeYamlContent);
+                }
+
+                if (str_contains($command, '/.env')) {
+                    return new CommandResult(0, $envContent);
+                }
+
+                return new CommandResult(1, '', 'No such file');
+            }
+
+            if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                return new CommandResult(0, 'snap-container-id');
+            }
+
+            if (str_contains($command, 'docker inspect') && str_contains($command, 'stratum-restic-snap-')) {
+                $snapPollCount++;
+
+                return new CommandResult(0, $snapPollCount === 1 ? '{"Running":true,"ExitCode":0}' : '{"Running":false,"ExitCode":0}');
+            }
+
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                return new CommandResult(0, json_encode([['id' => 'abc123', 'paths' => $snapshotPaths]]));
+            }
+
+            if (str_contains($command, 'docker rm -f') && str_contains($command, 'stratum-restic-restore-')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'restore') && str_contains($command, '--target')) {
+                return new CommandResult(0, 'restore-container-id');
+            }
+
+            if (str_contains($command, 'docker inspect') && str_contains($command, 'stratum-restic-restore-')) {
+                $restorePollCount++;
+
+                return new CommandResult(0, $restorePollCount === 1 ? '{"Running":true,"ExitCode":0}' : '{"Running":false,"ExitCode":0}');
+            }
+
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-restore-')) {
+                return new CommandResult(0, 'restore finished');
+            }
+
+            throw new RuntimeException("Unexpected command in stack multi-app test: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')
+        ->zeroOrMoreTimes()
+        ->with(Mockery::type(Server::class));
+
+    // Fakes: stack project builder (asserts the rewritten bind map), database
+    // booter (db volume is restored), stack tester (web exits 1 → stack fails).
+    $capturedBindMap = null;
+    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilderInterface::class);
+    $fakeProjectBuilder->shouldReceive('build')->once()->with(
+        Mockery::type(Server::class),
+        Mockery::type(RestoreTestSubject::class),
+        Mockery::on(fn (mixed $runId): bool => is_int($runId)),
+        Mockery::on(fn (mixed $restoredRoot): bool => is_string($restoredRoot) && $restoredRoot !== ''),
+        Mockery::type('array'),
+        Mockery::on(function (array $bindMap) use (&$capturedBindMap): bool {
+            $capturedBindMap = $bindMap;
+
+            return true;
+        }),
+        Mockery::type('array'),
+        Mockery::type('array'),
+        Mockery::type('string'),
+        Mockery::type('array'),
+    )->andReturn([
+        'slug' => 'stratum-verify-'.$server->getKey().'-'.$run->getKey().'-my-stack',
+        'deploy_path' => '/deploy',
+        'compose_dir' => '/deploy/compose',
+        'services' => [
+            ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+            ['name' => 'web', 'image' => 'nginx:latest', 'engine' => null],
+        ],
+        'binds' => [],
+        'volumes' => [],
+        'databases' => [],
+        'env' => null,
+        'error' => null,
+    ]);
+
+    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooterInterface::class);
+    $fakeDatabaseBooter->shouldReceive('boot')->once()->with(
+        Mockery::type(Server::class),
+        Mockery::type('array'),
+        ['db' => true]
+    )->andReturn(null);
+
+    $fakeRestoreTester = Mockery::mock(StackRestoreTesterInterface::class);
+    $fakeRestoreTester->shouldReceive('run')->once()->andReturn([
+        'status' => VerificationRunStatus::FAILED,
+        'health_check' => 'unhealthy',
+        'rto_seconds' => 30,
+        'services' => [
+            'db' => ['state' => 'running', 'health' => 'healthy', 'exit' => 0, 'exit_code' => 0],
+            'web' => ['state' => 'exited', 'health' => null, 'exit' => 1, 'exit_code' => 1],
+        ],
+        'error' => 'service web exited with code 1',
+        'failure_class' => RestoreTestFailureClass::ServiceExited,
+    ]);
+
+    $runner = new RestoreTestRunner(
+        $executor,
+        new ResticRepository,
+        new ResticWrapper($executor),
+        new RestoreSafetyChecker,
+        new ScratchRetentionSweeper($executor),
+        new RestoreTreeRetention($executor),
+        app(AuditLogger::class),
+        makeCalculator(),
+        $selector,
+        null,
+        new ExecutionAlerts,
+        $fakeProjectBuilder,
+        $fakeDatabaseBooter,
+        $fakeRestoreTester,
+        new StackVerificationProjectInputs($executor, new StackProjectPlanBuilder),
+    );
+
+    runShippedRestoreTest($runner, $run);
+
+    $run->refresh();
+
+    // Stack row: FAILED with the web service's failure class and error.
+    $stack = VerificationRunStack::where('verification_run_id', $run->id)->first();
+    expect($stack)->not->toBeNull()
+        ->and($stack->stack_key)->toBe(hash('sha256', "my-stack\0/opt/stack"))
+        ->and($stack->display_name)->toBe('My Stack')
+        ->and($stack->status)->toBe(VerificationRunApplicationStatus::FAILED)
+        ->and($stack->failure_class)->toBe(RestoreTestFailureClass::ServiceExited)
+        ->and($stack->error)->toContain('service web exited with code 1');
+
+    // Two child rows, one per expanded subject application.
+    $children = VerificationRunApplication::where('verification_run_id', $run->id)
+        ->where('verification_run_stack_id', $stack->id)
+        ->orderBy('id')
+        ->get();
+
+    expect($children)->toHaveCount(2);
+
+    // db (PERSISTENT) passes.
+    $dbChild = $children->firstWhere('application_name', 'db');
+    expect($dbChild)->not->toBeNull()
+        ->and($dbChild->status)->toBe(VerificationRunApplicationStatus::PASSED)
+        ->and($dbChild->health_check)->toBe('healthy')
+        ->and($dbChild->failure_class)->toBeNull()
+        ->and($dbChild->error)->toBeNull();
+
+    // web (non-PERSISTENT) fails with its own service outcome attributed.
+    $webChild = $children->firstWhere('application_name', 'web');
+    expect($webChild)->not->toBeNull()
+        ->and($webChild->status)->toBe(VerificationRunApplicationStatus::FAILED)
+        ->and($webChild->health_check)->toBe('exited')
+        ->and($webChild->failure_class)->toBe(RestoreTestFailureClass::ServiceExited)
+        ->and($webChild->error)->toContain('service web exited with code 1');
+
+    // The non-persistent service's live bind is rewritten to the restored path.
+    $target = '/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-'.$stack->getKey();
+    expect($capturedBindMap)->toBe(['/etc/nginx' => $target.'/etc/nginx']);
+
+    // Run-level aggregation attributes the failure to the web service.
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->results['health_check'])->toBe('exited')
+        ->and($run->results['error'])->toBe('Failed applications: web')
+        ->and($run->results['failure']['class'])->toBe('service_exited')
+        ->and($run->results['failure']['stack'])->toBe('My Stack')
+        ->and($run->results['failure']['service'])->toBe('web');
 });

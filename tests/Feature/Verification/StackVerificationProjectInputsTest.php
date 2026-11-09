@@ -293,6 +293,39 @@ it('builds bindMap from bind mount storage items', function (): void {
         ->and($result['bindMap']['/etc/postgresql'])->toBe('/restored/etc/postgresql');
 });
 
+it('builds bindMap for a non-PERSISTENT service in the same compose project', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // Add a bind mount storage item for the web app (non-PERSISTENT in selector context)
+    $webBindStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $webApp->id,
+        'name' => 'web-config-bind',
+        'mount_path' => '/etc/nginx',
+        'host_path' => '/etc/nginx',
+        'mount_type' => MountType::BIND,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $webBindStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 90,
+    ]);
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = makeInputs($executor);
+    // Pass both apps as the subject (simulating the expanded Stack subject)
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    expect($result['bindMap'])
+        ->toBeArray()
+        ->toHaveKey('/etc/nginx')
+        ->and($result['bindMap']['/etc/nginx'])->toBe('/restored/etc/nginx');
+});
+
 it('builds images map from applications', function (): void {
     [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
 

@@ -809,3 +809,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-789 Force run-scoped volume names in verification
 - 2026-11-09 task-790 Prepare the per-backup staging boundary and remove via RootTree
 - 2026-11-09 task-791 Surface the launcher log tail on pull and up failures
+- 2026-11-09 task-792 Expand a Stack unit to every service in its compose project
