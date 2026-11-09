@@ -128,6 +128,7 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
             'images' => $images,
             'network' => $slug.'-net',
             'volumes' => $this->verificationVolumeNames($volumes),
+            'volume_names' => $this->verificationVolumeScopedNames($volumes, $slug),
             'database_mounts' => $this->verificationDatabaseMounts($databases),
         ]);
 
@@ -169,6 +170,20 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
         $names = [];
         foreach ($volumes as $volume) {
             $names[$volume['key']] = $volume['destination'];
+        }
+
+        return $names;
+    }
+
+    /**
+     * @param  list<array{key: string, source: string, destination: string, ...}>  $volumes
+     * @return array<string, string>
+     */
+    private function verificationVolumeScopedNames(array $volumes, string $slug): array
+    {
+        $names = [];
+        foreach ($volumes as $volume) {
+            $names[$volume['key']] = $slug.'_'.$volume['key'];
         }
 
         return $names;

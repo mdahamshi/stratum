@@ -155,3 +155,19 @@ it('accepts the simplified database_mounts shape in verification override', func
     expect($parsed['services']['db']['volumes'])->toBe(['/dumps:/stratum-dumps:ro'])
         ->and($parsed['services']['cache']['volumes'])->toBe(['/dumps/a:/a:ro', '/dumps/b:/b:ro']);
 });
+
+it('emits a run-scoped name for a volume in the verification override while keeping driver_opts', function (): void {
+    $result = DeployComposeRewriter::verificationOverrideYaml([
+        'network' => 'default',
+        'volumes' => ['db_data' => '/mnt/scratch/volumes/db_data'],
+        'volume_names' => ['db_data' => 'stratum-verify-7-42-myapp_db_data'],
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['volumes']['db_data']['name'])->toBe('stratum-verify-7-42-myapp_db_data')
+        ->and($parsed['volumes']['db_data']['driver_opts'])->toBe([
+            'type' => 'none',
+            'o' => 'bind',
+            'device' => '/mnt/scratch/volumes/db_data',
+        ]);
+});

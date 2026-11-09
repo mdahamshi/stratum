@@ -134,16 +134,23 @@ class DeployComposeRewriter
         $volumes = array_key_exists('volumes', $options) && is_array($options['volumes'])
             ? $options['volumes']
             : [];
+        $volumeNames = array_key_exists('volume_names', $options) && is_array($options['volume_names'])
+            ? $options['volume_names']
+            : [];
         if ($volumes !== []) {
             $data['volumes'] = [];
             foreach ($volumes as $key => $destination) {
-                $data['volumes'][$key] = [
+                $entry = [
                     'driver_opts' => [
                         'type' => 'none',
                         'o' => 'bind',
                         'device' => $destination,
                     ],
                 ];
+                if (array_key_exists($key, $volumeNames) && is_string($volumeNames[$key]) && $volumeNames[$key] !== '') {
+                    $entry = ['name' => $volumeNames[$key]] + $entry;
+                }
+                $data['volumes'][$key] = $entry;
             }
         }
 

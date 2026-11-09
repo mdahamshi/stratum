@@ -381,3 +381,39 @@ it('stages no /stratum-dumps mount when a database entry has an empty dump_sourc
     expect($override2['services']['db']['volumes'])
         ->toBe(['/mnt/restore/run-1/dumps:/stratum-dumps:ro']);
 });
+
+it('stages run-scoped volume names in the verification override for a name-pinned base compose', function (): void {
+    $composePath = '/mnt/restore/run-1/srv/myapp/docker-compose.yml';
+    $yaml = "services:\n  web:\n    image: nginx\nvolumes:\n  db_data:\n    name: prod-uuid_db_data\n";
+
+    $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+
+    $volumes = [[
+        'key' => 'db_data',
+        'source' => '/mnt/restore/run-1/srv/myapp/dbdata',
+        'destination' => '/mnt/restore/run-1/verification/volumes/db-data',
+    ]];
+
+    $project = $builder->build(
+        Server::factory()->make(['id' => 7]),
+        makeVerificationStackSubject(),
+        42,
+        '/mnt/restore/run-1',
+        [$composePath => $yaml],
+        [],
+        [],
+        $volumes,
+        null,
+        [],
+    );
+
+    $overridePath = '/mnt/restore/run-1/verification/docker-compose.override.yml';
+    expect($executor->files)->toHaveKey($overridePath);
+    $override = Yaml::parse($executor->files[$overridePath]);
+
+    expect($override['volumes']['db_data']['name'])->toBe($project['slug'].'_db_data')
+        ->and($override['volumes']['db_data']['driver_opts']['device'])->toBe('/mnt/restore/run-1/srv/myapp/dbdata');
+
+    expect(json_encode($override))->not->toContain('prod-uuid_db_data');
+});
