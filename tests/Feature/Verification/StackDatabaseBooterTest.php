@@ -127,6 +127,33 @@ it('throws DbBoot when starting the DB service fails', function (): void {
     }
 });
 
+it('issues down -v --remove-orphans when a volume-restored boot fails', function (): void {
+    $server = mockServerForBooter();
+    $project = buildBooterProject();
+
+    $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+    $downCmd = $this->compose->build($project, 'down -v --remove-orphans');
+
+    $this->executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+        ->andReturn(new CommandResult(1, '', 'boom'));
+
+    $this->executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), $downCmd, Mockery::any())
+        ->andReturn(new CommandResult(0, '', ''));
+
+    try {
+        $this->booter->boot($server, $project, ['db' => true]);
+        $this->fail('expected RestoreTestStageException');
+    } catch (RestoreTestStageException $e) {
+        expect($e->failureClass)->toBe(RestoreTestFailureClass::DbBoot);
+    }
+});
+
 it('fallback calls the importer once when volumeRestored is false', function (): void {
     $server = mockServerForBooter();
     $project = buildBooterProject();

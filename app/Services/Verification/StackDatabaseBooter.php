@@ -49,7 +49,18 @@ final class StackDatabaseBooter implements StackDatabaseBooterInterface
                 // Volume not restored: run full import for this service
                 $projectForService = $project;
                 $projectForService['databases'] = [$db];
-                $this->importer->import($server, $projectForService);
+
+                try {
+                    $this->importer->import($server, $projectForService);
+                } catch (\Throwable $e) {
+                    $this->bestEffortDown($server, $project);
+
+                    if ($e instanceof RestoreTestStageException) {
+                        throw $e;
+                    }
+
+                    throw new RestoreTestStageException(RestoreTestFailureClass::DbBoot, $e);
+                }
 
                 continue;
             }
@@ -66,10 +77,30 @@ final class StackDatabaseBooter implements StackDatabaseBooterInterface
 
                 $this->importer->waitForReady($server, $project, $db, $timeout);
             } catch (RestoreTestStageException $e) {
+                $this->bestEffortDown($server, $project);
+
                 throw $e;
             } catch (\Throwable $e) {
+                $this->bestEffortDown($server, $project);
+
                 throw new RestoreTestStageException(RestoreTestFailureClass::DbBoot, $e);
             }
+        }
+    }
+
+    /**
+     * Best-effort teardown of the scratch stack. Never throws.
+     *
+     * @param  array{slug: string, deploy_path: string, compose_dir: string, files: list<array{destination: string}>, env: array{destination: string}|null, volumes: list<array{key: string, destination: string}>, databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>}  $project
+     */
+    private function bestEffortDown(Server $server, array $project): void
+    {
+        $downCmd = $this->compose->build($project, 'down -v --remove-orphans');
+
+        try {
+            $this->executor->execute($server, $downCmd, 300);
+        } catch (\Throwable) {
+            // Swallow: teardown is best-effort.
         }
     }
 }

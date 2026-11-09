@@ -812,3 +812,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-792 Expand a Stack unit to every service in its compose project
 - 2026-11-09 task-793 Scope the working-dir fallback to the subject project
 - 2026-11-09 task-794 Apply per-service resource caps to verification stacks
+- 2026-11-09 task-795 Tear down the stack on DB boot failure
