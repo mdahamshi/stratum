@@ -16,6 +16,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Services\Deploy\StackProjectPlanBuilder;
 use App\Services\Verification\StackVerificationProjectInputs;
+use Illuminate\Support\Facades\Log;
 
 beforeEach(function (): void {
     config([
@@ -915,4 +916,25 @@ it('throws when no manifest compose entry matches the subject project', function
 
     expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp])))
         ->toThrow(RuntimeException::class, 'my-stack');
+});
+
+it('logs a warning when database inputs are dropped due to credential failure', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // Clear the DB application's runtime_env so deriveCredentials() returns null
+    $dbApp->update(['runtime_env' => []]);
+
+    Log::spy();
+    Log::shouldReceive('warning')->once()->with('verification database inputs dropped', Mockery::on(function ($context): bool {
+        return is_array($context) && array_key_exists('error', $context);
+    }));
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = makeInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    expect($result)->toHaveKeys(['composeYaml', 'bindMap', 'images', 'volumes', 'envPath', 'databases']);
+    expect($result['databases'])->toBe([]);
 });

@@ -805,3 +805,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-787 Scope stack verification compose files to the subject project
 - 2026-11-09 task-788 Wait the full readiness window before failing an unhealthy stack service
 - 2026-11-09 task-781 Pin the no-healthcheck per-service pass rule
+- 2026-11-09 task-782 Surface dropped database inputs in verification

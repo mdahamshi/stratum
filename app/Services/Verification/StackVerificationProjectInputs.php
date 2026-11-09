@@ -11,6 +11,7 @@ use App\Models\StorageItem;
 use App\Services\Deploy\StackProjectPlanBuilder;
 use App\Support\ShellQuote;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use RuntimeException;
 use Symfony\Component\Yaml\Yaml;
@@ -163,6 +164,14 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
                 }
                 // Database errors (missing dumps, credential derivation failures) are tolerated
             }
+        }
+
+        // Surface dropped database inputs: when the plan still carries an error after the
+        // volume-error block above (i.e. a database-construction failure) and no database
+        // entries were built, log it. Volume errors have already thrown; do not log them.
+        // Missing-dump cases do not produce an error here and keep their DB entry.
+        if (! empty($plan['error']) && empty($plan['databases'])) {
+            Log::warning('verification database inputs dropped', ['error' => $plan['error']]);
         }
 
         // 7. Transform plan output to verification runner shapes
