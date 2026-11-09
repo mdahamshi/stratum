@@ -479,51 +479,14 @@ class RestoreTestRunner
             ? collect()
             : StorageItem::whereIn('application_id', $applicationIds)->whereNotNull('host_path')->get();
 
-        // Resolve the subject project + working dir from the subject applications so
-        // only this project's manifest entries contribute includes (foreign projects
-        // are skipped before their files are added).
+        // Resolve the subject project + working dir once so the include builder
+        // and both stack builds share exactly one tuple (classification-model.md:
+        // data_nature/tier are resolved once per subject).
         $manifestComposeFiles = $backup->manifest['compose_files'] ?? [];
 
-        $subjectProject = '';
-        foreach ($subjectApplications as $application) {
-            if ($application->compose_project !== null && $application->compose_project !== '') {
-                $subjectProject = $application->compose_project;
-                break;
-            }
-        }
-        if ($subjectProject === '') {
-            foreach ($manifestComposeFiles as $entry) {
-                $project = $entry['project'] ?? null;
-                if ($project !== null && $project !== '' && $project !== 'unknown') {
-                    $subjectProject = $project;
-                    break;
-                }
-            }
-        }
-
-        $subjectWorkingDir = '';
-        foreach ($subjectApplications as $application) {
-            if ($application->compose_working_dir !== null && $application->compose_working_dir !== '') {
-                $subjectWorkingDir = $application->compose_working_dir;
-                break;
-            }
-        }
-        if ($subjectWorkingDir === '') {
-            foreach ($manifestComposeFiles as $entry) {
-                $entryProject = $entry['project'] ?? null;
-                if ($entryProject === null) {
-                    $entryProject = '';
-                }
-                if ($entryProject !== $subjectProject) {
-                    continue;
-                }
-                $workingDir = $entry['working_dir'] ?? '';
-                if ($workingDir !== '') {
-                    $subjectWorkingDir = $workingDir;
-                    break;
-                }
-            }
-        }
+        $tuple = (new StackProjectResolver)->resolve($subjectApplications, $manifestComposeFiles);
+        $subjectProject = $tuple['projectName'];
+        $subjectWorkingDir = $tuple['workingDir'];
 
         $includes = (new StackVerificationIncludeBuilder)->build(
             $backup,
@@ -565,6 +528,8 @@ class RestoreTestRunner
                     $target,
                     $run->getKey(),
                     $subjectApplications,
+                    $subjectProject,
+                    $subjectWorkingDir,
                     $snapshotPaths,
                 );
 
@@ -579,6 +544,8 @@ class RestoreTestRunner
                     $inputs['volumes'],
                     $inputs['envPath'],
                     $inputs['databases'],
+                    $subjectProject,
+                    $subjectWorkingDir,
                     $inputs['droppedBinds'] ?? [],
                 );
             } catch (\Throwable $e) {

@@ -844,3 +844,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-836 Unset empty service volumes after dropping binds
 - 2026-11-09 task-823 Return the failing stack service structurally
 - 2026-11-09 task-824 Derive the stack failure summary from child rows
+- 2026-11-10 task-825 Resolve the stack project tuple once

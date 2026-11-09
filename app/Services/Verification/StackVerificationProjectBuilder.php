@@ -62,14 +62,14 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
         array $volumes,
         ?string $envPath,
         array $databases,
+        string $projectName,
+        string $workingDir,
         array $droppedBinds = [],
     ): array {
         if ($subject->kind !== RestoreTestSubjectKind::Stack) {
             throw new RuntimeException('stack verification project requires a Stack subject');
         }
 
-        $projectName = $this->resolveProjectName($subject);
-        $workingDir = $this->resolveWorkingDir($subject);
         $slug = 'stratum-verify-'.$server->getKey().'-'.$runId.'-'.Str::slug($projectName);
         $deployPath = rtrim($restoredRoot, '/').'/verification';
         $composeDir = $deployPath.'/compose';
@@ -138,32 +138,6 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
         ]);
 
         return $project;
-    }
-
-    private function resolveProjectName(RestoreTestSubject $subject): string
-    {
-        foreach ($subject->applications as $application) {
-            if ($application->compose_project !== null && $application->compose_project !== '') {
-                return $application->compose_project;
-            }
-        }
-
-        if ($subject->displayName !== '') {
-            return $subject->displayName;
-        }
-
-        return str_replace("\0", '-', $subject->key);
-    }
-
-    private function resolveWorkingDir(RestoreTestSubject $subject): string
-    {
-        foreach ($subject->applications as $application) {
-            if ($application->compose_working_dir !== null && $application->compose_working_dir !== '') {
-                return $application->compose_working_dir;
-            }
-        }
-
-        return '';
     }
 
     /**

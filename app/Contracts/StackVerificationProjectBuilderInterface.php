@@ -45,6 +45,8 @@ interface StackVerificationProjectBuilderInterface
         array $volumes,
         ?string $envPath,
         array $databases,
+        string $projectName,
+        string $workingDir,
         array $droppedBinds = [],
     ): array;
 }

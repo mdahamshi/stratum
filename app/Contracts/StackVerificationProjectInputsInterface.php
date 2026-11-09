@@ -45,6 +45,8 @@ interface StackVerificationProjectInputsInterface
         string $restoredRoot,
         int $runId,
         Collection $subjectApplications,
+        string $projectName,
+        string $workingDir,
         ?array $snapshotPaths = null,
     ): array;
 }

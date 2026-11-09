@@ -103,6 +103,8 @@ it('stages the rewritten compose file and the verification override under the sc
         [],
         null,
         [],
+        'myapp',
+        '/srv/myapp',
     );
 
     $composeDir = '/mnt/restore/run-1/verification/compose';
@@ -178,6 +180,8 @@ it('copies the restored .env and carries volumes and databases into the project 
         $volumes,
         $envPath,
         $databases,
+        'myapp',
+        '/srv/myapp',
     );
 
     $composeDir = '/mnt/restore/run-1/verification/compose';
@@ -217,8 +221,8 @@ it('includes the server id and run id in the slug so each run is unique', functi
     $server = Server::factory()->make(['id' => 7]);
     $subject = makeVerificationStackSubject();
 
-    $first = $builder->build($server, $subject, 1, '/mnt/restore/run', [$composePath => $yaml], [], [], [], null, []);
-    $second = $builder->build($server, $subject, 2, '/mnt/restore/run', [$composePath => $yaml], [], [], [], null, []);
+    $first = $builder->build($server, $subject, 1, '/mnt/restore/run', [$composePath => $yaml], [], [], [], null, [], 'myapp', '/srv/myapp');
+    $second = $builder->build($server, $subject, 2, '/mnt/restore/run', [$composePath => $yaml], [], [], [], null, [], 'myapp', '/srv/myapp');
 
     expect($first['slug'])->toBe('stratum-verify-7-1-myapp')
         ->and($second['slug'])->toBe('stratum-verify-7-2-myapp')
@@ -248,6 +252,8 @@ it('throws when the subject is not a Stack unit', function (): void {
         [],
         null,
         [],
+        'myapp',
+        '/srv/myapp',
     ))->toThrow(RuntimeException::class);
 
     expect($executor->commands)->toBe([]);
@@ -340,6 +346,8 @@ it('stages no /stratum-dumps mount when a database entry has an empty dump_sourc
         [],
         null,
         $databasesEmpty,
+        'myapp',
+        '/srv/myapp',
     );
 
     $overridePath = '/mnt/restore/run-1/verification/docker-compose.override.yml';
@@ -375,6 +383,8 @@ it('stages no /stratum-dumps mount when a database entry has an empty dump_sourc
         [],
         null,
         $databasesWithPath,
+        'myapp',
+        '/srv/myapp',
     );
 
     $override2 = Yaml::parse($executor2->files[$overridePath]);
@@ -406,6 +416,8 @@ it('stages run-scoped volume names in the verification override for a name-pinne
         $volumes,
         null,
         [],
+        'myapp',
+        '/srv/myapp',
     );
 
     $overridePath = '/mnt/restore/run-1/verification/docker-compose.override.yml';
@@ -441,6 +453,8 @@ it('pins mem_limit and cpus from config on every staged verification service', f
         [],
         null,
         [],
+        'myapp',
+        '/srv/myapp',
     );
 
     $stagedPath = '/mnt/restore/run-1/verification/compose/docker-compose.yml';
@@ -476,6 +490,8 @@ it('falls back to 1g and 1.0 when config caps are invalid', function (): void {
         [],
         null,
         [],
+        'myapp',
+        '/srv/myapp',
     );
 
     $stagedPath = '/mnt/restore/run-1/verification/compose/docker-compose.yml';
@@ -521,6 +537,8 @@ it('stages a non-restored volume as name-only and a restored volume with bind dr
         $volumes,
         null,
         [],
+        'myapp',
+        '/srv/myapp',
     );
 
     $overridePath = '/mnt/restore/run-1/verification/docker-compose.override.yml';
@@ -550,6 +568,8 @@ it('drops unrestored bind mounts in the staged verification compose while restor
         [],
         null,
         [],
+        'myapp',
+        '/srv/myapp',
         ['/etc/localtime'],
     );
 
@@ -560,4 +580,48 @@ it('drops unrestored bind mounts in the staged verification compose while restor
     expect($staged['services']['web']['volumes'])->toBe([
         '/mnt/restore/run-1/srv/myapp/data:/app/data',
     ]);
+});
+
+it('uses only the passed project name and working dir, never the subject displayName or key fallback', function (): void {
+    $composePath = '/mnt/restore/run-1/srv/myapp/docker-compose.yml';
+    $yaml = "services:\n  web:\n    image: nginx\n";
+
+    $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+
+    // Applications carry no compose_project; the subject's displayName/key must
+    // not leak into the staged project.
+    $subject = new RestoreTestSubject(
+        kind: RestoreTestSubjectKind::Stack,
+        key: 'some-key'."\0".'some-dir',
+        displayName: 'Some Stack',
+        applications: collect([
+            Application::factory()->make([
+                'compose_project' => null,
+                'compose_working_dir' => null,
+            ]),
+        ]),
+        size: 1024,
+    );
+
+    $project = $builder->build(
+        Server::factory()->make(['id' => 7]),
+        $subject,
+        42,
+        '/mnt/restore/run-1/',
+        [$composePath => $yaml],
+        [],
+        ['web' => 'nginx:latest'],
+        [],
+        null,
+        [],
+        'passed-project',
+        '/passed/dir',
+    );
+
+    expect($project['project'])->toBe('passed-project')
+        ->and($project['working_dir'])->toBe('/passed/dir')
+        ->and($project['slug'])->toBe('stratum-verify-7-42-passed-project')
+        ->and($project['slug'])->not->toContain('some-stack')
+        ->and($project['slug'])->not->toContain('some-key');
 });

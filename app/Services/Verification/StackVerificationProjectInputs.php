@@ -65,17 +65,14 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         string $restoredRoot,
         int $runId,
         Collection $subjectApplications,
+        string $projectName,
+        string $workingDir,
         ?array $snapshotPaths = null,
     ): array {
         $manifestComposeFiles = $backup->manifest['compose_files'] ?? [];
         $manifestDbDumps = $backup->manifest['db_dumps'] ?? [];
 
-        // Determine project name and working_dir from the subject applications first
-        // (falling back to the manifest only when the applications lack them).
-        $projectName = $this->resolveProjectName($subjectApplications, $manifestComposeFiles);
-        $workingDir = $this->resolveWorkingDir($subjectApplications, $projectName, $manifestComposeFiles);
-
-        // Scope the manifest compose entries to this subject project/working dir so
+        // Scope the manifest compose entries to the passed project/working dir so
         // foreign projects' files are never read, staged, or included.
         $scopedComposeFiles = $this->scopeComposeFilesToProject($manifestComposeFiles, $projectName, $workingDir);
         if ($scopedComposeFiles === []) {
@@ -309,67 +306,6 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         }
 
         return $projectComposePaths;
-    }
-
-    /**
-     * Resolve project name from subject applications or manifest.
-     *
-     * @param  Collection<int, Application>  $subjectApplications
-     * @param  list<array{project?: string, working_dir?: string, files: list<string>, status: string}>  $manifestComposeFiles
-     */
-    private function resolveProjectName(Collection $subjectApplications, array $manifestComposeFiles): string
-    {
-        foreach ($subjectApplications as $application) {
-            if ($application->compose_project !== null && $application->compose_project !== '') {
-                return $application->compose_project;
-            }
-        }
-
-        // Fallback to first manifest entry's project
-        foreach ($manifestComposeFiles as $entry) {
-            $project = $entry['project'] ?? null;
-            if ($project !== null && $project !== '' && $project !== 'unknown') {
-                return $project;
-            }
-        }
-
-        return 'project';
-    }
-
-    /**
-     * Resolve working directory from subject applications or manifest.
-     *
-     * Subject application working dirs take precedence. Otherwise only manifest
-     * entries belonging to the resolved subject project are considered, so a
-     * foreign project's non-empty working dir can never be selected.
-     *
-     * @param  Collection<int, Application>  $subjectApplications
-     * @param  list<array{project?: string|null, working_dir?: string|null, files: list<string>, status: string}>  $manifestComposeFiles
-     */
-    private function resolveWorkingDir(Collection $subjectApplications, string $projectName, array $manifestComposeFiles): string
-    {
-        foreach ($subjectApplications as $application) {
-            if ($application->compose_working_dir !== null && $application->compose_working_dir !== '') {
-                return $application->compose_working_dir;
-            }
-        }
-
-        foreach ($manifestComposeFiles as $entry) {
-            $entryProject = $entry['project'] ?? null;
-            if ($entryProject === null) {
-                $entryProject = '';
-            }
-            if ($entryProject !== $projectName) {
-                continue;
-            }
-
-            $workingDir = $entry['working_dir'] ?? '';
-            if ($workingDir !== '') {
-                return $workingDir;
-            }
-        }
-
-        return '';
     }
 
     /**

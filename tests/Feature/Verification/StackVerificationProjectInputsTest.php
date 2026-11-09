@@ -250,7 +250,7 @@ it('builds composeYaml map from restored compose files', function (): void {
     $executor = makeInputsExecutor($server, $executed);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     expect($result['composeYaml'])
         ->toBeArray()
@@ -285,7 +285,7 @@ it('builds bindMap from bind mount storage items', function (): void {
     $executor = makeInputsExecutor($server, $executed);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     expect($result['bindMap'])
         ->toBeArray()
@@ -318,7 +318,7 @@ it('builds bindMap for a non-PERSISTENT service in the same compose project', fu
 
     $inputs = makeInputs($executor);
     // Pass both apps as the subject (simulating the expanded Stack subject)
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     expect($result['bindMap'])
         ->toBeArray()
@@ -333,7 +333,7 @@ it('builds images map from applications', function (): void {
     $executor = makeInputsExecutor($server, $executed);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     expect($result['images'])
         ->toBeArray()
@@ -350,7 +350,7 @@ it('builds volumes with key, source, destination from docker volume storage item
     $executor = makeInputsExecutor($server, $executed);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     expect($result['volumes'])->toBeArray()->toHaveCount(2);
 
@@ -372,7 +372,7 @@ it('finds envPath from manifest', function (): void {
     $executor = makeInputsExecutor($server, $executed);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     expect($result['envPath'])->toBe('/restored/opt/stack/.env');
 });
@@ -384,7 +384,7 @@ it('builds databases with service, engine, credentials, dump_source, volume_keys
     $executor = makeInputsExecutor($server, $executed);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     expect($result['databases'])->toBeArray()->toHaveCount(1);
 
@@ -409,7 +409,7 @@ it('returns projectName and workingDir from applications', function (): void {
     $executor = makeInputsExecutor($server, $executed);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     expect($result['projectName'])->toBe('my-stack')
         ->and($result['workingDir'])->toBe('/opt/stack');
@@ -441,7 +441,7 @@ it('throws when a docker volume is external', function (): void {
 
     $inputs = makeInputs($executor);
 
-    expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp])))
+    expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack'))
         ->toThrow(InvalidArgumentException::class, 'volume postgres-data is external; verification cannot remap it');
 });
 
@@ -453,7 +453,7 @@ it('skips services without database engine', function (): void {
     $executor = makeInputsExecutor($server, $executed);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     expect($result['databases'])->toHaveCount(1)
         ->and($result['databases'][0]['service'])->toBe('db');
@@ -482,7 +482,7 @@ it('handles missing .env gracefully (returns null)', function (): void {
     ]);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     expect($result['envPath'])->toBeNull();
 });
@@ -512,7 +512,7 @@ it('handles multi-document YAML in compose files', function (): void {
     ]);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     expect($result['volumes'])->toHaveCount(2);
     $volumesByKey = collect($result['volumes'])->keyBy('key');
@@ -531,7 +531,7 @@ it('resolves volume key via prefix match (project_key)', function (): void {
     $executor = makeInputsExecutor($server, $executed);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     $volumesByKey = collect($result['volumes'])->keyBy('key');
     expect($volumesByKey)->toHaveKey('postgres-data')
@@ -588,7 +588,7 @@ it('resolves volume key via project-prefixed match (project_key)', function (): 
     ]);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     $volumesByKey = collect($result['volumes'])->keyBy('key');
     expect($volumesByKey)->toHaveKey('open-webui')
@@ -631,7 +631,7 @@ it('resolves volume key via name match', function (): void {
     // web-cache uses direct match (docker_volume_name = web-cache)
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     $volumesByKey = collect($result['volumes'])->keyBy('key');
     expect($volumesByKey)->toHaveKey('postgres-data')
@@ -705,7 +705,7 @@ it('resolves volume key via project-prefixed match with random project name (e6q
     ]);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), $projectName, '/opt/stack');
 
     $volumesByKey = collect($result['volumes'])->keyBy('key');
     // The project-prefixed volume should resolve to the declared key "open-webui"
@@ -775,7 +775,7 @@ it('delegates project building to shared StackProjectPlanBuilder', function (): 
         });
 
     $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     // Verify the returned shapes match what the runner expects
     expect($result)->toHaveKeys(['composeYaml', 'bindMap', 'images', 'volumes', 'envPath', 'databases', 'projectName', 'workingDir']);
@@ -811,7 +811,7 @@ it('uses ShellQuote for cat command when reading restored compose files', functi
     ]);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, $restoredRoot, 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, $restoredRoot, 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     // Verify the cat command was called with quoted path
     $catCommands = array_filter($executed, fn ($cmd) => str_starts_with($cmd, 'cat '));
@@ -836,7 +836,7 @@ it('throws on undeclared volume (not just external)', function (): void {
 
     $inputs = makeInputs($executor);
 
-    expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp])))
+    expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack'))
         ->toThrow(InvalidArgumentException::class, 'volume undeclared-volume is not declared in the compose files of project my-stack');
 });
 
@@ -857,7 +857,7 @@ it('builds database entry even when dump is missing (requireDatabaseDumps=false)
     $executor = makeInputsExecutor($server, $executed);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     // Database entry should still exist with empty dump_source
     expect($result['databases'])->toHaveCount(1);
@@ -911,7 +911,7 @@ it('scopes compose reads to the subject project when a foreign project is presen
     ]);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     expect($result['composeYaml'])->toHaveKey('/restored/opt/stack/docker-compose.yml')
         ->and($result['composeYaml'])->not->toHaveKey('/restored/opt/open-webui/docker-compose.yml')
@@ -952,7 +952,7 @@ it('throws when no manifest compose entry matches the subject project', function
 
     $thrown = null;
     try {
-        $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+        $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
     } catch (RuntimeException $e) {
         $thrown = $e;
     }
@@ -977,7 +977,7 @@ it('logs a warning when database inputs are dropped due to credential failure', 
     $executor = makeInputsExecutor($server, $executed);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     expect($result)->toHaveKeys(['composeYaml', 'bindMap', 'images', 'volumes', 'envPath', 'databases']);
     expect($result['databases'])->toBe([]);
@@ -1022,7 +1022,7 @@ it('selects the subject project entry when a foreign project with a non-empty wo
     ]);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '');
 
     expect($result['workingDir'])->toBe('')
         ->and($result['composeYaml'])->toHaveKey('/restored/opt/stack/docker-compose.yml')
@@ -1054,7 +1054,7 @@ it('matches manifest null or empty working dirs when subject apps have null or e
     $executor = makeInputsExecutor($server, $executed);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '');
 
     expect($result['workingDir'])->toBe('')
         ->and($result['composeYaml'])->toHaveKey('/restored/opt/stack/docker-compose.yml');
@@ -1067,7 +1067,7 @@ it('marks restored true when the volume host_path is in snapshot paths and false
     $executor = makeInputsExecutor($server, $executed);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), [
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack', [
         '/var/lib/docker/volumes/postgres-data/_data',
     ]);
 
@@ -1110,7 +1110,7 @@ it('drops an unrestored bind mount: absent from bindMap, listed in droppedBinds,
     $executor = makeInputsExecutor($server, $executed);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), [
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack', [
         '/var/lib/docker/volumes/postgres-data/_data',
     ]);
 
@@ -1145,7 +1145,7 @@ it('keeps a bind whose host_path is under a snapshot root in bindMap', function 
     $executor = makeInputsExecutor($server, $executed);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), [
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack', [
         '/etc',
     ]);
 
@@ -1181,10 +1181,38 @@ it('keeps the legacy bindMap when snapshotPaths is null', function (): void {
     $executor = makeInputsExecutor($server, $executed);
 
     $inputs = makeInputs($executor);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     expect($result['bindMap'])
         ->toHaveKey('/etc/localtime')
         ->and($result['bindMap']['/etc/localtime'])->toBe('/restored/etc/localtime')
         ->and($result['droppedBinds'])->toBe([]);
+});
+
+it('passes the passed project name and working dir through unchanged', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // Applications keep 'my-stack', but the caller passes a different project,
+    // which the inputs service must use as-is (it no longer resolves locally).
+    $backup->update([
+        'manifest' => array_merge($backup->manifest, [
+            'compose_files' => [
+                [
+                    'project' => 'passed-project',
+                    'working_dir' => '/passed/dir',
+                    'files' => ['/opt/stack/docker-compose.yml', '/opt/stack/.env'],
+                    'status' => 'ok',
+                ],
+            ],
+        ]),
+    ]);
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = makeInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'passed-project', '/passed/dir');
+
+    expect($result['projectName'])->toBe('passed-project')
+        ->and($result['workingDir'])->toBe('/passed/dir');
 });

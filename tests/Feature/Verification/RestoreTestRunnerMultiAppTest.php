@@ -3810,6 +3810,8 @@ it('expands a stack subject to a non-persistent service, verifies both children,
         Mockery::type('array'),
         Mockery::type('string'),
         Mockery::type('array'),
+        Mockery::type('string'),
+        Mockery::type('string'),
         [],
     )->andReturn([
         'slug' => 'stratum-verify-'.$server->getKey().'-'.$run->getKey().'-my-stack',
@@ -4968,6 +4970,8 @@ it('verifyStack threads the inputs droppedBinds into the project builder', funct
             Mockery::type('array'),
             Mockery::any(),
             Mockery::type('array'),
+            Mockery::type('string'),
+            Mockery::type('string'),
             ['/etc/localtime'],
         )
         ->andReturn([
