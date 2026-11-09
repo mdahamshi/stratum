@@ -302,3 +302,74 @@ it('keeps deploy staging unchanged when no verification options are passed', fun
     expect($override['volumes']['db_data']['driver_opts']['device'])->toBe($deployPath.'/volumes/db-data')
         ->and($override)->not->toHaveKey('networks');
 });
+
+it('stages no /stratum-dumps mount when a database entry has an empty dump_source, while a dump path still stages its directory', function (): void {
+    $composePath = '/mnt/restore/run-1/srv/myapp/docker-compose.yml';
+    $yaml = "services:\n  web:\n    image: nginx\n  db:\n    image: postgres:16\n";
+
+    $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+
+    // Entry with an empty dump_source must not stage a dump mount.
+    $databasesEmpty = [[
+        'service' => 'db',
+        'engine' => 'postgres',
+        'database' => 'mydb',
+        'user' => 'myuser',
+        'password' => 'secret',
+        'dump_source' => '',
+        'dump_mount' => '/stratum-dumps',
+    ]];
+
+    $project = $builder->build(
+        Server::factory()->make(['id' => 7]),
+        makeVerificationStackSubject(),
+        42,
+        '/mnt/restore/run-1',
+        [$composePath => $yaml],
+        [],
+        [],
+        [],
+        null,
+        $databasesEmpty,
+    );
+
+    $overridePath = '/mnt/restore/run-1/verification/docker-compose.override.yml';
+    expect($executor->files)->toHaveKey($overridePath);
+    $override = Yaml::parse($executor->files[$overridePath]);
+
+    // No /stratum-dumps mount staged for the empty dump_source entry.
+    $dbVolumes = $override['services']['db']['volumes'] ?? [];
+    expect(implode("\n", $dbVolumes))->not->toContain('/stratum-dumps');
+
+    // An entry with a dump path still stages its directory at /stratum-dumps.
+    $executor2 = new StackVerificationFakeExecutor([$composePath => $yaml]);
+    $builder2 = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor2));
+
+    $databasesWithPath = [[
+        'service' => 'db',
+        'engine' => 'postgres',
+        'database' => 'mydb',
+        'user' => 'myuser',
+        'password' => 'secret',
+        'dump_source' => '/mnt/restore/run-1/dumps/db.sql',
+        'dump_mount' => '/stratum-dumps',
+    ]];
+
+    $builder2->build(
+        Server::factory()->make(['id' => 7]),
+        makeVerificationStackSubject(),
+        42,
+        '/mnt/restore/run-1',
+        [$composePath => $yaml],
+        [],
+        [],
+        [],
+        null,
+        $databasesWithPath,
+    );
+
+    $override2 = Yaml::parse($executor2->files[$overridePath]);
+    expect($override2['services']['db']['volumes'])
+        ->toBe(['/mnt/restore/run-1/dumps:/stratum-dumps:ro']);
+});

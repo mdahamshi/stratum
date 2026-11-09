@@ -1264,6 +1264,201 @@ it('a standalone app still uses the existing container path', function (): void 
     expect($run->status)->toBe(VerificationRunStatus::PASSED);
 });
 
+/*
+|--------------------------------------------------------------------------
+| Detect restored database volumes by live docker volume name — task-777
+|--------------------------------------------------------------------------
+*/
+
+it('detects a restored database volume by its live docker volume name even when the compose key differs', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    // Remove the storage item created by the fixture for this application
+    StorageItem::where('application_id', $application->id)->delete();
+
+    $application->update([
+        'name' => 'db',
+        'container_name' => 'db',
+        'compose_project' => 'e6qutscmfwqblrleknuox7vm',
+        'compose_working_dir' => '/opt/open-webui',
+        'compose_service' => 'db',
+        'runtime_env' => ['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data'],
+    ]);
+
+    // The DB application's only volume storage item uses a project-prefixed
+    // docker volume name that differs from the declared compose key.
+    $dbStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'name' => 'open-webui-data',
+        'mount_path' => '/var/lib/postgresql/data',
+        'host_path' => '/var/lib/docker/volumes/e6qutscmfwqblrleknuox7vm_open-webui/_data',
+        'docker_volume_name' => 'e6qutscmfwqblrleknuox7vm_open-webui',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 1024 * 1024 * 1024,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $dbStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+    ]);
+
+    $backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'e6qutscmfwqblrleknuox7vm',
+                    'working_dir' => '/opt/open-webui',
+                    'files' => ['/opt/open-webui/docker-compose.yml', '/opt/open-webui/.env'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+            'snapshot' => ['snapshot_id' => 'abc123', 'paths' => [
+                '/var/lib/docker/volumes/e6qutscmfwqblrleknuox7vm_open-webui/_data',
+                '/opt/open-webui/docker-compose.yml',
+                '/opt/open-webui/.env',
+            ]],
+        ],
+    ]);
+
+    $stackKey = "e6qutscmfwqblrleknuox7vm\0/opt/open-webui";
+    $mockSelector = Mockery::mock(RestoreTestSubjectSelector::class);
+    $mockSelector->shouldReceive('selectUnits')
+        ->with(Mockery::type(Server::class))
+        ->andReturn(collect([
+            new RestoreTestSubject(
+                kind: RestoreTestSubjectKind::Stack,
+                key: $stackKey,
+                displayName: 'e6qutscmfwqblrleknuox7vm',
+                applications: collect([$application]),
+                size: 1024 * 1024 * 1024,
+            ),
+        ]));
+
+    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilderInterface::class);
+    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooterInterface::class);
+    $fakeDatabaseBooter->shouldReceive('boot')
+        ->once()
+        ->with(
+            Mockery::type(Server::class),
+            Mockery::type('array'),
+            ['db' => true]
+        )
+        ->andReturn(null);
+    $fakeRestoreTester = Mockery::mock(StackRestoreTesterInterface::class);
+
+    $fakeProjectBuilder->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'slug' => 'stratum-verify-'.$server->getKey().'-'.$run->getKey().'-open-webui',
+            'deploy_path' => '/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/verification',
+            'compose_dir' => '/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/verification/compose',
+            'services' => [
+                ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+            ],
+            'volumes' => [],
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'open_webui',
+                    'user' => 'postgres',
+                    'password' => 'secret',
+                    'dump_source' => '',
+                    'dump_mount' => '/stratum-dumps',
+                    'volume_keys' => ['open-webui'],
+                    'volume_declarations' => ['open-webui' => ['external' => false]],
+                ],
+            ],
+            'env' => null,
+        ]);
+
+    $fakeRestoreTester->shouldReceive('run')
+        ->once()
+        ->andReturn([
+            'status' => VerificationRunStatus::PASSED,
+            'health_check' => 'healthy',
+            'rto_seconds' => 45,
+            'services' => [
+                'db' => ['state' => 'running', 'health' => 'healthy', 'exit' => 0, 'exit_code' => 0],
+            ],
+            'error' => null,
+            'failure_class' => null,
+        ]);
+
+    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputsInterface::class);
+    $fakeProjectInputs->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'composeYaml' => [
+                '/restored/opt/open-webui/docker-compose.yml' => 'version: "3"',
+            ],
+            'bindMap' => [],
+            'images' => [
+                'db' => 'postgres:15',
+            ],
+            'volumes' => [],
+            'envPath' => null,
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'open_webui',
+                    'user' => 'postgres',
+                    'password' => 'secret',
+                    'dump_source' => '',
+                    'dump_mount' => '/stratum-dumps',
+                    'volume_keys' => ['open-webui'],
+                    'volume_declarations' => ['open-webui' => ['external' => false]],
+                ],
+            ],
+            'projectName' => 'e6qutscmfwqblrleknuox7vm',
+            'workingDir' => '/opt/open-webui',
+        ]);
+
+    $executed = [];
+    $executor = jobCannedRestoreTestExecutor($server, $executed, [
+        'snapshot_paths' => [
+            '/var/lib/docker/volumes/e6qutscmfwqblrleknuox7vm_open-webui/_data',
+            '/opt/open-webui/docker-compose.yml',
+            '/opt/open-webui/.env',
+        ],
+    ]);
+
+    $runner = new RestoreTestRunner(
+        $executor,
+        new ResticRepository,
+        new ResticWrapper($executor),
+        new RestoreSafetyChecker,
+        new ScratchRetentionSweeper($executor),
+        new RestoreTreeRetention($executor),
+        app(AuditLogger::class),
+        makeCalculator(),
+        $mockSelector,
+        null,
+        new ExecutionAlerts,
+        $fakeProjectBuilder,
+        $fakeDatabaseBooter,
+        $fakeRestoreTester,
+        $fakeProjectInputs,
+    );
+
+    runShippedRestoreTest($runner, $run);
+
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::PASSED);
+});
+
 it('a failing stack marks the run failed with the stack failure class and service name in results.failure', function (): void {
     config([
         'verification.health_check_timeout_seconds' => 300,

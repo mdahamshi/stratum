@@ -169,6 +169,12 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
     {
         $mounts = [];
         foreach ($databases as $database) {
+            // Skip entries with an empty dump_source so no `.:/stratum-dumps:ro`
+            // mount is staged for databases that have no dump to restore.
+            if ($database['dump_source'] === '') {
+                continue;
+            }
+
             $mounts[$database['service']][] = dirname($database['dump_source']).':'.$database['dump_mount'].':ro';
         }
 

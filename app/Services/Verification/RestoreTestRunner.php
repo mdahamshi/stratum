@@ -593,21 +593,47 @@ class RestoreTestRunner
                 $inputs['databases'],
             );
 
-            // Determine volumeRestored per DB service
-            // A DB service has its volume restored if its docker volume path is in the snapshot
+            // Determine volumeRestored per DB service.
+            //
+            // A DB service counts as restored when its application has a
+            // VOLUME storage item with a non-null docker_volume_name whose
+            // original path /var/lib/docker/volumes/<docker_volume_name>/_data
+            // is present in $snapshotPaths. The declared compose keys in
+            // $db['volume_keys'] are NOT docker volume names and must not be
+            // treated as such (a volume may be project-prefixed or name-mapped).
             $volumeRestoredPerService = [];
+
+            // Map compose services to their owning applications so storage items
+            // can be resolved per service.
+            $appsByService = [];
+            foreach ($subjectApplications as $application) {
+                $composeService = $application->compose_service ?? '';
+                if ($composeService !== '') {
+                    $appsByService[$composeService] = $application;
+                }
+            }
+
             foreach ($inputs['databases'] as $db) {
                 $service = $db['service'];
                 $volumeRestored = false;
-                foreach ($db['volume_keys'] as $volumeKey) {
-                    // The original docker volume path on the server is /var/lib/docker/volumes/{key}/_data
-                    // The snapshot paths contain the original server paths, not the restored paths
-                    $originalVolumePath = '/var/lib/docker/volumes/'.$volumeKey.'/_data';
-                    if (in_array($originalVolumePath, $snapshotPaths, true)) {
-                        $volumeRestored = true;
-                        break;
+
+                $application = $appsByService[$service] ?? null;
+                if ($application !== null) {
+                    $appStorageItems = $storageItems->filter(
+                        fn (StorageItem $item): bool => $item->application_id === $application->getKey()
+                            && $item->mount_type === MountType::VOLUME
+                            && $item->docker_volume_name !== null
+                    );
+
+                    foreach ($appStorageItems as $item) {
+                        $originalVolumePath = '/var/lib/docker/volumes/'.$item->docker_volume_name.'/_data';
+                        if (in_array($originalVolumePath, $snapshotPaths, true)) {
+                            $volumeRestored = true;
+                            break;
+                        }
                     }
                 }
+
                 $volumeRestoredPerService[$service] = $volumeRestored;
             }
 
