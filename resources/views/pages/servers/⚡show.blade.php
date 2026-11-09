@@ -24,6 +24,7 @@ use App\Services\AuditLogger;
 use App\Services\Backup\BackupExclusionResolver;
 use App\Services\Backup\BackupExclusionSet;
 use App\Services\Backup\BackupSavings;
+use App\Services\BackupPlanBuilder;
 use App\Services\DiskLayout\EscalationResolver;
 use App\Services\DiskLayout\ScriptGenerator;
 use App\Services\Measurements\DiskFootprintCalculator;
@@ -1395,12 +1396,14 @@ new #[Title('Server')] class extends Component {
             'affected_services' => $serviceNames,
         ]);
 
+        app(BackupPlanBuilder::class)->build($this->server);
+
         // Unset computed state to refresh the UI
         unset($this->applications, $this->storageItems, $this->nonStaleItems, $this->staleItems);
 
         $this->closeExcludeStackModal();
 
-        Flux::toast(variant: 'success', text: __('Stack excluded from backups.'));
+        Flux::toast(variant: 'success', text: __('Stack excluded — plan rebuilt; review and finalize to apply (scheduled backups are paused until then)'));
     }
 
     /**
@@ -1447,12 +1450,14 @@ new #[Title('Server')] class extends Component {
             'affected_services' => $serviceNames,
         ]);
 
+        app(BackupPlanBuilder::class)->build($this->server);
+
         // Unset computed state to refresh the UI
         unset($this->applications, $this->storageItems, $this->nonStaleItems, $this->staleItems);
 
         $this->closeIncludeStackModal();
 
-        Flux::toast(variant: 'success', text: __('Stack included in backups.'));
+        Flux::toast(variant: 'success', text: __('Stack included — plan rebuilt; review and finalize to apply (scheduled backups are paused until then)'));
     }
 
     /**
@@ -1516,12 +1521,14 @@ new #[Title('Server')] class extends Component {
             'compose_service' => $application->compose_service,
         ]);
 
+        app(BackupPlanBuilder::class)->build($this->server);
+
         // Unset computed state to refresh the UI
         unset($this->applications, $this->storageItems, $this->nonStaleItems, $this->staleItems);
 
         $this->closeExcludeApplicationModal();
 
-        Flux::toast(variant: 'success', text: __('Application excluded from backups.'));
+        Flux::toast(variant: 'success', text: __('Application excluded — plan rebuilt; review and finalize to apply (scheduled backups are paused until then)'));
     }
 
     /**
@@ -1553,12 +1560,14 @@ new #[Title('Server')] class extends Component {
             'compose_service' => $application->compose_service,
         ]);
 
+        app(BackupPlanBuilder::class)->build($this->server);
+
         // Unset computed state to refresh the UI
         unset($this->applications, $this->storageItems, $this->nonStaleItems, $this->staleItems);
 
         $this->closeIncludeApplicationModal();
 
-        Flux::toast(variant: 'success', text: __('Application included in backups.'));
+        Flux::toast(variant: 'success', text: __('Application included — plan rebuilt; review and finalize to apply (scheduled backups are paused until then)'));
     }
 };
 ?>

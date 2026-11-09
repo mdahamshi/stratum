@@ -3,6 +3,7 @@
 use App\Enums\AuditAction;
 use App\Enums\BackupStatus;
 use App\Enums\MountType;
+use App\Enums\Policy;
 use App\Enums\ServerConnectionStatus;
 use App\Enums\SizeUnresolvedReason;
 use App\Jobs\ServerDiscoveryJob;
@@ -12,7 +13,9 @@ use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
+use App\Models\BackupPlanItem;
 use App\Models\BackupRepository;
+use App\Models\Classification;
 use App\Models\ComposeStack;
 use App\Models\DiskUsageSnapshot;
 use App\Models\HostFact;
@@ -21,6 +24,7 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
+use App\Services\BackupPlanBuilder;
 use App\Services\StorageDiscovery\ApplicationNaming;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -2530,6 +2534,104 @@ test('excluding a standalone application sets backup_excluded_at and audits', fu
     $app->refresh();
     expect($app->backup_excluded_at)->toBeNull();
     expect(AuditLog::where('action', AuditAction::BACKUP_EXCLUSION_INCLUDE->value)->count())->toBeGreaterThanOrEqual(1);
+});
+
+test('excluding a standalone application rebuilds the plan with SKIP items', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $app = Application::factory()->create(['server_id' => $server->id, 'name' => 'Generic App', 'slug' => 'generic', 'compose_project' => null, 'compose_working_dir' => null, 'backup_excluded_at' => null]);
+    $item = StorageItem::factory()->forApplication($app, 'generic_config', '/config')->create(['server_id' => $server->id, 'size_bytes' => 10737418240, 'is_stale' => false]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $item->id, 'reason' => 'CONFIDENT via curated rule: generic:/config']);
+
+    $this->actingAs($user);
+
+    $firstPlan = app(BackupPlanBuilder::class)->build($server);
+    $firstItem = BackupPlanItem::where('plan_id', $firstPlan->id)->where('storage_item_id', $item->id)->firstOrFail();
+    expect($firstItem->policy)->not->toBe(Policy::SKIP);
+
+    $plansBefore = BackupPlan::where('server_id', $server->id)->count();
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('excludeApplication', $app->id)
+        ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'review and finalize'));
+
+    expect(BackupPlan::where('server_id', $server->id)->count())->toBe($plansBefore + 1);
+
+    $newPlan = BackupPlan::where('server_id', $server->id)->latest('id')->first();
+    $newItem = BackupPlanItem::where('plan_id', $newPlan->id)->where('storage_item_id', $item->id)->firstOrFail();
+    expect($newItem->policy)->toBe(Policy::SKIP)
+        ->and($newItem->included)->toBeFalse();
+});
+
+test('including a previously excluded application rebuilds the plan restoring matrix policy', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $app = Application::factory()->create(['server_id' => $server->id, 'name' => 'Generic App', 'slug' => 'generic', 'compose_project' => null, 'compose_working_dir' => null, 'backup_excluded_at' => now()]);
+    $item = StorageItem::factory()->forApplication($app, 'generic_config', '/config')->create(['server_id' => $server->id, 'size_bytes' => 10737418240, 'is_stale' => false]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $item->id, 'reason' => 'CONFIDENT via curated rule: generic:/config']);
+
+    $this->actingAs($user);
+
+    $firstPlan = app(BackupPlanBuilder::class)->build($server);
+    $firstItem = BackupPlanItem::where('plan_id', $firstPlan->id)->where('storage_item_id', $item->id)->firstOrFail();
+    expect($firstItem->policy)->toBe(Policy::SKIP);
+
+    $plansBefore = BackupPlan::where('server_id', $server->id)->count();
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('includeApplication', $app->id)
+        ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'review and finalize'));
+
+    expect(BackupPlan::where('server_id', $server->id)->count())->toBe($plansBefore + 1);
+
+    $newPlan = BackupPlan::where('server_id', $server->id)->latest('id')->first();
+    $newItem = BackupPlanItem::where('plan_id', $newPlan->id)->where('storage_item_id', $item->id)->firstOrFail();
+    expect($newItem->policy)->toBe(Policy::REQUIRED)
+        ->and($newItem->included)->toBeTrue();
+});
+
+test('excluding an already-excluded application creates no new plan', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $app = Application::factory()->create(['server_id' => $server->id, 'name' => 'Generic App', 'slug' => 'generic', 'compose_project' => null, 'compose_working_dir' => null, 'backup_excluded_at' => now()]);
+    $item = StorageItem::factory()->forApplication($app, 'generic_config', '/config')->create(['server_id' => $server->id, 'size_bytes' => 10737418240, 'is_stale' => false]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $item->id, 'reason' => 'CONFIDENT via curated rule: generic:/config']);
+
+    $this->actingAs($user);
+
+    app(BackupPlanBuilder::class)->build($server);
+
+    $plansBefore = BackupPlan::where('server_id', $server->id)->count();
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('excludeApplication', $app->id)
+        ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'already excluded'));
+
+    expect(BackupPlan::where('server_id', $server->id)->count())->toBe($plansBefore);
+});
+
+test('including a non-excluded application creates no new plan', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $app = Application::factory()->create(['server_id' => $server->id, 'name' => 'Generic App', 'slug' => 'generic', 'compose_project' => null, 'compose_working_dir' => null, 'backup_excluded_at' => null]);
+    $item = StorageItem::factory()->forApplication($app, 'generic_config', '/config')->create(['server_id' => $server->id, 'size_bytes' => 10737418240, 'is_stale' => false]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $item->id, 'reason' => 'CONFIDENT via curated rule: generic:/config']);
+
+    $this->actingAs($user);
+
+    app(BackupPlanBuilder::class)->build($server);
+
+    $plansBefore = BackupPlan::where('server_id', $server->id)->count();
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('includeApplication', $app->id)
+        ->assertDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'not excluded'));
+
+    expect(BackupPlan::where('server_id', $server->id)->count())->toBe($plansBefore);
 });
 
 test('stack exclusion actions render quote-safe with apostrophe in compose_working_dir', function (): void {
