@@ -497,8 +497,10 @@ class RestoreTestRunner
             }
             foreach ($entry['files'] ?? [] as $manifestPath) {
                 $manifestPath = (string) $manifestPath;
-                // Only include if the manifest path exists in the snapshot
-                if (in_array($manifestPath, $snapshotPaths, true)) {
+                // Only include if the manifest path lies under a snapshot root.
+                // Restic snapshots store backup roots, not individual files, so a
+                // manifest file is present when it equals a root or lives beneath one.
+                if ($this->pathUnderSnapshotRoot($manifestPath, $snapshotPaths)) {
                     if (! in_array($manifestPath, $includes, true)) {
                         $includes[] = $manifestPath;
                     }
@@ -516,8 +518,8 @@ class RestoreTestRunner
             if ($dumpPath === '') {
                 continue;
             }
-            // Only include if the dump path exists in the snapshot
-            if (! in_array($dumpPath, $snapshotPaths, true)) {
+            // Only include if the dump path lies under a snapshot root.
+            if (! $this->pathUnderSnapshotRoot($dumpPath, $snapshotPaths)) {
                 continue;
             }
             $service = $dbDump['service'] ?? '';
@@ -1352,6 +1354,41 @@ class RestoreTestRunner
         $this->alerts->failure(AlertType::VERIFICATION_FAILED, $run, 'Verification failed', [
             'error' => $message,
         ]);
+    }
+
+    /**
+     * Determine whether a manifest file path lies within the snapshot.
+     *
+     * Restic's snapshot `paths` array holds backup roots, not individual
+     * files: staged compose files live under the compose staging root and
+     * dumps under the dump staging root, both passed to restic as roots.
+     * A manifest file is therefore present when it equals a root or starts
+     * with a root followed by `/`. Both sides are normalised by trimming
+     * trailing slashes.
+     *
+     * @param  list<string>  $snapshotPaths
+     */
+    private function pathUnderSnapshotRoot(string $path, array $snapshotPaths): bool
+    {
+        $normalizedPath = rtrim($path, '/');
+
+        foreach ($snapshotPaths as $root) {
+            if ($root === '') {
+                continue;
+            }
+
+            $normalizedRoot = rtrim($root, '/');
+
+            if ($normalizedPath === $normalizedRoot) {
+                return true;
+            }
+
+            if ($normalizedRoot !== '' && str_starts_with($normalizedPath, $normalizedRoot.'/')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

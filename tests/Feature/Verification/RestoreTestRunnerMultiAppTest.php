@@ -1916,14 +1916,14 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
         'confidence' => 90,
     ]);
 
-    // Snapshot paths include: both docker volumes, compose files, .env, and db dump
+    // Snapshot paths are restic backup ROOTS, not individual files: the two
+    // docker volumes, the compose staging root, and the dump staging root.
     // The db dump should NOT be included in restic restore because the db volume IS in snapshot
     $snapshotPaths = [
         '/var/lib/docker/volumes/postgres-data/_data',
         '/var/lib/docker/volumes/nginx-cache/_data',
-        '/opt/include-stack/docker-compose.yml',
-        '/opt/include-stack/.env',
-        '/var/tmp/stratum/dumps/include-stack/db.sql.gz',
+        '/opt/include-stack',
+        '/var/tmp/stratum/dumps',
     ];
 
     // Update backup manifest with compose files and db_dumps
@@ -1933,7 +1933,7 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
                 [
                     'project' => 'include-stack',
                     'working_dir' => '/opt/include-stack',
-                    'files' => ['/opt/include-stack/docker-compose.yml', '/opt/include-stack/.env'],
+                    'files' => ['/opt/include-stack/docker-compose.yml', '/opt/include-stack/.env', '/outside/docker-compose.yml', '/outside/.env'],
                     'status' => 'ok',
                 ],
             ],
@@ -2103,6 +2103,8 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
     // 1. Compose file and .env should use snapshot paths (manifest paths), NOT target-prefixed paths
     expect($includes)->toContain('/opt/include-stack/docker-compose.yml')
         ->and($includes)->toContain('/opt/include-stack/.env')
+        ->and($includes)->not->toContain('/outside/docker-compose.yml')
+        ->and($includes)->not->toContain('/outside/.env')
         ->and($includes)->not->toContain('/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/opt/include-stack/docker-compose.yml')
         ->and($includes)->not->toContain('/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/opt/include-stack/.env');
 
