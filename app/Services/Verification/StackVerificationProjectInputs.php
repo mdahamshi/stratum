@@ -4,6 +4,7 @@ namespace App\Services\Verification;
 
 use App\Contracts\ServerExecutor;
 use App\Contracts\StackVerificationProjectInputsInterface;
+use App\Enums\MountType;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\Server;
@@ -33,11 +34,12 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
      * Build all inputs needed by StackVerificationProjectBuilder::build().
      *
      * @param  Collection<int, Application>  $subjectApplications
+     * @param  list<string>|null  $snapshotPaths
      * @return array{
      *     composeYaml: array<string, string>,
      *     bindMap: array<string, string>,
      *     images: array<string, string>,
-     *     volumes: list<array{key: string, source: string, destination: string}>,
+     *     volumes: list<array{key: string, source: string, destination: string, restored?: bool}>,
      *     envPath: string|null,
      *     databases: list<array{
      *         service: string,
@@ -62,6 +64,7 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         string $restoredRoot,
         int $runId,
         Collection $subjectApplications,
+        ?array $snapshotPaths = null,
     ): array {
         $manifestComposeFiles = $backup->manifest['compose_files'] ?? [];
         $manifestDbDumps = $backup->manifest['db_dumps'] ?? [];
@@ -178,6 +181,39 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         $bindMap = $this->transformBinds($plan['binds'], $restoredRoot);
         $images = $this->transformImages($plan['services']);
         $volumes = $plan['volumes']; // Already in correct shape
+
+        // Mark each declared volume as restored or not, based on the snapshot's
+        // restored paths. Absent flag preserves legacy "treat as restored" behavior.
+        if (is_array($snapshotPaths)) {
+            // Collect VOLUME storage items across the subject applications.
+            $volumeStorageItems = [];
+            foreach ($storageItems as $appItems) {
+                foreach ($appItems as $item) {
+                    if ($item->mount_type !== MountType::VOLUME) {
+                        continue;
+                    }
+                    $volumeStorageItems[] = $item;
+                }
+            }
+
+            foreach ($volumes as $index => $volume) {
+                $restored = false;
+                foreach ($volumeStorageItems as $item) {
+                    if ($item->docker_volume_name === null || $item->docker_volume_name === '') {
+                        continue;
+                    }
+                    if (! in_array($item->host_path, $snapshotPaths, true)) {
+                        continue;
+                    }
+                    $produced = $restoredRoot.'/var/lib/docker/volumes/'.$item->docker_volume_name.'/_data';
+                    if ($produced === $volume['source']) {
+                        $restored = true;
+                        break;
+                    }
+                }
+                $volumes[$index]['restored'] = $restored;
+            }
+        }
         $databases = $plan['databases']; // Already in correct shape (empty for services without dumps)
 
         return [

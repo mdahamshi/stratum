@@ -487,3 +487,47 @@ it('falls back to 1g and 1.0 when config caps are invalid', function (): void {
         ->and($staged['services']['db']['mem_limit'])->toBe('1g')
         ->and($staged['services']['db']['cpus'])->toBe('1.0');
 });
+
+it('stages a non-restored volume as name-only and a restored volume with bind driver_opts', function (): void {
+    $composePath = '/mnt/restore/run-1/srv/myapp/docker-compose.yml';
+    $yaml = "services:\n  web:\n    image: nginx\n";
+
+    $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+
+    $volumes = [
+        [
+            'key' => 'restored_vol',
+            'source' => '/mnt/restore/run-1/srv/myapp/restored',
+            'destination' => '/mnt/restore/run-1/verification/volumes/restored',
+            'restored' => true,
+        ],
+        [
+            'key' => 'empty_vol',
+            'source' => '/mnt/restore/run-1/srv/myapp/empty',
+            'destination' => '/mnt/restore/run-1/verification/volumes/empty',
+            'restored' => false,
+        ],
+    ];
+
+    $project = $builder->build(
+        Server::factory()->make(['id' => 7]),
+        makeVerificationStackSubject(),
+        42,
+        '/mnt/restore/run-1',
+        [$composePath => $yaml],
+        [],
+        [],
+        $volumes,
+        null,
+        [],
+    );
+
+    $overridePath = '/mnt/restore/run-1/verification/docker-compose.override.yml';
+    expect($executor->files)->toHaveKey($overridePath);
+    $override = Yaml::parse($executor->files[$overridePath]);
+
+    expect($override['volumes']['empty_vol'])->toBe(['name' => $project['slug'].'_empty_vol'])
+        ->and($override['volumes']['restored_vol']['name'])->toBe($project['slug'].'_restored_vol')
+        ->and($override['volumes']['restored_vol']['driver_opts']['device'])->toBe('/mnt/restore/run-1/srv/myapp/restored');
+});

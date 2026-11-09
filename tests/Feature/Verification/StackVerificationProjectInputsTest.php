@@ -1056,3 +1056,20 @@ it('matches manifest null or empty working dirs when subject apps have null or e
     expect($result['workingDir'])->toBe('')
         ->and($result['composeYaml'])->toHaveKey('/restored/opt/stack/docker-compose.yml');
 });
+
+it('marks restored true when the volume host_path is in snapshot paths and false otherwise', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = makeInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), [
+        '/var/lib/docker/volumes/postgres-data/_data',
+    ]);
+
+    $volumesByKey = collect($result['volumes'])->keyBy('key');
+
+    expect($volumesByKey['postgres-data']['restored'])->toBeTrue()
+        ->and($volumesByKey['web-cache']['restored'])->toBeFalse();
+});

@@ -586,6 +586,7 @@ class RestoreTestRunner
                     $target,
                     $run->getKey(),
                     $subjectApplications,
+                    $snapshotPaths,
                 );
 
                 $project = $this->stackProjectBuilder->build(

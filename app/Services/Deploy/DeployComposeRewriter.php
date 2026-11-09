@@ -154,6 +154,27 @@ class DeployComposeRewriter
             }
         }
 
+        // Emit a name-only entry for every volume that has a scoped name but no
+        // bind entry (i.e. its restored data is absent): launch it empty.
+        if ($volumeNames !== []) {
+            if (! isset($data['volumes'])) {
+                $data['volumes'] = [];
+            }
+            foreach ($volumeNames as $key => $name) {
+                if (! is_string($name) || $name === '') {
+                    continue;
+                }
+                // Skip volumes that already have a bind entry.
+                if (array_key_exists($key, $volumes)) {
+                    continue;
+                }
+                if (isset($data['volumes'][$key])) {
+                    continue;
+                }
+                $data['volumes'][$key] = ['name' => $name];
+            }
+        }
+
         try {
             return Yaml::dump($data, 4, 2);
         } catch (DumpException $e) {

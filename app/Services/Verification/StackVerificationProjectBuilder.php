@@ -171,6 +171,12 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
     {
         $names = [];
         foreach ($volumes as $volume) {
+            // A volume explicitly marked restored=false is launched empty (name-only),
+            // so it must not bind-mount the missing restored path.
+            if (array_key_exists('restored', $volume) && $volume['restored'] === false) {
+                continue;
+            }
+
             $names[$volume['key']] = $volume['destination'];
         }
 

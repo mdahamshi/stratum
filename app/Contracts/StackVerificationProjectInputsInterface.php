@@ -16,11 +16,12 @@ interface StackVerificationProjectInputsInterface
      * Build all inputs needed by StackVerificationProjectBuilder::build().
      *
      * @param  Collection<int, Application>  $subjectApplications
+     * @param  list<string>|null  $snapshotPaths
      * @return array{
      *     composeYaml: array<string, string>,
      *     bindMap: array<string, string>,
      *     images: array<string, string>,
-     *     volumes: list<array{key: string, source: string, destination: string}>,
+     *     volumes: list<array{key: string, source: string, destination: string, restored?: bool}>,
      *     envPath: string|null,
      *     databases: list<array{
      *         service: string,
@@ -43,5 +44,6 @@ interface StackVerificationProjectInputsInterface
         string $restoredRoot,
         int $runId,
         Collection $subjectApplications,
+        ?array $snapshotPaths = null,
     ): array;
 }

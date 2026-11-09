@@ -171,3 +171,13 @@ it('emits a run-scoped name for a volume in the verification override while keep
             'device' => '/mnt/scratch/volumes/db_data',
         ]);
 });
+
+it('emits a name-only volume entry for a key present only in volume_names', function (): void {
+    $result = DeployComposeRewriter::verificationOverrideYaml([
+        'network' => 'default',
+        'volume_names' => ['empty_vol' => 'stratum-verify-7-42-myapp_empty_vol'],
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['volumes']['empty_vol'])->toBe(['name' => 'stratum-verify-7-42-myapp_empty_vol']);
+});
