@@ -612,71 +612,19 @@ class RestoreTestRunner
             }
 
             // Persist child rows with per-service outcomes
-            $servicesResult = $result['services'];
+            $childSummaries = (new StackVerificationChildResults)->summarise($children, $result, $passed);
+
             foreach ($children as $childRow) {
-                $app = $childRow->application;
-                $serviceName = $app !== null ? ($app->compose_service ?? '') : '';
-                $serviceResult = $servicesResult[$serviceName] ?? null;
+                $childSummary = $childSummaries[(int) $childRow->getKey()];
 
-                if ($serviceResult !== null) {
-                    // Per-service state from the tester result:
-                    // - When health is non-null: pass ONLY when healthy
-                    // - When health is null: pass when state is running OR exit code is 0
-                    $serviceHealth = $serviceResult['health'] ?? null;
-                    $serviceState = $serviceResult['state'] ?? null;
-                    // StackRestoreTester::normaliseServices always provides exit_code as int
-                    $serviceExitCode = (int) $serviceResult['exit_code'];
-
-                    if ($serviceHealth !== null) {
-                        // Health check exists: pass only when healthy
-                        $childPassed = strtolower((string) $serviceHealth) === 'healthy';
-                    } else {
-                        // No health check: pass when running or exit code 0
-                        $childPassed = (str_contains(strtolower((string) $serviceState), 'running'))
-                            || $serviceExitCode === 0;
-                    }
-
-                    // Determine per-service health_check: prefer service's health, then derive from state
-                    $childHealthCheck = $serviceHealth;
-                    if ($childHealthCheck === null && $serviceState !== null) {
-                        $stateLower = strtolower((string) $serviceState);
-                        if (str_contains($stateLower, 'exited')) {
-                            $childHealthCheck = 'exited';
-                        } elseif (str_contains($stateLower, 'running')) {
-                            $childHealthCheck = 'running';
-                        }
-                    }
-                    $childHealthCheck ??= $result['health_check'];
-                    // If the stack failed, the failing service gets the failure class/error
-                    $childFailureClass = null;
-                    $childError = null;
-                    if (! $passed) {
-                        $failingService = $result['failing_service'] ?? null;
-                        if ($failingService === $serviceName) {
-                            $childFailureClass = $result['failure_class'];
-                            $childError = $result['error'];
-                        }
-                    }
-
-                    $childRow->update([
-                        'status' => $childPassed ? VerificationRunApplicationStatus::PASSED : VerificationRunApplicationStatus::FAILED,
-                        'health_check' => $childHealthCheck,
-                        'rto_seconds' => $result['rto_seconds'],
-                        'error' => $childError,
-                        'failure_class' => $childFailureClass,
-                        'completed_at' => now(),
-                    ]);
-                } else {
-                    // Fallback: no per-service result, use aggregate
-                    $childRow->update([
-                        'status' => $passed ? VerificationRunApplicationStatus::PASSED : VerificationRunApplicationStatus::FAILED,
-                        'health_check' => $result['health_check'],
-                        'rto_seconds' => $result['rto_seconds'],
-                        'error' => $passed ? null : ($result['error'] ?? null),
-                        'failure_class' => $passed ? null : $result['failure_class'],
-                        'completed_at' => now(),
-                    ]);
-                }
+                $childRow->update([
+                    'status' => $childSummary['status'],
+                    'health_check' => $childSummary['health_check'],
+                    'rto_seconds' => $childSummary['rto_seconds'],
+                    'error' => $childSummary['error'],
+                    'failure_class' => $childSummary['failure_class'],
+                    'completed_at' => now(),
+                ]);
             }
         } catch (\Throwable $e) {
             $failureClass = $e instanceof RestoreTestStageException ? $e->failureClass : null;
