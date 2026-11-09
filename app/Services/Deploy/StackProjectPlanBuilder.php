@@ -2,7 +2,9 @@
 
 namespace App\Services\Deploy;
 
+use App\Data\Deploy\StackPlanIssue;
 use App\Enums\MountType;
+use App\Enums\StackPlanIssueKind;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\Server;
@@ -54,6 +56,7 @@ class StackProjectPlanBuilder
      *         volume_declarations: array<string, array{external: bool, name?: string}>
      *     }>,
      *     error: string|null,
+     *     issues: list<StackPlanIssue>,
      * }
      */
     public function build(
@@ -93,8 +96,13 @@ class StackProjectPlanBuilder
         // Build volumes from StorageItems of project's applications
         $volumes = [];
         $volumeError = null;
+        $issues = [];
         try {
             $volumes = $this->buildVolumes($projectName, $applications, $storageItems, $targetPath, $deployPath, $composeYaml, $projectComposePaths, $includeDatabaseVolumes);
+        } catch (StackPlanBuildException $e) {
+            $volumeError = $e->getMessage();
+            $volumes = [];
+            $issues[] = $e->issue;
         } catch (InvalidArgumentException $e) {
             $volumeError = $e->getMessage();
             $volumes = [];
@@ -105,6 +113,10 @@ class StackProjectPlanBuilder
         $databaseError = null;
         try {
             $databases = $this->buildDatabases($projectName, $applications, $manifestDbDumps, $targetPath, $composeYaml, $projectComposePaths, $dumpProjectKey, $requireDatabaseDumps);
+        } catch (StackPlanBuildException $e) {
+            $databaseError = $e->getMessage();
+            $databases = [];
+            $issues[] = $e->issue;
         } catch (InvalidArgumentException $e) {
             $databaseError = $e->getMessage();
             $databases = [];
@@ -146,6 +158,7 @@ class StackProjectPlanBuilder
             'volumes' => $volumes,
             'databases' => $databases,
             'error' => $error,
+            'issues' => $issues,
         ];
     }
 
@@ -265,12 +278,30 @@ class StackProjectPlanBuilder
                 $key = $this->resolveVolumeKey($dockerVolumeName, $project, $declaredVolumes);
 
                 if ($key === null) {
-                    throw new InvalidArgumentException("volume {$dockerVolumeName} is not declared in the compose files of project {$project}");
+                    $message = "volume {$dockerVolumeName} is not declared in the compose files of project {$project}";
+                    throw new StackPlanBuildException(
+                        new StackPlanIssue(
+                            kind: StackPlanIssueKind::UndeclaredVolume,
+                            message: $message,
+                            project: $project,
+                            volumeName: $dockerVolumeName,
+                        ),
+                        $message
+                    );
                 }
 
                 $declaredVolume = $declaredVolumes[$key] ?? null;
                 if ($declaredVolume !== null && $declaredVolume['external'] === true) {
-                    throw new InvalidArgumentException("volume {$dockerVolumeName} is external; deploy cannot remap it");
+                    $message = "volume {$dockerVolumeName} is external; deploy cannot remap it";
+                    throw new StackPlanBuildException(
+                        new StackPlanIssue(
+                            kind: StackPlanIssueKind::ExternalVolume,
+                            message: $message,
+                            project: $project,
+                            volumeName: $dockerVolumeName,
+                        ),
+                        $message
+                    );
                 }
 
                 if (! isset($volumeMap[$dockerVolumeName])) {
@@ -436,7 +467,16 @@ class StackProjectPlanBuilder
 
             if ($dump === null) {
                 if ($requireDatabaseDumps) {
-                    throw new InvalidArgumentException("no completed database dump for service {$serviceName} in project {$project}");
+                    $message = "no completed database dump for service {$serviceName} in project {$project}";
+                    throw new StackPlanBuildException(
+                        new StackPlanIssue(
+                            kind: StackPlanIssueKind::MissingDump,
+                            message: $message,
+                            project: $project,
+                            service: $serviceName,
+                        ),
+                        $message
+                    );
                 }
                 // For verification without dumps, still build entry but with empty dump_source
                 $dumpSource = '';
@@ -460,7 +500,16 @@ class StackProjectPlanBuilder
 
             $credentials = DatabaseContainerDetector::deriveCredentials($detectedDb);
             if ($credentials === null) {
-                throw new InvalidArgumentException("cannot derive database credentials for service {$serviceName} in project {$project}");
+                $message = "cannot derive database credentials for service {$serviceName} in project {$project}";
+                throw new StackPlanBuildException(
+                    new StackPlanIssue(
+                        kind: StackPlanIssueKind::CredentialDerivation,
+                        message: $message,
+                        project: $project,
+                        service: $serviceName,
+                    ),
+                    $message
+                );
             }
 
             $volumeKeys = $this->getDatabaseServiceVolumeKeys($project, $serviceName, $composeYaml, $projectComposePaths);

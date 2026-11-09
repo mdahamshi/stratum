@@ -3,6 +3,7 @@
 use App\Enums\BackupStatus;
 use App\Enums\MountType;
 use App\Enums\RestoreStatus;
+use App\Enums\StackPlanIssueKind;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupDestination;
@@ -373,4 +374,381 @@ it('database bind at PGDATA yields move=false while init bind yields move=true',
 
     expect($pgdataBind['move'])->toBeFalse();
     expect($initBind['move'])->toBeTrue();
+});
+
+it('emits UndeclaredVolume issue with correct context and message', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+    ]);
+
+    // Volume exists in storage but not declared in compose
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $app->id,
+        'docker_volume_name' => 'undeclared_volume',
+        'mount_path' => '/var/lib/data',
+        'mount_type' => MountType::VOLUME,
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - declared_vol:/var/lib/data\nvolumes:\n  declared_vol:\n",
+    ];
+
+    $builder = new StackProjectPlanBuilder;
+
+    $project = $builder->build(
+        sourceServer: $this->server,
+        backup: $this->backup,
+        targetPath: '/var/tmp/stratum/restores/1/1/1',
+        projectName: 'web-app',
+        workingDir: '/opt/web',
+        slug: 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+        deployPath: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+        composeDir: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app/compose',
+        composeYaml: $composeYaml,
+        projectComposePaths: ['/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml'],
+        envSourcePath: null,
+        applications: [$app],
+        storageItems: collect([$app->id => StorageItem::where('application_id', $app->id)->get()]),
+        manifestDbDumps: [],
+        dumpProjectKey: 'web-app',
+    );
+
+    expect($project['error'])->toBe('volume undeclared_volume is not declared in the compose files of project web-app');
+    expect($project['issues'])->toHaveCount(1);
+    $issue = $project['issues'][0];
+    expect($issue->kind)->toBe(StackPlanIssueKind::UndeclaredVolume);
+    expect($issue->message)->toBe('volume undeclared_volume is not declared in the compose files of project web-app');
+    expect($issue->project)->toBe('web-app');
+    expect($issue->volumeName)->toBe('undeclared_volume');
+    expect($issue->service)->toBeNull();
+});
+
+it('emits ExternalVolume issue with correct context and message', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $app->id,
+        'docker_volume_name' => 'my_external_volume',
+        'mount_path' => '/var/lib/data',
+        'mount_type' => MountType::VOLUME,
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    // Volume declared as external in compose
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - ext_vol:/var/lib/data\nvolumes:\n  ext_vol:\n    external: true\n    name: my_external_volume\n",
+    ];
+
+    $builder = new StackProjectPlanBuilder;
+
+    $project = $builder->build(
+        sourceServer: $this->server,
+        backup: $this->backup,
+        targetPath: '/var/tmp/stratum/restores/1/1/1',
+        projectName: 'web-app',
+        workingDir: '/opt/web',
+        slug: 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+        deployPath: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+        composeDir: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app/compose',
+        composeYaml: $composeYaml,
+        projectComposePaths: ['/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml'],
+        envSourcePath: null,
+        applications: [$app],
+        storageItems: collect([$app->id => StorageItem::where('application_id', $app->id)->get()]),
+        manifestDbDumps: [],
+        dumpProjectKey: 'web-app',
+    );
+
+    expect($project['error'])->toBe('volume my_external_volume is external; deploy cannot remap it');
+    expect($project['issues'])->toHaveCount(1);
+    $issue = $project['issues'][0];
+    expect($issue->kind)->toBe(StackPlanIssueKind::ExternalVolume);
+    expect($issue->message)->toBe('volume my_external_volume is external; deploy cannot remap it');
+    expect($issue->project)->toBe('web-app');
+    expect($issue->volumeName)->toBe('my_external_volume');
+    expect($issue->service)->toBeNull();
+});
+
+it('emits MissingDump issue with correct context and message', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $dbApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'container_name' => 'web-app-db-1',
+        'image' => 'postgres:16-alpine',
+        'runtime_env' => ['POSTGRES_USER=myuser', 'POSTGRES_DB=mydb', 'POSTGRES_PASSWORD=secretpass'],
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  db:\n    image: postgres:16-alpine\n    environment:\n      POSTGRES_USER: myuser\n      POSTGRES_DB: mydb\n      POSTGRES_PASSWORD: secretpass\n",
+    ];
+
+    $builder = new StackProjectPlanBuilder;
+
+    $project = $builder->build(
+        sourceServer: $this->server,
+        backup: $this->backup,
+        targetPath: '/var/tmp/stratum/restores/1/1/1',
+        projectName: 'web-app',
+        workingDir: '/opt/web',
+        slug: 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+        deployPath: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+        composeDir: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app/compose',
+        composeYaml: $composeYaml,
+        projectComposePaths: ['/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml'],
+        envSourcePath: null,
+        applications: [$dbApp],
+        storageItems: collect([$dbApp->id => StorageItem::where('application_id', $dbApp->id)->get()]),
+        manifestDbDumps: [],
+        dumpProjectKey: 'web-app',
+        requireDatabaseDumps: true,
+    );
+
+    expect($project['error'])->toBe('no completed database dump for service db in project web-app');
+    expect($project['issues'])->toHaveCount(1);
+    $issue = $project['issues'][0];
+    expect($issue->kind)->toBe(StackPlanIssueKind::MissingDump);
+    expect($issue->message)->toBe('no completed database dump for service db in project web-app');
+    expect($issue->project)->toBe('web-app');
+    expect($issue->volumeName)->toBeNull();
+    expect($issue->service)->toBe('db');
+});
+
+it('emits CredentialDerivation issue with correct context and message', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [
+                [
+                    'compose_project' => 'web-app',
+                    'service' => 'db',
+                    'container_name' => 'web-app-db-1',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/web-app-db.sql',
+                    'status' => 'ok',
+                ],
+            ],
+        ],
+    ]);
+
+    $dbApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'container_name' => 'web-app-db-1',
+        'image' => 'postgres:16-alpine',
+        'runtime_env' => [], // Missing required env vars for credential derivation
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  db:\n    image: postgres:16-alpine\n",
+    ];
+
+    $builder = new StackProjectPlanBuilder;
+
+    $project = $builder->build(
+        sourceServer: $this->server,
+        backup: $this->backup,
+        targetPath: '/var/tmp/stratum/restores/1/1/1',
+        projectName: 'web-app',
+        workingDir: '/opt/web',
+        slug: 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+        deployPath: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+        composeDir: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app/compose',
+        composeYaml: $composeYaml,
+        projectComposePaths: ['/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml'],
+        envSourcePath: null,
+        applications: [$dbApp],
+        storageItems: collect([$dbApp->id => StorageItem::where('application_id', $dbApp->id)->get()]),
+        manifestDbDumps: $this->backup->manifest['db_dumps'] ?? [],
+        dumpProjectKey: 'web-app',
+        requireDatabaseDumps: true,
+    );
+
+    expect($project['error'])->toBe('cannot derive database credentials for service db in project web-app');
+    expect($project['issues'])->toHaveCount(1);
+    $issue = $project['issues'][0];
+    expect($issue->kind)->toBe(StackPlanIssueKind::CredentialDerivation);
+    expect($issue->message)->toBe('cannot derive database credentials for service db in project web-app');
+    expect($issue->project)->toBe('web-app');
+    expect($issue->volumeName)->toBeNull();
+    expect($issue->service)->toBe('db');
+});
+
+it('emits multiple issues when both volume and database failures occur', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $webApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+    ]);
+
+    $dbApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'container_name' => 'web-app-db-1',
+        'image' => 'postgres:16-alpine',
+        'runtime_env' => [],
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
+    ]);
+
+    // Undeclared volume
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $webApp->id,
+        'docker_volume_name' => 'undeclared_volume',
+        'mount_path' => '/var/lib/data',
+        'mount_type' => MountType::VOLUME,
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n  db:\n    image: postgres:16-alpine\n",
+    ];
+
+    $builder = new StackProjectPlanBuilder;
+
+    $project = $builder->build(
+        sourceServer: $this->server,
+        backup: $this->backup,
+        targetPath: '/var/tmp/stratum/restores/1/1/1',
+        projectName: 'web-app',
+        workingDir: '/opt/web',
+        slug: 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+        deployPath: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+        composeDir: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app/compose',
+        composeYaml: $composeYaml,
+        projectComposePaths: ['/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml'],
+        envSourcePath: null,
+        applications: [$webApp, $dbApp],
+        storageItems: collect([
+            $webApp->id => StorageItem::where('application_id', $webApp->id)->get(),
+            $dbApp->id => StorageItem::where('application_id', $dbApp->id)->get(),
+        ]),
+        manifestDbDumps: [],
+        dumpProjectKey: 'web-app',
+        requireDatabaseDumps: true,
+    );
+
+    expect($project['error'])->toBe('volume undeclared_volume is not declared in the compose files of project web-app; no completed database dump for service db in project web-app');
+    expect($project['issues'])->toHaveCount(2);
+
+    $volumeIssue = collect($project['issues'])->firstWhere('kind', StackPlanIssueKind::UndeclaredVolume);
+    expect($volumeIssue)->not->toBeNull();
+    expect($volumeIssue->kind)->toBe(StackPlanIssueKind::UndeclaredVolume);
+    expect($volumeIssue->volumeName)->toBe('undeclared_volume');
+    expect($volumeIssue->service)->toBeNull();
+
+    $dbIssue = collect($project['issues'])->firstWhere('kind', StackPlanIssueKind::MissingDump);
+    expect($dbIssue)->not->toBeNull();
+    expect($dbIssue->kind)->toBe(StackPlanIssueKind::MissingDump);
+    expect($dbIssue->volumeName)->toBeNull();
+    expect($dbIssue->service)->toBe('db');
 });

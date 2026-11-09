@@ -847,3 +847,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-10 task-825 Resolve the stack project tuple once
 - 2026-11-10 task-826 Extract the stack child-result mapping
 - 2026-11-10 task-827 Extract the shared restic restore slice
+- 2026-11-10 task-828 Emit structured stack plan issues from the builder
