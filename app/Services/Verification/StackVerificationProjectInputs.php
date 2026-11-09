@@ -3,6 +3,7 @@
 namespace App\Services\Verification;
 
 use App\Contracts\ServerExecutor;
+use App\Contracts\StackVerificationProjectInputsInterface;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\Server;
@@ -20,7 +21,7 @@ use Symfony\Component\Yaml\Yaml;
  * Delegates to the shared StackProjectPlanBuilder for compose-file resolution,
  * bind/volume construction, declared-volume parsing, and database/credential construction.
  */
-class StackVerificationProjectInputs
+final class StackVerificationProjectInputs implements StackVerificationProjectInputsInterface
 {
     public function __construct(
         private readonly ServerExecutor $executor,

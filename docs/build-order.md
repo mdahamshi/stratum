@@ -793,3 +793,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-775 Use the server page's stack name in verification stacks
 - 2026-11-09 task-776 Match project-prefixed compose volumes in the verification inputs
 - 2026-11-09 task-773 Use the shared project planner in the verification inputs
+- 2026-11-09 task-774 Restore final and interface the stack verification collaborators

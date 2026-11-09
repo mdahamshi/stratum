@@ -3,6 +3,7 @@
 namespace App\Services\Verification;
 
 use App\Contracts\ServerExecutor;
+use App\Contracts\StackRestoreTesterInterface;
 use App\Enums\RestoreTestFailureClass;
 use App\Enums\VerificationRunStatus;
 use App\Exceptions\RestoreTestStageException;
@@ -27,7 +28,7 @@ use Illuminate\Support\Facades\Config;
  * Returns the structured result array; throws RestoreTestStageException on
  * launch failure.
  */
-class StackRestoreTester
+final class StackRestoreTester implements StackRestoreTesterInterface
 {
     protected VerificationLogCapture $logCapture;
 

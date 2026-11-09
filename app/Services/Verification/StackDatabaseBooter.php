@@ -3,6 +3,7 @@
 namespace App\Services\Verification;
 
 use App\Contracts\ServerExecutor;
+use App\Contracts\StackDatabaseBooterInterface;
 use App\Enums\RestoreTestFailureClass;
 use App\Exceptions\RestoreTestStageException;
 use App\Models\Server;
@@ -19,7 +20,7 @@ use RuntimeException;
  * - When its volume was restored: start the service against the restored data and wait for readiness (no dump import).
  * - When its volume was NOT restored: run the full import flow (start service, wait for ready, import dump).
  */
-class StackDatabaseBooter
+final class StackDatabaseBooter implements StackDatabaseBooterInterface
 {
     private readonly DatabaseImporter $importer;
 

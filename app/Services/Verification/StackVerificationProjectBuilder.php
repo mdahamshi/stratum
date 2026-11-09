@@ -2,6 +2,7 @@
 
 namespace App\Services\Verification;
 
+use App\Contracts\StackVerificationProjectBuilderInterface;
 use App\Enums\RestoreTestSubjectKind;
 use App\Models\Server;
 use App\Services\Deploy\DeployBundleBuilder;
@@ -18,7 +19,7 @@ use RuntimeException;
  *
  * Staging only writes files. It never starts a container.
  */
-class StackVerificationProjectBuilder
+final class StackVerificationProjectBuilder implements StackVerificationProjectBuilderInterface
 {
     public function __construct(
         private readonly DeployBundleBuilder $bundle,

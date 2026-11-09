@@ -1,5 +1,9 @@
 <?php
 
+use App\Contracts\StackDatabaseBooterInterface;
+use App\Contracts\StackRestoreTesterInterface;
+use App\Contracts\StackVerificationProjectBuilderInterface;
+use App\Contracts\StackVerificationProjectInputsInterface;
 use App\Enums\AlertType;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
@@ -36,10 +40,6 @@ use App\Services\Verification\RestoreTestRunner;
 use App\Services\Verification\RestoreTestSubject;
 use App\Services\Verification\RestoreTestSubjectSelector;
 use App\Services\Verification\ScratchRetentionSweeper;
-use App\Services\Verification\StackDatabaseBooter;
-use App\Services\Verification\StackRestoreTester;
-use App\Services\Verification\StackVerificationProjectBuilder;
-use App\Services\Verification\StackVerificationProjectInputs;
 
 beforeEach(function (): void {
     config([
@@ -887,8 +887,8 @@ it('a two-service stack unit is prepared as one stack + two children, booted onc
         ]));
 
     // Create fake services
-    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilder::class);
-    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooter::class);
+    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilderInterface::class);
+    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooterInterface::class);
     $fakeDatabaseBooter->shouldReceive('boot')
         ->once()
         ->with(
@@ -897,7 +897,7 @@ it('a two-service stack unit is prepared as one stack + two children, booted onc
             ['db' => true]
         )
         ->andReturn(null);
-    $fakeRestoreTester = Mockery::mock(StackRestoreTester::class);
+    $fakeRestoreTester = Mockery::mock(StackRestoreTesterInterface::class);
 
     $fakeProjectBuilder->shouldReceive('build')
         ->once()
@@ -942,7 +942,7 @@ it('a two-service stack unit is prepared as one stack + two children, booted onc
         ]);
 
     // Mock StackVerificationProjectInputs
-    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputs::class);
+    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputsInterface::class);
     $fakeProjectInputs->shouldReceive('build')
         ->once()
         ->andReturn([
@@ -1147,8 +1147,8 @@ it('a standalone app still uses the existing container path', function (): void 
         ]));
 
     // Create fake services for the stack path
-    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilder::class);
-    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooter::class);
+    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilderInterface::class);
+    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooterInterface::class);
     $fakeDatabaseBooter->shouldReceive('boot')
         ->once()
         ->with(
@@ -1157,7 +1157,7 @@ it('a standalone app still uses the existing container path', function (): void 
             []
         )
         ->andReturn(null);
-    $fakeRestoreTester = Mockery::mock(StackRestoreTester::class);
+    $fakeRestoreTester = Mockery::mock(StackRestoreTesterInterface::class);
 
     $fakeProjectBuilder->shouldReceive('build')
         ->once()
@@ -1197,7 +1197,7 @@ it('a standalone app still uses the existing container path', function (): void 
     ]);
 
     // Mock StackVerificationProjectInputs
-    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputs::class);
+    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputsInterface::class);
     $fakeProjectInputs->shouldReceive('build')
         ->once()
         ->andReturn([
@@ -1386,8 +1386,8 @@ it('a failing stack marks the run failed with the stack failure class and servic
         ]));
 
     // Create fake services with a FAILING result
-    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilder::class);
-    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooter::class);
+    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilderInterface::class);
+    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooterInterface::class);
     $fakeDatabaseBooter->shouldReceive('boot')
         ->once()
         ->with(
@@ -1396,7 +1396,7 @@ it('a failing stack marks the run failed with the stack failure class and servic
             ['db' => true]
         )
         ->andReturn(null);
-    $fakeRestoreTester = Mockery::mock(StackRestoreTester::class);
+    $fakeRestoreTester = Mockery::mock(StackRestoreTesterInterface::class);
 
     $fakeProjectBuilder->shouldReceive('build')
         ->once()
@@ -1441,7 +1441,7 @@ it('a failing stack marks the run failed with the stack failure class and servic
         ]);
 
     // Mock StackVerificationProjectInputs
-    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputs::class);
+    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputsInterface::class);
     $fakeProjectInputs->shouldReceive('build')
         ->once()
         ->andReturn([
@@ -1668,8 +1668,8 @@ it('a failed stack with a healthchecked service in starting state marks that chi
         ]));
 
     // Create fake services with a FAILING result where db has health=starting (not healthy)
-    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilder::class);
-    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooter::class);
+    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilderInterface::class);
+    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooterInterface::class);
     $fakeDatabaseBooter->shouldReceive('boot')
         ->once()
         ->with(
@@ -1678,7 +1678,7 @@ it('a failed stack with a healthchecked service in starting state marks that chi
             ['db' => true]
         )
         ->andReturn(null);
-    $fakeRestoreTester = Mockery::mock(StackRestoreTester::class);
+    $fakeRestoreTester = Mockery::mock(StackRestoreTesterInterface::class);
 
     $fakeProjectBuilder->shouldReceive('build')
         ->once()
@@ -1725,7 +1725,7 @@ it('a failed stack with a healthchecked service in starting state marks that chi
         ]);
 
     // Mock StackVerificationProjectInputs
-    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputs::class);
+    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputsInterface::class);
     $fakeProjectInputs->shouldReceive('build')
         ->once()
         ->andReturn([
@@ -1966,8 +1966,8 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
         ]));
 
     // Create fake services - db volume IS restored (in snapshot), so db dump should NOT be included
-    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilder::class);
-    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooter::class);
+    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilderInterface::class);
+    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooterInterface::class);
     $fakeDatabaseBooter->shouldReceive('boot')
         ->once()
         ->with(
@@ -1976,7 +1976,7 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
             ['db' => true]  // db volume is restored
         )
         ->andReturn(null);
-    $fakeRestoreTester = Mockery::mock(StackRestoreTester::class);
+    $fakeRestoreTester = Mockery::mock(StackRestoreTesterInterface::class);
 
     $fakeProjectBuilder->shouldReceive('build')
         ->once()
@@ -2021,7 +2021,7 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
         ]);
 
     // Mock StackVerificationProjectInputs
-    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputs::class);
+    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputsInterface::class);
     $fakeProjectInputs->shouldReceive('build')
         ->once()
         ->andReturn([
@@ -2316,8 +2316,8 @@ it('verifyNext runs the restore-safety check for a Proxmox LXC stack unit when i
         ]));
 
     // Create fake services for the stack path
-    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilder::class);
-    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooter::class);
+    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilderInterface::class);
+    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooterInterface::class);
     $fakeDatabaseBooter->shouldReceive('boot')
         ->once()
         ->with(
@@ -2326,7 +2326,7 @@ it('verifyNext runs the restore-safety check for a Proxmox LXC stack unit when i
             ['db' => true]
         )
         ->andReturn(null);
-    $fakeRestoreTester = Mockery::mock(StackRestoreTester::class);
+    $fakeRestoreTester = Mockery::mock(StackRestoreTesterInterface::class);
 
     $fakeProjectBuilder->shouldReceive('build')
         ->once()
@@ -2371,7 +2371,7 @@ it('verifyNext runs the restore-safety check for a Proxmox LXC stack unit when i
         ]);
 
     // Mock StackVerificationProjectInputs
-    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputs::class);
+    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputsInterface::class);
     $fakeProjectInputs->shouldReceive('build')
         ->once()
         ->andReturn([

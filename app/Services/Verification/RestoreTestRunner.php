@@ -3,6 +3,10 @@
 namespace App\Services\Verification;
 
 use App\Contracts\ServerExecutor;
+use App\Contracts\StackDatabaseBooterInterface;
+use App\Contracts\StackRestoreTesterInterface;
+use App\Contracts\StackVerificationProjectBuilderInterface;
+use App\Contracts\StackVerificationProjectInputsInterface;
 use App\Enums\AlertType;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
@@ -90,10 +94,10 @@ class RestoreTestRunner
         protected RestoreTestSubjectSelector $subjectSelector,
         protected ?RemoteContainerProbe $probe = null,
         protected ExecutionAlerts $alerts = new ExecutionAlerts,
-        protected ?StackVerificationProjectBuilder $stackProjectBuilder = null,
-        protected ?StackDatabaseBooter $stackDatabaseBooter = null,
-        protected ?StackRestoreTester $stackRestoreTester = null,
-        protected ?StackVerificationProjectInputs $stackProjectInputs = null,
+        protected ?StackVerificationProjectBuilderInterface $stackProjectBuilder = null,
+        protected ?StackDatabaseBooterInterface $stackDatabaseBooter = null,
+        protected ?StackRestoreTesterInterface $stackRestoreTester = null,
+        protected ?StackVerificationProjectInputsInterface $stackProjectInputs = null,
     ) {
         $this->probe = $probe ?? new RemoteContainerProbe($executor);
         $this->logCapture = new VerificationLogCapture($executor);
