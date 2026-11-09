@@ -850,6 +850,9 @@ it('builds database entry even when dump is missing (requireDatabaseDumps=false)
         ]),
     ]);
 
+    Log::spy();
+    Log::shouldReceive('warning')->never()->with('verification database inputs dropped', Mockery::any());
+
     $executed = [];
     $executor = makeInputsExecutor($server, $executed);
 
