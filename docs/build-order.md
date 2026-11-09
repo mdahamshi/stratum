@@ -825,3 +825,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-817 Explain each failing recovery-score component
 - 2026-11-09 task-818 Render expandable recovery-score failure details
 - 2026-11-09 task-801 Scope the stack restore includes to the subject project
+- 2026-11-09 task-802 Prepare the standalone verification target boundary

@@ -923,6 +923,12 @@ class RestoreTestRunner
             }
 
             try {
+                (new RootTree($this->executor))->prepare($server, $target);
+            } catch (\Throwable) {
+                // Best-effort.
+            }
+
+            try {
                 $this->resticWrapper->restore($server, $backup->snapshot_id, $target, $env, $includes, null, function () use ($run): void {
                     $run->touch();
                 });

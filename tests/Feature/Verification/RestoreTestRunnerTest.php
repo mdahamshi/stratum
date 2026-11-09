@@ -1772,6 +1772,34 @@ it('verifyApplication include and mount agree when include slice is non-empty', 
     expect($runCmd)->not->toContain("{$target}/var/lib/docker/volumes/nomatch/_data");
 });
 
+it('verifyApplication prepares the standalone target boundary before the restic restore', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $base = rtrim((string) config('restore.base_dir', '/var/tmp/stratum/restores'), '/');
+    $target = $base."/scratch-test/{$server->getKey()}/{$run->getKey()}/{$application->getKey()}";
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed);
+
+    $runner->verifyApplication($server, $run, $backup, $application, $target, ['/srv/jellyfin'], false);
+
+    $prepIndex = null;
+    $restoreIndex = null;
+    foreach ($executed as $index => $command) {
+        if ($prepIndex === null && str_contains($command, '--entrypoint sh') && str_contains($command, 'chown') && str_contains($command, $target)) {
+            $prepIndex = $index;
+        }
+        if ($restoreIndex === null && str_contains($command, 'restic/restic') && str_contains($command, 'restore') && str_contains($command, '--target')) {
+            $restoreIndex = $index;
+        }
+    }
+
+    expect($prepIndex)->not->toBeNull()
+        ->and($restoreIndex)->not->toBeNull()
+        ->and($prepIndex)->toBeLessThan($restoreIndex);
+});
+
 it('verifyApplication restore heartbeat advances the run updated_at during the restore poll', function (): void {
     Carbon::setTestNow();
 
