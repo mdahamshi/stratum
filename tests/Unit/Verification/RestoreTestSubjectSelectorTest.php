@@ -468,6 +468,9 @@ it('computes stack displayName from the full server application set when a non-p
     expect($unit->key)->toBe(ComposeStack::keyFor($composeProject, $workingDir));
 
     $expectedLabel = ApplicationNaming::projectLabels($this->server->getKey(), ApplicationNaming::factsFor($this->server->applications))[$composeProject];
+    $subsetFacts = ApplicationNaming::factsFor(collect([$persistentApp]));
+    $subsetLabel = ApplicationNaming::projectLabels($this->server->getKey(), $subsetFacts)[$composeProject];
+    expect($expectedLabel !== $subsetLabel)->toBeTrue();
     expect($unit->displayName)->toBe($expectedLabel);
 });
 

@@ -835,3 +835,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-806 Pin the restore-safety check to the first stack unit
 - 2026-11-09 task-807 Pin the stack unhealthy deadline to a non-zero window
 - 2026-11-09 task-808 Pin the empty-dump path to emit no dropped-inputs warning
+- 2026-11-09 task-809 Make the divergent stack label test a discriminator
