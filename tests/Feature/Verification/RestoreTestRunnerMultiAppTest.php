@@ -2144,7 +2144,7 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
     // The db dump should NOT be included in restic restore because the db volume IS in snapshot
     $snapshotPaths = [
         '/var/tmp/stratum/1/1/compose',
-        '/var/tmp/stratum/1/1/dumps',
+        '/var/tmp/stratum/1/1/dumps/',
         '/var/lib/docker/volumes/postgres-data/_data',
         '/var/lib/docker/volumes/nginx-cache/_data',
     ];
@@ -2156,7 +2156,7 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
                 [
                     'project' => 'include-stack',
                     'working_dir' => '/opt/include-stack',
-                    'files' => ['/var/tmp/stratum/1/1/compose/include-stack/docker-compose.yml', '/var/tmp/stratum/1/1/compose/include-stack/.env', '/outside/docker-compose.yml', '/outside/.env'],
+                    'files' => ['/var/tmp/stratum/1/1/compose/include-stack/docker-compose.yml', '/var/tmp/stratum/1/1/compose/include-stack/.env', '/var/tmp/stratum/1/1/compose-old/docker-compose.yml', '/outside/docker-compose.yml', '/outside/.env'],
                     'status' => 'ok',
                 ],
             ],
@@ -2173,6 +2173,13 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
                     'service' => 'cache',
                     'container_name' => 'cache',
                     'dump_path' => '/var/tmp/stratum/1/1/dumps/include-stack/cache.sql.gz',
+                    'status' => 'ok',
+                ],
+                [
+                    'compose_project' => 'include-stack',
+                    'service' => 'cache',
+                    'container_name' => 'cache',
+                    'dump_path' => '/outside/dump.sql.gz',
                     'status' => 'ok',
                 ],
             ],
@@ -2335,6 +2342,9 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
         ->and($includes)->toContain('/var/tmp/stratum/1/1/compose/include-stack/.env')
         ->and($includes)->not->toContain('/outside/docker-compose.yml')
         ->and($includes)->not->toContain('/outside/.env')
+        // Containment: a path sharing a string prefix with a snapshot root but
+        // not living beneath it must not be included.
+        ->and($includes)->not->toContain('/var/tmp/stratum/1/1/compose-old/docker-compose.yml')
         ->and($includes)->not->toContain('/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/opt/include-stack/docker-compose.yml')
         ->and($includes)->not->toContain('/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/opt/include-stack/.env');
 
@@ -2343,7 +2353,9 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
 
     // 2b. A db_dumps entry whose service's data volume is absent from
     // $snapshotPaths MUST have its dump_path included.
-    expect($includes)->toContain('/var/tmp/stratum/1/1/dumps/include-stack/cache.sql.gz');
+    expect($includes)->toContain('/var/tmp/stratum/1/1/dumps/include-stack/cache.sql.gz')
+        // Containment: a dump path outside every snapshot root must not be included.
+        ->and($includes)->not->toContain('/outside/dump.sql.gz');
 
     // 3. Docker volume paths should be included (from storage items)
     expect($includes)->toContain('/var/lib/docker/volumes/postgres-data/_data')

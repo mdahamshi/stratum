@@ -829,3 +829,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-803 Harden the RootTree prepare contract
 - 2026-11-09 task-804 Honor a failed RootTree removal at both callers
 - 2026-11-09 task-805 Model production snapshot roots in the stack runner fixtures
+- 2026-11-09 task-810 Pin the snapshot-root containment boundaries
