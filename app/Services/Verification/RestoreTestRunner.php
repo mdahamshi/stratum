@@ -12,7 +12,6 @@ use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\LxcMountOutcome;
-use App\Enums\MountType;
 use App\Enums\RestoreSafetyResult;
 use App\Enums\RestoreTestFailureClass;
 use App\Enums\RestoreTestSubjectKind;
@@ -605,22 +604,8 @@ class RestoreTestRunner
             if ($subjectApp === null) {
                 continue;
             }
-            // Check if any of this application's docker-volume storage items' paths are in snapshotPaths
-            $appStorageItems = $storageItems->filter(
-                fn (StorageItem $item): bool => $item->application_id === $subjectApp->getKey()
-                    && $item->mount_type === MountType::VOLUME
-                    && $item->docker_volume_name !== null
-            );
-            $volumeRestored = false;
-            foreach ($appStorageItems as $item) {
-                $volumePath = '/var/lib/docker/volumes/'.$item->docker_volume_name.'/_data';
-                if (in_array($volumePath, $snapshotPaths, true)) {
-                    $volumeRestored = true;
-                    break;
-                }
-            }
             // Only include dump when the service's data volume is NOT restored (absent from snapshot)
-            if (! $volumeRestored) {
+            if (! VolumeRestoredRule::isRestored($subjectApp, $storageItems, $snapshotPaths)) {
                 if (! in_array($dumpPath, $includes, true)) {
                     $includes[] = $dumpPath;
                 }
@@ -706,19 +691,7 @@ class RestoreTestRunner
 
                 $application = $appsByService[$service] ?? null;
                 if ($application !== null) {
-                    $appStorageItems = $storageItems->filter(
-                        fn (StorageItem $item): bool => $item->application_id === $application->getKey()
-                            && $item->mount_type === MountType::VOLUME
-                            && $item->docker_volume_name !== null
-                    );
-
-                    foreach ($appStorageItems as $item) {
-                        $originalVolumePath = '/var/lib/docker/volumes/'.$item->docker_volume_name.'/_data';
-                        if (in_array($originalVolumePath, $snapshotPaths, true)) {
-                            $volumeRestored = true;
-                            break;
-                        }
-                    }
+                    $volumeRestored = VolumeRestoredRule::isRestored($application, $storageItems, $snapshotPaths);
                 }
 
                 $volumeRestoredPerService[$service] = $volumeRestored;
