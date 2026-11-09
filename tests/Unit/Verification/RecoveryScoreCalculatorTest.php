@@ -1314,4 +1314,322 @@ describe('N/A fold-back integration', function (): void {
         // backup: 20, db: null (fold 20), persistent: 20, derived: 10, restore-safety: null (fold 10), verified: 50
         expect($score->total)->toBe(100);
     });
+
+    describe('failureDetails', function (): void {
+        it('returns concrete lines for every failing component when no completed backup and no plan', function (): void {
+            expect($this->calculator->failureDetails($this->server))->toBe([
+                'backup_completed_score' => ['No completed backup yet.'],
+                'persistent_volumes_score' => ['No completed backup to check.'],
+                'derived_excluded_score' => ['No completed backup to check.'],
+                'verified_restore_score' => ['No finalized backup plan.'],
+            ]);
+        });
+
+        it('returns persistent_volumes_score no-plan line when backup exists but no finalized plan', function (): void {
+            Backup::factory()->create([
+                'server_id' => $this->server->id,
+                'status' => BackupStatus::COMPLETED,
+                'completed_at' => now(),
+                'manifest' => ['snapshot_paths' => []],
+            ]);
+
+            VerificationRun::factory()->create([
+                'server_id' => $this->server->id,
+                'kind' => VerificationRunKind::RESTORE_TEST,
+                'status' => VerificationRunStatus::PASSED,
+                'completed_at' => now(),
+            ]);
+
+            expect($this->calculator->failureDetails($this->server))->toBe([
+                'persistent_volumes_score' => ['No finalized backup plan to check.'],
+                'derived_excluded_score' => ['No finalized backup plan to check.'],
+                'verified_restore_score' => ['No finalized backup plan.'],
+            ]);
+        });
+
+        it('returns db_dump_integrity_score lines for non-ok dumps and missing staging dir', function (): void {
+            $backup = Backup::factory()->create([
+                'server_id' => $this->server->id,
+                'status' => BackupStatus::COMPLETED,
+                'completed_at' => now(),
+                'manifest' => [
+                    'db_dumps' => [
+                        ['engine' => 'postgresql', 'status' => 'failed'],
+                        ['engine' => 'mysql', 'status' => 'skipped'],
+                    ],
+                    'snapshot_paths' => [],
+                ],
+            ]);
+
+            expect($this->calculator->failureDetails($this->server))->toBe([
+                'db_dump_integrity_score' => [
+                    'postgresql dump failed',
+                    'mysql dump skipped',
+                    'The dump staging directory is not in the latest snapshot.',
+                ],
+                'persistent_volumes_score' => ['No finalized backup plan to check.'],
+                'derived_excluded_score' => ['No finalized backup plan to check.'],
+                'verified_restore_score' => ['No finalized backup plan.'],
+            ]);
+        });
+
+        it('returns db_dump_integrity_score staging line only when dumps are ok', function (): void {
+            $backup = Backup::factory()->create([
+                'server_id' => $this->server->id,
+                'status' => BackupStatus::COMPLETED,
+                'completed_at' => now(),
+                'manifest' => [
+                    'db_dumps' => [
+                        ['engine' => 'postgresql', 'status' => 'ok'],
+                    ],
+                    'snapshot_paths' => [],
+                ],
+            ]);
+
+            expect($this->calculator->failureDetails($this->server))->toBe([
+                'db_dump_integrity_score' => [
+                    'The dump staging directory is not in the latest snapshot.',
+                ],
+                'persistent_volumes_score' => ['No finalized backup plan to check.'],
+                'derived_excluded_score' => ['No finalized backup plan to check.'],
+                'verified_restore_score' => ['No finalized backup plan.'],
+            ]);
+        });
+
+        it('returns persistent_volumes_score line for missing persistent required item', function (): void {
+            $plan = BackupPlan::factory()->create([
+                'server_id' => $this->server->id,
+                'finalized_at' => now(),
+                'blocked_reason' => null,
+            ]);
+
+            $classification = Classification::factory()->create(['data_nature' => DataNature::PERSISTENT, 'tier' => Tier::CONFIDENT]);
+            $storageItem = StorageItem::factory()->create([
+                'server_id' => $this->server->id,
+                'host_path' => '/srv/data',
+                'mount_path' => '/data',
+                'size_bytes' => 1048576,
+            ]);
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'classification_id' => $classification->id,
+                'storage_item_id' => $storageItem->id,
+                'policy' => Policy::REQUIRED,
+                'included' => true,
+            ]);
+
+            Backup::factory()->create([
+                'server_id' => $this->server->id,
+                'status' => BackupStatus::COMPLETED,
+                'completed_at' => now(),
+                'manifest' => ['snapshot_paths' => ['/other/path']],
+            ]);
+
+            VerificationRun::factory()->create([
+                'server_id' => $this->server->id,
+                'kind' => VerificationRunKind::RESTORE_TEST,
+                'status' => VerificationRunStatus::PASSED,
+                'completed_at' => now(),
+            ]);
+
+            expect($this->calculator->failureDetails($this->server))->toBe([
+                'persistent_volumes_score' => ['/data /data (1 MB) is not in the latest backup.'],
+            ]);
+        });
+
+        it('returns derived_excluded_score line for derived item present in snapshot', function (): void {
+            $plan = BackupPlan::factory()->create([
+                'server_id' => $this->server->id,
+                'finalized_at' => now(),
+                'blocked_reason' => null,
+            ]);
+
+            $classification = Classification::factory()->create(['data_nature' => DataNature::DERIVED]);
+            $storageItem = StorageItem::factory()->create([
+                'server_id' => $this->server->id,
+                'host_path' => '/srv/cache',
+                'mount_path' => '/cache',
+            ]);
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'classification_id' => $classification->id,
+                'storage_item_id' => $storageItem->id,
+                'policy' => Policy::EXCLUDE,
+                'included' => false,
+            ]);
+
+            Backup::factory()->create([
+                'server_id' => $this->server->id,
+                'status' => BackupStatus::COMPLETED,
+                'completed_at' => now(),
+                'manifest' => ['snapshot_paths' => ['/srv/cache']],
+            ]);
+
+            VerificationRun::factory()->create([
+                'server_id' => $this->server->id,
+                'kind' => VerificationRunKind::RESTORE_TEST,
+                'status' => VerificationRunStatus::PASSED,
+                'completed_at' => now(),
+            ]);
+
+            expect($this->calculator->failureDetails($this->server))->toBe([
+                'derived_excluded_score' => ['/cache /cache derived data is in the latest backup.'],
+            ]);
+        });
+
+        it('returns restore_safety_score no-run line when advisory exists but no run', function (): void {
+            Backup::factory()->create([
+                'server_id' => $this->server->id,
+                'status' => BackupStatus::COMPLETED,
+                'completed_at' => now(),
+                'manifest' => ['snapshot_paths' => []],
+            ]);
+
+            $storageItem = StorageItem::factory()->create(['server_id' => $this->server->id]);
+            DiskLayoutAdvisory::factory()->create([
+                'storage_item_id' => $storageItem->id,
+                'last_restore_safety_result_id' => null,
+            ]);
+
+            expect($this->calculator->failureDetails($this->server))->toBe([
+                'persistent_volumes_score' => ['No finalized backup plan to check.'],
+                'derived_excluded_score' => ['No finalized backup plan to check.'],
+                'restore_safety_score' => ['No restore-safety run yet.'],
+                'verified_restore_score' => ['No finalized backup plan.'],
+            ]);
+        });
+
+        it('returns restore_safety_score failed line with reasons', function (): void {
+            Backup::factory()->create([
+                'server_id' => $this->server->id,
+                'status' => BackupStatus::COMPLETED,
+                'completed_at' => now(),
+                'manifest' => ['snapshot_paths' => []],
+            ]);
+
+            $storageItem = StorageItem::factory()->create(['server_id' => $this->server->id]);
+            $advisory = DiskLayoutAdvisory::factory()->create([
+                'storage_item_id' => $storageItem->id,
+                'last_restore_safety_result_id' => null,
+            ]);
+
+            $run = VerificationRun::factory()->failed()->create([
+                'server_id' => $this->server->id,
+                'kind' => VerificationRunKind::RESTORE_SAFETY,
+                'results' => ['reasons' => ['Guest type unknown']],
+            ]);
+
+            $advisory->update(['last_restore_safety_result_id' => $run->id]);
+
+            expect($this->calculator->failureDetails($this->server))->toBe([
+                'persistent_volumes_score' => ['No finalized backup plan to check.'],
+                'derived_excluded_score' => ['No finalized backup plan to check.'],
+                'restore_safety_score' => ['The restore-safety run failed: Guest type unknown.'],
+                'verified_restore_score' => ['No finalized backup plan.'],
+            ]);
+        });
+
+        it('returns verified_restore_score no-passed-run line', function (): void {
+            Backup::factory()->create([
+                'server_id' => $this->server->id,
+                'status' => BackupStatus::COMPLETED,
+                'completed_at' => now(),
+                'manifest' => ['snapshot_paths' => []],
+            ]);
+
+            BackupPlan::factory()->create([
+                'server_id' => $this->server->id,
+                'finalized_at' => now(),
+                'blocked_reason' => null,
+                'verification_restore_interval_minutes' => 10080,
+            ]);
+
+            expect($this->calculator->failureDetails($this->server))->toBe([
+                'verified_restore_score' => ['No passed verified restore test.'],
+            ]);
+        });
+
+        it('returns verified_restore_score stale line', function (): void {
+            $plan = BackupPlan::factory()->create([
+                'server_id' => $this->server->id,
+                'finalized_at' => now(),
+                'blocked_reason' => null,
+                'verification_restore_interval_minutes' => 10080,
+            ]);
+
+            Backup::factory()->create([
+                'server_id' => $this->server->id,
+                'status' => BackupStatus::COMPLETED,
+                'completed_at' => now(),
+                'manifest' => ['snapshot_paths' => []],
+            ]);
+
+            VerificationRun::factory()->create([
+                'server_id' => $this->server->id,
+                'kind' => VerificationRunKind::RESTORE_TEST,
+                'status' => VerificationRunStatus::PASSED,
+                'completed_at' => now()->subDays(10),
+            ]);
+
+            expect($this->calculator->failureDetails($this->server))->toBe([
+                'verified_restore_score' => ['The latest passed run is older than the verification window.'],
+            ]);
+        });
+
+        it('returns no key for a passing component', function (): void {
+            $plan = BackupPlan::factory()->create([
+                'server_id' => $this->server->id,
+                'finalized_at' => now(),
+                'blocked_reason' => null,
+                'verification_restore_interval_minutes' => 10080,
+                'unknown_size_bytes' => 0,
+                'total_size_bytes' => 100_000_000_000,
+            ]);
+
+            $persistentStorage = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/data', 'mount_path' => '/data', 'size_bytes' => 1048576]);
+            $derivedStorage = StorageItem::factory()->create(['server_id' => $this->server->id, 'host_path' => '/srv/cache', 'mount_path' => '/cache']);
+
+            $backup = Backup::factory()->create([
+                'server_id' => $this->server->id,
+                'status' => BackupStatus::COMPLETED,
+                'completed_at' => now(),
+                'manifest' => [
+                    'db_dumps' => [['engine' => 'postgresql', 'status' => 'ok']],
+                    'snapshot_paths' => ['/srv/data'],
+                ],
+            ]);
+
+            $stagingDir = "/var/tmp/stratum/{$this->server->getKey()}/{$backup->getKey()}/dumps";
+            $backup->update([
+                'manifest' => array_merge($backup->manifest, ['snapshot_paths' => ['/srv/data', $stagingDir]]),
+            ]);
+
+            $persistentClassification = Classification::factory()->create(['data_nature' => DataNature::PERSISTENT, 'tier' => Tier::CONFIDENT]);
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'classification_id' => $persistentClassification->id,
+                'storage_item_id' => $persistentStorage->id,
+                'policy' => Policy::REQUIRED,
+                'included' => true,
+            ]);
+
+            $derivedClassification = Classification::factory()->create(['data_nature' => DataNature::DERIVED, 'tier' => Tier::CONFIDENT]);
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'classification_id' => $derivedClassification->id,
+                'storage_item_id' => $derivedStorage->id,
+                'policy' => Policy::EXCLUDE,
+                'included' => false,
+            ]);
+
+            VerificationRun::factory()->create([
+                'server_id' => $this->server->id,
+                'kind' => VerificationRunKind::RESTORE_TEST,
+                'status' => VerificationRunStatus::PASSED,
+                'completed_at' => now()->subDays(3),
+            ]);
+
+            expect($this->calculator->failureDetails($this->server))->toBe([]);
+        });
+    });
 });

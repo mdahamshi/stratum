@@ -822,3 +822,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-814 Warn when the verification score predates the current plan
 - 2026-11-09 task-815 Rebuild the plan when an app or stack exclusion changes
 - 2026-11-09 task-816 Hide excluded apps from stale-coverage alerts and the stale list
+- 2026-11-09 task-817 Explain each failing recovery-score component

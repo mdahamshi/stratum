@@ -14,6 +14,7 @@ use App\Models\DiskLayoutAdvisory;
 use App\Models\RecoveryScore;
 use App\Models\Server;
 use App\Models\VerificationRun;
+use App\Support\ByteSize;
 
 class RecoveryScoreCalculator
 {
@@ -241,6 +242,167 @@ class RecoveryScoreCalculator
         }
 
         return 20 + $foldedWeight;
+    }
+
+    /**
+     * @return array<string, list<string>>
+     */
+    public function failureDetails(Server $server): array
+    {
+        $details = [];
+
+        // backup_completed_score
+        if ($this->backupCompletedScore($server) === 0) {
+            $details['backup_completed_score'] = ['No completed backup yet.'];
+        }
+
+        // db_dump_integrity_score
+        if ($this->dbDumpIntegrityScore($server) === 0) {
+            $latestBackup = $this->latestCompletedBackup($server);
+            $lines = [];
+
+            $dbDumps = $latestBackup !== null ? ($latestBackup->manifest['db_dumps'] ?? []) : [];
+            foreach ($dbDumps as $dump) {
+                if (($dump['status'] ?? '') !== 'ok') {
+                    $service = $dump['service'] ?? $dump['engine'] ?? '';
+                    $lines[] = "{$service} dump {$dump['status']}";
+                }
+            }
+
+            if ($latestBackup !== null) {
+                $stagingDir = $this->getStagingDir($server, $latestBackup);
+                $snapshotPaths = $latestBackup->manifest['snapshot_paths'] ?? [];
+                if (! in_array($stagingDir, $snapshotPaths, true) && ! empty($dbDumps)) {
+                    $lines[] = 'The dump staging directory is not in the latest snapshot.';
+                }
+            }
+
+            if ($lines !== []) {
+                $details['db_dump_integrity_score'] = $lines;
+            }
+        }
+
+        // persistent_volumes_score
+        if ($this->persistentVolumesScore($server) === 0) {
+            $latestBackup = $this->latestCompletedBackup($server);
+            $plan = $this->getLatestFinalizedPlan($server);
+            $lines = [];
+
+            if ($latestBackup === null) {
+                $lines[] = 'No completed backup to check.';
+            } elseif ($plan === null) {
+                $lines[] = 'No finalized backup plan to check.';
+            } else {
+                $snapshotPaths = $latestBackup->manifest['snapshot_paths'] ?? [];
+                $persistentItems = $plan->items()
+                    ->whereHas('classification', function ($query) {
+                        $query->where('data_nature', DataNature::PERSISTENT);
+                    })
+                    ->where('policy', Policy::REQUIRED)
+                    ->get();
+
+                foreach ($persistentItems as $item) {
+                    $storageItem = $item->storageItem;
+                    if ($storageItem === null) {
+                        continue;
+                    }
+                    $hostPath = $storageItem->host_path;
+                    if ($hostPath === null || in_array($hostPath, $snapshotPaths, true)) {
+                        continue;
+                    }
+
+                    $displayName = $storageItem->application?->displayName() ?? $storageItem->mount_path;
+                    $mountPath = $storageItem->mount_path;
+                    $humanSize = ByteSize::from($storageItem->size_bytes)->toNullableHuman();
+                    $lines[] = "{$displayName} {$mountPath} ({$humanSize}) is not in the latest backup.";
+                }
+            }
+
+            if ($lines !== []) {
+                $details['persistent_volumes_score'] = $lines;
+            }
+        }
+
+        // derived_excluded_score
+        if ($this->derivedExcludedScore($server) === 0) {
+            $latestBackup = $this->latestCompletedBackup($server);
+            $plan = $this->getLatestFinalizedPlan($server);
+            $lines = [];
+
+            if ($latestBackup === null) {
+                $lines[] = 'No completed backup to check.';
+            } elseif ($plan === null) {
+                $lines[] = 'No finalized backup plan to check.';
+            } else {
+                $snapshotPaths = $latestBackup->manifest['snapshot_paths'] ?? [];
+                $derivedItems = $plan->items()
+                    ->whereHas('classification', function ($query) {
+                        $query->where('data_nature', DataNature::DERIVED);
+                    })
+                    ->whereHas('storageItem')
+                    ->get();
+
+                foreach ($derivedItems as $item) {
+                    $storageItem = $item->storageItem;
+                    if ($storageItem === null) {
+                        continue;
+                    }
+                    $hostPath = $storageItem->host_path;
+                    if ($hostPath === null || ! in_array($hostPath, $snapshotPaths, true)) {
+                        continue;
+                    }
+
+                    $displayName = $storageItem->application?->displayName() ?? $storageItem->mount_path;
+                    $mountPath = $storageItem->mount_path;
+                    $lines[] = "{$displayName} {$mountPath} derived data is in the latest backup.";
+                }
+            }
+
+            if ($lines !== []) {
+                $details['derived_excluded_score'] = $lines;
+            }
+        }
+
+        // restore_safety_score
+        if ($this->restoreSafetyScore($server) === 0) {
+            $hasEscalated = $this->hasEscalatedAdvisory($server);
+            if ($hasEscalated) {
+                $advisory = DiskLayoutAdvisory::query()
+                    ->active()
+                    ->whereHas('storageItem', function ($query) use ($server) {
+                        $query->where('server_id', $server->id);
+                    })
+                    ->first();
+
+                $run = $advisory?->lastRestoreSafetyResult;
+                if ($run === null) {
+                    $details['restore_safety_score'] = ['No restore-safety run yet.'];
+                } else {
+                    $reasons = $run->results['reasons'] ?? [];
+                    $details['restore_safety_score'] = ['The restore-safety run failed: '.implode(', ', $reasons).'.'];
+                }
+            }
+        }
+
+        // verified_restore_score
+        if ($this->verifiedRestoreScore($server) === 0) {
+            $plan = $this->getLatestFinalizedPlan($server);
+            $latestRestoreTest = $this->latestCompletedRestoreTest($server);
+
+            if ($plan === null) {
+                $details['verified_restore_score'] = ['No finalized backup plan.'];
+            } elseif ($latestRestoreTest === null) {
+                $details['verified_restore_score'] = ['No passed verified restore test.'];
+            } else {
+                $intervalMinutes = $this->cadence->restoreTestIntervalMinutes($plan);
+                $windowStart = now()->subMinutes($intervalMinutes);
+                if ($latestRestoreTest->completed_at < $windowStart) {
+                    $details['verified_restore_score'] = ['The latest passed run is older than the verification window.'];
+                }
+            }
+        }
+
+        return $details;
     }
 
     public function calculate(Server $server): RecoveryScore
