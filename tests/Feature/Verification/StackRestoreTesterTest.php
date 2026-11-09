@@ -577,7 +577,8 @@ it('passes when a service is unhealthy for early polls then healthy before the d
 });
 
 it('returns FAILED with unhealthy when a service is unhealthy until the deadline', function (): void {
-    Config::set('restore.stack_up_timeout_seconds', 0);
+    Config::set('restore.stack_up_timeout_seconds', 1);
+    Config::set('verification.poll_interval_ms', 10);
 
     [$executor, , $probe, , $tester] = makeTester();
     $server = stackTesterServer();
@@ -589,9 +590,7 @@ it('returns FAILED with unhealthy when a service is unhealthy until the deadline
     $psJson = (string) json_encode([
         ['Service' => 'web', 'State' => 'running', 'Health' => 'unhealthy', 'ExitCode' => 0],
     ]);
-    $executor->responses = [
-        new CommandResult(0, $psJson, ''),
-    ];
+    $executor->responses = array_fill(0, 1000, new CommandResult(0, $psJson, ''));
 
     $result = $tester->run($server, $project, $subject);
 
@@ -599,6 +598,11 @@ it('returns FAILED with unhealthy when a service is unhealthy until the deadline
         ->and($result['failure_class'])->toBe(RestoreTestFailureClass::StackReadiness)
         ->and($result['health_check'])->toBe('unhealthy')
         ->and($result['error'])->toContain('service web is unhealthy');
+
+    $psPolls = array_values(array_filter($executor->executed, fn ($c) => str_contains($c['command'], 'ps --format json')));
+    expect(count($psPolls))->toBeGreaterThan(1);
+
+    expect(downCalls($executor->executed))->toBe(1);
 });
 
 it('includes launcher log tail in ImagePrepare exception when non-empty', function (): void {

@@ -833,3 +833,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-811 Pin the absent DB volume fallback to the dump
 - 2026-11-09 task-812 Pin the stack prepare target and parent mount
 - 2026-11-09 task-806 Pin the restore-safety check to the first stack unit
+- 2026-11-09 task-807 Pin the stack unhealthy deadline to a non-zero window
