@@ -1458,6 +1458,10 @@ it('attributes a stack child using structured failing_service when the error con
     $run->refresh();
 
     $stack = VerificationRunStack::where('verification_run_id', $run->id)->first();
+    expect($stack)->not->toBeNull()
+        ->and($stack->status)->toBe(VerificationRunApplicationStatus::FAILED)
+        ->and($stack->error)->toBe('stack did not become ready (service: web)');
+
     $children = VerificationRunApplication::where('verification_run_id', $run->id)
         ->where('verification_run_stack_id', $stack->id)
         ->orderBy('id')
@@ -1467,14 +1471,16 @@ it('attributes a stack child using structured failing_service when the error con
     expect($webChild)->not->toBeNull()
         ->and($webChild->status)->toBe(VerificationRunApplicationStatus::FAILED)
         ->and($webChild->failure_class)->toBe(RestoreTestFailureClass::ServiceExited)
-        ->and($webChild->error)->toContain('stack did not become ready (service: web)');
+        ->and($webChild->error)->toBe('stack did not become ready (service: web)');
 
     $dbChild = $children->firstWhere('application_name', 'db');
     expect($dbChild)->not->toBeNull()
         ->and($dbChild->status)->toBe(VerificationRunApplicationStatus::PASSED)
         ->and($dbChild->failure_class)->toBeNull();
-});
 
+    expect($run->results['failure']['service'])->toBe('web')
+        ->and($run->results['failure']['application'])->toBe('web');
+});
 
 it('detects a restored database volume by its live docker volume name even when the compose key differs', function (): void {
     config([

@@ -1283,19 +1283,14 @@ class RestoreTestRunner
         if ($failedStack !== null) {
             $failureClass = $failedStack->failure_class;
 
-            // Derive the failing service name from the stack's recorded error
-            // (StackRestoreTester embeds "service <name>" in its error text) or
-            // fall back to the first failed child row.
-            $service = null;
-            if (is_string($failedStack->error) && preg_match('/service[:\\s]+([^\\s,]+)/i', $failedStack->error, $matches) === 1) {
-                $service = trim($matches[1], ':,');
-            }
+            $failedChild = $failedStack->applications()
+                ->where('status', VerificationRunApplicationStatus::FAILED)
+                ->orderBy('id')
+                ->with('application')
+                ->first();
 
-            if ($service === null) {
-                $failedChild = $failedStack->applications()
-                    ->where('status', VerificationRunApplicationStatus::FAILED)
-                    ->orderBy('id')
-                    ->first();
+            $service = $failedChild?->application?->compose_service;
+            if ($service === null || $service === '') {
                 $service = $failedChild?->application_name;
             }
 
