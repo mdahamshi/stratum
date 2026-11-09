@@ -130,6 +130,8 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
             'volumes' => $this->verificationVolumeNames($volumes),
             'volume_names' => $this->verificationVolumeScopedNames($volumes, $slug),
             'database_mounts' => $this->verificationDatabaseMounts($databases),
+            'mem_limit' => $this->resolvedMemoryCap(),
+            'cpus' => $this->resolvedCpuCap(),
         ]);
 
         return $project;
@@ -207,5 +209,40 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
         }
 
         return $mounts;
+    }
+
+    /**
+     * Resolve the memory cap string for verification compose services from
+     * `restore.scratch_memory_limit`, falling back to `1g`.
+     */
+    private function resolvedMemoryCap(): string
+    {
+        $pattern = '/^[1-9]\d*[bkmg]?$/i';
+
+        $configValue = config('restore.scratch_memory_limit');
+
+        if (is_string($configValue) && preg_match($pattern, $configValue) === 1) {
+            return $configValue;
+        }
+
+        return '1g';
+    }
+
+    /**
+     * Resolve the CPU cap string for verification compose services from
+     * `restore.scratch_cpu_limit`, falling back to `1.0`.
+     */
+    private function resolvedCpuCap(): string
+    {
+        $default = '1.0';
+        $pattern = '/^\d+(\.\d+)?$/';
+
+        $value = config('restore.scratch_cpu_limit', $default);
+
+        if (! is_string($value) || preg_match($pattern, $value) !== 1) {
+            return $default;
+        }
+
+        return $value;
     }
 }

@@ -417,3 +417,73 @@ it('stages run-scoped volume names in the verification override for a name-pinne
 
     expect(json_encode($override))->not->toContain('prod-uuid_db_data');
 });
+
+it('pins mem_limit and cpus from config on every staged verification service', function (): void {
+    config([
+        'restore.scratch_memory_limit' => '256m',
+        'restore.scratch_cpu_limit' => '0.5',
+    ]);
+
+    $composePath = '/mnt/restore/run-1/srv/myapp/docker-compose.yml';
+    $yaml = "services:\n  web:\n    image: nginx\n  db:\n    image: postgres:16\n";
+
+    $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+
+    $builder->build(
+        Server::factory()->make(['id' => 7]),
+        makeVerificationStackSubject(),
+        42,
+        '/mnt/restore/run-1/',
+        [$composePath => $yaml],
+        [],
+        [],
+        [],
+        null,
+        [],
+    );
+
+    $stagedPath = '/mnt/restore/run-1/verification/compose/docker-compose.yml';
+    expect($executor->files)->toHaveKey($stagedPath);
+    $staged = Yaml::parse($executor->files[$stagedPath]);
+
+    expect($staged['services']['web']['mem_limit'])->toBe('256m')
+        ->and($staged['services']['web']['cpus'])->toBe('0.5')
+        ->and($staged['services']['db']['mem_limit'])->toBe('256m')
+        ->and($staged['services']['db']['cpus'])->toBe('0.5');
+});
+
+it('falls back to 1g and 1.0 when config caps are invalid', function (): void {
+    config([
+        'restore.scratch_memory_limit' => '512m; touch /tmp/pwned',
+        'restore.scratch_cpu_limit' => 'all of them',
+    ]);
+
+    $composePath = '/mnt/restore/run-1/srv/myapp/docker-compose.yml';
+    $yaml = "services:\n  web:\n    image: nginx\n  db:\n    image: postgres:16\n";
+
+    $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+
+    $builder->build(
+        Server::factory()->make(['id' => 7]),
+        makeVerificationStackSubject(),
+        42,
+        '/mnt/restore/run-1/',
+        [$composePath => $yaml],
+        [],
+        [],
+        [],
+        null,
+        [],
+    );
+
+    $stagedPath = '/mnt/restore/run-1/verification/compose/docker-compose.yml';
+    expect($executor->files)->toHaveKey($stagedPath);
+    $staged = Yaml::parse($executor->files[$stagedPath]);
+
+    expect($staged['services']['web']['mem_limit'])->toBe('1g')
+        ->and($staged['services']['web']['cpus'])->toBe('1.0')
+        ->and($staged['services']['db']['mem_limit'])->toBe('1g')
+        ->and($staged['services']['db']['cpus'])->toBe('1.0');
+});
