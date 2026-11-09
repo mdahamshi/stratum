@@ -852,7 +852,7 @@ it('a two-service stack unit is prepared as one stack + two children, booted onc
                 [
                     'project' => 'my-stack',
                     'working_dir' => '/opt/stack',
-                    'files' => ['/opt/stack/docker-compose.yml', '/opt/stack/.env'],
+                    'files' => ['/var/tmp/stratum/1/1/compose/stack/docker-compose.yml', '/var/tmp/stratum/1/1/compose/stack/.env'],
                     'status' => 'ok',
                 ],
             ],
@@ -861,16 +861,15 @@ it('a two-service stack unit is prepared as one stack + two children, booted onc
                     'compose_project' => 'my-stack',
                     'service' => 'db',
                     'container_name' => 'db',
-                    'dump_path' => '/var/tmp/stratum/dumps/my-stack/db.sql.gz',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/my-stack/db.sql.gz',
                     'status' => 'ok',
                 ],
             ],
             'snapshot' => ['snapshot_id' => 'abc123', 'paths' => [
+                '/var/tmp/stratum/1/1/compose',
+                '/var/tmp/stratum/1/1/dumps',
                 '/var/lib/docker/volumes/postgres-data/_data',
                 '/var/lib/docker/volumes/nginx-cache/_data',
-                '/opt/stack/docker-compose.yml',
-                '/opt/stack/.env',
-                '/var/tmp/stratum/dumps/my-stack/db.sql.gz',
             ]],
         ],
     ]);
@@ -984,11 +983,10 @@ it('a two-service stack unit is prepared as one stack + two children, booted onc
     $executed = [];
     $executor = jobCannedRestoreTestExecutor($server, $executed, [
         'snapshot_paths' => [
+            '/var/tmp/stratum/1/1/compose',
+            '/var/tmp/stratum/1/1/dumps',
             '/var/lib/docker/volumes/postgres-data/_data',
             '/var/lib/docker/volumes/nginx-cache/_data',
-            '/opt/stack/docker-compose.yml',
-            '/opt/stack/.env',
-            '/var/tmp/stratum/dumps/my-stack/db.sql.gz',
         ],
     ]);
 
@@ -1210,6 +1208,8 @@ it('a standalone app still uses the existing container path', function (): void 
     $executed = [];
     $executor = jobCannedRestoreTestExecutor($server, $executed, [
         'snapshot_paths' => [
+            '/var/tmp/stratum/1/1/compose',
+            '/var/tmp/stratum/1/1/dumps',
             '/var/lib/docker/volumes/jellyfin-data/_data',
             '/var/lib/docker/volumes/nginx-data/_data',
         ],
@@ -1336,15 +1336,15 @@ it('detects a restored database volume by its live docker volume name even when 
                 [
                     'project' => 'e6qutscmfwqblrleknuox7vm',
                     'working_dir' => '/opt/open-webui',
-                    'files' => ['/opt/open-webui/docker-compose.yml', '/opt/open-webui/.env'],
+                    'files' => ['/var/tmp/stratum/1/1/compose/open-webui/docker-compose.yml', '/var/tmp/stratum/1/1/compose/open-webui/.env'],
                     'status' => 'ok',
                 ],
             ],
             'db_dumps' => [],
             'snapshot' => ['snapshot_id' => 'abc123', 'paths' => [
+                '/var/tmp/stratum/1/1/compose',
+                '/var/tmp/stratum/1/1/dumps',
                 '/var/lib/docker/volumes/e6qutscmfwqblrleknuox7vm_open-webui/_data',
-                '/opt/open-webui/docker-compose.yml',
-                '/opt/open-webui/.env',
             ]],
         ],
     ]);
@@ -1447,9 +1447,9 @@ it('detects a restored database volume by its live docker volume name even when 
     $executed = [];
     $executor = jobCannedRestoreTestExecutor($server, $executed, [
         'snapshot_paths' => [
+            '/var/tmp/stratum/1/1/compose',
+            '/var/tmp/stratum/1/1/dumps',
             '/var/lib/docker/volumes/e6qutscmfwqblrleknuox7vm_open-webui/_data',
-            '/opt/open-webui/docker-compose.yml',
-            '/opt/open-webui/.env',
         ],
     ]);
 
@@ -1561,7 +1561,7 @@ it('a failing stack marks the run failed with the stack failure class and servic
                 [
                     'project' => 'fail-stack',
                     'working_dir' => '/opt/fail-stack',
-                    'files' => ['/opt/fail-stack/docker-compose.yml', '/opt/fail-stack/.env'],
+                    'files' => ['/var/tmp/stratum/1/1/compose/fail-stack/docker-compose.yml', '/var/tmp/stratum/1/1/compose/fail-stack/.env'],
                     'status' => 'ok',
                 ],
             ],
@@ -1570,16 +1570,15 @@ it('a failing stack marks the run failed with the stack failure class and servic
                     'compose_project' => 'fail-stack',
                     'service' => 'db',
                     'container_name' => 'db',
-                    'dump_path' => '/var/tmp/stratum/dumps/fail-stack/db.sql.gz',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/fail-stack/db.sql.gz',
                     'status' => 'ok',
                 ],
             ],
             'snapshot' => ['snapshot_id' => 'abc123', 'paths' => [
+                '/var/tmp/stratum/1/1/compose',
+                '/var/tmp/stratum/1/1/dumps',
                 '/var/lib/docker/volumes/postgres-data/_data',
                 '/var/lib/docker/volumes/nginx-cache/_data',
-                '/opt/fail-stack/docker-compose.yml',
-                '/opt/fail-stack/.env',
-                '/var/tmp/stratum/dumps/fail-stack/db.sql.gz',
             ]],
         ],
     ]);
@@ -1693,11 +1692,10 @@ it('a failing stack marks the run failed with the stack failure class and servic
     $executed = [];
     $executor = jobCannedRestoreTestExecutor($server, $executed, [
         'snapshot_paths' => [
+            '/var/tmp/stratum/1/1/compose',
+            '/var/tmp/stratum/1/1/dumps',
             '/var/lib/docker/volumes/postgres-data/_data',
             '/var/lib/docker/volumes/nginx-cache/_data',
-            '/opt/fail-stack/docker-compose.yml',
-            '/opt/fail-stack/.env',
-            '/var/tmp/stratum/dumps/fail-stack/db.sql.gz',
         ],
     ]);
 
@@ -1843,7 +1841,7 @@ it('a failed stack with a healthchecked service in starting state marks that chi
                 [
                     'project' => 'starting-stack',
                     'working_dir' => '/opt/starting-stack',
-                    'files' => ['/opt/starting-stack/docker-compose.yml', '/opt/starting-stack/.env'],
+                    'files' => ['/var/tmp/stratum/1/1/compose/starting-stack/docker-compose.yml', '/var/tmp/stratum/1/1/compose/starting-stack/.env'],
                     'status' => 'ok',
                 ],
             ],
@@ -1852,16 +1850,15 @@ it('a failed stack with a healthchecked service in starting state marks that chi
                     'compose_project' => 'starting-stack',
                     'service' => 'db',
                     'container_name' => 'db',
-                    'dump_path' => '/var/tmp/stratum/dumps/starting-stack/db.sql.gz',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/starting-stack/db.sql.gz',
                     'status' => 'ok',
                 ],
             ],
             'snapshot' => ['snapshot_id' => 'abc123', 'paths' => [
+                '/var/tmp/stratum/1/1/compose',
+                '/var/tmp/stratum/1/1/dumps',
                 '/var/lib/docker/volumes/postgres-data/_data',
                 '/var/lib/docker/volumes/nginx-cache/_data',
-                '/opt/starting-stack/docker-compose.yml',
-                '/opt/starting-stack/.env',
-                '/var/tmp/stratum/dumps/starting-stack/db.sql.gz',
             ]],
         ],
     ]);
@@ -1977,11 +1974,10 @@ it('a failed stack with a healthchecked service in starting state marks that chi
     $executed = [];
     $executor = jobCannedRestoreTestExecutor($server, $executed, [
         'snapshot_paths' => [
+            '/var/tmp/stratum/1/1/compose',
+            '/var/tmp/stratum/1/1/dumps',
             '/var/lib/docker/volumes/postgres-data/_data',
             '/var/lib/docker/volumes/nginx-cache/_data',
-            '/opt/starting-stack/docker-compose.yml',
-            '/opt/starting-stack/.env',
-            '/var/tmp/stratum/dumps/starting-stack/db.sql.gz',
         ],
     ]);
 
@@ -2147,10 +2143,10 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
     // docker volumes, the compose staging root, and the dump staging root.
     // The db dump should NOT be included in restic restore because the db volume IS in snapshot
     $snapshotPaths = [
+        '/var/tmp/stratum/1/1/compose',
+        '/var/tmp/stratum/1/1/dumps',
         '/var/lib/docker/volumes/postgres-data/_data',
         '/var/lib/docker/volumes/nginx-cache/_data',
-        '/opt/include-stack',
-        '/var/tmp/stratum/dumps',
     ];
 
     // Update backup manifest with compose files and db_dumps
@@ -2160,7 +2156,7 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
                 [
                     'project' => 'include-stack',
                     'working_dir' => '/opt/include-stack',
-                    'files' => ['/opt/include-stack/docker-compose.yml', '/opt/include-stack/.env', '/outside/docker-compose.yml', '/outside/.env'],
+                    'files' => ['/var/tmp/stratum/1/1/compose/include-stack/docker-compose.yml', '/var/tmp/stratum/1/1/compose/include-stack/.env', '/outside/docker-compose.yml', '/outside/.env'],
                     'status' => 'ok',
                 ],
             ],
@@ -2169,14 +2165,14 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
                     'compose_project' => 'include-stack',
                     'service' => 'db',
                     'container_name' => 'db',
-                    'dump_path' => '/var/tmp/stratum/dumps/include-stack/db.sql.gz',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/include-stack/db.sql.gz',
                     'status' => 'ok',
                 ],
                 [
                     'compose_project' => 'include-stack',
                     'service' => 'cache',
                     'container_name' => 'cache',
-                    'dump_path' => '/var/tmp/stratum/dumps/include-stack/cache.sql.gz',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/include-stack/cache.sql.gz',
                     'status' => 'ok',
                 ],
             ],
@@ -2335,19 +2331,19 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
 
     // Assertions:
     // 1. Compose file and .env should use snapshot paths (manifest paths), NOT target-prefixed paths
-    expect($includes)->toContain('/opt/include-stack/docker-compose.yml')
-        ->and($includes)->toContain('/opt/include-stack/.env')
+    expect($includes)->toContain('/var/tmp/stratum/1/1/compose/include-stack/docker-compose.yml')
+        ->and($includes)->toContain('/var/tmp/stratum/1/1/compose/include-stack/.env')
         ->and($includes)->not->toContain('/outside/docker-compose.yml')
         ->and($includes)->not->toContain('/outside/.env')
         ->and($includes)->not->toContain('/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/opt/include-stack/docker-compose.yml')
         ->and($includes)->not->toContain('/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/opt/include-stack/.env');
 
     // 2. DB dump should NOT be included because the db volume IS in snapshot paths
-    expect($includes)->not->toContain('/var/tmp/stratum/dumps/include-stack/db.sql.gz');
+    expect($includes)->not->toContain('/var/tmp/stratum/1/1/dumps/include-stack/db.sql.gz');
 
     // 2b. A db_dumps entry whose service's data volume is absent from
     // $snapshotPaths MUST have its dump_path included.
-    expect($includes)->toContain('/var/tmp/stratum/dumps/include-stack/cache.sql.gz');
+    expect($includes)->toContain('/var/tmp/stratum/1/1/dumps/include-stack/cache.sql.gz');
 
     // 3. Docker volume paths should be included (from storage items)
     expect($includes)->toContain('/var/lib/docker/volumes/postgres-data/_data')
@@ -2483,13 +2479,13 @@ it('verifyNext runs the restore-safety check for a Proxmox LXC stack unit when i
                 [
                     'project' => 'proxmox-stack',
                     'working_dir' => '/opt/proxmox-stack',
-                    'files' => ['/opt/proxmox-stack/docker-compose.yml', '/opt/proxmox-stack/.env'],
+                    'files' => ['/var/tmp/stratum/1/1/compose/proxmox-stack/docker-compose.yml', '/var/tmp/stratum/1/1/compose/proxmox-stack/.env'],
                     'status' => 'ok',
                 ],
                 [
                     'project' => 'cache-stack',
                     'working_dir' => '/opt/cache-stack',
-                    'files' => ['/opt/cache-stack/docker-compose.yml', '/opt/cache-stack/.env'],
+                    'files' => ['/var/tmp/stratum/1/1/compose/cache-stack/docker-compose.yml', '/var/tmp/stratum/1/1/compose/cache-stack/.env'],
                     'status' => 'ok',
                 ],
             ],
@@ -2498,19 +2494,16 @@ it('verifyNext runs the restore-safety check for a Proxmox LXC stack unit when i
                     'compose_project' => 'proxmox-stack',
                     'service' => 'db',
                     'container_name' => 'db',
-                    'dump_path' => '/var/tmp/stratum/dumps/proxmox-stack/db.sql.gz',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/proxmox-stack/db.sql.gz',
                     'status' => 'ok',
                 ],
             ],
             'snapshot' => ['snapshot_id' => 'abc123', 'paths' => [
+                '/var/tmp/stratum/1/1/compose',
+                '/var/tmp/stratum/1/1/dumps',
                 '/var/lib/docker/volumes/postgres-data/_data',
                 '/var/lib/docker/volumes/nginx-cache/_data',
                 '/var/lib/docker/volumes/redis-data/_data',
-                '/opt/proxmox-stack/docker-compose.yml',
-                '/opt/proxmox-stack/.env',
-                '/opt/cache-stack/docker-compose.yml',
-                '/opt/cache-stack/.env',
-                '/var/tmp/stratum/dumps/proxmox-stack/db.sql.gz',
             ]],
         ],
     ]);
@@ -2723,14 +2716,11 @@ it('verifyNext runs the restore-safety check for a Proxmox LXC stack unit when i
     $executed = [];
     $executor = jobCannedRestoreTestExecutor($server, $executed, [
         'snapshot_paths' => [
+            '/var/tmp/stratum/1/1/compose',
+            '/var/tmp/stratum/1/1/dumps',
             '/var/lib/docker/volumes/postgres-data/_data',
             '/var/lib/docker/volumes/nginx-cache/_data',
             '/var/lib/docker/volumes/redis-data/_data',
-            '/opt/proxmox-stack/docker-compose.yml',
-            '/opt/proxmox-stack/.env',
-            '/opt/cache-stack/docker-compose.yml',
-            '/opt/cache-stack/.env',
-            '/var/tmp/stratum/dumps/proxmox-stack/db.sql.gz',
         ],
     ]);
 
@@ -2871,7 +2861,7 @@ it('a PASSED stack with no-healthcheck services in running/exit 0 and exited/exi
                 [
                     'project' => 'nohc-pass-stack',
                     'working_dir' => '/opt/nohc-pass-stack',
-                    'files' => ['/opt/nohc-pass-stack/docker-compose.yml', '/opt/nohc-pass-stack/.env'],
+                    'files' => ['/var/tmp/stratum/1/1/compose/nohc-pass-stack/docker-compose.yml', '/var/tmp/stratum/1/1/compose/nohc-pass-stack/.env'],
                     'status' => 'ok',
                 ],
             ],
@@ -2880,16 +2870,15 @@ it('a PASSED stack with no-healthcheck services in running/exit 0 and exited/exi
                     'compose_project' => 'nohc-pass-stack',
                     'service' => 'db',
                     'container_name' => 'db',
-                    'dump_path' => '/var/tmp/stratum/dumps/nohc-pass-stack/db.sql.gz',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/nohc-pass-stack/db.sql.gz',
                     'status' => 'ok',
                 ],
             ],
             'snapshot' => ['snapshot_id' => 'abc123', 'paths' => [
+                '/var/tmp/stratum/1/1/compose',
+                '/var/tmp/stratum/1/1/dumps',
                 '/var/lib/docker/volumes/postgres-data/_data',
                 '/var/lib/docker/volumes/nginx-cache/_data',
-                '/opt/nohc-pass-stack/docker-compose.yml',
-                '/opt/nohc-pass-stack/.env',
-                '/var/tmp/stratum/dumps/nohc-pass-stack/db.sql.gz',
             ]],
         ],
     ]);
@@ -3004,11 +2993,10 @@ it('a PASSED stack with no-healthcheck services in running/exit 0 and exited/exi
     $executed = [];
     $executor = jobCannedRestoreTestExecutor($server, $executed, [
         'snapshot_paths' => [
+            '/var/tmp/stratum/1/1/compose',
+            '/var/tmp/stratum/1/1/dumps',
             '/var/lib/docker/volumes/postgres-data/_data',
             '/var/lib/docker/volumes/nginx-cache/_data',
-            '/opt/nohc-pass-stack/docker-compose.yml',
-            '/opt/nohc-pass-stack/.env',
-            '/var/tmp/stratum/dumps/nohc-pass-stack/db.sql.gz',
         ],
     ]);
 
@@ -3152,7 +3140,7 @@ it('a FAILED stack marks the unhealthy healthchecked child FAILED and a no-healt
                 [
                     'project' => 'nohc-fail-stack',
                     'working_dir' => '/opt/nohc-fail-stack',
-                    'files' => ['/opt/nohc-fail-stack/docker-compose.yml', '/opt/nohc-fail-stack/.env'],
+                    'files' => ['/var/tmp/stratum/1/1/compose/nohc-fail-stack/docker-compose.yml', '/var/tmp/stratum/1/1/compose/nohc-fail-stack/.env'],
                     'status' => 'ok',
                 ],
             ],
@@ -3161,16 +3149,15 @@ it('a FAILED stack marks the unhealthy healthchecked child FAILED and a no-healt
                     'compose_project' => 'nohc-fail-stack',
                     'service' => 'db',
                     'container_name' => 'db',
-                    'dump_path' => '/var/tmp/stratum/dumps/nohc-fail-stack/db.sql.gz',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/nohc-fail-stack/db.sql.gz',
                     'status' => 'ok',
                 ],
             ],
             'snapshot' => ['snapshot_id' => 'abc123', 'paths' => [
+                '/var/tmp/stratum/1/1/compose',
+                '/var/tmp/stratum/1/1/dumps',
                 '/var/lib/docker/volumes/postgres-data/_data',
                 '/var/lib/docker/volumes/nginx-cache/_data',
-                '/opt/nohc-fail-stack/docker-compose.yml',
-                '/opt/nohc-fail-stack/.env',
-                '/var/tmp/stratum/dumps/nohc-fail-stack/db.sql.gz',
             ]],
         ],
     ]);
@@ -3285,11 +3272,10 @@ it('a FAILED stack marks the unhealthy healthchecked child FAILED and a no-healt
     $executed = [];
     $executor = jobCannedRestoreTestExecutor($server, $executed, [
         'snapshot_paths' => [
+            '/var/tmp/stratum/1/1/compose',
+            '/var/tmp/stratum/1/1/dumps',
             '/var/lib/docker/volumes/postgres-data/_data',
             '/var/lib/docker/volumes/nginx-cache/_data',
-            '/opt/nohc-fail-stack/docker-compose.yml',
-            '/opt/nohc-fail-stack/.env',
-            '/var/tmp/stratum/dumps/nohc-fail-stack/db.sql.gz',
         ],
     ]);
 
@@ -3431,7 +3417,7 @@ it('expands a stack subject to a non-persistent service, verifies both children,
                 [
                     'project' => 'my-stack',
                     'working_dir' => '/opt/stack',
-                    'files' => ['/opt/stack/docker-compose.yml', '/opt/stack/.env'],
+                    'files' => ['/var/tmp/stratum/1/1/compose/stack/docker-compose.yml', '/var/tmp/stratum/1/1/compose/stack/.env'],
                     'status' => 'ok',
                 ],
             ],
@@ -3440,16 +3426,16 @@ it('expands a stack subject to a non-persistent service, verifies both children,
                     'compose_project' => 'my-stack',
                     'service' => 'db',
                     'container_name' => 'db',
-                    'dump_path' => '/var/tmp/stratum/dumps/my-stack/db.sql.gz',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/my-stack/db.sql.gz',
                     'status' => 'ok',
                 ],
             ],
             'snapshot' => [
                 'snapshot_id' => 'abc123',
                 'paths' => [
+                    '/var/tmp/stratum/1/1/compose',
+                    '/var/tmp/stratum/1/1/dumps',
                     '/var/lib/docker/volumes/jellyfin-db/_data',
-                    '/opt/stack/docker-compose.yml',
-                    '/opt/stack/.env',
                 ],
             ],
         ],
@@ -3464,9 +3450,9 @@ it('expands a stack subject to a non-persistent service, verifies both children,
     // for the real StackVerificationProjectInputs.
     $executed = [];
     $snapshotPaths = [
+        '/var/tmp/stratum/1/1/compose',
+        '/var/tmp/stratum/1/1/dumps',
         '/var/lib/docker/volumes/jellyfin-db/_data',
-        '/opt/stack/docker-compose.yml',
-        '/opt/stack/.env',
     ];
     $composeYamlContent = "version: '3.8'\nservices:\n  db:\n    image: postgres:15\n    volumes:\n      - jellyfin-db:/var/lib/postgresql/data\n  web:\n    image: nginx:latest\nvolumes:\n  jellyfin-db: null\n";
     $envContent = "POSTGRES_PASSWORD=secret\nNGINX_PORT=80\n";
@@ -3894,13 +3880,13 @@ it('a failed-health LXC unit whose advisory item host_path is restored records a
                 [
                     'project' => 'proxmox-stack',
                     'working_dir' => '/opt/proxmox-stack',
-                    'files' => ['/opt/proxmox-stack/docker-compose.yml', '/opt/proxmox-stack/.env'],
+                    'files' => ['/var/tmp/stratum/1/1/compose/proxmox-stack/docker-compose.yml', '/var/tmp/stratum/1/1/compose/proxmox-stack/.env'],
                     'status' => 'ok',
                 ],
                 [
                     'project' => 'cache-stack',
                     'working_dir' => '/opt/cache-stack',
-                    'files' => ['/opt/cache-stack/docker-compose.yml', '/opt/cache-stack/.env'],
+                    'files' => ['/var/tmp/stratum/1/1/compose/cache-stack/docker-compose.yml', '/var/tmp/stratum/1/1/compose/cache-stack/.env'],
                     'status' => 'ok',
                 ],
             ],
@@ -3909,20 +3895,17 @@ it('a failed-health LXC unit whose advisory item host_path is restored records a
                     'compose_project' => 'proxmox-stack',
                     'service' => 'db',
                     'container_name' => 'db',
-                    'dump_path' => '/var/tmp/stratum/dumps/proxmox-stack/db.sql.gz',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/proxmox-stack/db.sql.gz',
                     'status' => 'ok',
                 ],
             ],
             'snapshot' => ['snapshot_id' => 'abc123', 'paths' => [
+                '/var/tmp/stratum/1/1/compose',
+                '/var/tmp/stratum/1/1/dumps',
                 '/var/lib/docker/volumes/postgres-data/_data',
                 '/var/lib/docker/volumes/nginx-cache/_data',
                 '/var/lib/docker/volumes/redis-data/_data',
                 '/var/lib/docker/volumes/postgres-cache/_data',
-                '/opt/proxmox-stack/docker-compose.yml',
-                '/opt/proxmox-stack/.env',
-                '/opt/cache-stack/docker-compose.yml',
-                '/opt/cache-stack/.env',
-                '/var/tmp/stratum/dumps/proxmox-stack/db.sql.gz',
             ]],
         ],
     ]);
@@ -4135,15 +4118,12 @@ it('a failed-health LXC unit whose advisory item host_path is restored records a
     $executed = [];
     $executor = jobCannedRestoreTestExecutor($server, $executed, [
         'snapshot_paths' => [
+            '/var/tmp/stratum/1/1/compose',
+            '/var/tmp/stratum/1/1/dumps',
             '/var/lib/docker/volumes/postgres-data/_data',
             '/var/lib/docker/volumes/nginx-cache/_data',
             '/var/lib/docker/volumes/redis-data/_data',
             '/var/lib/docker/volumes/postgres-cache/_data',
-            '/opt/proxmox-stack/docker-compose.yml',
-            '/opt/proxmox-stack/.env',
-            '/opt/cache-stack/docker-compose.yml',
-            '/opt/cache-stack/.env',
-            '/var/tmp/stratum/dumps/proxmox-stack/db.sql.gz',
         ],
     ]);
 
@@ -4220,20 +4200,20 @@ it('scopes stack restore includes to the subject project', function (): void {
                 [
                     'project' => 'my-stack',
                     'working_dir' => '/opt/stack',
-                    'files' => ['/opt/stack/docker-compose.yml'],
+                    'files' => ['/var/tmp/stratum/1/1/compose/stack/docker-compose.yml'],
                     'status' => 'ok',
                 ],
                 [
                     'project' => 'foreign-stack',
                     'working_dir' => '/opt/foreign',
-                    'files' => ['/opt/foreign/docker-compose.yml'],
+                    'files' => ['/var/tmp/stratum/1/1/compose/foreign/docker-compose.yml'],
                     'status' => 'ok',
                 ],
             ],
             'db_dumps' => [],
             'snapshot' => ['snapshot_id' => 'abc123', 'paths' => [
-                '/opt/stack/docker-compose.yml',
-                '/opt/foreign/docker-compose.yml',
+                '/var/tmp/stratum/1/1/compose',
+                '/var/tmp/stratum/1/1/dumps',
             ]],
         ],
     ]);
@@ -4300,8 +4280,8 @@ it('scopes stack restore includes to the subject project', function (): void {
     $executed = [];
     $executor = jobCannedRestoreTestExecutor($server, $executed, [
         'snapshot_paths' => [
-            '/opt/stack/docker-compose.yml',
-            '/opt/foreign/docker-compose.yml',
+            '/var/tmp/stratum/1/1/compose',
+            '/var/tmp/stratum/1/1/dumps',
         ],
     ]);
 
@@ -4331,6 +4311,6 @@ it('scopes stack restore includes to the subject project', function (): void {
             && str_contains($command, '--target');
     });
 
-    expect($restoreCmd)->toContain("--include '/opt/stack/docker-compose.yml'")
-        ->and($restoreCmd)->not->toContain("--include '/opt/foreign/docker-compose.yml'");
+    expect($restoreCmd)->toContain("--include '/var/tmp/stratum/1/1/compose/stack/docker-compose.yml'")
+        ->and($restoreCmd)->not->toContain("--include '/var/tmp/stratum/1/1/compose/foreign/docker-compose.yml'");
 });
