@@ -14,12 +14,12 @@ beforeEach(function (): void {
     $this->executed = [];
 });
 
-function cannedRootTreeExecutor(array &$executed, ?Throwable $throw = null, int $exitCode = 0): ServerExecutor
+function cannedRootTreeExecutor(array &$executed, ?Throwable $throw = null, int $exitCode = 0, ?string $uidOutput = null, ?string $gidOutput = null): ServerExecutor
 {
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use (&$executed, $throw, $exitCode): CommandResult {
+        ->andReturnUsing(function ($srv, $command) use (&$executed, $throw, $exitCode, $uidOutput, $gidOutput): CommandResult {
             $executed[] = $command;
 
             if ($throw !== null) {
@@ -27,11 +27,11 @@ function cannedRootTreeExecutor(array &$executed, ?Throwable $throw = null, int 
             }
 
             if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
+                return new CommandResult(0, $uidOutput ?? "1000\n");
             }
 
             if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
+                return new CommandResult(0, $gidOutput ?? "1000\n");
             }
 
             return new CommandResult($exitCode, '');
@@ -43,9 +43,10 @@ function cannedRootTreeExecutor(array &$executed, ?Throwable $throw = null, int 
 it('prepare resolves uid/gid and runs the root-container preparation command', function (): void {
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
 
-    $rootTree->prepare($this->server, '/var/tmp/stratum/restores/1/2/3');
+    $result = $rootTree->prepare($this->server, '/var/tmp/stratum/restores/1/2/3');
 
-    expect($this->executed)->toContain('id -u')
+    expect($result)->toBeTrue()
+        ->and($this->executed)->toContain('id -u')
         ->and($this->executed)->toContain('id -g');
 
     $prep = collect($this->executed)->first(fn (string $c): bool => str_contains($c, '--entrypoint sh'));
@@ -54,29 +55,55 @@ it('prepare resolves uid/gid and runs the root-container preparation command', f
     );
 });
 
-it('prepare swallows throwables', function (): void {
+it('prepare returns false on a non-zero exit', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, null, 1));
+
+    expect($rootTree->prepare($this->server, '/var/tmp/stratum/restores/1/2/3'))->toBeFalse();
+});
+
+it('prepare returns false on a throwable', function (): void {
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, new RuntimeException('boom')));
 
-    $rootTree->prepare($this->server, '/var/tmp/stratum/restores/1/2/3');
+    expect($rootTree->prepare($this->server, '/var/tmp/stratum/restores/1/2/3'))->toBeFalse();
+});
 
-    expect(true)->toBeTrue();
+it('prepare returns false for an invalid uid without running the docker command', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, null, 0, 'not-a-number'));
+
+    expect($rootTree->prepare($this->server, '/var/tmp/stratum/restores/1/2/3'))->toBeFalse();
+
+    $hasDocker = collect($this->executed)->contains(fn (string $c): bool => str_contains($c, '--entrypoint sh'));
+    expect($hasDocker)->toBeFalse();
+});
+
+it('prepare returns false for a relative path', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
+
+    expect($rootTree->prepare($this->server, 'relative/path'))->toBeFalse()
+        ->and($this->executed)->toBe([]);
+});
+
+it('prepare returns false for a dot-segment path', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
+
+    expect($rootTree->prepare($this->server, '/var/tmp/./stratum'))->toBeFalse()
+        ->and($rootTree->prepare($this->server, '/var/tmp/../stratum'))->toBeFalse()
+        ->and($this->executed)->toBe([]);
 });
 
 it('prepare refuses an empty path', function (): void {
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
 
-    $rootTree->prepare($this->server, '');
-
-    expect($this->executed)->toBe([]);
+    expect($rootTree->prepare($this->server, ''))->toBeFalse()
+        ->and($this->executed)->toBe([]);
 });
 
 it('prepare refuses the filesystem root', function (): void {
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
 
-    $rootTree->prepare($this->server, '/');
-    $rootTree->prepare($this->server, '///');
-
-    expect($this->executed)->toBe([]);
+    expect($rootTree->prepare($this->server, '/'))->toBeFalse()
+        ->and($rootTree->prepare($this->server, '///'))->toBeFalse()
+        ->and($this->executed)->toBe([]);
 });
 
 it('remove runs the root-container removal command and returns success', function (): void {

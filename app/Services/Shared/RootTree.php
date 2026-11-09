@@ -6,34 +6,54 @@ use App\Contracts\ServerExecutor;
 use App\Models\Server;
 use App\Support\ShellQuote;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Log;
 
 /**
- * Deep module for host trees written by root (container) processes.
+ * Root-written tree ownership transfer and removal for restic backup/restore.
  *
- * Stratum needs directories owned by the SSH user but created by a root
- * container (restic runs as root inside its image). This module is the single
- * place that performs that ownership transfer, and the single way such a tree
- * is removed, so the quoted root-container commands stay consistent.
+ * Any tree a root container writes (restic restores/backups) has SSH-user-writable
+ * boundary directories and snapshot-owned data. This service prepares boundaries
+ * with `mkdir -p` + non-recursive `chown` through a root container; never chowns
+ * recursively, never runs restic as the SSH user, and removes root-written trees
+ * through a root container. The service owns the protocol for backup, restore,
+ * and verification trees.
  */
 final class RootTree
 {
     public function __construct(protected ServerExecutor $executor) {}
 
     /**
-     * Best-effort: create the path (and parents) and chown it (non-recursively)
-     * to the SSH user, via a root container. Refuses empty or filesystem-root paths.
+     * Prepare a root-written tree boundary for the given path.
+     *
+     * Returns true on success; false on refused empty/root/relative/dot-segment paths,
+     * invalid uid/gid, non-zero exit, or throwable. Best-effort, never throws.
+     * Logs `root tree prepare failed` on non-zero exit or throwable.
      */
-    public function prepare(Server $server, string $path): void
+    public function prepare(Server $server, string $path): bool
     {
         $path = rtrim($path, '/');
 
         if ($path === '' || $path === '/') {
-            return;
+            return false;
+        }
+
+        if (! str_starts_with($path, '/')) {
+            return false;
+        }
+
+        foreach (explode('/', $path) as $segment) {
+            if ($segment === '.' || $segment === '..') {
+                return false;
+            }
         }
 
         try {
             $uid = trim($this->executor->execute($server, 'id -u')->stdout);
             $gid = trim($this->executor->execute($server, 'id -g')->stdout);
+
+            if (! preg_match('/^\d+$/', $uid) || ! preg_match('/^\d+$/', $gid)) {
+                return false;
+            }
 
             $parent = dirname($path);
             $quotedParent = ShellQuote::quote($parent);
@@ -43,15 +63,27 @@ final class RootTree
             $inner = "mkdir -p {$quotedPath} && chown {$uid}:{$gid} {$quotedPath}";
             $command = "docker run --rm -v {$quotedParent}:{$quotedParent} --entrypoint sh {$imageQuoted} -c ".ShellQuote::quote($inner);
 
-            $this->executor->execute($server, $command);
+            $result = $this->executor->execute($server, $command);
+
+            if (! $result->successful()) {
+                Log::warning('root tree prepare failed', ['path' => $path]);
+
+                return false;
+            }
+
+            return true;
         } catch (\Throwable) {
-            // Best-effort.
+            Log::warning('root tree prepare failed', ['path' => $path]);
+
+            return false;
         }
     }
 
     /**
-     * Remove a tree via a root container. Returns whether the command succeeded.
-     * Refuses empty or filesystem-root paths (returns false).
+     * Remove a root-written tree.
+     *
+     * Returns whether the root-container removal succeeded; refuses empty/root
+     * paths with false.
      */
     public function remove(Server $server, string $path): bool
     {
