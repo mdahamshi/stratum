@@ -7,6 +7,7 @@ use App\Enums\RestoreTreeKind;
 use App\Models\Server;
 use App\Services\Shared\RootTree;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Log;
 
 /**
  * The single retention policy for the trees Stratum writes onto a host, and the
@@ -49,13 +50,18 @@ final class RestoreTreeRetention
         }
 
         try {
-            (new RootTree($this->executor))->remove($server, $path);
+            $removed = (new RootTree($this->executor))->remove($server, $path);
+
+            if (! $removed) {
+                Log::warning('restore tree removal failed', ['path' => $path, 'kind' => $kind->value]);
+            }
         } catch (\Throwable) {
             // The session is usually the reason the removal fails, and the
             // run's result row is already written — a teardown problem must
             // not mask the outcome it cleans up after. A scratch tree that
             // survives still ages out through the retention sweep; a restore
             // target is only ever reported through the FAILED row.
+            Log::warning('restore tree removal failed', ['path' => $path, 'kind' => $kind->value]);
         }
     }
 

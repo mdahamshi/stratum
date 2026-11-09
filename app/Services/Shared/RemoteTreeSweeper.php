@@ -6,6 +6,7 @@ use App\Contracts\ServerExecutor;
 use App\Models\Server;
 use App\Support\OutputLines;
 use App\Support\ShellQuote;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Shared remote tree sweeper parameterized by root resolver, retention window,
@@ -84,8 +85,13 @@ final class RemoteTreeSweeper
                 continue;
             }
 
-            (new RootTree($this->executor))->remove($server, $path);
-            $removed[] = $path;
+            $removedTree = (new RootTree($this->executor))->remove($server, $path);
+
+            if ($removedTree) {
+                $removed[] = $path;
+            } else {
+                Log::warning('root tree removal failed', ['path' => $path]);
+            }
         }
 
         return $removed;

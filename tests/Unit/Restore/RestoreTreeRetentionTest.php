@@ -6,6 +6,7 @@ use App\Enums\RestoreTreeKind;
 use App\Models\Server;
 use App\Services\Restore\RestoreTreeRetention;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
@@ -19,12 +20,12 @@ beforeEach(function (): void {
  * Canned executor for the retention teardown: `rm -rf` succeeds, anything else
  * throws — so a teardown that runs a command it should not cannot pass quietly.
  */
-function cannedRetentionExecutor(array &$executed, ?Throwable $throw = null): ServerExecutor
+function cannedRetentionExecutor(array &$executed, ?Throwable $throw = null, int $rmExitCode = 0): ServerExecutor
 {
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use (&$executed, $throw): CommandResult {
+        ->andReturnUsing(function ($srv, $command) use (&$executed, $throw, $rmExitCode): CommandResult {
             $executed[] = $command;
 
             if ($throw !== null) {
@@ -32,7 +33,7 @@ function cannedRetentionExecutor(array &$executed, ?Throwable $throw = null): Se
             }
 
             if (str_contains($command, '--entrypoint rm')) {
-                return new CommandResult(0, '');
+                return new CommandResult($rmExitCode, '');
             }
 
             throw new RuntimeException("Unexpected command: {$command}");
@@ -121,6 +122,20 @@ it('tearDown survives a dead session instead of masking the run outcome', functi
     );
 
     $retention->tearDown($this->server, '/var/tmp/stratum/restores/1/2/3', RestoreTreeKind::RESTORE_TARGET, false);
+
+    expect($this->executed)->toBe(["docker run --rm -v '/var/tmp/stratum/restores/1/2':'/var/tmp/stratum/restores/1/2' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/1/2/3'"]);
+});
+
+it('tearDown does not throw and logs a warning when root-container removal fails', function (): void {
+    $path = '/var/tmp/stratum/restores/1/2/3';
+    $kind = RestoreTreeKind::RESTORE_TARGET;
+
+    Log::spy();
+    Log::shouldReceive('warning')->once()->with('restore tree removal failed', ['path' => $path, 'kind' => $kind->value]);
+
+    $retention = new RestoreTreeRetention(cannedRetentionExecutor($this->executed, null, 1));
+
+    $retention->tearDown($this->server, $path, $kind, false);
 
     expect($this->executed)->toBe(["docker run --rm -v '/var/tmp/stratum/restores/1/2':'/var/tmp/stratum/restores/1/2' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/1/2/3'"]);
 });

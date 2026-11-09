@@ -5,6 +5,7 @@ use App\Contracts\ServerExecutor;
 use App\Models\Server;
 use App\Services\Shared\RemoteTreeSweeper;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
@@ -19,12 +20,12 @@ beforeEach(function (): void {
  * Canned executor for the retention sweep: `find` answers with a fixed listing,
  * everything else is captured so the test can assert what was removed.
  */
-function cannedSweepExecutorForShared(array &$executed, string $findStdout): ServerExecutor
+function cannedSweepExecutorForShared(array &$executed, string $findStdout, int $rmExitCode = 0): ServerExecutor
 {
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use (&$executed, $findStdout): CommandResult {
+        ->andReturnUsing(function ($srv, $command) use (&$executed, $findStdout, $rmExitCode): CommandResult {
             $executed[] = $command;
 
             if (str_starts_with($command, 'find ')) {
@@ -32,7 +33,7 @@ function cannedSweepExecutorForShared(array &$executed, string $findStdout): Ser
             }
 
             if (str_contains($command, '--entrypoint rm')) {
-                return new CommandResult(0, '');
+                return new CommandResult($rmExitCode, '');
             }
 
             throw new RuntimeException("Unexpected command: {$command}");
@@ -172,4 +173,22 @@ it('allows root and retention days override per call', function (): void {
     $findCmd = collect($this->executed)->first(fn ($c) => str_starts_with($c, 'find '));
     expect($findCmd)->toStartWith("find '{$customRoot}'")
         ->and($findCmd)->toContain('-mtime +3');
+});
+
+it('does not report a path whose root-container removal failed and logs a warning', function (): void {
+    $path = "{$this->root}/failed-tree";
+
+    Log::spy();
+    Log::shouldReceive('warning')->once()->with('root tree removal failed', ['path' => $path]);
+
+    $sweeper = new RemoteTreeSweeper(
+        executor: cannedSweepExecutorForShared($this->executed, "{$path}\n", 1),
+        rootResolver: fn (Server $s) => $this->root,
+        retentionDaysResolver: fn () => 7,
+        keepPredicate: fn (Server $s) => [],
+    );
+
+    $removed = $sweeper->sweep($this->server);
+
+    expect($removed)->toBe([]);
 });
