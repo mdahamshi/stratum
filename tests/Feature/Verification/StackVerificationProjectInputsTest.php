@@ -771,6 +771,7 @@ it('delegates project building to shared StackProjectPlanBuilder', function (): 
                     ],
                 ],
                 'error' => null,
+                'issues' => [],
             ];
         });
 

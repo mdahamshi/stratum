@@ -4,7 +4,9 @@ namespace App\Services\Verification;
 
 use App\Contracts\ServerExecutor;
 use App\Contracts\StackVerificationProjectInputsInterface;
+use App\Data\Deploy\StackPlanIssue;
 use App\Enums\MountType;
+use App\Enums\StackPlanIssueKind;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\Server;
@@ -138,33 +140,16 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
             false, // requireDatabaseDumps - verification builds DB entries even without dumps
         );
 
-        // Check for volume errors (e.g., external volumes, undeclared volumes) and re-throw
-        // Database errors (missing dumps) are acceptable for verification - boot from restored volume
-        if (! empty($plan['error'])) {
-            $fullError = $plan['error'];
-            // Check for external volume error (contains both parts due to semicolon in message)
-            if (str_contains($fullError, 'volume ') && str_contains($fullError, 'is external') && str_contains($fullError, 'cannot remap')) {
-                throw new InvalidArgumentException(str_replace('deploy cannot remap', 'verification cannot remap', $fullError));
-            }
-            // Check for undeclared volume error
-            if (str_contains($fullError, 'volume ') && str_contains($fullError, 'is not declared')) {
-                throw new InvalidArgumentException($fullError);
-            }
-            // The plan builder combines volume and database errors with '; '
-            // Split and check each error for other volume errors
-            $errors = explode('; ', $fullError);
-            foreach ($errors as $error) {
-                $error = trim($error);
-                // Re-throw any other volume errors
-                if (str_contains($error, 'volume ') && (
-                    str_contains($error, 'is not declared') ||
-                    (str_contains($error, 'is external') && str_contains($error, 'cannot remap'))
-                )) {
-                    $error = str_replace('deploy cannot remap', 'verification cannot remap', $error);
-                    throw new InvalidArgumentException($error);
-                }
-                // Database errors (missing dumps, credential derivation failures) are tolerated
-            }
+        // Classify issues by kind — no string matching on builder prose.
+        foreach ($plan['issues'] as $issue) {
+            /** @var StackPlanIssue $issue */
+            match ($issue->kind) {
+                StackPlanIssueKind::UndeclaredVolume => throw new InvalidArgumentException($issue->message),
+                StackPlanIssueKind::ExternalVolume => throw new InvalidArgumentException(
+                    str_replace('deploy cannot remap', 'verification cannot remap', $issue->message)
+                ),
+                StackPlanIssueKind::MissingDump, StackPlanIssueKind::CredentialDerivation => null,
+            };
         }
 
         // Surface dropped database inputs: when the plan still carries an error after the
