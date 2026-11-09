@@ -600,3 +600,169 @@ it('returns FAILED with unhealthy when a service is unhealthy until the deadline
         ->and($result['health_check'])->toBe('unhealthy')
         ->and($result['error'])->toContain('service web is unhealthy');
 });
+
+it('includes launcher log tail in ImagePrepare exception when non-empty', function (): void {
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $project = stackTesterProject();
+    $subject = stackTesterSubject();
+
+    $pollResult = new ContainerPollResult(
+        timed_out: false,
+        exit_code: 1,
+        health_status: 'exited',
+        state: ['running' => false, 'exit_code' => 1, 'health' => null],
+    );
+
+    $probe
+        ->shouldReceive('runAndPoll')
+        ->once()
+        ->andReturn($pollResult);
+
+    $probe
+        ->shouldReceive('cleanupContainer')
+        ->once();
+
+    $executor->logResponses = [
+        new CommandResult(0, "pull failure tail line\n", ''),
+    ];
+
+    $exception = null;
+    try {
+        $tester->run($server, $project, $subject);
+    } catch (RestoreTestStageException $e) {
+        $exception = $e;
+    }
+
+    expect($exception)->toBeInstanceOf(RestoreTestStageException::class)
+        ->and($exception->failureClass)->toBe(RestoreTestFailureClass::ImagePrepare)
+        ->and($exception->getMessage())->toContain('image pull failed for project')
+        ->and($exception->getMessage())->toContain('pull failure tail line');
+});
+
+it('keeps generic message in ImagePrepare exception when launcher tail is empty', function (): void {
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $project = stackTesterProject();
+    $subject = stackTesterSubject();
+
+    $pollResult = new ContainerPollResult(
+        timed_out: false,
+        exit_code: 1,
+        health_status: 'exited',
+        state: ['running' => false, 'exit_code' => 1, 'health' => null],
+    );
+
+    $probe
+        ->shouldReceive('runAndPoll')
+        ->once()
+        ->andReturn($pollResult);
+
+    $probe
+        ->shouldReceive('cleanupContainer')
+        ->once();
+
+    $exception = null;
+    try {
+        $tester->run($server, $project, $subject);
+    } catch (RestoreTestStageException $e) {
+        $exception = $e;
+    }
+
+    expect($exception)->toBeInstanceOf(RestoreTestStageException::class)
+        ->and($exception->failureClass)->toBe(RestoreTestFailureClass::ImagePrepare)
+        ->and($exception->getMessage())->toContain('image pull failed for project');
+});
+
+it('includes launcher log tail in ComposeUp exception when non-empty', function (): void {
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $project = stackTesterProject();
+    $subject = stackTesterSubject();
+
+    $successPoll = new ContainerPollResult(
+        timed_out: false,
+        exit_code: 0,
+        health_status: 'exited',
+        state: ['running' => false, 'exit_code' => 0, 'health' => null],
+    );
+    $failedPoll = new ContainerPollResult(
+        timed_out: false,
+        exit_code: 1,
+        health_status: 'exited',
+        state: ['running' => false, 'exit_code' => 1, 'health' => null],
+    );
+
+    $probe
+        ->shouldReceive('runAndPoll')
+        ->once()
+        ->andReturn($successPoll);
+    $probe
+        ->shouldReceive('runAndPoll')
+        ->once()
+        ->andReturn($failedPoll);
+
+    $probe
+        ->shouldReceive('cleanupContainer')
+        ->twice();
+
+    $executor->logResponses = [
+        new CommandResult(0, "up failure tail line\n", ''),
+    ];
+
+    $exception = null;
+    try {
+        $tester->run($server, $project, $subject);
+    } catch (RestoreTestStageException $e) {
+        $exception = $e;
+    }
+
+    expect($exception)->toBeInstanceOf(RestoreTestStageException::class)
+        ->and($exception->failureClass)->toBe(RestoreTestFailureClass::ComposeUp)
+        ->and($exception->getMessage())->toContain('compose up failed for project')
+        ->and($exception->getMessage())->toContain('up failure tail line');
+});
+
+it('keeps generic message in ComposeUp exception when launcher tail is empty', function (): void {
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $project = stackTesterProject();
+    $subject = stackTesterSubject();
+
+    $successPoll = new ContainerPollResult(
+        timed_out: false,
+        exit_code: 0,
+        health_status: 'exited',
+        state: ['running' => false, 'exit_code' => 0, 'health' => null],
+    );
+    $failedPoll = new ContainerPollResult(
+        timed_out: false,
+        exit_code: 1,
+        health_status: 'exited',
+        state: ['running' => false, 'exit_code' => 1, 'health' => null],
+    );
+
+    $probe
+        ->shouldReceive('runAndPoll')
+        ->once()
+        ->andReturn($successPoll);
+    $probe
+        ->shouldReceive('runAndPoll')
+        ->once()
+        ->andReturn($failedPoll);
+
+    $probe
+        ->shouldReceive('cleanupContainer')
+        ->twice();
+
+    $exception = null;
+    try {
+        $tester->run($server, $project, $subject);
+    } catch (RestoreTestStageException $e) {
+        $exception = $e;
+    }
+
+    expect($exception)->toBeInstanceOf(RestoreTestStageException::class)
+        ->and($exception->failureClass)->toBe(RestoreTestFailureClass::ComposeUp)
+        ->and($exception->getMessage())->toContain('compose up failed for project');
+});

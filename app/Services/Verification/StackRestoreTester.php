@@ -72,18 +72,28 @@ final class StackRestoreTester implements StackRestoreTesterInterface
             try {
                 $this->launcher->pull($server, $project);
             } catch (\Throwable $e) {
+                $message = "image pull failed for project {$slug}: ".$e->getMessage();
+                $tail = (string) $this->launcher->lastLogTail();
+                if ($tail !== '') {
+                    $message .= "\n\n".$tail;
+                }
                 throw new RestoreTestStageException(
                     RestoreTestFailureClass::ImagePrepare,
-                    new \RuntimeException("image pull failed for project {$slug}: ".$e->getMessage(), 0, $e),
+                    new \RuntimeException($message, 0, $e),
                 );
             }
 
             try {
                 $this->launcher->up($server, $project);
             } catch (\Throwable $e) {
+                $message = "compose up failed for project {$slug}: ".$e->getMessage();
+                $tail = (string) $this->launcher->lastLogTail();
+                if ($tail !== '') {
+                    $message .= "\n\n".$tail;
+                }
                 throw new RestoreTestStageException(
                     RestoreTestFailureClass::ComposeUp,
-                    new \RuntimeException("compose up failed for project {$slug}: ".$e->getMessage(), 0, $e),
+                    new \RuntimeException($message, 0, $e),
                 );
             }
 
