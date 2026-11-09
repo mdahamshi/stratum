@@ -579,26 +579,34 @@ class RestoreTestRunner
             }
 
             // Build project inputs using the shared service
-            $inputs = $this->stackProjectInputs->build(
-                $server,
-                $backup,
-                $target,
-                $run->getKey(),
-                $subjectApplications,
-            );
+            try {
+                $inputs = $this->stackProjectInputs->build(
+                    $server,
+                    $backup,
+                    $target,
+                    $run->getKey(),
+                    $subjectApplications,
+                );
 
-            $project = $this->stackProjectBuilder->build(
-                $server,
-                $subject,
-                $run->getKey(),
-                $target,
-                $inputs['composeYaml'],
-                $inputs['bindMap'],
-                $inputs['images'],
-                $inputs['volumes'],
-                $inputs['envPath'],
-                $inputs['databases'],
-            );
+                $project = $this->stackProjectBuilder->build(
+                    $server,
+                    $subject,
+                    $run->getKey(),
+                    $target,
+                    $inputs['composeYaml'],
+                    $inputs['bindMap'],
+                    $inputs['images'],
+                    $inputs['volumes'],
+                    $inputs['envPath'],
+                    $inputs['databases'],
+                );
+            } catch (\Throwable $e) {
+                if (! $e instanceof RestoreTestStageException) {
+                    $e = new RestoreTestStageException(RestoreTestFailureClass::ComposeStage, $e);
+                }
+
+                throw $e;
+            }
 
             // Determine volumeRestored per DB service.
             //

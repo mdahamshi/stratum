@@ -3681,3 +3681,99 @@ it('expands a stack subject to a non-persistent service, verifies both children,
         ->and($run->results['failure']['stack'])->toBe('My Stack')
         ->and($run->results['failure']['service'])->toBe('web');
 });
+
+/*
+|--------------------------------------------------------------------------
+| Compose staging failure classification — task-796
+|--------------------------------------------------------------------------
+*/
+
+it('records compose_stage on the stack and every child when project inputs build throws', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $application->update([
+        'name' => 'db',
+        'container_name' => 'db',
+        'compose_project' => 'my-stack',
+        'compose_working_dir' => '/opt/stack',
+        'compose_service' => 'db',
+        'runtime_env' => ['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data'],
+    ]);
+
+    ComposeStack::factory()->create([
+        'server_id' => $server->id,
+        'compose_project' => 'my-stack',
+        'compose_working_dir' => '/opt/stack',
+        'name_override' => 'My Stack',
+    ]);
+
+    $stackKey = "my-stack\0/opt/stack";
+    $mockSelector = Mockery::mock(RestoreTestSubjectSelector::class);
+    $mockSelector->shouldReceive('selectUnits')
+        ->with(Mockery::type(Server::class))
+        ->andReturn(collect([
+            new RestoreTestSubject(
+                kind: RestoreTestSubjectKind::Stack,
+                key: $stackKey,
+                displayName: 'My Stack',
+                applications: collect([$application]),
+                size: 1024 * 1024 * 1024,
+            ),
+        ]));
+
+    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilderInterface::class);
+    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooterInterface::class);
+    $fakeRestoreTester = Mockery::mock(StackRestoreTesterInterface::class);
+
+    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputsInterface::class);
+    $fakeProjectInputs->shouldReceive('build')
+        ->once()
+        ->andThrow(new RuntimeException('no manifest compose entry'));
+
+    $executed = [];
+    $executor = jobCannedRestoreTestExecutor($server, $executed);
+
+    $runner = new RestoreTestRunner(
+        $executor,
+        new ResticRepository,
+        new ResticWrapper($executor),
+        new RestoreSafetyChecker,
+        new ScratchRetentionSweeper($executor),
+        new RestoreTreeRetention($executor),
+        app(AuditLogger::class),
+        makeCalculator(),
+        $mockSelector,
+        null,
+        new ExecutionAlerts,
+        $fakeProjectBuilder,
+        $fakeDatabaseBooter,
+        $fakeRestoreTester,
+        $fakeProjectInputs,
+    );
+
+    runShippedRestoreTest($runner, $run);
+
+    $run->refresh();
+    $stack = VerificationRunStack::where('verification_run_id', $run->id)->first();
+    expect($stack)->not->toBeNull()
+        ->and($stack->status)->toBe(VerificationRunApplicationStatus::FAILED)
+        ->and($stack->failure_class)->toBe(RestoreTestFailureClass::ComposeStage);
+
+    $children = VerificationRunApplication::where('verification_run_id', $run->id)
+        ->where('verification_run_stack_id', $stack->id)
+        ->get();
+    expect($children)->not->toBeEmpty();
+    foreach ($children as $child) {
+        expect($child->status)->toBe(VerificationRunApplicationStatus::FAILED)
+            ->and($child->failure_class)->toBe(RestoreTestFailureClass::ComposeStage);
+    }
+
+    expect($run->results['failure']['class'])->toBe('compose_stage')
+        ->and($run->results['failure']['hint'])->toBe(RestoreTestFailureClass::ComposeStage->hint());
+});
