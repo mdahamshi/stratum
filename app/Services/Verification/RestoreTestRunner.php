@@ -479,21 +479,11 @@ class RestoreTestRunner
             ? collect()
             : StorageItem::whereIn('application_id', $applicationIds)->whereNotNull('host_path')->get();
 
-        // Build includes from storage items that are in the snapshot
-        $includes = [];
-        foreach ($storageItems as $storageItem) {
-            if (in_array($storageItem->host_path, $snapshotPaths, true)) {
-                $includes[] = $storageItem->host_path;
-            }
-        }
-        $includes = array_values(array_unique($includes));
-
-        // Also include compose files and .env from manifest (snapshot paths only)
-        $manifestComposeFiles = $backup->manifest['compose_files'] ?? [];
-
         // Resolve the subject project + working dir from the subject applications so
         // only this project's manifest entries contribute includes (foreign projects
         // are skipped before their files are added).
+        $manifestComposeFiles = $backup->manifest['compose_files'] ?? [];
+
         $subjectProject = '';
         foreach ($subjectApplications as $application) {
             if ($application->compose_project !== null && $application->compose_project !== '') {
@@ -535,82 +525,15 @@ class RestoreTestRunner
             }
         }
 
-        $normalizedSubjectWorkingDir = $subjectWorkingDir === null ? '' : $subjectWorkingDir;
-
-        foreach ($manifestComposeFiles as $entry) {
-            $status = $entry['status'] ?? 'ok';
-            if ($status === 'failed') {
-                continue;
-            }
-
-            // Scope to the subject project: skip foreign entries before adding files.
-            $entryProject = $entry['project'] ?? null;
-            if ($entryProject === null) {
-                $entryProject = '';
-            }
-            if ($entryProject !== $subjectProject) {
-                continue;
-            }
-
-            $entryWorkingDir = $entry['working_dir'] ?? null;
-            if ($entryWorkingDir === null) {
-                $entryWorkingDir = '';
-            }
-            $entryWorkingDir = (string) $entryWorkingDir;
-
-            // Treat null and '' as equal for working dirs; an empty subject working
-            // dir accepts all of the project's entries.
-            if ($normalizedSubjectWorkingDir !== '') {
-                if ($entryWorkingDir !== (string) $normalizedSubjectWorkingDir) {
-                    continue;
-                }
-            }
-
-            foreach ($entry['files'] ?? [] as $manifestPath) {
-                $manifestPath = (string) $manifestPath;
-                // Only include if the manifest path lies under a snapshot root.
-                // Restic snapshots store backup roots, not individual files, so a
-                // manifest file is present when it equals a root or lives beneath one.
-                if ($this->pathUnderSnapshotRoot($manifestPath, $snapshotPaths)) {
-                    if (! in_array($manifestPath, $includes, true)) {
-                        $includes[] = $manifestPath;
-                    }
-                }
-            }
-        }
-
-        // Also include db dump paths for services whose volumes are NOT restored
-        $manifestDbDumps = $backup->manifest['db_dumps'] ?? [];
-        foreach ($manifestDbDumps as $dbDump) {
-            if (($dbDump['status'] ?? '') !== 'ok') {
-                continue;
-            }
-            $dumpPath = $dbDump['dump_path'] ?? '';
-            if ($dumpPath === '') {
-                continue;
-            }
-            // Only include if the dump path lies under a snapshot root.
-            if (! $this->pathUnderSnapshotRoot($dumpPath, $snapshotPaths)) {
-                continue;
-            }
-            $service = $dbDump['service'] ?? '';
-            if ($service === '') {
-                continue;
-            }
-            // Find the subject application whose compose_service matches the dump's service
-            $subjectApp = $subjectApplications->first(
-                fn (Application $app): bool => ($app->compose_service ?? '') === $service
-            );
-            if ($subjectApp === null) {
-                continue;
-            }
-            // Only include dump when the service's data volume is NOT restored (absent from snapshot)
-            if (! VolumeRestoredRule::isRestored($subjectApp, $storageItems, $snapshotPaths)) {
-                if (! in_array($dumpPath, $includes, true)) {
-                    $includes[] = $dumpPath;
-                }
-            }
-        }
+        $includes = (new StackVerificationIncludeBuilder)->build(
+            $backup,
+            $subjectApplications,
+            $storageItems,
+            $snapshotPaths,
+            $subjectProject,
+            $subjectWorkingDir,
+            $target,
+        );
 
         $includes = array_values(array_unique($includes));
 
@@ -1447,41 +1370,6 @@ class RestoreTestRunner
         $this->alerts->failure(AlertType::VERIFICATION_FAILED, $run, 'Verification failed', [
             'error' => $message,
         ]);
-    }
-
-    /**
-     * Determine whether a manifest file path lies within the snapshot.
-     *
-     * Restic's snapshot `paths` array holds backup roots, not individual
-     * files: staged compose files live under the compose staging root and
-     * dumps under the dump staging root, both passed to restic as roots.
-     * A manifest file is therefore present when it equals a root or starts
-     * with a root followed by `/`. Both sides are normalised by trimming
-     * trailing slashes.
-     *
-     * @param  list<string>  $snapshotPaths
-     */
-    private function pathUnderSnapshotRoot(string $path, array $snapshotPaths): bool
-    {
-        $normalizedPath = rtrim($path, '/');
-
-        foreach ($snapshotPaths as $root) {
-            if ($root === '') {
-                continue;
-            }
-
-            $normalizedRoot = rtrim($root, '/');
-
-            if ($normalizedPath === $normalizedRoot) {
-                return true;
-            }
-
-            if ($normalizedRoot !== '' && str_starts_with($normalizedPath, $normalizedRoot.'/')) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**
