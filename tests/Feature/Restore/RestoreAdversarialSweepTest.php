@@ -135,7 +135,7 @@ function advRestoreExecutor(array &$executed, array $snapshotPaths, array $overr
             if (str_starts_with($command, 'mkdir -p ')) {
                 return new CommandResult(0, '');
             }
-            if (str_starts_with($command, 'docker rm -f') || str_starts_with($command, 'rm -rf ')) {
+            if (str_starts_with($command, 'docker rm -f') || str_contains($command, '--entrypoint rm')) {
                 return new CommandResult(0, '');
             }
 

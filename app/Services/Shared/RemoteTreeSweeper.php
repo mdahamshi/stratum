@@ -84,7 +84,7 @@ final class RemoteTreeSweeper
                 continue;
             }
 
-            $this->executor->execute($server, 'rm -rf '.ShellQuote::quote($path).' 2>/dev/null || true');
+            (new RootTree($this->executor))->remove($server, $path);
             $removed[] = $path;
         }
 

@@ -31,7 +31,7 @@ function cannedRetentionExecutor(array &$executed, ?Throwable $throw = null): Se
                 throw $throw;
             }
 
-            if (str_starts_with($command, 'rm -rf ')) {
+            if (str_contains($command, '--entrypoint rm')) {
                 return new CommandResult(0, '');
             }
 
@@ -91,7 +91,7 @@ it('tearDown removes a failed restore target with one quoted rm -rf, on the ship
 
     $retention->tearDown($this->server, '/var/tmp/stratum/restores/1/2/3', RestoreTreeKind::RESTORE_TARGET, false);
 
-    expect($this->executed)->toBe(["rm -rf '/var/tmp/stratum/restores/1/2/3' 2>/dev/null || true"]);
+    expect($this->executed)->toBe(["docker run --rm -v '/var/tmp/stratum/restores/1/2':'/var/tmp/stratum/restores/1/2' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/1/2/3'"]);
 });
 
 it('tearDown quotes a path carrying a quote', function (): void {
@@ -99,7 +99,7 @@ it('tearDown quotes a path carrying a quote', function (): void {
 
     $retention->tearDown($this->server, "/var/tmp/it's/3", RestoreTreeKind::RESTORE_TARGET, false);
 
-    expect($this->executed)->toBe(["rm -rf '/var/tmp/it'\\''s/3' 2>/dev/null || true"]);
+    expect($this->executed)->toBe(["docker run --rm -v '/var/tmp/it'\\''s':'/var/tmp/it'\\''s' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/it'\\''s/3'"]);
 });
 
 it('tearDown leaves a retained tree alone', function (RestoreTreeKind $kind, bool $succeeded): void {
@@ -122,5 +122,5 @@ it('tearDown survives a dead session instead of masking the run outcome', functi
 
     $retention->tearDown($this->server, '/var/tmp/stratum/restores/1/2/3', RestoreTreeKind::RESTORE_TARGET, false);
 
-    expect($this->executed)->toBe(["rm -rf '/var/tmp/stratum/restores/1/2/3' 2>/dev/null || true"]);
+    expect($this->executed)->toBe(["docker run --rm -v '/var/tmp/stratum/restores/1/2':'/var/tmp/stratum/restores/1/2' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/1/2/3'"]);
 });

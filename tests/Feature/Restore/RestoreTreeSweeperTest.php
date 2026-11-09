@@ -38,11 +38,11 @@ it('sweeps expired restore target trees not owned by in-flight restores', functi
 
     // rm -rf should be called for the two old trees
     $executor->shouldReceive('execute')
-        ->with($server, "rm -rf '/var/tmp/stratum/restores/{$server->id}/old-tree-1' 2>/dev/null || true")
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/old-tree-1'")
         ->once()
         ->andReturn(new CommandResult(0));
     $executor->shouldReceive('execute')
-        ->with($server, "rm -rf '/var/tmp/stratum/restores/{$server->id}/old-tree-2' 2>/dev/null || true")
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/old-tree-2'")
         ->once()
         ->andReturn(new CommandResult(0));
 
@@ -79,7 +79,7 @@ it('skips trees owned by in-flight QUEUED restores', function (): void {
     // Only the old tree should be removed
     $executor->shouldReceive('execute')
         ->once()
-        ->with($server, "rm -rf '/var/tmp/stratum/restores/{$server->id}/old-tree' 2>/dev/null || true")
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/old-tree'")
         ->andReturn(new CommandResult(0));
 
     $removed = $sweeper->sweep($server);
@@ -112,7 +112,7 @@ it('skips trees owned by in-flight RUNNING restores', function (): void {
 
     $executor->shouldReceive('execute')
         ->once()
-        ->with($server, "rm -rf '/var/tmp/stratum/restores/{$server->id}/old-tree' 2>/dev/null || true")
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/old-tree'")
         ->andReturn(new CommandResult(0));
 
     $removed = $sweeper->sweep($server);
@@ -157,7 +157,7 @@ it('does not sweep outside the server root', function (): void {
     // Only the tree under this server's root should be removed
     $executor->shouldReceive('execute')
         ->once()
-        ->with($server, "rm -rf '/var/tmp/stratum/restores/{$server->id}/old-tree' 2>/dev/null || true")
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/old-tree'")
         ->andReturn(new CommandResult(0));
 
     $removed = $sweeper->sweep($server);

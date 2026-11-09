@@ -5,7 +5,7 @@ namespace App\Services\Restore;
 use App\Contracts\ServerExecutor;
 use App\Enums\RestoreTreeKind;
 use App\Models\Server;
-use App\Support\ShellQuote;
+use App\Services\Shared\RootTree;
 use Illuminate\Support\Facades\Config;
 
 /**
@@ -49,7 +49,7 @@ final class RestoreTreeRetention
         }
 
         try {
-            $this->executor->execute($server, 'rm -rf '.ShellQuote::quote($path).' 2>/dev/null || true');
+            (new RootTree($this->executor))->remove($server, $path);
         } catch (\Throwable) {
             // The session is usually the reason the removal fails, and the
             // run's result row is already written — a teardown problem must

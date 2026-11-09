@@ -31,7 +31,7 @@ function cannedSweepExecutor(array &$executed, string $findStdout): ServerExecut
                 return new CommandResult(0, $findStdout);
             }
 
-            if (str_starts_with($command, 'rm -rf ')) {
+            if (str_contains($command, '--entrypoint rm')) {
                 return new CommandResult(0, '');
             }
 
@@ -52,9 +52,9 @@ it('removes every expired tree find reports', function (): void {
         "{$this->root}/12",
     ]);
 
-    expect(collect($this->executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf '))->values()->all())->toBe([
-        "rm -rf '{$this->root}/11' 2>/dev/null || true",
-        "rm -rf '{$this->root}/12' 2>/dev/null || true",
+    expect(collect($this->executed)->filter(fn ($c) => str_contains($c, '--entrypoint rm'))->values()->all())->toBe([
+        "docker run --rm -v '{$this->root}':'{$this->root}' --entrypoint rm 'restic/restic:0.19.1' -rf '{$this->root}/11'",
+        "docker run --rm -v '{$this->root}':'{$this->root}' --entrypoint rm 'restic/restic:0.19.1' -rf '{$this->root}/12'",
     ]);
 });
 
@@ -94,7 +94,7 @@ it('ignores a reported path outside the server-scoped root', function (): void {
     $removed = $sweeper->sweep($this->server, $this->root);
 
     expect($removed)->toBe([])
-        ->and(collect($this->executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf ')))->toHaveCount(0);
+        ->and(collect($this->executed)->filter(fn ($c) => str_contains($c, '--entrypoint rm')))->toHaveCount(0);
 });
 
 it('ignores blank lines from find', function (): void {

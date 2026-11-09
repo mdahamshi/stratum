@@ -65,7 +65,7 @@ function cannedExecutionAlertExecutor(array $snapshotPaths, array &$executed, ar
                 return new CommandResult(0, '');
             }
 
-            if (str_starts_with($command, 'rm -rf ')) {
+            if (str_contains($command, '--entrypoint rm')) {
                 return new CommandResult(0, '');
             }
 

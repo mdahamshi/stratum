@@ -44,6 +44,7 @@ use App\Services\Deploy\StackProjectPlanBuilder;
 use App\Services\PollOptions;
 use App\Services\RemoteContainerProbe;
 use App\Services\Restore\RestoreTreeRetention;
+use App\Services\Shared\RootTree;
 use App\Support\ByteSize;
 use App\Support\OutputLines;
 use App\Support\ShellQuote;
@@ -562,22 +563,8 @@ class RestoreTestRunner
         $passed = false;
         $result = null;
 
-        $scratchRoot = $this->buildScratchRoot($server);
-        $runDir = $this->buildScratchTarget($server, $run);
-
         try {
-            $uid = trim($this->executor->execute($server, 'id -u')->stdout);
-            $gid = trim($this->executor->execute($server, 'id -g')->stdout);
-
-            $scratchRootQuoted = ShellQuote::quote($scratchRoot);
-            $runDirQuoted = ShellQuote::quote($runDir);
-            $targetQuoted = ShellQuote::quote($target);
-            $imageQuoted = ShellQuote::quote((string) config('backup.restic_image'));
-
-            $inner = "mkdir -p {$targetQuoted} && chown {$uid}:{$gid} {$scratchRootQuoted} {$runDirQuoted} {$targetQuoted}";
-            $preparationCommand = "docker run --rm -v {$scratchRootQuoted}:{$scratchRootQuoted} --entrypoint sh {$imageQuoted} -c ".ShellQuote::quote($inner);
-
-            $this->executor->execute($server, $preparationCommand);
+            (new RootTree($this->executor))->prepare($server, $target);
         } catch (\Throwable) {
             // Best-effort.
         }

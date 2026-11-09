@@ -31,7 +31,7 @@ function cannedSweepExecutorForShared(array &$executed, string $findStdout): Ser
                 return new CommandResult(0, $findStdout);
             }
 
-            if (str_starts_with($command, 'rm -rf ')) {
+            if (str_contains($command, '--entrypoint rm')) {
                 return new CommandResult(0, '');
             }
 
@@ -58,8 +58,8 @@ it('never passes a path outside the root to rm -rf (AGENTS.md rule 9 guard)', fu
     expect($removed)->toBe(["{$this->root}/valid-tree"]);
 
     // rm -rf should ONLY have been called for the valid path
-    $rmCommands = collect($this->executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf '))->values()->all();
-    expect($rmCommands)->toBe(["rm -rf '{$this->root}/valid-tree' 2>/dev/null || true"]);
+    $rmCommands = collect($this->executed)->filter(fn ($c) => str_contains($c, '--entrypoint rm'))->values()->all();
+    expect($rmCommands)->toBe(["docker run --rm -v '{$this->root}':'{$this->root}' --entrypoint rm 'restic/restic:0.19.1' -rf '{$this->root}/valid-tree'"]);
 });
 
 it('ignores a reported path that is a sibling of the root (dirname guard)', function (): void {
@@ -75,7 +75,7 @@ it('ignores a reported path that is a sibling of the root (dirname guard)', func
     $removed = $sweeper->sweep($this->server);
 
     expect($removed)->toBe(["{$this->root}/valid"]);
-    expect(collect($this->executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf ')))->toHaveCount(1);
+    expect(collect($this->executed)->filter(fn ($c) => str_contains($c, '--entrypoint rm')))->toHaveCount(1);
 });
 
 it('ignores a reported path that is a parent directory traversal (..)', function (): void {
@@ -91,7 +91,7 @@ it('ignores a reported path that is a parent directory traversal (..)', function
     $removed = $sweeper->sweep($this->server);
 
     expect($removed)->toBe(["{$this->root}/valid"]);
-    expect(collect($this->executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf ')))->toHaveCount(1);
+    expect(collect($this->executed)->filter(fn ($c) => str_contains($c, '--entrypoint rm')))->toHaveCount(1);
 });
 
 it('ignores blank lines from find', function (): void {
@@ -122,8 +122,8 @@ it('respects the keep-predicate (in-flight paths are not removed)', function ():
     $removed = $sweeper->sweep($this->server);
 
     expect($removed)->toBe(["{$this->root}/removed"]);
-    expect(collect($this->executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf '))->values()->all())
-        ->toBe(["rm -rf '{$this->root}/removed' 2>/dev/null || true"]);
+    expect(collect($this->executed)->filter(fn ($c) => str_contains($c, '--entrypoint rm'))->values()->all())
+        ->toBe(["docker run --rm -v '{$this->root}':'{$this->root}' --entrypoint rm 'restic/restic:0.19.1' -rf '{$this->root}/removed'"]);
 });
 
 it('does not sweep when retention window is non-positive', function (): void {

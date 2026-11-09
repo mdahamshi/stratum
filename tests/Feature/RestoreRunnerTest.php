@@ -92,7 +92,7 @@ function cannedRestoreExecutor(
             }
 
             // rm -rf of a restored tree (retention teardown)
-            if (str_starts_with($command, 'rm -rf ')) {
+            if (str_contains($command, '--entrypoint rm')) {
                 return new CommandResult(0, '');
             }
 
@@ -233,7 +233,7 @@ function cannedCrossHostRestoreExecutor(
             }
 
             // rm -rf of a restored tree (retention teardown)
-            if (str_starts_with($command, 'rm -rf ')) {
+            if (str_contains($command, '--entrypoint rm')) {
                 return new CommandResult(0, '');
             }
 
@@ -499,8 +499,8 @@ it('removes the partial target tree after a FAILED restore', function (): void {
     // The shipped retention config is non-zero — a failed restore is still torn
     // down, because a partial tree is never the data the user asked for.
     expect($restore->status)->toBe(RestoreStatus::FAILED)
-        ->and(collect($executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf '))->values()->all())
-        ->toBe(["rm -rf '{$target}' 2>/dev/null || true"]);
+        ->and(collect($executed)->filter(fn ($c) => str_contains($c, '--entrypoint rm'))->values()->all())
+        ->toBe(["docker run --rm -v '" . dirname($target) . "':'" . dirname($target) . "' --entrypoint rm 'restic/restic:0.19.1' -rf '{$target}'"]);
 });
 
 it('leaves the target tree in place after a COMPLETED restore', function (): void {
@@ -517,7 +517,7 @@ it('leaves the target tree in place after a COMPLETED restore', function (): voi
     // The completed tree IS the user's restored data — nothing removes it.
     expect($restore->status)->toBe(RestoreStatus::COMPLETED)
         ->and($restore->target_path)->toBe($target)
-        ->and(collect($executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf ')))->toHaveCount(0);
+        ->and(collect($executed)->filter(fn ($c) => str_contains($c, '--entrypoint rm')))->toHaveCount(0);
 });
 
 it('non-completed backup: refuses to restore and marks FAILED', function (): void {
@@ -619,8 +619,8 @@ it('restore timeout: kills container and marks FAILED', function (): void {
     expect($restore->status)->toBe(RestoreStatus::FAILED)
         // A restore killed mid-flight leaves a partial tree behind: the finally
         // removes it too, not just the container.
-        ->and(collect($executed)->filter(fn ($c) => str_starts_with($c, 'rm -rf '))->values()->all())
-        ->toBe(["rm -rf '{$target}' 2>/dev/null || true"]);
+        ->and(collect($executed)->filter(fn ($c) => str_contains($c, '--entrypoint rm'))->values()->all())
+        ->toBe(["docker run --rm -v '" . dirname($target) . "':'" . dirname($target) . "' --entrypoint rm 'restic/restic:0.19.1' -rf '{$target}'"]);
 });
 
 describe('Cross-host restore (target_server_id set)', function (): void {
@@ -785,9 +785,9 @@ describe('Cross-host restore (target_server_id set)', function (): void {
         // 2. Error tail is captured (already asserted above via $restore->error)
 
         // 3. Partial-target-tree `rm -rf` teardown executes on TARGET host and never on SOURCE host
-        $teardownCommands = collect($targetExecuted)->filter(fn ($c) => str_starts_with($c, 'rm -rf '))->values()->all();
-        expect($teardownCommands)->toBe(["rm -rf '{$expectedTarget}' 2>/dev/null || true"]);
-        expect(collect($sourceExecuted)->filter(fn ($c) => str_starts_with($c, 'rm -rf '))->count())->toBe(0);
+        $teardownCommands = collect($targetExecuted)->filter(fn ($c) => str_contains($c, '--entrypoint rm'))->values()->all();
+        expect($teardownCommands)->toBe(["docker run --rm -v '" . dirname($expectedTarget) . "':'" . dirname($expectedTarget) . "' --entrypoint rm 'restic/restic:0.19.1' -rf '{$expectedTarget}'"]);
+        expect(collect($sourceExecuted)->filter(fn ($c) => str_contains($c, '--entrypoint rm'))->count())->toBe(0);
     });
 
     it('deleted target server: throws and flips row to FAILED', function (): void {

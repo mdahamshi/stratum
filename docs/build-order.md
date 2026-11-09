@@ -799,3 +799,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-778 Compute verification stack labels from the full server application set
 - 2026-11-09 task-779 Pin the stack include-set snapshot conditionals
 - 2026-11-09 task-784 Prepare a user-owned stack scratch target before the restic restore
+- 2026-11-09 task-785 Introduce the shared RootTree ownership module

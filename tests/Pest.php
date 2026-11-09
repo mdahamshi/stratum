@@ -344,8 +344,8 @@ function jobCannedRestoreTestExecutor(
                 return new CommandResult(0, $sweepListing);
             }
 
-            // rm -rf of a scratch tree (teardown or sweep)
-            if (str_starts_with($command, 'rm -rf ')) {
+            // docker removal of a scratch tree (teardown or sweep)
+            if (str_contains($command, '--entrypoint rm')) {
                 return new CommandResult(0, '');
             }
 
