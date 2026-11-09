@@ -616,6 +616,19 @@ it('resolves volume key via project-prefixed match with random project name (e6q
     $dbApp->update(['compose_project' => $projectName]);
     $webApp->update(['compose_project' => $projectName]);
 
+    // Keep the manifest compose entry aligned with the subject project
+    $backup->update([
+        'manifest' => array_merge($backup->manifest, [
+            'compose_files' => [
+                [
+                    'project' => $projectName,
+                    'working_dir' => '/opt/stack',
+                    'files' => ['/opt/stack/docker-compose.yml', '/opt/stack/.env'],
+                    'status' => 'ok',
+                ],
+            ],
+        ]),
+    ]);
     // Add a new storage item to webApp for the open-webui volume with project-prefixed name
     $openWebuiStorage = StorageItem::factory()->create([
         'server_id' => $server->id,
@@ -821,4 +834,85 @@ it('builds database entry even when dump is missing (requireDatabaseDumps=false)
         ->and($db['dump_mount'])->toBe('/stratum-dumps')
         ->and($db['volume_keys'])->toBe(['postgres-data'])
         ->and($db['volume_declarations'])->toHaveKey('postgres-data');
+});
+
+it('scopes compose reads to the subject project when a foreign project is present', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $foreignCompose = "version: '3.8'\n"
+        ."services:\n"
+        ."  postgresql:\n"
+        ."    image: postgres:16\n"
+        ."    volumes:\n"
+        ."      - pgdata:/var/lib/postgresql/data\n"
+        ."volumes:\n"
+        ."  pgdata: null\n";
+
+    $backup->update([
+        'manifest' => array_merge($backup->manifest, [
+            'compose_files' => [
+                [
+                    'project' => 'my-stack',
+                    'working_dir' => '/opt/stack',
+                    'files' => ['/opt/stack/docker-compose.yml', '/opt/stack/.env'],
+                    'status' => 'ok',
+                ],
+                [
+                    'project' => 'open-webui',
+                    'working_dir' => '/opt/open-webui',
+                    'files' => ['/opt/open-webui/docker-compose.yml', '/opt/open-webui/.env'],
+                    'status' => 'ok',
+                ],
+            ],
+        ]),
+    ]);
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed, [
+        '/restored/opt/open-webui/docker-compose.yml' => $foreignCompose,
+        '/restored/opt/open-webui/.env' => "FOREIGN=1\n",
+    ]);
+
+    $inputs = makeInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    expect($result['composeYaml'])->toHaveKey('/restored/opt/stack/docker-compose.yml')
+        ->and($result['composeYaml'])->not->toHaveKey('/restored/opt/open-webui/docker-compose.yml')
+        ->and($result['composeYaml'])->not->toHaveKey('/restored/opt/open-webui/.env');
+
+    expect($result['images'])->not->toHaveKey('postgresql')
+        ->and($result['images'])->toHaveKey('db')
+        ->and($result['images'])->toHaveKey('web');
+    expect($result['volumes'])->toHaveCount(2);
+
+    expect($result['envPath'])->toBe('/restored/opt/stack/.env');
+
+    foreach ($executed as $command) {
+        expect($command)->not->toContain('open-webui');
+    }
+});
+
+it('throws when no manifest compose entry matches the subject project', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $backup->update([
+        'manifest' => array_merge($backup->manifest, [
+            'compose_files' => [
+                [
+                    'project' => 'open-webui',
+                    'working_dir' => '/opt/open-webui',
+                    'files' => ['/opt/open-webui/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+        ]),
+    ]);
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = makeInputs($executor);
+
+    expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp])))
+        ->toThrow(RuntimeException::class, 'my-stack');
 });

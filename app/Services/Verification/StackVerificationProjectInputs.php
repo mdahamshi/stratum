@@ -65,12 +65,22 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         $manifestComposeFiles = $backup->manifest['compose_files'] ?? [];
         $manifestDbDumps = $backup->manifest['db_dumps'] ?? [];
 
-        // 1. Read restored compose files into a map (absolute restored path => YAML contents)
-        $composeYaml = $this->readRestoredComposeFiles($source, $restoredRoot, $manifestComposeFiles);
-
-        // 2. Determine project name and working_dir from the first valid compose entry
+        // Determine project name and working_dir from the subject applications first
+        // (falling back to the manifest only when the applications lack them).
         $projectName = $this->resolveProjectName($subjectApplications, $manifestComposeFiles);
         $workingDir = $this->resolveWorkingDir($subjectApplications, $manifestComposeFiles);
+
+        // Scope the manifest compose entries to this subject project/working dir so
+        // foreign projects' files are never read, staged, or included.
+        $scopedComposeFiles = $this->scopeComposeFilesToProject($manifestComposeFiles, $projectName, $workingDir);
+        if ($scopedComposeFiles === []) {
+            throw new RuntimeException(
+                "No manifest compose entry found for project {$projectName} with working dir {$workingDir}"
+            );
+        }
+
+        // 1. Read restored compose files into a map (absolute restored path => YAML contents)
+        $composeYaml = $this->readRestoredComposeFiles($source, $restoredRoot, $scopedComposeFiles);
 
         // 3. Get all storage items for the subject applications
         $applicationIds = $subjectApplications->pluck('id')->all();
@@ -81,10 +91,10 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
             ->groupBy('application_id');
 
         // 4. Build list of restored compose file paths (non-.env) for this project
-        $projectComposePaths = $this->collectProjectComposePaths($manifestComposeFiles, $restoredRoot, $composeYaml);
+        $projectComposePaths = $this->collectProjectComposePaths($scopedComposeFiles, $restoredRoot, $composeYaml);
 
         // 5. Find .env path
-        $envPath = $this->findEnvPath($manifestComposeFiles, $restoredRoot);
+        $envPath = $this->findEnvPath($scopedComposeFiles, $restoredRoot);
 
         // Enrich applications with metadata labels that the shared service expects
         $enrichedApplications = $subjectApplications->map(function (Application $app) {
@@ -321,6 +331,40 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         }
 
         return null;
+    }
+
+    /**
+     * Scope manifest compose entries to the subject project and working dir.
+     *
+     * @param  list<array{project?: string|null, working_dir?: string|null, files: list<string>, status: string}>  $manifestComposeFiles
+     * @return list<array{project?: string|null, working_dir?: string|null, files: list<string>, status: string}>
+     */
+    private function scopeComposeFilesToProject(array $manifestComposeFiles, string $projectName, string $workingDir): array
+    {
+        $scoped = [];
+        $normalizedWorkingDir = $workingDir;
+
+        foreach ($manifestComposeFiles as $entry) {
+            $entryProject = $entry['project'] ?? null;
+            if ($entryProject === null) {
+                $entryProject = '';
+            }
+            if ($entryProject !== $projectName) {
+                continue;
+            }
+
+            // When the subject working dir is empty, accept all of the project's entries.
+            if ($normalizedWorkingDir !== '') {
+                $entryWorkingDir = $entry['working_dir'] ?? '';
+                if ($entryWorkingDir !== $normalizedWorkingDir) {
+                    continue;
+                }
+            }
+
+            $scoped[] = $entry;
+        }
+
+        return $scoped;
     }
 
     /**
