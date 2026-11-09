@@ -947,8 +947,16 @@ it('throws when no manifest compose entry matches the subject project', function
 
     $inputs = makeInputs($executor);
 
-    expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp])))
-        ->toThrow(RuntimeException::class, 'my-stack');
+    $thrown = null;
+    try {
+        $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+    } catch (RuntimeException $e) {
+        $thrown = $e;
+    }
+
+    expect($thrown)->not->toBeNull()
+        ->and($thrown->getMessage())->toContain('my-stack')
+        ->and($thrown->getMessage())->toContain('/opt/stack');
 });
 
 it('logs a warning when database inputs are dropped due to credential failure', function (): void {
@@ -970,4 +978,81 @@ it('logs a warning when database inputs are dropped due to credential failure', 
 
     expect($result)->toHaveKeys(['composeYaml', 'bindMap', 'images', 'volumes', 'envPath', 'databases']);
     expect($result['databases'])->toBe([]);
+});
+
+it('selects the subject project entry when a foreign project with a non-empty working dir precedes it', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $dbApp->update(['compose_working_dir' => null]);
+    $webApp->update(['compose_working_dir' => null]);
+
+    $backup->update([
+        'manifest' => array_merge($backup->manifest, [
+            'compose_files' => [
+                [
+                    'project' => 'open-webui',
+                    'working_dir' => '/opt/open-webui',
+                    'files' => ['/opt/open-webui/docker-compose.yml', '/opt/open-webui/.env'],
+                    'status' => 'ok',
+                ],
+                [
+                    'project' => 'my-stack',
+                    'working_dir' => '',
+                    'files' => ['/opt/stack/docker-compose.yml', '/opt/stack/.env'],
+                    'status' => 'ok',
+                ],
+            ],
+        ]),
+    ]);
+
+    $foreignCompose = "version: '3.8'\n"
+        ."services:\n"
+        ."  postgresql:\n"
+        ."    image: postgres:16\n"
+        ."volumes:\n"
+        ."  pgdata: null\n";
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed, [
+        '/restored/opt/open-webui/docker-compose.yml' => $foreignCompose,
+        '/restored/opt/open-webui/.env' => "FOREIGN=1\n",
+    ]);
+
+    $inputs = makeInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    expect($result['workingDir'])->toBe('')
+        ->and($result['composeYaml'])->toHaveKey('/restored/opt/stack/docker-compose.yml')
+        ->and($result['composeYaml'])->not->toHaveKey('/restored/opt/open-webui/docker-compose.yml')
+        ->and($result['images'])->toHaveKey('db')
+        ->and($result['images'])->not->toHaveKey('postgresql');
+});
+
+it('matches manifest null or empty working dirs when subject apps have null or empty working dirs', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $dbApp->update(['compose_working_dir' => null]);
+    $webApp->update(['compose_working_dir' => '']);
+
+    $backup->update([
+        'manifest' => array_merge($backup->manifest, [
+            'compose_files' => [
+                [
+                    'project' => 'my-stack',
+                    'working_dir' => null,
+                    'files' => ['/opt/stack/docker-compose.yml', '/opt/stack/.env'],
+                    'status' => 'ok',
+                ],
+            ],
+        ]),
+    ]);
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = makeInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]));
+
+    expect($result['workingDir'])->toBe('')
+        ->and($result['composeYaml'])->toHaveKey('/restored/opt/stack/docker-compose.yml');
 });

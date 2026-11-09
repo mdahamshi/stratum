@@ -69,7 +69,7 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         // Determine project name and working_dir from the subject applications first
         // (falling back to the manifest only when the applications lack them).
         $projectName = $this->resolveProjectName($subjectApplications, $manifestComposeFiles);
-        $workingDir = $this->resolveWorkingDir($subjectApplications, $manifestComposeFiles);
+        $workingDir = $this->resolveWorkingDir($subjectApplications, $projectName, $manifestComposeFiles);
 
         // Scope the manifest compose entries to this subject project/working dir so
         // foreign projects' files are never read, staged, or included.
@@ -296,10 +296,14 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
     /**
      * Resolve working directory from subject applications or manifest.
      *
+     * Subject application working dirs take precedence. Otherwise only manifest
+     * entries belonging to the resolved subject project are considered, so a
+     * foreign project's non-empty working dir can never be selected.
+     *
      * @param  Collection<int, Application>  $subjectApplications
-     * @param  list<array{project?: string, working_dir?: string, files: list<string>, status: string}>  $manifestComposeFiles
+     * @param  list<array{project?: string|null, working_dir?: string|null, files: list<string>, status: string}>  $manifestComposeFiles
      */
-    private function resolveWorkingDir(Collection $subjectApplications, array $manifestComposeFiles): string
+    private function resolveWorkingDir(Collection $subjectApplications, string $projectName, array $manifestComposeFiles): string
     {
         foreach ($subjectApplications as $application) {
             if ($application->compose_working_dir !== null && $application->compose_working_dir !== '') {
@@ -308,6 +312,14 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         }
 
         foreach ($manifestComposeFiles as $entry) {
+            $entryProject = $entry['project'] ?? null;
+            if ($entryProject === null) {
+                $entryProject = '';
+            }
+            if ($entryProject !== $projectName) {
+                continue;
+            }
+
             $workingDir = $entry['working_dir'] ?? '';
             if ($workingDir !== '') {
                 return $workingDir;
@@ -348,10 +360,10 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
      * @param  list<array{project?: string|null, working_dir?: string|null, files: list<string>, status: string}>  $manifestComposeFiles
      * @return list<array{project?: string|null, working_dir?: string|null, files: list<string>, status: string}>
      */
-    private function scopeComposeFilesToProject(array $manifestComposeFiles, string $projectName, string $workingDir): array
+    private function scopeComposeFilesToProject(array $manifestComposeFiles, string $projectName, ?string $workingDir): array
     {
         $scoped = [];
-        $normalizedWorkingDir = $workingDir;
+        $normalizedWorkingDir = $workingDir === null ? '' : $workingDir;
 
         foreach ($manifestComposeFiles as $entry) {
             $entryProject = $entry['project'] ?? null;
@@ -362,10 +374,16 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
                 continue;
             }
 
+            $entryWorkingDir = $entry['working_dir'] ?? null;
+            if ($entryWorkingDir === null) {
+                $entryWorkingDir = '';
+            }
+
+            // Treat null and '' as equal for working dirs.
+            $entryWorkingDir = (string) $entryWorkingDir;
             // When the subject working dir is empty, accept all of the project's entries.
             if ($normalizedWorkingDir !== '') {
-                $entryWorkingDir = $entry['working_dir'] ?? '';
-                if ($entryWorkingDir !== $normalizedWorkingDir) {
+                if ($entryWorkingDir !== (string) $normalizedWorkingDir) {
                     continue;
                 }
             }
