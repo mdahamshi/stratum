@@ -466,6 +466,25 @@ it('happy path: restores into fresh target and marks COMPLETED', function (): vo
         ->and($cmd)->toContain('--target '.var_export($expectedTarget, true))
         ->and($cmd)->toContain("-v '{$expectedTarget}':'{$expectedTarget}'");
 
+    // RootTree::prepare() ran before the restore: uid/gid probes + boundary chown
+    $prepareUids = collect($executed)->filter(fn ($c) => $c === 'id -u')->values();
+    $prepareGids = collect($executed)->filter(fn ($c) => $c === 'id -g')->values();
+    $prepareCmds = collect($executed)->filter(fn ($c) => str_contains($c, '--entrypoint sh') && str_contains($c, 'chown'))->values();
+    expect($prepareUids)->toHaveCount(1)
+        ->and($prepareGids)->toHaveCount(1)
+        ->and($prepareCmds)->toHaveCount(1);
+    $prepareCmd = $prepareCmds->first();
+    expect($prepareCmd)->toContain('chown 1000:1000')
+        ->and($prepareCmd)->toContain($expectedTarget);
+    // Ordering: prepare (uid/gid + boundary) happens before the restore launch
+    $prepareIndex = array_search($prepareCmd, $executed, true);
+    $restoreIndex = array_search($cmd, $executed, true);
+    $uidIndex = array_search('id -u', $executed, true);
+    $gidIndex = array_search('id -g', $executed, true);
+    expect($uidIndex)->toBeLessThan($prepareIndex)
+        ->and($gidIndex)->toBeLessThan($prepareIndex)
+        ->and($prepareIndex)->toBeLessThan($restoreIndex);
+
     // Logs (1x) + cleanup rm (2x: pre-cleanup + post cleanup) ran
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker logs') && str_contains($c, 'stratum-restic-restore-'))->count())->toBe(2);
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f stratum-restic-restore-'))->count())->toBe(2);
@@ -724,6 +743,23 @@ describe('Cross-host restore (target_server_id set)', function (): void {
 
         // No restore commands on source server
         expect(collect($sourceExecuted)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->count())->toBe(0);
+
+        // RootTree::prepare() runs on the EXECUTION (target) host, not the source host
+        expect(collect($targetExecuted)->filter(fn ($c) => $c === 'id -u')->count())->toBe(1)
+            ->and(collect($targetExecuted)->filter(fn ($c) => $c === 'id -g')->count())->toBe(1);
+        $targetPrepareCmds = collect($targetExecuted)->filter(fn ($c) => str_contains($c, '--entrypoint sh') && str_contains($c, 'chown'))->values();
+        expect($targetPrepareCmds)->toHaveCount(1);
+        $targetPrepareCmd = $targetPrepareCmds->first();
+        expect($targetPrepareCmd)->toContain('chown 1000:1000')
+            ->and($targetPrepareCmd)->toContain($expectedTarget);
+        // Ordering on target: prepare before restore
+        $prepareIndex = array_search($targetPrepareCmd, $targetExecuted, true);
+        $restoreIndex = array_search($cmd, $targetExecuted, true);
+        expect($prepareIndex)->toBeLessThan($restoreIndex);
+        // Source host never sees the prepare probes
+        expect(collect($sourceExecuted)->filter(fn ($c) => $c === 'id -u')->count())->toBe(0)
+            ->and(collect($sourceExecuted)->filter(fn ($c) => $c === 'id -g')->count())->toBe(0)
+            ->and(collect($sourceExecuted)->filter(fn ($c) => str_contains($c, '--entrypoint sh') && str_contains($c, 'chown'))->count())->toBe(0);
     });
 
     it('db-only cross-host restore uses dump dir from SOURCE server id', function (): void {

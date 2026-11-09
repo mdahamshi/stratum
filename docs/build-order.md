@@ -814,3 +814,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-794 Apply per-service resource caps to verification stacks
 - 2026-11-09 task-795 Tear down the stack on DB boot failure
 - 2026-11-09 task-796 Classify compose staging and config failures
+- 2026-11-09 task-797 Pin the RestoreRunner RootTree preparation
