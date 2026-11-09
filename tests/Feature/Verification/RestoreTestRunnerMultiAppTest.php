@@ -1073,6 +1073,175 @@ it('a two-service stack unit is prepared as one stack + two children, booted onc
         ->and($run->results['failure'] ?? null)->toBeNull();
 });
 
+it('a stack unit issues exactly one scratch-target prepare and one restic restore', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    // A single-service compose stack exercises the stack path, never the
+    // standalone application path.
+    StorageItem::where('application_id', $application->id)->delete();
+
+    $application->update([
+        'name' => 'db',
+        'container_name' => 'db',
+        'compose_project' => 'single-stack',
+        'compose_working_dir' => '/opt/single-stack',
+        'compose_service' => 'db',
+        'runtime_env' => ['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data'],
+    ]);
+
+    ComposeStack::factory()->create([
+        'server_id' => $server->id,
+        'compose_project' => 'single-stack',
+        'compose_working_dir' => '/opt/single-stack',
+        'name_override' => 'Single Stack',
+    ]);
+
+    $dbStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'name' => 'postgres-data',
+        'mount_path' => '/var/lib/postgresql/data',
+        'host_path' => '/var/lib/docker/volumes/postgres-data/_data',
+        'docker_volume_name' => 'postgres-data',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 1024 * 1024 * 1024,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $dbStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+    ]);
+
+    $backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'single-stack',
+                    'working_dir' => '/opt/single-stack',
+                    'files' => ['/var/tmp/stratum/1/1/compose/single-stack/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+            'snapshot' => ['snapshot_id' => 'abc123', 'paths' => [
+                '/var/tmp/stratum/1/1/compose',
+                '/var/lib/docker/volumes/postgres-data/_data',
+            ]],
+        ],
+    ]);
+
+    $mockSelector = Mockery::mock(RestoreTestSubjectSelector::class);
+    $mockSelector->shouldReceive('selectUnits')
+        ->with(Mockery::type(Server::class))
+        ->andReturn(collect([
+            new RestoreTestSubject(
+                kind: RestoreTestSubjectKind::Stack,
+                key: "single-stack\0/opt/single-stack",
+                displayName: 'Single Stack',
+                applications: collect([$application]),
+                size: 1024 * 1024 * 1024,
+            ),
+        ]));
+
+    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilderInterface::class);
+    $fakeProjectBuilder->shouldReceive('build')->once()->andReturn([
+        'slug' => 'stratum-verify-'.$server->getKey().'-'.$run->getKey().'-single-stack',
+        'deploy_path' => '/deploy',
+        'compose_dir' => '/deploy/compose',
+        'services' => [
+            ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+        ],
+        'volumes' => [],
+        'databases' => [],
+        'env' => null,
+    ]);
+
+    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooterInterface::class);
+    $fakeDatabaseBooter->shouldReceive('boot')->once()->andReturn(null);
+
+    $fakeRestoreTester = Mockery::mock(StackRestoreTesterInterface::class);
+    $fakeRestoreTester->shouldReceive('run')->once()->andReturn([
+        'status' => VerificationRunStatus::PASSED,
+        'health_check' => 'healthy',
+        'rto_seconds' => 30,
+        'services' => [
+            'db' => ['state' => 'running', 'health' => 'healthy', 'exit' => 0, 'exit_code' => 0],
+        ],
+        'error' => null,
+        'failure_class' => null,
+        'failing_service' => null,
+    ]);
+
+    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputsInterface::class);
+    $fakeProjectInputs->shouldReceive('build')->once()->andReturn([
+        'composeYaml' => ['/restored/opt/single-stack/docker-compose.yml' => 'version: "3"'],
+        'bindMap' => [],
+        'images' => ['db' => 'postgres:15'],
+        'volumes' => [],
+        'envPath' => null,
+        'databases' => [],
+        'projectName' => 'single-stack',
+        'workingDir' => '/opt/single-stack',
+    ]);
+
+    $executed = [];
+    $executor = jobCannedRestoreTestExecutor($server, $executed, [
+        'snapshot_paths' => [
+            '/var/tmp/stratum/1/1/compose',
+            '/var/lib/docker/volumes/postgres-data/_data',
+        ],
+    ]);
+
+    $runner = new RestoreTestRunner(
+        $executor,
+        new ResticRepository,
+        new ResticWrapper($executor),
+        new RestoreSafetyChecker,
+        new ScratchRetentionSweeper($executor),
+        new RestoreTreeRetention($executor),
+        app(AuditLogger::class),
+        makeCalculator(),
+        $mockSelector,
+        null,
+        new ExecutionAlerts,
+        $fakeProjectBuilder,
+        $fakeDatabaseBooter,
+        $fakeRestoreTester,
+        $fakeProjectInputs,
+    );
+
+    runShippedRestoreTest($runner, $run);
+
+    $stackId = VerificationRunStack::where('verification_run_id', $run->id)->value('id');
+    $target = '/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-'.$stackId;
+
+    $prepares = array_values(array_filter(
+        $executed,
+        fn (string $command): bool => str_contains($command, '--entrypoint sh')
+            && str_contains($command, 'chown')
+            && str_contains($command, $target),
+    ));
+
+    $restores = array_values(array_filter(
+        $executed,
+        fn (string $command): bool => str_contains($command, 'restic/restic')
+            && str_contains($command, ' restore ')
+            && str_contains($command, '--target')
+            && str_contains($command, $target),
+    ));
+
+    expect($prepares)->toHaveCount(1)
+        ->and($restores)->toHaveCount(1);
+});
+
 it('a standalone app still uses the existing container path', function (): void {
     config([
         'verification.health_check_timeout_seconds' => 300,

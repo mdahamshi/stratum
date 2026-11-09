@@ -500,25 +500,11 @@ class RestoreTestRunner
 
         $includes = array_values(array_unique($includes));
 
-        $env = $this->resticRepository->build($backup->repository)['env'];
-
         $passed = false;
         $result = null;
 
         try {
-            (new RootTree($this->executor))->prepare($server, $target);
-        } catch (\Throwable) {
-            // Best-effort.
-        }
-
-        try {
-            try {
-                $this->resticWrapper->restore($server, $backup->snapshot_id, $target, $env, $includes, null, function () use ($run): void {
-                    $run->touch();
-                });
-            } catch (\Throwable $e) {
-                throw new RestoreTestStageException(RestoreTestFailureClass::Restore, $e);
-            }
+            $this->restoreSlice($server, $backup, $run, $target, $includes);
 
             // Build project inputs using the shared service
             try {
@@ -686,7 +672,6 @@ class RestoreTestRunner
 
         try {
             // Step 1: restore data from backup into scratch target
-            $env = $this->resticRepository->build($backup->repository)['env'];
 
             // Compute the application's present storage items once from the restored
             // slice: an item is present when its host_path is restored. The same set
@@ -731,19 +716,7 @@ class RestoreTestRunner
                 })->values();
             }
 
-            try {
-                (new RootTree($this->executor))->prepare($server, $target);
-            } catch (\Throwable) {
-                // Best-effort.
-            }
-
-            try {
-                $this->resticWrapper->restore($server, $backup->snapshot_id, $target, $env, $includes, null, function () use ($run): void {
-                    $run->touch();
-                });
-            } catch (\Throwable $e) {
-                throw new RestoreTestStageException(RestoreTestFailureClass::Restore, $e);
-            }
+            $this->restoreSlice($server, $backup, $run, $target, $includes);
 
             // Step 2: spin up scratch container from application image and poll health
             $cmd = $this->buildScratchContainerCommand($server, $application, $scratchContainer, $target, $presentItems);
@@ -797,6 +770,41 @@ class RestoreTestRunner
         } finally {
             $this->probe->cleanupContainer($server, $scratchContainer);
             $this->retention->tearDown($server, $target, RestoreTreeKind::SCRATCH_TEST, $passed);
+        }
+    }
+
+    /**
+     * Restore one unit's include slice into its scratch target.
+     *
+     * The slice owns everything between building the restic environment and
+     * the restore itself: the env, the best-effort boundary preparation, the
+     * restore with its heartbeat, and the Restore stage exception wrap. The
+     * caller owns the include list, the restore-safety gate, and the retention
+     * teardown.
+     *
+     * @param  list<string>  $includes
+     */
+    private function restoreSlice(
+        Server $server,
+        Backup $backup,
+        VerificationRun $run,
+        string $target,
+        array $includes,
+    ): void {
+        $env = $this->resticRepository->build($backup->repository)['env'];
+
+        try {
+            (new RootTree($this->executor))->prepare($server, $target);
+        } catch (\Throwable) {
+            // Best-effort.
+        }
+
+        try {
+            $this->resticWrapper->restore($server, $backup->snapshot_id, $target, $env, $includes, null, function () use ($run): void {
+                $run->touch();
+            });
+        } catch (\Throwable $e) {
+            throw new RestoreTestStageException(RestoreTestFailureClass::Restore, $e);
         }
     }
 
