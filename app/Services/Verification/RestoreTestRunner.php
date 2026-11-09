@@ -684,10 +684,7 @@ class RestoreTestRunner
                     $childFailureClass = null;
                     $childError = null;
                     if (! $passed) {
-                        $failingService = null;
-                        if (is_string($result['error']) && preg_match('/service[:\\s]+([^\\s,]+)/i', $result['error'], $matches)) {
-                            $failingService = trim($matches[1], ':,');
-                        }
+                        $failingService = $result['failing_service'] ?? null;
                         if ($failingService === $serviceName) {
                             $childFailureClass = $result['failure_class'];
                             $childError = $result['error'];

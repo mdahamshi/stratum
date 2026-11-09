@@ -25,7 +25,7 @@ interface StackRestoreTesterInterface
      *     databases: list<mixed>,
      *     verification?: bool,
      * }  $project
-     * @return array{status: VerificationRunStatus, health_check: string, rto_seconds: int, services: array<string, array{state: ?string, health: ?string, exit: int, exit_code: int}>, error: ?string, failure_class: ?RestoreTestFailureClass}
+     * @return array{status: VerificationRunStatus, health_check: string, rto_seconds: int, services: array<string, array{state: ?string, health: ?string, exit: int, exit_code: int}>, error: ?string, failure_class: ?RestoreTestFailureClass, failing_service: string|null}
      *
      * @throws RestoreTestStageException On launch failure.
      */

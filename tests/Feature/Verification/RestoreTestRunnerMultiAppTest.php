@@ -943,6 +943,7 @@ it('a two-service stack unit is prepared as one stack + two children, booted onc
             ],
             'error' => null,
             'failure_class' => null,
+            'failing_service' => null,
         ]);
 
     // Mock StackVerificationProjectInputs
@@ -1208,6 +1209,7 @@ it('a standalone app still uses the existing container path', function (): void 
             ],
             'error' => null,
             'failure_class' => null,
+            'failing_service' => null,
         ]);
 
     $executed = [];
@@ -1293,6 +1295,186 @@ it('a standalone app still uses the existing container path', function (): void 
 | Detect restored database volumes by live docker volume name — task-777
 |--------------------------------------------------------------------------
 */
+
+it('attributes a stack child using structured failing_service when the error contains a paren-form service name', function (): void {
+    config([
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    StorageItem::where('application_id', $application->id)->delete();
+    $application->update([
+        'name' => 'db',
+        'container_name' => 'db',
+        'image' => 'postgres:15',
+        'compose_project' => 'my-stack',
+        'compose_working_dir' => '/opt/stack',
+        'compose_service' => 'db',
+        'runtime_env' => ['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data'],
+    ]);
+
+    $dbStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'name' => 'jellyfin-db',
+        'mount_path' => '/var/lib/postgresql/data',
+        'host_path' => '/var/lib/docker/volumes/jellyfin-db/_data',
+        'docker_volume_name' => 'jellyfin-db',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 1024 * 1024 * 1024,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $dbStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+    ]);
+
+    $secondApplication = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/nginx:latest',
+        'name' => 'web',
+        'container_name' => 'web',
+        'compose_project' => 'my-stack',
+        'compose_working_dir' => '/opt/stack',
+        'compose_service' => 'web',
+    ]);
+
+    ComposeStack::factory()->create([
+        'server_id' => $server->id,
+        'compose_project' => 'my-stack',
+        'compose_working_dir' => '/opt/stack',
+        'name_override' => 'My Stack',
+        'excluded_at' => null,
+    ]);
+
+    $backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'my-stack',
+                    'working_dir' => '/opt/stack',
+                    'files' => ['/var/tmp/stratum/1/1/compose/stack/docker-compose.yml', '/var/tmp/stratum/1/1/compose/stack/.env'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+            'snapshot' => [
+                'snapshot_id' => 'abc123',
+                'paths' => [
+                    '/var/tmp/stratum/1/1/compose',
+                    '/var/lib/docker/volumes/jellyfin-db/_data',
+                ],
+            ],
+        ],
+    ]);
+
+    $selector = new RestoreTestSubjectSelector;
+
+    $executed = [];
+    $executor = jobCannedRestoreTestExecutor($server, $executed, [
+        'snapshot_paths' => [
+            '/var/tmp/stratum/1/1/compose',
+            '/var/lib/docker/volumes/jellyfin-db/_data',
+        ],
+    ]);
+
+    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputsInterface::class);
+    $fakeProjectInputs->shouldReceive('build')->once()->andReturn([
+        'composeYaml' => [
+            '/restored/opt/stack/docker-compose.yml' => 'version: "3"',
+            '/restored/opt/stack/.env' => 'POSTGRES_PASSWORD=secret',
+        ],
+        'bindMap' => [],
+        'images' => [
+            'db' => 'postgres:15',
+            'web' => 'nginx:latest',
+        ],
+        'volumes' => [
+            ['key' => 'jellyfin-db', 'source' => '/restored/jellyfin-db', 'destination' => '/var/lib/postgresql/data'],
+        ],
+        'envPath' => '/restored/opt/stack/.env',
+        'databases' => [],
+        'projectName' => 'my-stack',
+        'workingDir' => '/opt/stack',
+    ]);
+
+    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilderInterface::class);
+    $fakeProjectBuilder->shouldReceive('build')->once()->andReturn([
+        'slug' => 'stratum-verify-'.$server->getKey().'-'.$run->getKey().'-my-stack',
+        'deploy_path' => '/deploy',
+        'compose_dir' => '/deploy/compose',
+        'services' => [
+            ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+            ['name' => 'web', 'image' => 'nginx:latest', 'engine' => null],
+        ],
+        'binds' => [],
+        'volumes' => [],
+        'databases' => [],
+        'env' => null,
+        'error' => null,
+    ]);
+
+    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooterInterface::class);
+    $fakeDatabaseBooter->shouldReceive('boot')->once()->andReturn(null);
+
+    $fakeRestoreTester = Mockery::mock(StackRestoreTesterInterface::class);
+    $fakeRestoreTester->shouldReceive('run')->once()->andReturn([
+        'status' => VerificationRunStatus::FAILED,
+        'health_check' => 'unhealthy',
+        'rto_seconds' => 30,
+        'services' => [
+            'db' => ['state' => 'running', 'health' => 'healthy', 'exit' => 0, 'exit_code' => 0],
+            'web' => ['state' => 'exited', 'health' => null, 'exit' => 1, 'exit_code' => 1],
+        ],
+        'error' => 'stack did not become ready (service: web)',
+        'failure_class' => RestoreTestFailureClass::ServiceExited,
+        'failing_service' => 'web',
+    ]);
+
+    $runner = new RestoreTestRunner(
+        $executor,
+        new ResticRepository,
+        new ResticWrapper($executor),
+        new RestoreSafetyChecker,
+        new ScratchRetentionSweeper($executor),
+        new RestoreTreeRetention($executor),
+        app(AuditLogger::class),
+        makeCalculator(),
+        $selector,
+        null,
+        new ExecutionAlerts,
+        $fakeProjectBuilder,
+        $fakeDatabaseBooter,
+        $fakeRestoreTester,
+        $fakeProjectInputs,
+    );
+
+    runShippedRestoreTest($runner, $run);
+
+    $run->refresh();
+
+    $stack = VerificationRunStack::where('verification_run_id', $run->id)->first();
+    $children = VerificationRunApplication::where('verification_run_id', $run->id)
+        ->where('verification_run_stack_id', $stack->id)
+        ->orderBy('id')
+        ->get();
+
+    $webChild = $children->firstWhere('application_name', 'web');
+    expect($webChild)->not->toBeNull()
+        ->and($webChild->status)->toBe(VerificationRunApplicationStatus::FAILED)
+        ->and($webChild->failure_class)->toBe(RestoreTestFailureClass::ServiceExited)
+        ->and($webChild->error)->toContain('stack did not become ready (service: web)');
+
+    $dbChild = $children->firstWhere('application_name', 'db');
+    expect($dbChild)->not->toBeNull()
+        ->and($dbChild->status)->toBe(VerificationRunApplicationStatus::PASSED)
+        ->and($dbChild->failure_class)->toBeNull();
+});
+
 
 it('detects a restored database volume by its live docker volume name even when the compose key differs', function (): void {
     config([
@@ -1417,6 +1599,7 @@ it('detects a restored database volume by its live docker volume name even when 
             ],
             'error' => null,
             'failure_class' => null,
+            'failing_service' => null,
         ]);
 
     $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputsInterface::class);
@@ -1656,6 +1839,7 @@ it('a failing stack marks the run failed with the stack failure class and servic
             ],
             'error' => 'service web exited with code 1',
             'failure_class' => RestoreTestFailureClass::ServiceExited,
+            'failing_service' => 'web',
         ]);
 
     // Mock StackVerificationProjectInputs
@@ -1938,6 +2122,7 @@ it('a failed stack with a healthchecked service in starting state marks that chi
             ],
             'error' => 'service db did not reach healthy state',
             'failure_class' => RestoreTestFailureClass::StackReadiness,
+            'failing_service' => 'db',
         ]);
 
     // Mock StackVerificationProjectInputs
@@ -2260,6 +2445,7 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
             ],
             'error' => null,
             'failure_class' => null,
+            'failing_service' => null,
         ]);
 
     // Mock StackVerificationProjectInputs
@@ -2662,6 +2848,7 @@ it('verifyNext runs the restore-safety check for a Proxmox LXC stack unit when i
                 ],
                 'error' => null,
                 'failure_class' => null,
+                'failing_service' => null,
             ],
             [
                 'status' => VerificationRunStatus::PASSED,
@@ -2672,6 +2859,7 @@ it('verifyNext runs the restore-safety check for a Proxmox LXC stack unit when i
                 ],
                 'error' => null,
                 'failure_class' => null,
+                'failing_service' => null,
             ],
         );
 
@@ -3000,6 +3188,7 @@ it('a PASSED stack with no-healthcheck services in running/exit 0 and exited/exi
             ],
             'error' => null,
             'failure_class' => null,
+            'failing_service' => null,
         ]);
 
     // Mock StackVerificationProjectInputs
@@ -3279,6 +3468,7 @@ it('a FAILED stack marks the unhealthy healthchecked child FAILED and a no-healt
             ],
             'error' => 'service db did not reach healthy state',
             'failure_class' => RestoreTestFailureClass::StackReadiness,
+            'failing_service' => 'db',
         ]);
 
     // Mock StackVerificationProjectInputs
@@ -3648,6 +3838,7 @@ it('expands a stack subject to a non-persistent service, verifies both children,
         ],
         'error' => 'service web exited with code 1',
         'failure_class' => RestoreTestFailureClass::ServiceExited,
+        'failing_service' => 'web',
     ]);
 
     $runner = new RestoreTestRunner(
@@ -4097,6 +4288,7 @@ it('a failed-health LXC unit whose advisory item host_path is restored records a
                 ],
                 'error' => 'unhealthy',
                 'failure_class' => null,
+                'failing_service' => null,
             ],
             [
                 'status' => VerificationRunStatus::FAILED,
@@ -4107,6 +4299,7 @@ it('a failed-health LXC unit whose advisory item host_path is restored records a
                 ],
                 'error' => null,
                 'failure_class' => null,
+                'failing_service' => null,
             ],
         );
 
@@ -4309,6 +4502,7 @@ it('scopes stack restore includes to the subject project', function (): void {
             ],
             'error' => null,
             'failure_class' => null,
+            'failing_service' => null,
         ]);
 
     $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputsInterface::class);
@@ -4541,6 +4735,7 @@ it('pins the absent DB volume fallback to the dump (task-811)', function (): voi
             ],
             'error' => null,
             'failure_class' => null,
+            'failing_service' => null,
         ]);
 
     // Mock StackVerificationProjectInputs
@@ -4809,6 +5004,7 @@ it('verifyStack threads the inputs droppedBinds into the project builder', funct
             ],
             'error' => null,
             'failure_class' => null,
+            'failing_service' => null,
         ]);
 
     // Mock StackVerificationProjectInputs returning droppedBinds

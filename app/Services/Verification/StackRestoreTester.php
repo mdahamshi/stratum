@@ -51,7 +51,7 @@ final class StackRestoreTester implements StackRestoreTesterInterface
      *     databases: list<mixed>,
      *     verification?: bool,
      * }  $project
-     * @return array{status: VerificationRunStatus, health_check: string, rto_seconds: int, services: array<string, array{state: ?string, health: ?string, exit: int, exit_code: int}>, error: ?string, failure_class: ?RestoreTestFailureClass}
+     * @return array{status: VerificationRunStatus, health_check: string, rto_seconds: int, services: array<string, array{state: ?string, health: ?string, exit: int, exit_code: int}>, error: ?string, failure_class: ?RestoreTestFailureClass, failing_service: string|null}
      *
      * @throws RestoreTestStageException On launch failure.
      */
@@ -256,6 +256,7 @@ final class StackRestoreTester implements StackRestoreTesterInterface
                 'services' => $services,
                 'error' => $errorMessage,
                 'failure_class' => $failureClass,
+                'failing_service' => $failingService,
             ];
         }
 
@@ -269,6 +270,7 @@ final class StackRestoreTester implements StackRestoreTesterInterface
                 'services' => $services,
                 'error' => "stack did not become ready (service: {$fallbackService})",
                 'failure_class' => RestoreTestFailureClass::StackReadiness,
+                'failing_service' => $fallbackService,
             ];
         }
 
@@ -279,6 +281,7 @@ final class StackRestoreTester implements StackRestoreTesterInterface
             'services' => $services,
             'error' => null,
             'failure_class' => null,
+            'failing_service' => null,
         ];
     }
 

@@ -188,7 +188,8 @@ it('returns PASSED for a healthy stack with per-service health and RTO', functio
         ->and($result['services']['web']['health'])->toBe('healthy')
         ->and($result['services']['web']['state'])->toBe('running')
         ->and($result['error'])->toBeNull()
-        ->and($result['failure_class'])->toBeNull();
+        ->and($result['failure_class'])->toBeNull()
+        ->and($result['failing_service'])->toBeNull();
 
     expect(downCalls($executor->executed))->toBe(1);
 });
@@ -214,7 +215,8 @@ it('returns FAILED with StackReadiness for an unhealthy service', function (): v
 
     expect($result['status'])->toBe(VerificationRunStatus::FAILED)
         ->and($result['failure_class'])->toBe(RestoreTestFailureClass::StackReadiness)
-        ->and($result['error'])->toContain('web');
+        ->and($result['error'])->toContain('web')
+        ->and($result['failing_service'])->toBe('web');
 
     expect(downCalls($executor->executed))->toBe(1);
 });
@@ -238,7 +240,8 @@ it('returns FAILED with ServiceExited for a non-zero exit', function (): void {
 
     expect($result['status'])->toBe(VerificationRunStatus::FAILED)
         ->and($result['failure_class'])->toBe(RestoreTestFailureClass::ServiceExited)
-        ->and($result['error'])->toContain('web');
+        ->and($result['error'])->toContain('web')
+        ->and($result['failing_service'])->toBe('web');
 
     expect(downCalls($executor->executed))->toBe(1);
 });
@@ -264,7 +267,8 @@ it('returns FAILED with StackReadiness on timeout', function (): void {
 
     expect($result['status'])->toBe(VerificationRunStatus::FAILED)
         ->and($result['failure_class'])->toBe(RestoreTestFailureClass::StackReadiness)
-        ->and($result['error'])->toContain('web');
+        ->and($result['error'])->toContain('web')
+        ->and($result['failing_service'])->toBe('web');
 
     expect(downCalls($executor->executed))->toBe(1);
 });
@@ -597,7 +601,8 @@ it('returns FAILED with unhealthy when a service is unhealthy until the deadline
     expect($result['status'])->toBe(VerificationRunStatus::FAILED)
         ->and($result['failure_class'])->toBe(RestoreTestFailureClass::StackReadiness)
         ->and($result['health_check'])->toBe('unhealthy')
-        ->and($result['error'])->toContain('service web is unhealthy');
+        ->and($result['error'])->toContain('service web is unhealthy')
+        ->and($result['failing_service'])->toBe('web');
 
     $psPolls = array_values(array_filter($executor->executed, fn ($c) => str_contains($c['command'], 'ps --format json')));
     expect(count($psPolls))->toBeGreaterThan(1);

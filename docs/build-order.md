@@ -842,3 +842,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-835 Drop unrestored binds from stack verification
 - 2026-11-09 task-822 Extract the stack verification include builder
 - 2026-11-09 task-836 Unset empty service volumes after dropping binds
+- 2026-11-09 task-823 Return the failing stack service structurally
