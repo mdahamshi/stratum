@@ -1171,3 +1171,41 @@ test('excluded UNKNOWN item does not block plan finalization', function (): void
     expect($finalization->blockingItems($plan))->toHaveCount(0)
         ->and($plan->blocked_reason)->toBeNull();
 });
+
+test('manual plan_skip plus stack exclusion persists full reason without truncation', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin Media Server',
+        'compose_project' => 'jellyfin',
+        'compose_working_dir' => '/opt/docker/jellyfin',
+    ]);
+
+    $item = StorageItem::factory()->forApplication($app, 'jellyfin_data', '/var/lib/jellyfin/data')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 5000000, 'plan_skip' => true]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::EXPLICIT,
+        'confidence' => 100,
+        'reason' => 'EXPLICIT via personal correction: persistent',
+    ]);
+
+    ComposeStack::create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'jellyfin',
+        'compose_working_dir' => '/opt/docker/jellyfin',
+        'excluded_at' => Carbon::now(),
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $planItem = BackupPlanItem::where('plan_id', $plan->id)
+        ->where('storage_item_id', $item->id)
+        ->firstOrFail();
+
+    expect($planItem->reason)->toContain('skipped by you')
+        ->and($planItem->reason)->toContain('excluded from backups (stack ')
+        ->and(strlen($planItem->reason))->toBeGreaterThan(255);
+});
