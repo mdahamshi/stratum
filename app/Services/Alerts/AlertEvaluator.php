@@ -7,6 +7,7 @@ use App\Enums\DataNature;
 use App\Models\Alert;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Services\Backup\BackupExclusionResolver;
 use App\Services\Measurements\StorageMeasurementStore;
 use App\Support\LocalTime;
 use Illuminate\Support\Collection;
@@ -222,7 +223,10 @@ class AlertEvaluator
         $config = config('alerts.required_mount_gone');
         $dedupHours = $config['dedup_hours'];
 
+        $exclusionSet = app(BackupExclusionResolver::class)->forServer($server);
+
         $items = $server->storageItems()
+            ->with('application')
             ->where('is_stale', true)
             ->whereNotNull('stale_since')
             ->where('is_not_backable', false)
@@ -231,6 +235,10 @@ class AlertEvaluator
         $alerts = collect();
 
         foreach ($items as $item) {
+            if ($item->application !== null && $exclusionSet->excludes($item->application)) {
+                continue;
+            }
+
             $classification = $item->classifications()->latest('created_at')->first();
             $dataNature = $classification !== null ? $classification->data_nature : DataNature::UNRESOLVED;
 

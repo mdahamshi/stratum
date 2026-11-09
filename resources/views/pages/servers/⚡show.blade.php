@@ -44,7 +44,8 @@ use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
-new #[Title('Server')] class extends Component {
+new #[Title('Server')] class extends Component
+{
     public Server $server;
 
     public string $deleteServerName = '';
@@ -102,7 +103,7 @@ new #[Title('Server')] class extends Component {
         $composeProject = $item->application?->compose_project;
 
         if (is_string($composeProject) && $composeProject !== '') {
-            $prefix = $composeProject . '_';
+            $prefix = $composeProject.'_';
 
             if (str_starts_with($item->name, $prefix)) {
                 return substr($item->name, strlen($prefix));
@@ -146,7 +147,7 @@ new #[Title('Server')] class extends Component {
                 ->where('user_id', Auth::id())
                 ->get(['path_signature', 'data_nature'])
                 ->mapWithKeys(
-                    fn(UserClassificationCorrection $c): array => [
+                    fn (UserClassificationCorrection $c): array => [
                         $c->path_signature => $c->data_nature,
                     ],
                 );
@@ -176,7 +177,7 @@ new #[Title('Server')] class extends Component {
                 continue;
             }
 
-            if (!in_array($advisory->storage_item_id, $flaggedIds, true)) {
+            if (! in_array($advisory->storage_item_id, $flaggedIds, true)) {
                 $advisory->update(['status' => DiskLayoutAdvisoryStatus::STALE]);
             }
         }
@@ -219,7 +220,7 @@ new #[Title('Server')] class extends Component {
             ->pluck('id')
             ->toArray();
 
-        return collect($advisoryIds)->mapWithKeys(fn(int $advisoryId): array => [$advisoryId => $default])->all();
+        return collect($advisoryIds)->mapWithKeys(fn (int $advisoryId): array => [$advisoryId => $default])->all();
     }
 
     /**
@@ -351,7 +352,7 @@ new #[Title('Server')] class extends Component {
                     'size' => ByteSize::from($total)->toNullableHuman(),
                     'used' => ByteSize::from($used)->toNullableHuman(),
                     'avail' => ByteSize::from(max(0, $total - $used))->toNullableHuman(),
-                    'use_percent' => $total > 0 ? (int) round(($used / $total) * 100) . '%' : '—',
+                    'use_percent' => $total > 0 ? (int) round(($used / $total) * 100).'%' : '—',
                     'is_shared' => $isShared,
                     'shared_source_host' => $sharedSourceHost,
                 ]);
@@ -378,7 +379,7 @@ new #[Title('Server')] class extends Component {
     #[Computed]
     public function storageItems(): Collection
     {
-        return $this->server->storageItems()->with('application')->orderBy('mount_path')->get()->reject(fn(StorageItem $item): bool => $item->is_not_backable)->values();
+        return $this->server->storageItems()->with('application')->orderBy('mount_path')->get()->reject(fn (StorageItem $item): bool => $item->is_not_backable)->values();
     }
 
     /**
@@ -389,7 +390,7 @@ new #[Title('Server')] class extends Component {
     #[Computed]
     public function nonStaleItems(): Collection
     {
-        return $this->storageItems->reject(fn(StorageItem $item): bool => $item->is_stale)->values();
+        return $this->storageItems->reject(fn (StorageItem $item): bool => $item->is_stale)->values();
     }
 
     /**
@@ -404,9 +405,23 @@ new #[Title('Server')] class extends Component {
     {
         $archivedApplicationIds = Application::query()->where('server_id', $this->server->id)->whereNotNull('archived_at')->pluck('id')->toArray();
 
+        $exclusionSet = $this->exclusionSet;
+
         return $this->storageItems
-            ->filter(function (StorageItem $item) use ($archivedApplicationIds): bool {
-                return $item->is_stale && (!$item->application_id || !in_array($item->application_id, $archivedApplicationIds, true));
+            ->filter(function (StorageItem $item) use ($archivedApplicationIds, $exclusionSet): bool {
+                if (! $item->is_stale) {
+                    return false;
+                }
+
+                if ($item->application_id && in_array($item->application_id, $archivedApplicationIds, true)) {
+                    return false;
+                }
+
+                if ($item->application !== null && $exclusionSet->excludes($item->application)) {
+                    return false;
+                }
+
+                return true;
             })
             ->values();
     }
@@ -466,7 +481,7 @@ new #[Title('Server')] class extends Component {
     #[Computed]
     public function applicationsWithoutIdentityKey(): Collection
     {
-        return $this->applications->filter(fn(Application $app): bool => $app->identity_key === null)->values();
+        return $this->applications->filter(fn (Application $app): bool => $app->identity_key === null)->values();
     }
 
     /**
@@ -509,7 +524,7 @@ new #[Title('Server')] class extends Component {
             ->where('user_id', Auth::id())
             ->get(['path_signature', 'data_nature'])
             ->mapWithKeys(
-                fn(UserClassificationCorrection $c): array => [
+                fn (UserClassificationCorrection $c): array => [
                     $c->path_signature => $c->data_nature,
                 ],
             );
@@ -537,7 +552,7 @@ new #[Title('Server')] class extends Component {
     #[Computed]
     public function stackRecords(): array
     {
-        return ComposeStack::where('server_id', $this->server->id)->get()->keyBy(fn(ComposeStack $stack): string => ComposeStack::keyFor($stack->compose_project, $stack->compose_working_dir))->all();
+        return ComposeStack::where('server_id', $this->server->id)->get()->keyBy(fn (ComposeStack $stack): string => ComposeStack::keyFor($stack->compose_project, $stack->compose_working_dir))->all();
     }
 
     /**
@@ -637,7 +652,7 @@ new #[Title('Server')] class extends Component {
      */
     public function toggleStaleItems(): void
     {
-        $this->showStaleItems = !$this->showStaleItems;
+        $this->showStaleItems = ! $this->showStaleItems;
     }
 
     /**
@@ -647,7 +662,7 @@ new #[Title('Server')] class extends Component {
     {
         // The confirmation modal must be opened first — there is no one-click
         // clear path. A direct call with the modal closed is a no-op.
-        if (!$this->showAcceptHostKeyModal) {
+        if (! $this->showAcceptHostKeyModal) {
             return;
         }
 
@@ -699,7 +714,7 @@ new #[Title('Server')] class extends Component {
             return;
         }
 
-        if (!$this->isValidStoragePool($storagePool)) {
+        if (! $this->isValidStoragePool($storagePool)) {
             Flux::toast(variant: 'danger', text: __('Invalid storage pool name. Only alphanumeric characters, underscore, dot, dash, and slash are allowed.'));
 
             return;
@@ -757,7 +772,7 @@ new #[Title('Server')] class extends Component {
             return;
         }
 
-        if (!$this->isValidStoragePool($storagePool)) {
+        if (! $this->isValidStoragePool($storagePool)) {
             Flux::toast(variant: 'danger', text: __('Invalid storage pool name. Only alphanumeric characters, underscore, dot, dash, and slash are allowed.'));
 
             return;
@@ -873,7 +888,7 @@ new #[Title('Server')] class extends Component {
      */
     private function isScanActive(): bool
     {
-        if (!$this->server->connection_status?->isActive()) {
+        if (! $this->server->connection_status?->isActive()) {
             return false;
         }
 
@@ -914,7 +929,7 @@ new #[Title('Server')] class extends Component {
     {
         $this->authorize('delete', $this->server);
 
-        if (trim($this->deleteServerName) !== $this->server->name || !$this->acknowledgeRemoteDeletion) {
+        if (trim($this->deleteServerName) !== $this->server->name || ! $this->acknowledgeRemoteDeletion) {
             Flux::toast(variant: 'danger', text: __('Type the server name and acknowledge the remote data warning before deleting.'));
 
             return;
@@ -1156,7 +1171,7 @@ new #[Title('Server')] class extends Component {
 
         $stack = ComposeStack::where('server_id', $this->server->id)->where('compose_project', $composeProject)->where('compose_working_dir', $composeWorkingDir)->first();
 
-        if (!$stack || $stack->name_override === null) {
+        if (! $stack || $stack->name_override === null) {
             Flux::toast(variant: 'info', text: __('This stack already uses the computed name.'));
 
             return;
@@ -1200,14 +1215,14 @@ new #[Title('Server')] class extends Component {
         $proposals = ApplicationIdentityProposal::query()->where('server_id', $this->server->id)->where('status', 'pending')->with('application')->get();
 
         // Load candidate applications for each proposal
-        $allCandidateIds = $proposals->flatMap(fn($p) => $p->candidate_application_ids ?? [])->unique()->values();
+        $allCandidateIds = $proposals->flatMap(fn ($p) => $p->candidate_application_ids ?? [])->unique()->values();
         $candidates = Application::query()->whereIn('id', $allCandidateIds)->with('storageItems')->get()->keyBy('id');
 
         foreach ($proposals as $proposal) {
             $proposal->setRelation(
                 'candidateApplications',
                 collect($proposal->candidate_application_ids ?? [])
-                    ->map(fn(int $id) => $candidates->get($id))
+                    ->map(fn (int $id) => $candidates->get($id))
                     ->filter()
                     ->values(),
             );
@@ -1279,7 +1294,7 @@ new #[Title('Server')] class extends Component {
         // Check if the application has any non-stale StorageItems
         $canDismiss = in_array($application->id, $this->dismissibleApplicationIds, true);
 
-        if (!$canDismiss) {
+        if (! $canDismiss) {
             Flux::toast(variant: 'danger', text: __('Cannot dismiss an application with active storage items.'));
 
             return;
@@ -1418,7 +1433,7 @@ new #[Title('Server')] class extends Component {
 
         $stack = ComposeStack::where('server_id', $this->server->id)->where('compose_project', $composeProject)->where('compose_working_dir', $composeWorkingDir)->first();
 
-        if (!$stack || $stack->excluded_at === null) {
+        if (! $stack || $stack->excluded_at === null) {
             Flux::toast(variant: 'info', text: __('This stack is not excluded from backups.'));
 
             $this->closeIncludeStackModal();

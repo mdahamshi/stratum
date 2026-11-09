@@ -3182,3 +3182,49 @@ test('rendering compose stack headers issues a constant number of compose_stacks
     expect($two)->toBe($three)
         ->and($two)->toBeLessThanOrEqual(2);
 });
+
+test('stale list hides an excluded application item but keeps a non-excluded one', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $excludedApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'ExcludedApp',
+        'backup_excluded_at' => now(),
+        'compose_project' => null,
+        'compose_working_dir' => null,
+    ]);
+
+    $keptApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'KeptApp',
+        'backup_excluded_at' => null,
+        'compose_project' => null,
+        'compose_working_dir' => null,
+    ]);
+
+    StorageItem::factory()->forApplication($excludedApp, 'excluded_data', '/excluded')->create([
+        'server_id' => $server->id,
+        'name' => 'excluded_stale_item',
+        'mount_path' => '/excluded',
+        'is_stale' => true,
+        'stale_since' => now()->subDay(),
+    ]);
+
+    StorageItem::factory()->forApplication($keptApp, 'kept_data', '/kept')->create([
+        'server_id' => $server->id,
+        'name' => 'kept_stale_item',
+        'mount_path' => '/kept',
+        'is_stale' => true,
+        'stale_since' => now()->subDay(),
+    ]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.show', ['server' => $server])
+        ->call('toggleStaleItems');
+
+    $html = $component->html();
+    expect($html)->toContain('kept_stale_item')
+        ->and($html)->not->toContain('excluded_stale_item');
+});
