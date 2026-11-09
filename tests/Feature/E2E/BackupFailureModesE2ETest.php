@@ -80,8 +80,11 @@ function e2ePostgresWithFailureArm(bool $queue = true): array
  */
 function expectStagingRemoved(E2EFixture $fixture, Backup $backup): void
 {
+    $staging = $fixture->stagingDirFor($backup);
+    $parent = dirname($staging);
+
     expect($fixture->wire->commands())
-        ->toContain("rm -rf '{$fixture->stagingDirFor($backup)}' 2>/dev/null || true");
+        ->toContain("docker run --rm -v '{$parent}':'{$parent}' --entrypoint rm 'restic/restic:0.19.1' -rf '{$staging}'");
 }
 
 it('S4 fails the backup and keeps the reason when every detected database dump fails', function (): void {

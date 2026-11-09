@@ -20,7 +20,6 @@ use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
 use App\Services\Shared\RootTree;
 use App\Services\StorageDiscovery\ContainerMountParser;
-use App\Support\ShellQuote;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Log;
@@ -131,14 +130,17 @@ class BackupRunner
             // Get included paths from plan items (includes path-boundary guard)
             $includedPaths = $this->getIncludedPaths($plan);
 
-            // Pre-create the staging tree as the SSH user. Docker creates nonexistent
+            // Pre-create the per-backup run directory (the parent of both the dumps and
+            // compose staging trees) as the SSH user. Docker creates nonexistent
             // bind-mount sources as root, which left the staging tree root-owned and
-            // broke the non-root compose mkdir and the cleanup rm -rf (user-reported 2026-10-24).
+            // broke the non-root compose mkdir and the cleanup (user-reported 2026-10-24).
+            // Preparing the run dir (not the `dumps` leaf) means both the `dumps` and
+            // `compose` children are created by the SSH user under a user-owned parent.
             // Routed through RootTree so the boundary directory is prepared (mkdir -p +
             // non-recursive chown) via a root container — never chown recursively.
             // The guard above fires first: no host container launches before the plan
             // boundary check.
-            $this->rootTree()->prepare($server, $stagingDir);
+            $this->rootTree()->prepare($server, dirname($stagingDir));
 
             // Refresh captured runtime envs (best-effort, never throws)
             $this->refreshCapturedRuntimeEnvs($server);
@@ -651,7 +653,9 @@ class BackupRunner
         $baseDir = Config::get('backup.staging_dir');
         // Only clean up our specific run directory, not the base
         if (str_starts_with($stagingDir, $baseDir.'/')) {
-            $this->executor->execute($server, 'rm -rf '.ShellQuote::quote($stagingDir).' 2>/dev/null || true');
+            // Route removal through RootTree so both staging trees are removed via the
+            // module's root-container command; best-effort, ignore the boolean.
+            $this->rootTree()->remove($server, $stagingDir);
         }
     }
 }

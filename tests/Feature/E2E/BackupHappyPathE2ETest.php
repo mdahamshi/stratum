@@ -160,9 +160,10 @@ it('S1 asserts the exact command sequence for a run with one database', function
         ->toEndWith("restic/restic:0.19.1 snapshots --summary '{$backup->snapshot_id}' --json");
 
     // 5. The staging dir is removed, and only the run's own subdirectory.
+    $runDir = "/var/tmp/stratum/{$serverId}/{$backupId}";
     expect($commands)
-        ->toContain("rm -rf '{$staging}' 2>/dev/null || true")
-        ->not->toContain("rm -rf '/var/tmp/stratum' 2>/dev/null || true");
+        ->toContain("docker run --rm -v '{$runDir}':'{$runDir}' --entrypoint rm 'restic/restic:0.19.1' -rf '{$staging}'")
+        ->not->toContain("docker run --rm -v '/var/tmp/stratum':'/var/tmp/stratum' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum'");
 });
 
 it('S2 detects a database among several running containers and ignores the non-database ones', function (): void {
@@ -367,13 +368,14 @@ it('S5 quotes database credentials so shell metacharacters cannot execute', func
     // This scenario has NO compose apps. The dumps staging dir is pre-created
     // via RootTree (id -u, id -g, then a docker run), then compose staging
     // creates the base mkdir -p (no project mkdir). Cleanup runs for both
-    // staging and compose dirs (2 rm -rf). Plus the dump file verification
-    // (test -f).
-    expect($shellShaped)->toHaveCount(6)
+    // staging and compose dirs via RootTree (docker run --entrypoint rm, not
+    // shell rm -rf, so they are filtered out as docker commands). Plus the
+    // dump file verification (test -f).
+    expect($shellShaped)->toHaveCount(4)
         ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'id -')))->toHaveCount(2)
         ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'mkdir -p ')))->toHaveCount(1)
         ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'test -f ')))->toHaveCount(1)
-        ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'rm -rf ')))->toHaveCount(2);
+        ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'rm -rf ')))->toHaveCount(0);
 });
 
 it('S5 edge: a password containing a single quote is escaped, not terminated', function (): void {

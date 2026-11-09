@@ -333,7 +333,7 @@ JSON,
             }
 
             // staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
 
@@ -348,7 +348,7 @@ JSON,
             }
 
             // compose staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/compose')) {
                 return new CommandResult(0, '');
             }
 
@@ -596,7 +596,7 @@ JSON,
             }
 
             // staging dir cleanup (dumps)
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
 
@@ -611,7 +611,7 @@ JSON,
             }
 
             // compose staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/compose')) {
                 return new CommandResult(0, '');
             }
 
@@ -766,7 +766,8 @@ JSON,
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker logs') && str_contains($c, 'stratum-restic-'))->count())->toBe(5);
     // cleanup (probe rm, init rm, backup start rm, backup end rm, snapshots start rm, snapshots end rm, stats start rm, stats end rm)
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f stratum-restic-'))->count())->toBe(10);
-    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'rm -rf') && str_contains($c, '/dumps'))->count())->toBe(1);
+    expect(collect($executed)->filter(fn ($c) => str_contains($c, '--entrypoint rm') && str_contains($c, '/dumps'))->count())->toBe(1);
+    expect(collect($executed)->filter(fn ($c) => str_contains($c, '--entrypoint rm') && str_contains($c, '/compose'))->count())->toBe(1);
 });
 
 it('compose-labelled postgres container yields manifest db_dumps entry with real container_name, service, and compose_project', function (): void {
@@ -982,24 +983,35 @@ JSON,
 
     expect($backup->status)->toBe(BackupStatus::COMPLETED);
 
-    // Find the index of the RootTree preparation command for the dumps staging dir
+    // Find the index of the RootTree preparation command for the per-backup run dir
     $prepIndex = null;
     $dumpRunIndex = null;
+    $composeMkdirIndex = null;
     foreach ($executed as $index => $command) {
-        if ($prepIndex === null && str_contains($command, '--entrypoint sh') && str_contains($command, '/dumps')) {
+        if ($prepIndex === null && str_contains($command, '--entrypoint sh')) {
             $prepIndex = $index;
+            $prepCommand = $command;
         }
         if ($dumpRunIndex === null && str_starts_with($command, 'docker run -d --name stratum-dump-')) {
             $dumpRunIndex = $index;
+        }
+        if ($composeMkdirIndex === null && str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+            $composeMkdirIndex = $index;
         }
     }
 
     // Assert preparation was called
     expect($prepIndex)->not->toBeNull();
+    // Prepare targets the per-backup run dir, not the dumps leaf
+    expect($prepCommand)->toContain('/'.$server->id.'/'.$backup->id)
+        ->and($prepCommand)->not->toContain('/dumps');
     // Assert dump container was launched
     expect($dumpRunIndex)->not->toBeNull();
     // Assert preparation comes before the first dump container launch
     expect($prepIndex)->toBeLessThan($dumpRunIndex);
+    // Compose staging mkdir runs after the prepare, under the user-owned run dir
+    expect($composeMkdirIndex)->not->toBeNull();
+    expect($prepIndex)->toBeLessThan($composeMkdirIndex);
 });
 
 it('two same-image postgres containers produce two distinct dump files, both ok', function (): void {
@@ -1310,7 +1322,7 @@ it('max run timeout: kills container and marks FAILED', function (): void {
             if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
-            if (str_contains($command, 'rm -rf')) {
+            if (str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) {
                 return new CommandResult(0, '');
             }
 
@@ -1471,7 +1483,7 @@ JSON
             if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
-            if (str_contains($command, 'rm -rf')) {
+            if (str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) {
                 return new CommandResult(0, '');
             }
 
@@ -1616,7 +1628,7 @@ JSON,
             if (str_contains($command, 'docker rm -f')) {
                 return new CommandResult(0, '');
             }
-            if (str_contains($command, 'rm -rf')) {
+            if (str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) {
                 return new CommandResult(0, '');
             }
 
@@ -1673,7 +1685,7 @@ JSON,
             if (str_contains($command, 'docker rm -f')) {
                 return new CommandResult(0, '');
             }
-            if (str_contains($command, 'rm -rf')) {
+            if (str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) {
                 return new CommandResult(0, '');
             }
 
@@ -1799,7 +1811,7 @@ JSON,
             if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
-            if (str_contains($command, 'rm -rf')) {
+            if (str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) {
                 return new CommandResult(0, '');
             }
 
@@ -1819,7 +1831,7 @@ JSON,
     $password = $repository->repository_password;
     foreach ($executed as $command) {
         // Only check restic commands (they contain 'restic/restic')
-        if (str_contains($command, 'restic/restic')) {
+        if (str_contains($command, 'restic/restic') && ! str_contains($command, '--entrypoint rm')) {
             // The password should appear in docker -e flag (env var), not in restic subcommand
             expect($command)->toContain('-e RESTIC_PASSWORD='); // passed via docker env
             // But never as restic --password argument
@@ -1891,7 +1903,7 @@ it('unparseable restic JSON manifest: marks FAILED', function (): void {
             if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
-            if (str_contains($command, 'rm -rf')) {
+            if (str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) {
                 return new CommandResult(0, '');
             }
 
@@ -2038,7 +2050,7 @@ JSON,
             if (str_contains($command, 'docker rm -f stratum-restic-')) {
                 return new CommandResult(0, '');
             }
-            if (str_contains($command, 'rm -rf')) {
+            if (str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) {
                 return new CommandResult(0, '');
             }
             // test -f for dump file verification (run after dump container finishes)
@@ -2073,7 +2085,7 @@ JSON,
             if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
-            if (str_contains($command, 'rm -rf')) {
+            if (str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) {
                 return new CommandResult(0, '');
             }
 
@@ -2259,7 +2271,7 @@ JSON,
             }
 
             // staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
 
@@ -2274,7 +2286,7 @@ JSON,
             }
 
             // compose staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/compose')) {
                 return new CommandResult(0, '');
             }
 
@@ -3390,7 +3402,7 @@ JSON
                 return new CommandResult(0, '');
             }
             // staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
             // compose staging dir mkdir
@@ -3423,7 +3435,7 @@ JSON
                 return new CommandResult(0, '');
             }
             // compose staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/compose')) {
                 return new CommandResult(0, '');
             }
 
@@ -3598,7 +3610,7 @@ JSON
                 return new CommandResult(0, '');
             }
             // staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
             // compose staging dir mkdir
@@ -3631,7 +3643,7 @@ JSON
                 return new CommandResult(0, '');
             }
             // compose staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/compose')) {
                 return new CommandResult(0, '');
             }
 
@@ -3748,7 +3760,7 @@ JSON,
                 return new CommandResult(0, '');
             }
             // staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
 
@@ -3883,9 +3895,10 @@ it('LogicException thrown when included path is a path-boundary descendant', fun
     // work too. The preparation must not run before the plan-boundary guard.
     // (Do NOT assert $executed is empty — the finally staging cleanup emits one rm -rf.)
     $hostWork = collect($executed)->filter(
-        fn ($c) => str_starts_with($c, 'docker ps')
+        fn ($c) => (str_starts_with($c, 'docker ps')
             || str_starts_with($c, 'docker run')
-            || str_contains($c, 'restic')
+            || str_contains($c, 'restic'))
+            && ! str_contains($c, '--entrypoint rm')
     );
     expect($hostWork)->toBeEmpty();
 
@@ -4123,7 +4136,7 @@ JSON
             if (str_contains($command, 'docker rm -f stratum-restic-')) {
                 return new CommandResult(0, '');
             }
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
             if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
@@ -4180,7 +4193,7 @@ JSON
                 return new CommandResult(0, '');
             }
             // staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
             // compose staging dir mkdir
@@ -4193,7 +4206,7 @@ JSON
                 return new CommandResult(0, '');
             }
             // compose staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/compose')) {
                 return new CommandResult(0, '');
             }
 
@@ -4324,7 +4337,7 @@ JSON
             if (str_contains($command, 'docker rm -f stratum-restic-')) {
                 return new CommandResult(0, '');
             }
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
             if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
@@ -4381,7 +4394,7 @@ JSON
                 return new CommandResult(0, '');
             }
             // staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
             // compose staging dir mkdir
@@ -4394,7 +4407,7 @@ JSON
                 return new CommandResult(0, '');
             }
             // compose staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/compose')) {
                 return new CommandResult(0, '');
             }
 
@@ -5001,7 +5014,7 @@ JSON,
             }
 
             // staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/dumps')) {
+            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/dumps')) {
                 return new CommandResult(0, '');
             }
             // compose staging dir mkdir
@@ -5009,7 +5022,7 @@ JSON,
                 return new CommandResult(0, '');
             }
             // compose staging dir cleanup
-            if (str_contains($command, 'rm -rf') && str_contains($command, '/compose')) {
+            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/compose')) {
                 return new CommandResult(0, '');
             }
 

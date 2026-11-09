@@ -807,3 +807,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-781 Pin the no-healthcheck per-service pass rule
 - 2026-11-09 task-782 Surface dropped database inputs in verification
 - 2026-11-09 task-789 Force run-scoped volume names in verification
+- 2026-11-09 task-790 Prepare the per-backup staging boundary and remove via RootTree
