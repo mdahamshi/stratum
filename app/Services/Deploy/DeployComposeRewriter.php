@@ -283,28 +283,39 @@ class DeployComposeRewriter
             return $service;
         }
 
-        // Remove volume entries whose resolved source is a dropped (unrestored) bind,
-        // before the bind-map rewrite. Rebuild with sequential keys.
-        $filtered = [];
-        foreach ($service['volumes'] as $volume) {
-            if (is_string($volume)) {
-                $parts = explode(':', $volume, 3);
-                if (count($parts) >= 2 && $this->isDroppedSource($parts[0], $workingDir, $droppedBinds)) {
+        // Skip the drop filter entirely when there are no dropped binds, leaving
+        // $service['volumes'] untouched.
+        if ($droppedBinds !== []) {
+            // Remove volume entries whose resolved source is a dropped (unrestored) bind,
+            // before the bind-map rewrite. Rebuild with sequential keys.
+            $filtered = [];
+            foreach ($service['volumes'] as $volume) {
+                if (is_string($volume)) {
+                    $parts = explode(':', $volume, 3);
+                    if (count($parts) >= 2 && $this->isDroppedSource($parts[0], $workingDir, $droppedBinds)) {
+                        continue;
+                    }
+                    $filtered[] = $volume;
+
                     continue;
+                }
+                if (is_array($volume) && isset($volume['type']) && $volume['type'] === 'bind') {
+                    $source = $volume['source'] ?? null;
+                    if (is_string($source) && $this->isDroppedSource($source, $workingDir, $droppedBinds)) {
+                        continue;
+                    }
                 }
                 $filtered[] = $volume;
+            }
 
-                continue;
+            if ($filtered === []) {
+                unset($service['volumes']);
+
+                return $service;
             }
-            if (is_array($volume) && isset($volume['type']) && $volume['type'] === 'bind') {
-                $source = $volume['source'] ?? null;
-                if (is_string($source) && $this->isDroppedSource($source, $workingDir, $droppedBinds)) {
-                    continue;
-                }
-            }
-            $filtered[] = $volume;
+
+            $service['volumes'] = $filtered;
         }
-        $service['volumes'] = $filtered;
 
         foreach ($service['volumes'] as $i => $volume) {
             if (is_string($volume)) {

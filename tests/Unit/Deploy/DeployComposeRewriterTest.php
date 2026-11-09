@@ -216,3 +216,47 @@ it('drops a relative bind source normalized against the working dir', function (
         '/scratch/data:/app/data',
     ]);
 });
+
+it('omits volumes key when every volume is a dropped bind', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - /etc/localtime:/etc/localtime:ro\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'dropped_binds' => ['/etc/localtime'],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['services']['web'])->not->toHaveKey('volumes');
+});
+
+it('keeps the kept entry when one volume is dropped and one is kept', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - /etc/localtime:/etc/localtime:ro\n      - ./data:/app/data\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => ['/srv/app/data' => '/scratch/data'],
+        'dropped_binds' => ['/etc/localtime'],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['services']['web']['volumes'])->toBe(['/scratch/data:/app/data']);
+});
+
+it('leaves the original volumes array unchanged when there are no dropped binds', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - /srv/app/data:/app/data\n      - postgres-data:/var/lib/postgresql/data\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['services']['web']['volumes'])->toBe(['/srv/app/data:/app/data', 'postgres-data:/var/lib/postgresql/data']);
+});
