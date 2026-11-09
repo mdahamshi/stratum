@@ -189,3 +189,37 @@ it('fallback calls the importer once when volumeRestored is false', function ():
 
     $this->booter->boot($server, $project, ['db' => false]);
 });
+
+it('throws DbBoot when no restored volume and no dump source', function (): void {
+    $server = mockServerForBooter();
+    $project = buildBooterProject([
+        'databases' => [
+            [
+                'service' => 'db',
+                'engine' => 'postgres',
+                'database' => 'mydb',
+                'user' => 'myuser',
+                'password' => 'secret',
+                'dump_source' => '',
+                'dump_mount' => '/stratum-dumps',
+            ],
+        ],
+    ]);
+
+    $downCmd = $this->compose->build($project, 'down -v --remove-orphans');
+
+    $this->executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), $downCmd, Mockery::any())
+        ->andReturn(new CommandResult(0, '', ''));
+
+    try {
+        $this->booter->boot($server, $project, ['db' => false]);
+        $this->fail('expected RestoreTestStageException');
+    } catch (RestoreTestStageException $e) {
+        expect($e->failureClass)->toBe(RestoreTestFailureClass::DbBoot);
+        expect($e->getMessage())->toContain('no restored volume and no dump source');
+        expect($e->getMessage())->toContain('db');
+    }
+});

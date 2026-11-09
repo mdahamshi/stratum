@@ -46,6 +46,15 @@ final class StackDatabaseBooter implements StackDatabaseBooterInterface
             $volumeRestored = $volumeRestoredByService[$service] ?? false;
 
             if (! $volumeRestored) {
+                if ((string) $db['dump_source'] === '') {
+                    $this->bestEffortDown($server, $project);
+
+                    throw new RestoreTestStageException(
+                        RestoreTestFailureClass::DbBoot,
+                        new RuntimeException("no restored volume and no dump source for database service {$service}"),
+                    );
+                }
+
                 // Volume not restored: run full import for this service
                 $projectForService = $project;
                 $projectForService['databases'] = [$db];

@@ -816,3 +816,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-796 Classify compose staging and config failures
 - 2026-11-09 task-797 Pin the RestoreRunner RootTree preparation
 - 2026-11-09 task-798 Launch non-restored verification volumes empty and run-scoped
+- 2026-11-09 task-799 Fail clearly when a stack database has no restored volume and no dump
