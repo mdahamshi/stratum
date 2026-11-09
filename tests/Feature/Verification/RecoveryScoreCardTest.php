@@ -316,3 +316,32 @@ it('renders no Details summary when the details list is empty', function (): voi
 
     $view->assertDontSee('Details');
 });
+
+it('renders the details element with the open attribute when the column is in openDetails', function (): void {
+    ['score' => $score, 'plan' => $plan] = buildFixture41($this->server);
+
+    $details = ['db_dump_integrity_score' => ['first detail line']];
+
+    $view = $this->blade('<x-recovery-score-card :score="$score" :plan="$plan" :details="$details" :open-details="$openDetails" />', [
+        'score' => $score,
+        'plan' => $plan,
+        'details' => $details,
+        'openDetails' => ['db_dump_integrity_score'],
+    ]);
+
+    $view->assertSeeHtml(' open ');
+});
+
+it('does not render the open attribute on details when the column is not in openDetails', function (): void {
+    ['score' => $score, 'plan' => $plan] = buildFixture41($this->server);
+
+    $details = ['db_dump_integrity_score' => ['first detail line']];
+
+    $view = $this->blade('<x-recovery-score-card :score="$score" :plan="$plan" :details="$details" />', [
+        'score' => $score,
+        'plan' => $plan,
+        'details' => $details,
+    ]);
+
+    $view->assertDontSeeHtml(' open ');
+});

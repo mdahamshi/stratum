@@ -837,3 +837,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-808 Pin the empty-dump path to emit no dropped-inputs warning
 - 2026-11-09 task-809 Make the divergent stack label test a discriminator
 - 2026-11-09 task-819 Store long plan-item reasons without truncation
+- 2026-11-09 task-820 Keep score detail panels open across verification polling

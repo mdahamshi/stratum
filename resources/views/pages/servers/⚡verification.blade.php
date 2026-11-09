@@ -37,9 +37,20 @@ new #[Title('Verification')] class extends Component {
 
     public ?int $expandedRunId = null;
 
+    public array $openScoreDetails = [];
+
     public function toggleRunDetails(int $runId): void
     {
         $this->expandedRunId = $this->expandedRunId === $runId ? null : $runId;
+    }
+
+    public function toggleScoreDetail(string $column): void
+    {
+        if (in_array($column, $this->openScoreDetails, true)) {
+            $this->openScoreDetails = array_values(array_diff($this->openScoreDetails, [$column]));
+        } else {
+            $this->openScoreDetails[] = $column;
+        }
     }
 
     public function mount(Server $server): void
@@ -442,7 +453,7 @@ new #[Title('Verification')] class extends Component {
     {{-- Recovery Score Card --}}
     <div class="mt-8">
         @if ($this->score)
-            <x-recovery-score-card :score="$this->score" :plan="$this->latestPlan" :latestReport="$this->latestReport" :server="$this->server" :details="$this->scoreFailureDetails" />
+            <x-recovery-score-card :score="$this->score" :plan="$this->latestPlan" :latestReport="$this->latestReport" :server="$this->server" :details="$this->scoreFailureDetails" :open-details="$this->openScoreDetails" />
         @else
             <flux:card class="p-6 text-center" data-test="empty-score">
                 <flux:icon.information-circle variant="mini" class="mx-auto text-zinc-400 mb-2" />

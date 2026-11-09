@@ -1488,3 +1488,86 @@ it('passes the calculator details to the card for a failing score', function ():
         ->assertSee('No completed backup yet.')
         ->assertSee('Details');
 });
+
+it('opens a score detail when toggled through the page', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'rto_seconds' => 272,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+    ]);
+
+    RecoveryScore::factory()->create([
+        'server_id' => $f['server']->id,
+        'verification_run_id' => $run->id,
+        'backup_completed_score' => 0,
+        'total' => 70,
+    ]);
+
+    $this->actingAs($f['user']);
+    $component = Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleScoreDetail', 'backup_completed_score');
+
+    $component->assertSet('openScoreDetails', ['backup_completed_score']);
+    expect($component->html())->toContain(' open ');
+});
+
+it('closes a score detail when toggled again', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'rto_seconds' => 272,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+    ]);
+
+    RecoveryScore::factory()->create([
+        'server_id' => $f['server']->id,
+        'verification_run_id' => $run->id,
+        'backup_completed_score' => 0,
+        'total' => 70,
+    ]);
+
+    $this->actingAs($f['user']);
+    $component = Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleScoreDetail', 'backup_completed_score')
+        ->call('toggleScoreDetail', 'backup_completed_score');
+
+    $component->assertSet('openScoreDetails', []);
+    expect($component->html())->not->toContain(' open ');
+});
+
+it('keeps a score detail open after calling clearPendingIfStale', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'rto_seconds' => 272,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+    ]);
+
+    RecoveryScore::factory()->create([
+        'server_id' => $f['server']->id,
+        'verification_run_id' => $run->id,
+        'backup_completed_score' => 0,
+        'total' => 70,
+    ]);
+
+    $this->actingAs($f['user']);
+    $component = Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('toggleScoreDetail', 'backup_completed_score')
+        ->call('clearPendingIfStale');
+
+    $component->assertSet('openScoreDetails', ['backup_completed_score']);
+    expect($component->html())->toContain(' open ');
+});
