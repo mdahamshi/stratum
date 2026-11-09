@@ -36,6 +36,7 @@ use App\Services\ContainerPollResult;
 use App\Services\Deploy\ComposeCommandBuilder;
 use App\Services\Deploy\ComposeStackLauncher;
 use App\Services\Deploy\DeployBundleBuilder;
+use App\Services\Deploy\StackProjectPlanBuilder;
 use App\Services\PollOptions;
 use App\Services\RemoteContainerProbe;
 use App\Services\Restore\RestoreTreeRetention;
@@ -113,7 +114,7 @@ class RestoreTestRunner
         }
 
         if ($this->stackProjectInputs === null) {
-            $this->stackProjectInputs = new StackVerificationProjectInputs($executor);
+            $this->stackProjectInputs = new StackVerificationProjectInputs($executor, new StackProjectPlanBuilder);
         }
     }
 

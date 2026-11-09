@@ -30,6 +30,7 @@ class StackProjectPlanBuilder
      * @param  Collection<int, Collection<int, StorageItem>>  $storageItems
      * @param  list<array>  $manifestDbDumps
      * @param  bool  $includeDatabaseVolumes  Whether to include database service volumes (true for unlabelled projects)
+     * @param  bool  $requireDatabaseDumps  Whether to require db_dumps for database entries (true for deploy, false for verification)
      * @return array{
      *     project: string,
      *     working_dir: string,
@@ -72,6 +73,7 @@ class StackProjectPlanBuilder
         array $manifestDbDumps,
         ?string $dumpProjectKey = null,
         bool $includeDatabaseVolumes = false,
+        bool $requireDatabaseDumps = true,
     ): array {
         $services = [];
         foreach ($applications as $app) {
@@ -102,7 +104,7 @@ class StackProjectPlanBuilder
         $databases = [];
         $databaseError = null;
         try {
-            $databases = $this->buildDatabases($projectName, $applications, $manifestDbDumps, $targetPath, $composeYaml, $projectComposePaths, $dumpProjectKey);
+            $databases = $this->buildDatabases($projectName, $applications, $manifestDbDumps, $targetPath, $composeYaml, $projectComposePaths, $dumpProjectKey, $requireDatabaseDumps);
         } catch (InvalidArgumentException $e) {
             $databaseError = $e->getMessage();
             $databases = [];
@@ -383,6 +385,7 @@ class StackProjectPlanBuilder
      * @param  list<Application>  $projectApps
      * @param  array<string, string>  $composeYaml
      * @param  list<string>  $projectComposePaths
+     * @param  bool  $requireDatabaseDumps  Whether to require db_dumps (true for deploy, false for verification)
      * @return list<array{
      *     service: string,
      *     engine: string,
@@ -395,7 +398,7 @@ class StackProjectPlanBuilder
      *     volume_declarations: array<string, array{external: bool, name?: string}>
      * }>
      */
-    private function buildDatabases(string $project, array $projectApps, array $manifestDbDumps, string $targetPath, array $composeYaml, array $projectComposePaths, ?string $dumpProjectKey = null): array
+    private function buildDatabases(string $project, array $projectApps, array $manifestDbDumps, string $targetPath, array $composeYaml, array $projectComposePaths, ?string $dumpProjectKey = null, bool $requireDatabaseDumps = true): array
     {
         $databases = [];
 
@@ -432,7 +435,13 @@ class StackProjectPlanBuilder
             }
 
             if ($dump === null) {
-                throw new InvalidArgumentException("no completed database dump for service {$serviceName} in project {$project}");
+                if ($requireDatabaseDumps) {
+                    throw new InvalidArgumentException("no completed database dump for service {$serviceName} in project {$project}");
+                }
+                // For verification without dumps, still build entry but with empty dump_source
+                $dumpSource = '';
+            } else {
+                $dumpSource = $targetPath.'/'.ltrim($dump['dump_path'], '/');
             }
 
             // Build detected-db array for deriveCredentials
@@ -467,7 +476,7 @@ class StackProjectPlanBuilder
                 'database' => $credentials['database'],
                 'user' => $credentials['user'],
                 'password' => $credentials['password'],
-                'dump_source' => $targetPath.'/'.ltrim($dump['dump_path'], '/'),
+                'dump_source' => $dumpSource,
                 'dump_mount' => '/stratum-dumps',
                 'volume_keys' => $volumeKeys,
                 'volume_declarations' => $volumeDeclarations,
