@@ -98,6 +98,13 @@ class RestoreTestSubjectSelector
      */
     public function selectUnits(Server $server): Collection
     {
+        $server->loadMissing('applications');
+
+        $fullApplicationLabels = ApplicationNaming::projectLabels(
+            $server->getKey(),
+            ApplicationNaming::factsFor($server->applications),
+        );
+
         $storageItems = StorageItem::where('server_id', $server->getKey())
             ->whereNotNull('docker_volume_name')
             ->whereHas('application')
@@ -200,10 +207,9 @@ class RestoreTestSubjectSelector
                     continue;
                 }
 
-                // Get the computed stack label from ApplicationNaming (same as server Applications page)
-                $stackApplications = collect($group['applications']);
-                $computedLabels = ApplicationNaming::projectLabels($server->getKey(), ApplicationNaming::factsFor($stackApplications));
-                $computedLabel = $computedLabels[$group['composeProject']] ?? '';
+                // Get the computed stack label from ApplicationNaming (same as server Applications page),
+                // computed from the server's full application set (not just the matched subset).
+                $computedLabel = $fullApplicationLabels[$group['composeProject']] ?? '';
 
                 $displayName = ($stack !== null && $stack->name_override !== null && $stack->name_override !== '')
                     ? $stack->name_override

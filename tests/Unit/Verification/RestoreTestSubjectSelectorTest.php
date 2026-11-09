@@ -6,6 +6,7 @@ use App\Models\Classification;
 use App\Models\ComposeStack;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Services\StorageDiscovery\ApplicationNaming;
 use App\Services\Verification\RestoreTestSubject;
 use App\Services\Verification\RestoreTestSubjectSelector;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -126,6 +127,7 @@ it('counts a null size_bytes as 0 when ranking', function (): void {
 });
 
 it('groups two applications in one compose project into one Stack unit', function (): void {
+    config(['application_naming.words' => ['pickle']]);
     // Set up applications with metadata that produces a predictable computed label
     $appA = Application::factory()->create([
         'server_id' => $this->server->id,
@@ -178,9 +180,9 @@ it('groups two applications in one compose project into one Stack unit', functio
     expect($unit)->toBeInstanceOf(RestoreTestSubject::class);
     expect($unit->kind)->toBe(RestoreTestSubjectKind::Stack);
     expect($unit->key)->toBe(ComposeStack::keyFor('myapp', '/opt/myapp'));
-    // displayName should be the computed label (e.g. 'my-app-pickle'), not the raw compose project
-    expect($unit->displayName)->not->toBe('myapp');
-    expect($unit->displayName)->toContain('my-app');
+    // displayName should be the computed label from the full server application set
+    $expectedLabel = ApplicationNaming::projectLabels($this->server->getKey(), ApplicationNaming::factsFor($this->server->applications))['myapp'];
+    expect($unit->displayName)->toBe($expectedLabel);
     expect($unit->applications->pluck('id')->all())->toBe([$appA->id, $appB->id]);
     expect($unit->size)->toBe(200);
 });
@@ -347,6 +349,7 @@ it('skips a stack unit with no application having an image', function (): void {
 });
 
 it('uses computed stack label from ApplicationNaming instead of raw compose project UUID', function (): void {
+    config(['application_naming.words' => ['pickle']]);
     // Coolify-style: compose project is a UUID, services produce a readable label
     $uuidProject = 'e6qutscmfwqblrleknuox7vm';
     $workingDir = '/opt/coolify/apps/open-webui';
@@ -403,9 +406,67 @@ it('uses computed stack label from ApplicationNaming instead of raw compose proj
     $unit = $result->first();
     expect($unit->kind)->toBe(RestoreTestSubjectKind::Stack);
     expect($unit->key)->toBe(ComposeStack::keyFor($uuidProject, $workingDir));
-    // The displayName should be the computed label (e.g. 'open-webui-pickle'), NOT the raw UUID
-    expect($unit->displayName)->not->toBe($uuidProject);
-    expect($unit->displayName)->toContain('open-webui');
+    // The displayName should be the computed label from the full server application set, NOT the raw UUID
+    $expectedLabel = ApplicationNaming::projectLabels($this->server->getKey(), ApplicationNaming::factsFor($this->server->applications))[$uuidProject];
+    expect($unit->displayName)->toBe($expectedLabel);
     expect($unit->applications->pluck('id')->all())->toBe([$appA->id, $appB->id]);
     expect($unit->size)->toBe(200);
+});
+
+it('computes stack displayName from the full server application set when a non-persistent non-auxiliary service changes the base', function (): void {
+    config(['application_naming.words' => ['pickle']]);
+
+    $composeProject = 'divergent-project';
+    $workingDir = '/opt/divergent';
+
+    $persistentApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'image' => 'ghcr.io/open-webui/open-webui:main',
+        'slug' => 'open-webui',
+        'container_name' => 'open-webui-web',
+        'compose_project' => $composeProject,
+        'compose_working_dir' => $workingDir,
+        'metadata' => [
+            'labels' => [
+                'com.docker.compose.project' => $composeProject,
+                'com.docker.compose.project.working_dir' => $workingDir,
+                'com.docker.compose.service' => 'open-webui',
+                'org.opencontainers.image.title' => 'Open WebUI',
+            ],
+        ],
+    ]);
+
+    $nonPersistentApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'image' => 'ghcr.io/open-webui/pipelines',
+        'slug' => 'pipelines',
+        'container_name' => 'open-webui-pipelines',
+        'compose_project' => $composeProject,
+        'compose_working_dir' => $workingDir,
+        'metadata' => [
+            'labels' => [
+                'com.docker.compose.project' => $composeProject,
+                'com.docker.compose.project.working_dir' => $workingDir,
+                'com.docker.compose.service' => 'pipelines',
+                'org.opencontainers.image.title' => 'Pipelines',
+            ],
+        ],
+    ]);
+
+    $item = StorageItem::factory()->forApplication($persistentApp, 'data', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 100]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $item->id]);
+
+    $result = (new RestoreTestSubjectSelector)->selectUnits($this->server);
+
+    expect($result)->toHaveCount(1);
+    $unit = $result->first();
+    expect($unit)->toBeInstanceOf(RestoreTestSubject::class);
+    expect($unit->kind)->toBe(RestoreTestSubjectKind::Stack);
+    expect($unit->key)->toBe(ComposeStack::keyFor($composeProject, $workingDir));
+
+    $expectedLabel = ApplicationNaming::projectLabels($this->server->getKey(), ApplicationNaming::factsFor($this->server->applications))[$composeProject];
+    expect($unit->displayName)->toBe($expectedLabel);
 });

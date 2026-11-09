@@ -796,3 +796,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-774 Restore final and interface the stack verification collaborators
 - 2026-11-09 task-783 Include manifest files that live under a snapshot root
 - 2026-11-09 task-777 Detect restored database volumes by live docker volume name
+- 2026-11-09 task-778 Compute verification stack labels from the full server application set
