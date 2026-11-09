@@ -4187,3 +4187,150 @@ it('a failed-health LXC unit whose advisory item host_path is restored records a
     expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::RESTORE_VERIFIED)
         ->and($advisory->last_restore_safety_result_id)->toBe($safetyRuns->first()->getKey());
 });
+
+/*
+|--------------------------------------------------------------------------
+| Scope stack restore includes to subject project — task-801
+|--------------------------------------------------------------------------
+*/
+
+it('scopes stack restore includes to the subject project', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    StorageItem::where('application_id', $application->id)->delete();
+
+    $application->update([
+        'name' => 'db',
+        'container_name' => 'db',
+        'compose_project' => 'my-stack',
+        'compose_working_dir' => '/opt/stack',
+        'compose_service' => 'db',
+        'runtime_env' => ['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data'],
+    ]);
+
+    $backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'my-stack',
+                    'working_dir' => '/opt/stack',
+                    'files' => ['/opt/stack/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+                [
+                    'project' => 'foreign-stack',
+                    'working_dir' => '/opt/foreign',
+                    'files' => ['/opt/foreign/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+            'snapshot' => ['snapshot_id' => 'abc123', 'paths' => [
+                '/opt/stack/docker-compose.yml',
+                '/opt/foreign/docker-compose.yml',
+            ]],
+        ],
+    ]);
+
+    $stackKey = "my-stack\0/opt/stack";
+    $mockSelector = Mockery::mock(RestoreTestSubjectSelector::class);
+    $mockSelector->shouldReceive('selectUnits')
+        ->with(Mockery::type(Server::class))
+        ->andReturn(collect([
+            new RestoreTestSubject(
+                kind: RestoreTestSubjectKind::Stack,
+                key: $stackKey,
+                displayName: 'My Stack',
+                applications: collect([$application]),
+                size: 1024 * 1024 * 1024,
+            ),
+        ]));
+
+    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilderInterface::class);
+    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooterInterface::class);
+    $fakeDatabaseBooter->shouldReceive('boot')->once()->andReturn(null);
+    $fakeRestoreTester = Mockery::mock(StackRestoreTesterInterface::class);
+
+    $fakeProjectBuilder->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'slug' => 'stratum-verify-'.$server->getKey().'-'.$run->getKey().'-my-stack',
+            'services' => [
+                ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+            ],
+            'volumes' => [],
+            'databases' => [],
+        ]);
+
+    $fakeRestoreTester->shouldReceive('run')
+        ->once()
+        ->andReturn([
+            'status' => VerificationRunStatus::PASSED,
+            'health_check' => 'healthy',
+            'rto_seconds' => 45,
+            'services' => [
+                'db' => ['state' => 'running', 'health' => 'healthy', 'exit' => 0, 'exit_code' => 0],
+            ],
+            'error' => null,
+            'failure_class' => null,
+        ]);
+
+    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputsInterface::class);
+    $fakeProjectInputs->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'composeYaml' => [
+                '/restored/opt/stack/docker-compose.yml' => 'version: "3"',
+            ],
+            'bindMap' => [],
+            'images' => ['db' => 'postgres:15'],
+            'volumes' => [],
+            'envPath' => null,
+            'databases' => [],
+            'projectName' => 'my-stack',
+            'workingDir' => '/opt/stack',
+        ]);
+
+    $executed = [];
+    $executor = jobCannedRestoreTestExecutor($server, $executed, [
+        'snapshot_paths' => [
+            '/opt/stack/docker-compose.yml',
+            '/opt/foreign/docker-compose.yml',
+        ],
+    ]);
+
+    $runner = new RestoreTestRunner(
+        $executor,
+        new ResticRepository,
+        new ResticWrapper($executor),
+        new RestoreSafetyChecker,
+        new ScratchRetentionSweeper($executor),
+        new RestoreTreeRetention($executor),
+        app(AuditLogger::class),
+        makeCalculator(),
+        $mockSelector,
+        null,
+        new ExecutionAlerts,
+        $fakeProjectBuilder,
+        $fakeDatabaseBooter,
+        $fakeRestoreTester,
+        $fakeProjectInputs,
+    );
+
+    runShippedRestoreTest($runner, $run);
+
+    $restoreCmd = collect($executed)->first(function (string $command): bool {
+        return str_contains($command, 'restic/restic')
+            && str_contains($command, 'restore')
+            && str_contains($command, '--target');
+    });
+
+    expect($restoreCmd)->toContain("--include '/opt/stack/docker-compose.yml'")
+        ->and($restoreCmd)->not->toContain("--include '/opt/foreign/docker-compose.yml'");
+});

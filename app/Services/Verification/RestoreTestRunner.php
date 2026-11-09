@@ -491,11 +491,82 @@ class RestoreTestRunner
 
         // Also include compose files and .env from manifest (snapshot paths only)
         $manifestComposeFiles = $backup->manifest['compose_files'] ?? [];
+
+        // Resolve the subject project + working dir from the subject applications so
+        // only this project's manifest entries contribute includes (foreign projects
+        // are skipped before their files are added).
+        $subjectProject = '';
+        foreach ($subjectApplications as $application) {
+            if ($application->compose_project !== null && $application->compose_project !== '') {
+                $subjectProject = $application->compose_project;
+                break;
+            }
+        }
+        if ($subjectProject === '') {
+            foreach ($manifestComposeFiles as $entry) {
+                $project = $entry['project'] ?? null;
+                if ($project !== null && $project !== '' && $project !== 'unknown') {
+                    $subjectProject = $project;
+                    break;
+                }
+            }
+        }
+
+        $subjectWorkingDir = '';
+        foreach ($subjectApplications as $application) {
+            if ($application->compose_working_dir !== null && $application->compose_working_dir !== '') {
+                $subjectWorkingDir = $application->compose_working_dir;
+                break;
+            }
+        }
+        if ($subjectWorkingDir === '') {
+            foreach ($manifestComposeFiles as $entry) {
+                $entryProject = $entry['project'] ?? null;
+                if ($entryProject === null) {
+                    $entryProject = '';
+                }
+                if ($entryProject !== $subjectProject) {
+                    continue;
+                }
+                $workingDir = $entry['working_dir'] ?? '';
+                if ($workingDir !== '') {
+                    $subjectWorkingDir = $workingDir;
+                    break;
+                }
+            }
+        }
+
+        $normalizedSubjectWorkingDir = $subjectWorkingDir === null ? '' : $subjectWorkingDir;
+
         foreach ($manifestComposeFiles as $entry) {
             $status = $entry['status'] ?? 'ok';
             if ($status === 'failed') {
                 continue;
             }
+
+            // Scope to the subject project: skip foreign entries before adding files.
+            $entryProject = $entry['project'] ?? null;
+            if ($entryProject === null) {
+                $entryProject = '';
+            }
+            if ($entryProject !== $subjectProject) {
+                continue;
+            }
+
+            $entryWorkingDir = $entry['working_dir'] ?? null;
+            if ($entryWorkingDir === null) {
+                $entryWorkingDir = '';
+            }
+            $entryWorkingDir = (string) $entryWorkingDir;
+
+            // Treat null and '' as equal for working dirs; an empty subject working
+            // dir accepts all of the project's entries.
+            if ($normalizedSubjectWorkingDir !== '') {
+                if ($entryWorkingDir !== (string) $normalizedSubjectWorkingDir) {
+                    continue;
+                }
+            }
+
             foreach ($entry['files'] ?? [] as $manifestPath) {
                 $manifestPath = (string) $manifestPath;
                 // Only include if the manifest path lies under a snapshot root.

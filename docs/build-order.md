@@ -824,3 +824,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-816 Hide excluded apps from stale-coverage alerts and the stale list
 - 2026-11-09 task-817 Explain each failing recovery-score component
 - 2026-11-09 task-818 Render expandable recovery-score failure details
+- 2026-11-09 task-801 Scope the stack restore includes to the subject project
