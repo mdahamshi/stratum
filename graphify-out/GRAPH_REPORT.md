@@ -1,7 +1,7 @@
 # Graph Report - stratum  (2026-11-09)
 
 ## Corpus Check
-- 1033 files · ~729,773 words
+- 1033 files · ~729,799 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 27 file(s) not represented in the graph (top: (none) 19, .shell 3, .example 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `759d407b`
+- Built from commit: `a7eaa982`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1758,7 +1758,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `.execute` be split into smaller, more focused modules?**
   _Cohesion score 0.0633879781420765 - nodes in this community are weakly interconnected._
 - **Why does `ServerExecutor` connect `ServerExecutor` to `.execute`, `Server`, `RunVerificationJob`, `RunDeploymentJobTest.php`, `StorageDiscoveryService`, `RestoreTestFailureClass`, `.run`, `MigrationDeployerTest.php`, `ReportPreviewPageTest.php`, `ConnectionException`, `ContainerPollResult`, `CommandResult`, `ReportExportsTest.php`, `ExecutionAlertsTest.php`, `DeployRecordingExecutor`, `IntegrityRunnerTest.php`, `ComposeStackLauncherTest.php`, `Policy`, `CollectStorageMeasurementsJob`, `TargetHostResticBrowserTest.php`, `DestinationTestConnectionUiTest.php`, `VerificationRunStatus`, `BackupRunnerTest.php`, `SshConnection`, `StackVerificationProjectInputsTest.php`, `Docs Index`, `ResticWrapperPurgeTest.php`, `MigrateDeployRowsTest.php`, `DatabaseImporterTest.php`, `ScratchRetentionSweeperTest.php`, `DeployBundleBuilderTest.php`, `ServersCreateTest.php`, `RestoreRunnerTest.php`, `RestoreTestRunnerTest.php`, `RestoreAdversarialSweepTest.php`, `RestoresCreatePageTest.php`, `StackRestoreTesterTest.php`, `Services/StorageDiscoveryServiceTest.php`, `4. New findings`, `.excludes`, `ComposeStagingEngine`, `RemoteContainerProbeTest.php`, `.verification`, `RestoreFileBrowserTest.php`, `StorageMeasurementStore`, `Illuminate\Support\Facades\Config`, `ResticWrapper.php`, `StorageDiscoveryService.php`, `Backup Pipeline Review — 2026-10-03`, `ResticWrapper`, `ResticRepository`, `RestoreTestRunner.php`, `Session: Full backup-pipeline review (design / bugs / gaps / holes) + end-to-end verification — REPORT + TESTS ONLY`, `RestoreRunner`, `RootTree`, `BackupPipelineLiveE2ETest.php`, `VerificationLogCaptureTest.php`, `RestoreTestSubject`, `1.7 — UI additions (Host connection & discovery)`, `MigrateDeployCheckboxTest.php`, `Shareable Stratum Reports — alpha plan`, `MigrationWizardPageTest.php`, `VerificationRun`, `Method and searches`, `AuditLogger`, `Server`, `RestoreTreeRetention`, `RestoreTestRunner`, `Classification`, `ResticWrapper`, `LocalDockerExecutor`, `ResticWrapperRestoreHeartbeatTest.php`, `StackVerificationProjectInputs.php`, `Audit — frozen docs vs code (2026-11-03)`, `CleanupOldBackupsJob`, `.nonEmpty`, `.runDumps`, `MountScopeDetectorTest.php`?**
-  _High betweenness centrality (0.062) - this node is a cross-community bridge._
+  _High betweenness centrality (0.061) - this node is a cross-community bridge._
 
 ### Low-confidence Hints
 _AMBIGUOUS edges — the extractor was unsure. Verify before acting on these._
