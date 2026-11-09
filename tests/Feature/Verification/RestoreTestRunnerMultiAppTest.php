@@ -3777,3 +3777,413 @@ it('records compose_stage on the stack and every child when project inputs build
     expect($run->results['failure']['class'])->toBe('compose_stage')
         ->and($run->results['failure']['hint'])->toBe(RestoreTestFailureClass::ComposeStage->hint());
 });
+it('a failed-health LXC unit whose advisory item host_path is restored records a PASSED RESTORE_SAFETY run', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    // Make the server a Proxmox LXC host
+    $server->update([
+        'proxmox_guest_type' => ProxmoxGuestType::LXC,
+    ]);
+
+    // Remove the storage item created by the fixture for this application
+    StorageItem::where('application_id', $application->id)->delete();
+
+    // Create a two-service stack (first unit)
+    $secondApplication = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/nginx:latest',
+        'name' => 'web',
+        'container_name' => 'web',
+        'compose_project' => 'proxmox-stack',
+        'compose_working_dir' => '/opt/proxmox-stack',
+        'compose_service' => 'web',
+        'runtime_env' => ['NGINX_PORT=80'],
+    ]);
+
+    $firstApplication = $application;
+    $firstApplication->update([
+        'name' => 'db',
+        'container_name' => 'db',
+        'compose_project' => 'proxmox-stack',
+        'compose_working_dir' => '/opt/proxmox-stack',
+        'compose_service' => 'db',
+        'runtime_env' => ['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data'],
+    ]);
+
+    ComposeStack::factory()->create([
+        'server_id' => $server->id,
+        'compose_project' => 'proxmox-stack',
+        'compose_working_dir' => '/opt/proxmox-stack',
+        'name_override' => 'Proxmox Stack',
+    ]);
+
+    // Storage items for both apps
+    $dbStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $firstApplication->id,
+        'name' => 'postgres-data',
+        'mount_path' => '/var/lib/postgresql/data',
+        'host_path' => '/var/lib/docker/volumes/postgres-data/_data',
+        'docker_volume_name' => 'postgres-data',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 1024 * 1024 * 1024,
+    ]);
+
+    $webStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $secondApplication->id,
+        'name' => 'nginx-cache',
+        'mount_path' => '/var/cache/nginx',
+        'host_path' => '/var/lib/docker/volumes/nginx-cache/_data',
+        'docker_volume_name' => 'nginx-cache',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 512 * 1024 * 1024,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $dbStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $webStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 90,
+    ]);
+
+    // Create a separate storage item for the DiskLayoutAdvisory that is REGENERATABLE/EXCLUDED
+    // and whose mount_path is NOT in the snapshot paths (so excludedLeakedIntoRestore = false)
+    $advisoryStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $firstApplication->id,
+        'name' => 'postgres-cache',
+        'mount_path' => '/var/lib/postgresql/cache',
+        'host_path' => '/var/lib/docker/volumes/postgres-cache/_data',
+        'docker_volume_name' => 'postgres-cache',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 128 * 1024 * 1024,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $advisoryStorage->id,
+        'data_nature' => DataNature::REGENERATABLE,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 90,
+    ]);
+
+    // Create an ESCALATED DiskLayoutAdvisory for the REGENERATABLE storage item
+    // The mount_path (/var/lib/postgresql/cache) is NOT in the snapshot paths
+    DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $advisoryStorage->id,
+        'proxmox_guest_type' => ProxmoxGuestType::LXC,
+        'status' => DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN,
+    ]);
+
+    $backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'proxmox-stack',
+                    'working_dir' => '/opt/proxmox-stack',
+                    'files' => ['/opt/proxmox-stack/docker-compose.yml', '/opt/proxmox-stack/.env'],
+                    'status' => 'ok',
+                ],
+                [
+                    'project' => 'cache-stack',
+                    'working_dir' => '/opt/cache-stack',
+                    'files' => ['/opt/cache-stack/docker-compose.yml', '/opt/cache-stack/.env'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [
+                [
+                    'compose_project' => 'proxmox-stack',
+                    'service' => 'db',
+                    'container_name' => 'db',
+                    'dump_path' => '/var/tmp/stratum/dumps/proxmox-stack/db.sql.gz',
+                    'status' => 'ok',
+                ],
+            ],
+            'snapshot' => ['snapshot_id' => 'abc123', 'paths' => [
+                '/var/lib/docker/volumes/postgres-data/_data',
+                '/var/lib/docker/volumes/nginx-cache/_data',
+                '/var/lib/docker/volumes/redis-data/_data',
+                '/var/lib/docker/volumes/postgres-cache/_data',
+                '/opt/proxmox-stack/docker-compose.yml',
+                '/opt/proxmox-stack/.env',
+                '/opt/cache-stack/docker-compose.yml',
+                '/opt/cache-stack/.env',
+                '/var/tmp/stratum/dumps/proxmox-stack/db.sql.gz',
+            ]],
+        ],
+    ]);
+
+    // Create a SECOND stack unit that comes AFTER the first stack.
+    $thirdApplication = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/redis:latest',
+        'name' => 'cache',
+        'container_name' => 'cache',
+        'compose_project' => 'cache-stack',
+        'compose_working_dir' => '/opt/cache-stack',
+        'compose_service' => 'cache',
+        'runtime_env' => ['REDIS_PASSWORD=secret'],
+    ]);
+
+    ComposeStack::factory()->create([
+        'server_id' => $server->id,
+        'compose_project' => 'cache-stack',
+        'compose_working_dir' => '/opt/cache-stack',
+        'name_override' => 'Cache Stack',
+    ]);
+
+    $thirdStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $thirdApplication->id,
+        'name' => 'redis-data',
+        'mount_path' => '/data',
+        'host_path' => '/var/lib/docker/volumes/redis-data/_data',
+        'docker_volume_name' => 'redis-data',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 256 * 1024 * 1024,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $thirdStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 85,
+    ]);
+
+    // Mock selector to return two Stack subjects
+    $stackKey = "proxmox-stack\0/opt/proxmox-stack";
+    $secondStackKey = "cache-stack\0/opt/cache-stack";
+    $mockSelector = Mockery::mock(RestoreTestSubjectSelector::class);
+    $mockSelector->shouldReceive('selectUnits')
+        ->with(Mockery::type(Server::class))
+        ->andReturn(collect([
+            new RestoreTestSubject(
+                kind: RestoreTestSubjectKind::Stack,
+                key: $stackKey,
+                displayName: 'Proxmox Stack',
+                applications: collect([$firstApplication, $secondApplication]),
+                size: 1024 * 1024 * 1024,
+            ),
+            new RestoreTestSubject(
+                kind: RestoreTestSubjectKind::Stack,
+                key: $secondStackKey,
+                displayName: 'Cache Stack',
+                applications: collect([$thirdApplication]),
+                size: 256 * 1024 * 1024,
+            ),
+        ]));
+
+    // Create fake services that serve both stack units with per-call sequences
+    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilderInterface::class);
+    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooterInterface::class);
+    $fakeDatabaseBooter->shouldReceive('boot')
+        ->once()
+        ->with(
+            Mockery::type(Server::class),
+            Mockery::type('array'),
+            ['db' => true]
+        )
+        ->andReturn(null);
+    $fakeDatabaseBooter->shouldReceive('boot')
+        ->once()
+        ->with(
+            Mockery::type(Server::class),
+            Mockery::type('array'),
+            []
+        )
+        ->andReturn(null);
+    $fakeRestoreTester = Mockery::mock(StackRestoreTesterInterface::class);
+
+    $fakeProjectBuilder->shouldReceive('build')
+        ->twice()
+        ->andReturn(
+            [
+                'slug' => 'stratum-verify-'.$server->getKey().'-'.$run->getKey().'-proxmox-stack',
+                'deploy_path' => '/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/verification',
+                'compose_dir' => '/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/verification/compose',
+                'services' => [
+                    ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+                    ['name' => 'web', 'image' => 'nginx:latest', 'engine' => null],
+                ],
+                'volumes' => [
+                    ['key' => 'postgres-data', 'source' => '/restored/postgres-data', 'destination' => '/var/lib/postgresql/data'],
+                    ['key' => 'nginx-cache', 'source' => '/restored/nginx-cache', 'destination' => '/var/cache/nginx'],
+                ],
+                'databases' => [
+                    [
+                        'service' => 'db',
+                        'engine' => 'postgres',
+                        'database' => 'postgres',
+                        'user' => 'postgres',
+                        'password' => 'secret',
+                        'dump_source' => '/restored/dumps/proxmox-stack/db.sql.gz',
+                        'dump_mount' => '/stratum-dumps',
+                    ],
+                ],
+                'env' => ['source' => '/restored/.env', 'destination' => '/deploy/compose/.env'],
+            ],
+            [
+                'slug' => 'stratum-verify-'.$server->getKey().'-'.$run->getKey().'-cache-stack',
+                'deploy_path' => '/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-2/verification',
+                'compose_dir' => '/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-2/verification/compose',
+                'services' => [
+                    ['name' => 'cache', 'image' => 'redis:latest', 'engine' => null],
+                ],
+                'volumes' => [
+                    ['key' => 'redis-data', 'source' => '/restored/redis-data', 'destination' => '/data'],
+                ],
+                'databases' => [],
+                'env' => ['source' => '/restored/.env', 'destination' => '/deploy/compose/.env'],
+            ],
+        );
+
+    $fakeRestoreTester->shouldReceive('run')
+        ->twice()
+        ->andReturn(
+            [
+                'status' => VerificationRunStatus::FAILED,
+                'health_check' => 'unhealthy',
+                'rto_seconds' => 45,
+                'services' => [
+                    'db' => ['state' => 'running', 'health' => 'unhealthy', 'exit' => 0, 'exit_code' => 0],
+                    'web' => ['state' => 'running', 'health' => 'unhealthy', 'exit' => 0, 'exit_code' => 0],
+                ],
+                'error' => 'unhealthy',
+                'failure_class' => null,
+            ],
+            [
+                'status' => VerificationRunStatus::FAILED,
+                'health_check' => 'unhealthy',
+                'rto_seconds' => 20,
+                'services' => [
+                    'cache' => ['state' => 'running', 'health' => 'unhealthy', 'exit' => 0, 'exit_code' => 0],
+                ],
+                'error' => null,
+                'failure_class' => null,
+            ],
+        );
+
+    // Mock StackVerificationProjectInputs for both stacks
+    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputsInterface::class);
+    $fakeProjectInputs->shouldReceive('build')
+        ->twice()
+        ->andReturn(
+            [
+                'composeYaml' => [
+                    '/restored/opt/proxmox-stack/docker-compose.yml' => 'version: "3"',
+                    '/restored/opt/proxmox-stack/.env' => 'VAR=value',
+                ],
+                'bindMap' => [],
+                'images' => [
+                    'db' => 'postgres:15',
+                    'web' => 'nginx:latest',
+                ],
+                'volumes' => [
+                    ['key' => 'postgres-data', 'source' => '/restored/postgres-data', 'destination' => '/var/lib/postgresql/data'],
+                    ['key' => 'nginx-cache', 'source' => '/restored/nginx-cache', 'destination' => '/var/cache/nginx'],
+                ],
+                'envPath' => '/restored/opt/proxmox-stack/.env',
+                'databases' => [
+                    [
+                        'service' => 'db',
+                        'engine' => 'postgres',
+                        'database' => 'postgres',
+                        'user' => 'postgres',
+                        'password' => 'secret',
+                        'dump_source' => '/restored/dumps/proxmox-stack/db.sql.gz',
+                        'dump_mount' => '/stratum-dumps',
+                        'volume_keys' => ['postgres-data'],
+                        'volume_declarations' => ['postgres-data' => ['external' => false]],
+                    ],
+                ],
+                'projectName' => 'proxmox-stack',
+                'workingDir' => '/opt/proxmox-stack',
+            ],
+            [
+                'composeYaml' => [
+                    '/restored/opt/cache-stack/docker-compose.yml' => 'version: "3"',
+                    '/restored/opt/cache-stack/.env' => 'VAR=value',
+                ],
+                'bindMap' => [],
+                'images' => [
+                    'cache' => 'redis:latest',
+                ],
+                'volumes' => [
+                    ['key' => 'redis-data', 'source' => '/restored/redis-data', 'destination' => '/data'],
+                ],
+                'envPath' => '/restored/opt/cache-stack/.env',
+                'databases' => [],
+                'projectName' => 'cache-stack',
+                'workingDir' => '/opt/cache-stack',
+            ],
+        );
+
+    $executed = [];
+    $executor = jobCannedRestoreTestExecutor($server, $executed, [
+        'snapshot_paths' => [
+            '/var/lib/docker/volumes/postgres-data/_data',
+            '/var/lib/docker/volumes/nginx-cache/_data',
+            '/var/lib/docker/volumes/redis-data/_data',
+            '/var/lib/docker/volumes/postgres-cache/_data',
+            '/opt/proxmox-stack/docker-compose.yml',
+            '/opt/proxmox-stack/.env',
+            '/opt/cache-stack/docker-compose.yml',
+            '/opt/cache-stack/.env',
+            '/var/tmp/stratum/dumps/proxmox-stack/db.sql.gz',
+        ],
+    ]);
+
+    $runner = new RestoreTestRunner(
+        $executor,
+        new ResticRepository,
+        new ResticWrapper($executor),
+        new RestoreSafetyChecker,
+        new ScratchRetentionSweeper($executor),
+        new RestoreTreeRetention($executor),
+        app(AuditLogger::class),
+        makeCalculator(),
+        $mockSelector,
+        null,
+        new ExecutionAlerts,
+        $fakeProjectBuilder,
+        $fakeDatabaseBooter,
+        $fakeRestoreTester,
+        $fakeProjectInputs,
+    );
+
+    runShippedRestoreTest($runner, $run);
+
+    $run->refresh();
+
+    // Assert: RESTORE_SAFETY run was created exactly ONCE (from the first stack)
+    $safetyRuns = VerificationRun::where('kind', VerificationRunKind::RESTORE_SAFETY)
+        ->where('server_id', $server->id)
+        ->get();
+
+    expect($safetyRuns)->toHaveCount(1)
+        ->and($safetyRuns->first()->status)->toBe(VerificationRunStatus::PASSED)
+        ->and($safetyRuns->first()->results['result'])->toBe('pass');
+
+    // Assert: run.results.restore_safety is set once, to 'pass'
+    expect($run->results)->toHaveKey('restore_safety')
+        ->and($run->results['restore_safety'])->toBe('pass');
+
+    // Verify the DiskLayoutAdvisory was updated to RESTORE_VERIFIED
+    $advisory = DiskLayoutAdvisory::where('storage_item_id', $advisoryStorage->id)->first();
+    expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::RESTORE_VERIFIED)
+        ->and($advisory->last_restore_safety_result_id)->toBe($safetyRuns->first()->getKey());
+});

@@ -1439,7 +1439,10 @@ class RestoreTestRunner
      * Advisory selection mirrors RecoveryScoreCalculator::restoreSafetyScore():
      * first DiskLayoutAdvisory for the server (no guest-type filter, no latest()).
      * excludedLeakedIntoRestore considers ALL escalated paths across ALL the
-     * server's advisories (union of mount_path + host_path).
+     * server's advisories except the advisory under test (union of mount_path
+     * + host_path). The advisory under test is excluded from the leak check
+     * because its own host_path presence in the snapshot is the mount-survival
+     * signal, not a leak.
      * Only PASS/FAIL outcomes record a RESTORE_SAFETY VerificationRun;
      * NEUTRAL records nothing per the interface spec.
      *
@@ -1460,12 +1463,20 @@ class RestoreTestRunner
             return;
         }
 
-        // Union ALL escalated paths across ALL server advisories for the leak check
+        // Union ALL escalated paths across ALL server advisories for the leak check.
+        // The advisory under test's own paths are excluded from this leak check:
+        // its host_path presence in the snapshot is the mount-survival signal
+        // (handled below), not an exclusion leak.
         $allEscalatedPaths = $this->getAllEscalatedPaths($server);
-        $excludedLeaked = count(array_intersect($allEscalatedPaths, $snapshotPaths)) > 0;
+        $currentAdvisoryPaths = array_filter([
+            $advisory->storageItem?->mount_path,
+            $advisory->storageItem?->host_path,
+        ], fn ($p): bool => is_string($p) && $p !== '');
+        $leakCheckPaths = array_values(array_diff($allEscalatedPaths, array_values($currentAdvisoryPaths)));
+        $excludedLeaked = count(array_intersect($leakCheckPaths, $snapshotPaths)) > 0;
 
-        $escalatedMount = $advisory->storageItem?->mount_path;
-        $mountPresent = is_string($escalatedMount) && in_array($escalatedMount, $snapshotPaths, true);
+        $escalatedHostPath = $advisory->storageItem?->host_path;
+        $mountPresent = is_string($escalatedHostPath) && $escalatedHostPath !== '' && in_array($escalatedHostPath, $snapshotPaths, true);
 
         if ($mountPresent) {
             $lxcOutcome = LxcMountOutcome::SURVIVED;
