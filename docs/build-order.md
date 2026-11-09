@@ -801,3 +801,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-09 task-784 Prepare a user-owned stack scratch target before the restic restore
 - 2026-11-09 task-785 Introduce the shared RootTree ownership module
 - 2026-11-09 task-786 Route every root-written host tree through RootTree
+- 2026-11-09 task-780 Assert restore-safety runs once across two stack units
