@@ -44,6 +44,7 @@ use App\Services\Verification\RestoreTestSubject;
 use App\Services\Verification\RestoreTestSubjectSelector;
 use App\Services\Verification\ScratchRetentionSweeper;
 use App\Services\Verification\StackVerificationProjectInputs;
+use App\Services\Verification\VerificationRunLifecycle;
 
 beforeEach(function (): void {
     config([
@@ -2758,7 +2759,38 @@ it('verifyNext runs the restore-safety check for a Proxmox LXC stack unit when i
         $fakeProjectInputs,
     );
 
-    runShippedRestoreTest($runner, $run);
+    $lifecycle = app(VerificationRunLifecycle::class);
+    $adopted = $lifecycle->adopt($run);
+    expect($adopted)->toBeTrue();
+
+    $run->refresh();
+
+    $runner->prepare($run);
+    $run->refresh();
+
+    // First stack unit processes the restore-safety check (first unit of the run).
+    $runner->verifyNext($run);
+    $run->refresh();
+
+    $safetyAfterFirst = VerificationRun::where('kind', VerificationRunKind::RESTORE_SAFETY)
+        ->where('server_id', $server->id)
+        ->count();
+
+    expect($safetyAfterFirst)->toBe(1);
+
+    // Second stack unit must NOT run the restore-safety check again.
+    $runner->verifyNext($run);
+    $run->refresh();
+
+    $safetyAfterSecond = VerificationRun::where('kind', VerificationRunKind::RESTORE_SAFETY)
+        ->where('server_id', $server->id)
+        ->count();
+
+    expect($safetyAfterSecond)->toBe(1);
+
+    if ($run->status === VerificationRunStatus::RUNNING) {
+        $runner->finalize($run);
+    }
 
     $run->refresh();
 
