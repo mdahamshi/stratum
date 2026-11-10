@@ -5,10 +5,10 @@ namespace App\Services\StorageDiscovery;
 use App\Models\Application;
 
 /**
- * Value object representing the 12 container facts used throughout discovery
+ * Value object representing the 13 container facts used throughout discovery
  * and identity merging.
  *
- * The 12 keys are defined once here to avoid drift between discovery, merging,
+ * The 13 keys are defined once here to avoid drift between discovery, merging,
  * and the Application model's persisted columns.
  */
 class ContainerFacts
@@ -23,6 +23,7 @@ class ContainerFacts
         public readonly string $slug,
         public readonly string $name,
         public readonly string $image,
+        public readonly ?string $imageDigest,
         public readonly array $metadata,
         public readonly ?array $runtimeEnv,
         public readonly ?string $composeProject,
@@ -37,7 +38,7 @@ class ContainerFacts
      * Build ContainerFacts from a parsed container record (ContainerMountParser::parse output)
      * plus the resolved slug, name, and identity key.
      *
-     * @param  array{container_name: string, image: string, labels: array<string, string>, env: list<string>, mounts: list<array{type: string, name: string, source: string, destination: string}>, slug: string}  $container
+     * @param  array{container_name: string, image: string, image_digest: string|null, labels: array<string, string>, env: list<string>, mounts: list<array{type: string, name: string, source: string, destination: string}>, slug: string}  $container
      */
     public static function fromContainer(
         array $container,
@@ -59,6 +60,7 @@ class ContainerFacts
             slug: $slug,
             name: $name,
             image: $container['image'],
+            imageDigest: $container['image_digest'] ?? null,
             metadata: ['labels' => $container['labels']],
             runtimeEnv: $container['env'],
             composeProject: $composeProject,
@@ -80,6 +82,7 @@ class ContainerFacts
             slug: $app->slug,
             name: $app->name,
             image: $app->image ?? '',
+            imageDigest: $app->image_digest,
             metadata: $app->getAttribute('metadata') ?? [],
             runtimeEnv: $app->getAttribute('runtime_env'),
             composeProject: $app->compose_project,
@@ -99,6 +102,7 @@ class ContainerFacts
      *     slug: string,
      *     name: string,
      *     image: string,
+     *     image_digest: string|null,
      *     metadata: array<string, mixed>,
      *     runtime_env: list<string>|array<string, string>|null,
      *     compose_project: string|null,
@@ -116,6 +120,7 @@ class ContainerFacts
             'slug' => $this->slug,
             'name' => $this->name,
             'image' => $this->image,
+            'image_digest' => $this->imageDigest,
             'metadata' => $this->metadata,
             'runtime_env' => $this->runtimeEnv,
             'compose_project' => $this->composeProject,

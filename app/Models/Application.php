@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $name_override
  * @property string|null $container_name
  * @property string|null $image
+ * @property string|null $image_digest
  * @property string|null $runtime_env
  * @property array<string, mixed>|null $metadata
  * @property string|null $compose_project
@@ -34,7 +35,7 @@ use Illuminate\Support\Carbon;
  *
  * @method string displayName()
  */
-#[Fillable(['server_id', 'slug', 'name', 'name_override', 'container_name', 'image', 'metadata', 'runtime_env', 'compose_project', 'compose_working_dir', 'compose_config_files', 'compose_service', 'compose_container_number', 'identity_key', 'archived_at', 'backup_excluded_at'])]
+#[Fillable(['server_id', 'slug', 'name', 'name_override', 'container_name', 'image', 'image_digest', 'metadata', 'runtime_env', 'compose_project', 'compose_working_dir', 'compose_config_files', 'compose_service', 'compose_container_number', 'identity_key', 'archived_at', 'backup_excluded_at'])]
 class Application extends Model
 {
     /** @use HasFactory<ApplicationFactory> */
@@ -81,10 +82,10 @@ class Application extends Model
     }
 
     /**
-     * Apply the 12 container facts to this application.
+     * Apply the 13 container facts to this application.
      *
      * The field list is defined in ContainerFacts; this method only persists
-     * the mapping, so no caller ever lists the 12 keys.
+     * the mapping, so no caller ever lists the 13 keys.
      */
     public function applyContainerFacts(ContainerFacts $facts): void
     {

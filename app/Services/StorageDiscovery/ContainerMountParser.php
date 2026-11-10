@@ -24,6 +24,7 @@ class ContainerMountParser
      * @return list<array{
      *   container_name: string,
      *   image: string,
+     *   image_digest: string|null,
      *   slug: string,
      *   labels: array<string, string>,
      *   mounts: list<array{type: string, name: string, source: string, destination: string}>,
@@ -51,6 +52,18 @@ class ContainerMountParser
             $containerName = ltrim((string) ($data['Name'] ?? ''), '/');
             $env = self::normalizeEnv($config['Env'] ?? []);
 
+            // Extract the first RepoDigests entry (repo@sha256:... reference)
+            $imageDigest = null;
+            $repoDigests = $data['RepoDigests'] ?? [];
+            if (is_array($repoDigests) && count($repoDigests) > 0) {
+                foreach ($repoDigests as $digest) {
+                    if (is_string($digest) && $digest !== '') {
+                        $imageDigest = $digest;
+                        break;
+                    }
+                }
+            }
+
             $mounts = [];
 
             foreach ($data['Mounts'] ?? [] as $mount) {
@@ -69,6 +82,7 @@ class ContainerMountParser
             $containers[] = [
                 'container_name' => $containerName,
                 'image' => $image,
+                'image_digest' => $imageDigest,
                 'slug' => self::imageSlug($image),
                 'labels' => $labels,
                 'mounts' => $mounts,

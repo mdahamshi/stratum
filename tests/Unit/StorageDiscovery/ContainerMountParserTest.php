@@ -84,3 +84,43 @@ it('strips registries and tags when deriving slugs from image names', function (
         ->and(ContainerMountParser::imageSlug('redis@sha256:abcdef'))->toBe('redis')
         ->and(ContainerMountParser::imageSlug(''))->toBe('');
 });
+
+it('extracts the first RepoDigests entry as image_digest', function (): void {
+    $output = '{"Id":"test","Name":"/test","Config":{"Image":"nginx:latest","Labels":{}},"RepoDigests":["nginx@sha256:abcdef1234567890","nginx@sha256:fedcba0987654321"],"Mounts":[]}';
+
+    $containers = ContainerMountParser::parse($output);
+
+    expect($containers)->toHaveCount(1)
+        ->and($containers[0]['image_digest'])->toBe('nginx@sha256:abcdef1234567890')
+        ->and($containers[0]['image'])->toBe('nginx:latest');
+});
+
+it('returns null image_digest when RepoDigests is absent', function (): void {
+    $output = '{"Id":"test","Name":"/test","Config":{"Image":"nginx:latest","Labels":{}},"Mounts":[]}';
+
+    $containers = ContainerMountParser::parse($output);
+
+    expect($containers)->toHaveCount(1)
+        ->and($containers[0]['image_digest'])->toBeNull()
+        ->and($containers[0]['image'])->toBe('nginx:latest');
+});
+
+it('returns null image_digest when RepoDigests is empty', function (): void {
+    $output = '{"Id":"test","Name":"/test","Config":{"Image":"nginx:latest","Labels":{}},"RepoDigests":[],"Mounts":[]}';
+
+    $containers = ContainerMountParser::parse($output);
+
+    expect($containers)->toHaveCount(1)
+        ->and($containers[0]['image_digest'])->toBeNull()
+        ->and($containers[0]['image'])->toBe('nginx:latest');
+});
+
+it('returns null image_digest when RepoDigests contains no valid string entries', function (): void {
+    $output = '{"Id":"test","Name":"/test","Config":{"Image":"nginx:latest","Labels":{}},"RepoDigests":[null,123,{}],"Mounts":[]}';
+
+    $containers = ContainerMountParser::parse($output);
+
+    expect($containers)->toHaveCount(1)
+        ->and($containers[0]['image_digest'])->toBeNull()
+        ->and($containers[0]['image'])->toBe('nginx:latest');
+});

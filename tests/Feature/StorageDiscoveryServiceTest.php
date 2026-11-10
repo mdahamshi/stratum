@@ -2868,3 +2868,163 @@ TXT;
         ->and(Application::where('server_id', $this->server->id)->count())->toBe(2)
         ->and(StorageItem::where('server_id', $this->server->id)->count())->toBe(2);
 });
+
+it('persists image_digest on first discovery scan', function (): void {
+    $dockerPs = "app\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"app","Name":"/app","Config":{"Hostname":"app","Image":"nginx:latest","Labels":{}},"RepoDigests":["nginx@sha256:abcdef1234567890"],"Mounts":[{"Type":"volume","Name":"app_data","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $paths = [
+        'data' => '/var/lib/docker/volumes/app_data/_data',
+    ];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+VOLUME NAME   LINKS   SIZE
+app_data 1 100 B
+TXT;
+    $sizes = [];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed,
+    );
+
+    (new StorageDiscoveryService($executor))->discover($this->server);
+
+    $app = Application::where('server_id', $this->server->id)->where('container_name', 'app')->firstOrFail();
+
+    expect($app->image)->toBe('nginx:latest')
+        ->and($app->image_digest)->toBe('nginx@sha256:abcdef1234567890');
+});
+
+it('updates image_digest on re-scan when the digest changes', function (): void {
+    $dockerPs = "app\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"app","Name":"/app","Config":{"Hostname":"app","Image":"nginx:latest","Labels":{}},"RepoDigests":["nginx@sha256:abcdef1234567890"],"Mounts":[{"Type":"volume","Name":"app_data","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $paths = [
+        'data' => '/var/lib/docker/volumes/app_data/_data',
+    ];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+VOLUME NAME   LINKS   SIZE
+app_data 1 100 B
+TXT;
+    $sizes = [];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
+    );
+
+    $service = new StorageDiscoveryService($executor);
+    $service->discover($this->server);
+
+    $app = Application::where('server_id', $this->server->id)->where('container_name', 'app')->firstOrFail();
+    $appId = $app->id;
+
+    expect($app->image_digest)->toBe('nginx@sha256:abcdef1234567890');
+
+    // Second run: container has a different RepoDigests (simulating an image pull)
+    $inspectOutput = <<<'TXT'
+{"Id":"app","Name":"/app","Config":{"Hostname":"app","Image":"nginx:latest","Labels":{}},"RepoDigests":["nginx@sha256:fedcba0987654321"],"Mounts":[{"Type":"volume","Name":"app_data","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $service->discover($this->server);
+
+    $app->refresh();
+    expect($app->id)->toBe($appId)
+        ->and($app->image_digest)->toBe('nginx@sha256:fedcba0987654321');
+});
+
+it('sets image_digest to null when RepoDigests is absent on re-scan', function (): void {
+    $dockerPs = "app\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"app","Name":"/app","Config":{"Hostname":"app","Image":"nginx:latest","Labels":{}},"RepoDigests":["nginx@sha256:abcdef1234567890"],"Mounts":[{"Type":"volume","Name":"app_data","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $paths = [
+        'data' => '/var/lib/docker/volumes/app_data/_data',
+    ];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+VOLUME NAME   LINKS   SIZE
+app_data 1 100 B
+TXT;
+    $sizes = [];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
+    );
+
+    $service = new StorageDiscoveryService($executor);
+    $service->discover($this->server);
+
+    $app = Application::where('server_id', $this->server->id)->where('container_name', 'app')->firstOrFail();
+    $appId = $app->id;
+
+    expect($app->image_digest)->toBe('nginx@sha256:abcdef1234567890');
+
+    // Second run: container has no RepoDigests (e.g., built locally, not pulled)
+    $inspectOutput = <<<'TXT'
+{"Id":"app","Name":"/app","Config":{"Hostname":"app","Image":"nginx:latest","Labels":{}},"Mounts":[{"Type":"volume","Name":"app_data","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $service->discover($this->server);
+
+    $app->refresh();
+    expect($app->id)->toBe($appId)
+        ->and($app->image_digest)->toBeNull();
+});
+
+it('keeps image_digest null when it was never set and RepoDigests is absent', function (): void {
+    $dockerPs = "app\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"app","Name":"/app","Config":{"Hostname":"app","Image":"nginx:latest","Labels":{}},"Mounts":[{"Type":"volume","Name":"app_data","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $paths = [
+        'data' => '/var/lib/docker/volumes/app_data/_data',
+    ];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+VOLUME NAME   LINKS   SIZE
+app_data 1 100 B
+TXT;
+    $sizes = [];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed,
+    );
+
+    (new StorageDiscoveryService($executor))->discover($this->server);
+
+    $app = Application::where('server_id', $this->server->id)->where('container_name', 'app')->firstOrFail();
+
+    expect($app->image)->toBe('nginx:latest')
+        ->and($app->image_digest)->toBeNull();
+});
